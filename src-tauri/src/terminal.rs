@@ -1,0 +1,327 @@
+//! New Horizon's own little terminal.
+//!
+//! Each command runs in a fresh shell (`sh -c` / `cmd /C`) that starts in the terminal's current
+//! folder, so `cd` carries over from one command to the next. Output streams to the UI line by line
+//! as `terminal-line` events, and a command that runs too long is stopped.
+//! The AI's commands are approved in the UI before they get here; the person can type their own.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+const MARK: &str = "__NH_CWD__";
+const MAX_KEEP: usize = 60_000; // characters of output kept for the answer
+
+#[derive(Default)]
+pub struct Terminal {
+    pub cwd: Mutex<Option<PathBuf>>,
+    running: Arc<Mutex<Option<Child>>>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct Line {
+    pub id: u64,
+    pub text: String,
+    pub err: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct Done {
+    pub output: String,
+    pub code: Option<i32>,
+    pub cwd: String,
+    pub timed_out: bool,
+}
+
+/// Where the terminal starts when no workspace folder is chosen: Documents/New Horizon.
+pub fn home_folder<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    let base = app.path().document_dir().or_else(|_| app.path().home_dir()).unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join("New Horizon");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn cwd<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    let t = app.state::<Terminal>();
+    let mut c = t.cwd.lock().unwrap();
+    match c.as_ref() {
+        Some(p) if p.is_dir() => p.clone(),
+        _ => {
+            let p = home_folder(app);
+            *c = Some(p.clone());
+            p
+        }
+    }
+}
+
+pub fn set_cwd<R: Runtime>(app: &AppHandle<R>, dir: &Path) {
+    *app.state::<Terminal>().cwd.lock().unwrap() = Some(dir.to_path_buf());
+}
+
+fn quoted(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        format!("\"{}\"", s.replace('"', ""))
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// The shell line: go to the folder, run the command, then print where we ended up.
+pub fn script(dir: &Path, command: &str) -> String {
+    if cfg!(windows) {
+        // `cmd /C` runs the whole line; `&` keeps going after a failed command so the folder is still printed.
+        format!("cd /d {} && ({}) & echo {MARK} & cd", quoted(dir), command)
+    } else {
+        format!("cd {} || exit 1\n{}\n__nh_code=$?\necho\necho {MARK}\npwd\nexit $__nh_code", quoted(dir), command)
+    }
+}
+
+fn shell(script: &str) -> Command {
+    if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/D", "/S", "/C", script]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            c.process_group(0); // so Stop ends everything the command started
+        }
+        c
+    }
+}
+
+fn kill(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill").args(["-TERM", &format!("-{}", child.id())]).status();
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(0x0800_0000).status();
+    }
+    let _ = child.kill();
+}
+
+/// Run one command and stream its output through `on_line`. Blocks until it ends or times out.
+pub fn run_with(
+    running: &Arc<Mutex<Option<Child>>>,
+    dir: &Path,
+    command: &str,
+    timeout: Duration,
+    mut on_line: impl FnMut(&str, bool) + Send,
+) -> Result<(Done, Option<PathBuf>), String> {
+    if running.lock().unwrap().is_some() {
+        return Err("The terminal is still busy with another command. Wait for it, or press Stop.".into());
+    }
+    let mut child = shell(&script(dir, command))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("TERM", "dumb")
+        .env("NO_COLOR", "1")
+        .spawn()
+        .map_err(|e| format!("Could not start the terminal: {e}"))?;
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    *running.lock().unwrap() = Some(child);
+
+    let (tx, rx) = std::sync::mpsc::channel::<(String, bool)>();
+    let tx2 = tx.clone();
+    let read = |r: Box<dyn Read + Send>, is_err: bool, tx: std::sync::mpsc::Sender<(String, bool)>| {
+        std::thread::spawn(move || {
+            let mut r = BufReader::new(r);
+            let mut buf = Vec::new();
+            while let Ok(n) = r.read_until(b'\n', &mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let line = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
+                buf.clear();
+                if tx.send((line, is_err)).is_err() {
+                    break;
+                }
+            }
+        })
+    };
+    let h1 = read(Box::new(out), false, tx);
+    let h2 = read(Box::new(err), true, tx2);
+
+    let start = Instant::now();
+    let mut lines: Vec<(String, bool)> = vec![];
+    let mut marker: Option<usize> = None; // index of our marker line, once it arrives
+    let mut sent = 0;
+    let mut timed_out = false;
+    let mut code = None;
+    let take = |lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool)| {
+        if marker.is_none() && !item.1 && item.0 == MARK {
+            *marker = Some(lines.len());
+        }
+        lines.push(item);
+    };
+    loop {
+        if let Ok(item) = rx.recv_timeout(Duration::from_millis(100)) {
+            take(&mut lines, &mut marker, item);
+            while let Ok(item) = rx.try_recv() {
+                take(&mut lines, &mut marker, item);
+            }
+        }
+        // Hold back a blank last line: on Unix it may be the one we print before the marker.
+        let mut limit = marker.unwrap_or(lines.len());
+        if !cfg!(windows) && limit > 0 && matches!(&lines[limit - 1], (l, false) if l.is_empty()) {
+            limit -= 1;
+        }
+        while sent < limit {
+            on_line(&lines[sent].0, lines[sent].1);
+            sent += 1;
+        }
+        let mut g = running.lock().unwrap();
+        let Some(child) = g.as_mut() else { break }; // Stop was pressed
+        if let Ok(Some(status)) = child.try_wait() {
+            code = status.code();
+            g.take();
+            break;
+        }
+        if start.elapsed() > timeout {
+            timed_out = true;
+            if let Some(mut c) = g.take() {
+                kill(&mut c);
+            }
+            break;
+        }
+    }
+    // Collect what's left. Don't wait forever: a program started in the background can keep the
+    // output open after the shell has ended.
+    let until = Instant::now() + Duration::from_millis(if timed_out { 500 } else { 1500 });
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(item) => take(&mut lines, &mut marker, item),
+            Err(_) => break, // both readers finished, or time is up
+        }
+    }
+    drop((h1, h2));
+
+    // The folder is printed after the marker; the blank line before it (Unix) is ours too.
+    let mut new_cwd = None;
+    if let Some(pos) = marker {
+        let after: Vec<(String, bool)> = lines.drain(pos..).collect();
+        if let Some((p, _)) = after.iter().skip(1).find(|(l, e)| !e && !l.trim().is_empty()) {
+            let p = PathBuf::from(p.trim());
+            if p.is_dir() {
+                new_cwd = Some(p);
+            }
+        }
+        if !cfg!(windows) && matches!(lines.last(), Some((l, false)) if l.is_empty()) {
+            lines.pop();
+        }
+    }
+    while sent < lines.len() {
+        on_line(&lines[sent].0, lines[sent].1);
+        sent += 1;
+    }
+    let mut output = String::new();
+    for (l, e) in &lines {
+        if *e {
+            output.push_str("[err] ");
+        }
+        output.push_str(l);
+        output.push('\n');
+    }
+    if timed_out {
+        output.push_str(&format!("[stopped after {} seconds]\n", timeout.as_secs()));
+    }
+    if output.len() > MAX_KEEP {
+        let mut cut = output.len() - MAX_KEEP;
+        while !output.is_char_boundary(cut) {
+            cut += 1;
+        }
+        output = format!("[…earlier output cut…]\n{}", &output[cut..]);
+    }
+    let cwd = new_cwd.clone().unwrap_or_else(|| dir.to_path_buf());
+    Ok((Done { output, code, cwd: cwd.to_string_lossy().to_string(), timed_out }, new_cwd))
+}
+
+/// Run a command in the app's terminal, streaming lines to the UI as `terminal-line`.
+pub fn run<R: Runtime>(app: &AppHandle<R>, id: u64, command: &str, timeout_secs: u64) -> Result<Done, String> {
+    let dir = cwd(app);
+    let running = app.state::<Terminal>().running.clone();
+    if running.lock().unwrap().is_some() {
+        return Err("Another command is still running in the terminal. Wait for it or press Stop.".into());
+    }
+    let app2 = app.clone();
+    let (done, new_cwd) = run_with(&running, &dir, command, Duration::from_secs(timeout_secs.clamp(5, 600)), move |text, err| {
+        let _ = app2.emit("terminal-line", Line { id, text: text.to_string(), err });
+    })?;
+    if let Some(p) = new_cwd {
+        set_cwd(app, &p);
+    }
+    Ok(done)
+}
+
+/// Text for the AI: the output, then how it ended and where the terminal is now.
+pub fn for_ai(d: &Done) -> String {
+    let mut t = if d.output.trim().is_empty() { "(no output)".to_string() } else { d.output.clone() };
+    if d.timed_out {
+        t.push_str("\n[The command took too long and was stopped.]");
+    } else {
+        t.push_str(&format!("\n[exit code {}]", d.code.map(|c| c.to_string()).unwrap_or_else(|| "none (stopped)".into())));
+    }
+    t.push_str(&format!("\n[folder now: {}]", d.cwd));
+    t
+}
+
+pub fn stop<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let running = app.state::<Terminal>().running.clone();
+    let mut g = running.lock().unwrap();
+    match g.take() {
+        Some(mut c) => {
+            kill(&mut c);
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_keeps_folder_and_stops_slow_commands() {
+        let dir = std::env::temp_dir().join(format!("nh-term-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let running = Arc::new(Mutex::new(None));
+        let mut seen = vec![];
+        let (d, cwd) = run_with(&running, &dir, "echo hello; echo oops >&2; cd sub; false", Duration::from_secs(10), |l, e| seen.push((l.to_string(), e))).unwrap();
+        assert!(d.output.contains("hello") && d.output.contains("[err] oops"), "{}", d.output);
+        assert!(!d.output.contains(MARK));
+        assert_eq!(d.code, Some(1));
+        assert_eq!(cwd.unwrap(), dir.join("sub"));
+        assert!(seen.iter().any(|(l, e)| l == "hello" && !e) && seen.iter().any(|(l, e)| l == "oops" && *e), "{seen:?}");
+        assert!(!seen.iter().any(|(l, _)| l.contains(MARK)));
+
+        // Quotes in folder names are fine, and a slow command is stopped.
+        let t = Instant::now();
+        let (d, _) = run_with(&running, &dir, "echo start; sleep 30; echo never", Duration::from_secs(2), |_, _| {}).unwrap();
+        assert!(d.timed_out && d.output.contains("start") && !d.output.contains("never"));
+        assert!(t.elapsed() < Duration::from_secs(6));
+        assert!(running.lock().unwrap().is_none());
+    }
+}

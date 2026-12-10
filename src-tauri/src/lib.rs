@@ -9,9 +9,11 @@
 
 mod api;
 mod browser;
+mod chrome;
 mod mcp;
 mod models;
 mod share;
+mod terminal;
 mod tools;
 mod updates;
 
@@ -325,24 +327,80 @@ async fn choose_workspace(app: AppHandle, state: State<'_, AppState>) -> Result<
     let path = folder.into_path().map_err(|e| e.to_string())?;
     let path = path.canonicalize().map_err(|e| e.to_string())?;
     *state.workspace.lock().unwrap() = Some(path.clone());
+    terminal::set_cwd(&app, &path); // the terminal starts in the chosen folder
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
 /// Runs one built-in tool. Writing files and running commands are approved in the UI first.
 #[tauri::command]
-async fn run_tool(state: State<'_, AppState>, name: String, args: Value) -> Result<String, String> {
+async fn run_tool(app: AppHandle, state: State<'_, AppState>, name: String, args: Value) -> Result<String, String> {
     let root = workspace(&state)?;
-    let s = move |k: &str| args[k].as_str().unwrap_or("").to_string();
+    let a2 = args.clone();
+    let s = move |k: &str| a2[k].as_str().unwrap_or("").to_string();
     tauri::async_runtime::spawn_blocking(move || match name.as_str() {
         "list_folder" => tools::list_dir(&root, &s("path")),
         "read_file" => tools::read_file(&root, &s("path")),
         "search_files" => tools::search(&root, &s("text")),
         "write_file" => tools::write_file(&root, &s("path"), &s("content")),
-        "run_command" => tools::run_command(&root, &s("command")),
+        // Commands run in the app's terminal, so the person can watch them.
+        "run_command" => terminal::run(&app, args["id"].as_u64().unwrap_or(0), &s("command"), 120).map(|d| terminal::for_ai(&d)),
         other => Err(format!("Unknown tool: {other}")),
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ---------------- commands: the AI's terminal ----------------
+
+#[tauri::command]
+fn terminal_cwd(app: AppHandle) -> String {
+    terminal::cwd(&app).to_string_lossy().to_string()
+}
+
+/// Runs a command in the terminal (the person's own, or the AI's after it was approved).
+#[tauri::command]
+async fn terminal_run(app: AppHandle, id: u64, command: String, timeout: Option<u64>) -> Result<terminal::Done, String> {
+    tauri::async_runtime::spawn_blocking(move || terminal::run(&app, id, &command, timeout.unwrap_or(120)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn terminal_stop(app: AppHandle) -> bool {
+    terminal::stop(&app)
+}
+
+#[tauri::command]
+fn terminal_set_cwd(app: AppHandle, path: String) -> Result<String, String> {
+    let p = PathBuf::from(path.trim());
+    let p = if p.is_absolute() { p } else { terminal::cwd(&app).join(p) };
+    let p = p.canonicalize().map_err(|_| "That folder doesn't exist.".to_string())?;
+    if !p.is_dir() {
+        return Err("That isn't a folder.".into());
+    }
+    terminal::set_cwd(&app, &p);
+    Ok(p.to_string_lossy().to_string())
+}
+
+// ---------------- commands: Chrome ----------------
+
+/// The browser New Horizon would use, or null if none is installed.
+#[tauri::command]
+fn chrome_available() -> Option<String> {
+    chrome::available()
+}
+
+/// One Chrome step for the AI. Opening, clicking and typing are approved in the UI first.
+#[tauri::command]
+async fn chrome_call(app: AppHandle, tool: String, args: Value) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || chrome::call(&app, &tool, &args))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn chrome_close(app: AppHandle) {
+    chrome::close(&app);
 }
 
 // ---------------- commands: MCP servers (plugins) ----------------
@@ -617,6 +675,8 @@ pub fn run() {
         .manage(share::Share::default())
         .manage(api::Api::default())
         .manage(browser::Browser::default())
+        .manage(terminal::Terminal::default())
+        .manage(chrome::Chrome::default())
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_log,
@@ -633,6 +693,13 @@ pub fn run() {
             delete_model,
             choose_workspace,
             run_tool,
+            terminal_cwd,
+            terminal_run,
+            terminal_stop,
+            terminal_set_cwd,
+            chrome_available,
+            chrome_call,
+            chrome_close,
             mcp_get_config,
             mcp_save_config,
             mcp_start,
@@ -678,6 +745,8 @@ pub fn run() {
             share::stop(handle);
             api::stop(handle);
             browser::stop(handle);
+            terminal::stop(handle);
+            chrome::close(handle);
             stop_engine(handle);
             handle.state::<AppState>().mcp.lock().unwrap().clear();
             // A downloaded update installs as the app closes; the next start is the new version.
