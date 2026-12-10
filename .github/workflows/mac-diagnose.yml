@@ -39,6 +39,7 @@ jobs:
           [ -x "$VENV/bin/python" ] || /usr/bin/python3 -m venv "$VENV"
           "$VENV/bin/python" -m pip install --quiet cmake numpy
           echo "$VENV/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"   # rustc (installed by mac.yml) names the build target
       - name: Build the BitNet engine
         run: python scripts/build_engine.py --engine bitnet
       - name: Ask it many questions like the app does
