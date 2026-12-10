@@ -38,6 +38,11 @@ models. See README.md for features and build steps.
 - Model downloads: 6 parallel ranged connections per file, per-piece resume, joined + SHA-256
   checked at the end (models.rs). Measured 4 GB in 93 s on the test VM.
 
+- Windows signing: release.yml signs with Azure Artifact Signing (trusted-signing-cli via a
+  generated `--config src-tauri/tauri.windows-sign.json`) only when the AZURE_* secrets exist;
+  setup steps for the owner are in docs/WINDOWS-SIGNING.md. Azure free/trial subscriptions
+  can't use Artifact Signing.
+
 ## Known gaps
 - Intel Macs not built. Installers unsigned. No payments/license keys. No auto-update.
 

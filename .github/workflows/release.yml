@@ -92,11 +92,37 @@ jobs:
             fi
           done
 
+      # Windows code signing with Azure Artifact Signing (removes the "Windows protected your PC"
+      # warning). Runs only when the AZURE_* secrets are set; see docs/WINDOWS-SIGNING.md.
+      - name: Set up Windows signing if configured
+        id: winsign
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_SIGNING_ENDPOINT" ]; then
+            echo "No Azure signing secrets: building unsigned."
+            exit 0
+          fi
+          cargo install trusted-signing-cli --locked
+          cat > src-tauri/tauri.windows-sign.json <<JSON
+          {"bundle": {"windows": {"signCommand": "trusted-signing-cli -e $AZURE_SIGNING_ENDPOINT -a $AZURE_SIGNING_ACCOUNT -c $AZURE_SIGNING_PROFILE -d \\"Legend AI\\" %1"}}}
+          JSON
+          echo "args=--config src-tauri/tauri.windows-sign.json" >> "$GITHUB_OUTPUT"
+
       - name: Build installer and attach it to the release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         with:
+          args: ${{ steps.winsign.outputs.args }}
           tagName: v__VERSION__
           releaseName: Legend AI v__VERSION__
           releaseBody: Download Legend AI for your computer below, or from the website.
