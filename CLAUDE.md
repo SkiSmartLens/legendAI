@@ -112,6 +112,10 @@ models. See README.md for features and build steps.
 - Mac builds can run on the owner's own Apple Silicon Mac (self-hosted runner, labels
   self-hosted/macOS/ARM64/legendai-mac). `.github/mac-runner` = `mine` uses it, `github` uses macos-15;
   only owner pushes/manual runs may use it. Engine test stays on GitHub's Mac. Owner setup: docs/MAC-RUNNER.md.
+  On that Mac: setup-python fails (/Users/runner), so a venv from /usr/bin/python3 is used; curl can't verify
+  sh.rustup.rs there, so rustup-init comes from static.rust-lang.org (SHA-256 checked); the model is cached in
+  $RUNNER_TOOL_CACHE/legendai-models. 0.5.1 for Mac was built there on 2026-12-10 (run 48660098098).
+  Mac builds (hosted too) don't upload the .app.tar.gz/.sig update files, so Mac apps can't auto-update yet.
 - Installers: changing `version` in package.json on main runs release.yml, which tags vX.Y.Z and
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
   Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same.

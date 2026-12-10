@@ -60,9 +60,13 @@ Paste a command with Command + V and press Return to run it.
 ## What a build does on your Mac
 
 - It uses the Mac for about 10 minutes and works in `~/actions-runner/_work`.
-- The first build installs Rust (in `~/.rustup` and `~/.cargo`), Node and Python (inside
-  `~/actions-runner/_work/_tool`), and cmake. Later builds reuse them and are quicker.
-- It downloads the 1.5 GB model each time and keeps build files, so space use grows to roughly 10 GB.
+- The first build installs Rust (in `~/.rustup` and `~/.cargo`, without touching your shell
+  settings), plus Node, a Python venv made from the Mac's own Python 3, and cmake (all inside
+  `~/actions-runner/_work/_tool`). Later builds reuse them.
+- It keeps one checked copy of the 1.5 GB model in `~/actions-runner/_work/_tool/legendai-models`,
+  so it is downloaded once (a dropped download resumes where it stopped). Space use grows to roughly 10 GB.
+- Uploading the 1 GB installer twice (to the version's release and the website's download link)
+  takes a while on a home connection; the first build on this Mac took about 35 minutes in all.
 - It runs as your user account. If you'd rather keep it apart from your files, make a separate
   macOS user for it and do steps 3 to 5 while logged in as that user.
 
