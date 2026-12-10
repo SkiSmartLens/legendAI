@@ -5,7 +5,11 @@ src-tauri/resources/models/ and check it is the exact file we tested.
 Usage:  python scripts/fetch_model.py
 """
 import hashlib
+import os
+import shutil
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -25,18 +29,53 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(url: str, path: Path):
+def download(url: str, path: Path, tries: int = 8):
+    """Download url to path. If the connection drops (it did on a home network), carry on
+    from where it stopped with an HTTP Range request instead of starting over."""
     print(f"Downloading {url}", flush=True)
     tmp = path.with_suffix(path.suffix + ".part")
-    with urllib.request.urlopen(url) as r, tmp.open("wb") as f:
-        while chunk := r.read(1 << 20):
-            f.write(chunk)
-    tmp.replace(path)
+    for attempt in range(1, tries + 1):
+        have = tmp.stat().st_size if tmp.exists() else 0
+        req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                resumed = have and r.status == 206
+                length = r.headers.get("Content-Length")
+                expect = (have if resumed else 0) + int(length) if length else None
+                with tmp.open("ab" if resumed else "wb") as f:
+                    while chunk := r.read(1 << 20):
+                        f.write(chunk)
+            if expect is not None and tmp.stat().st_size < expect:
+                raise OSError(f"incomplete download ({tmp.stat().st_size} of {expect} bytes)")
+            tmp.replace(path)
+            return
+        except urllib.error.HTTPError as e:
+            if e.code == 416 and have:  # already complete
+                tmp.replace(path)
+                return
+            err = e
+        except (OSError, urllib.error.URLError) as e:
+            err = e
+        if attempt == tries:
+            raise err
+        got = tmp.stat().st_size if tmp.exists() else 0
+        print(f"  connection dropped at {got >> 20} MB ({err}); resuming (try {attempt + 1}/{tries})", flush=True)
+        time.sleep(min(5 * attempt, 30))
 
 
 def main():
     DEST.mkdir(parents=True, exist_ok=True)
     model = DEST / MODEL
+    # LEGENDAI_MODEL_CACHE (set on the owner's own Mac) keeps one checked copy between builds,
+    # because each build starts from a clean checkout.
+    cache = Path(os.environ["LEGENDAI_MODEL_CACHE"]) / MODEL if os.environ.get("LEGENDAI_MODEL_CACHE") else None
+    if cache and (not model.exists() or sha256(model) != SHA256):
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        if not cache.exists() or sha256(cache) != SHA256:
+            download(f"{REPO}/{MODEL}", cache)
+        if sha256(cache) == SHA256:
+            shutil.copy2(cache, model)
+            print(f"Using the saved model from {cache}", flush=True)
     if not model.exists() or sha256(model) != SHA256:
         download(f"{REPO}/{MODEL}", model)
     if sha256(model) != SHA256:

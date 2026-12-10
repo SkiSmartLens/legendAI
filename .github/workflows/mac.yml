@@ -130,7 +130,10 @@ jobs:
         run: python scripts/build_engine.py
 
       - name: Download the model
-        run: python scripts/fetch_model.py
+        shell: bash
+        run: |
+          if [ "${{ runner.environment }}" = self-hosted ]; then export LEGENDAI_MODEL_CACHE="$RUNNER_TOOL_CACHE/legendai-models"; fi
+          python scripts/fetch_model.py
 
       - name: Rearrange the model for Apple Silicon
         if: runner.os == 'macOS'
