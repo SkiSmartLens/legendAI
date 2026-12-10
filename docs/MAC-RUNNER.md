@@ -22,6 +22,15 @@ comes back (GitHub gives up after 24 hours). To go back to GitHub's Macs, set th
 
 ## One-time setup on your Mac
 
+**Quick way:** do step 2 below on GitHub, then paste this one line into Terminal. It does steps 1,
+3, 4 and 5 for you (it may ask you to click Install, and to sign in to GitHub in the browser):
+
+```
+bash <(curl -fsSL https://raw.githubusercontent.com/SkiSmartLens/legendAI/main/scripts/setup-mac-runner.sh)
+```
+
+**By hand:**
+
 You need an Apple Silicon Mac (M1 or newer), about 15 GB of free space, and the GitHub account
 that owns this repository. To open Terminal, press Command + Space, type Terminal, and press Return.
 Paste a command with Command + V and press Return to run it.
