@@ -45,7 +45,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Private, offline AI on your own computer",
-    "copyright": "\u00a9 2026 Legend AI. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads Google Gemma 4 (Apache 2.0).",
+    "copyright": "© 2026 Legend AI. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads Google Gemma 4 (Apache 2.0).",
     "windows": {
       "nsis": {
         "installMode": "currentUser"
@@ -54,6 +54,17 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0MDdGOEI4MjUyMzlDRkYKUldUL25DTWx1UGdIRlA1Rmd1UlhtcDB4dHpKUTJZLzBQVkMyWXdmVkxOZHFhNXBXYWRWQXFyMUYK",
+      "endpoints": [
+        "https://github.com/SkiSmartLens/legendAI/releases/download/downloads/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

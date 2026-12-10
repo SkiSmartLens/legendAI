@@ -1123,16 +1123,55 @@ document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => {
   els.prompt.focus();
 }));
 
+// Updates download by themselves and install when the app closes (updates.rs).
+let manualUpdate = false;
+function renderUpdate(u) {
+  const box = $("update-box"), text = $("update-text"), btn = $("update-btn");
+  if (u.state === "downloading") {
+    const pct = u.total ? ` · ${Math.round((u.received / u.total) * 100)}%` : "";
+    $("update-title").textContent = "Updating";
+    text.textContent = `Downloading Legend AI ${u.version}${pct}`;
+    btn.hidden = true;
+    box.hidden = false;
+  } else if (u.state === "ready") {
+    $("update-title").textContent = "Update ready";
+    text.textContent = `Legend AI ${u.version} installs when you close the app. Your chats and models stay.`;
+    btn.textContent = "Restart now";
+    btn.hidden = false;
+    manualUpdate = false;
+    box.hidden = false;
+  } else if (!manualUpdate) {
+    box.hidden = true;
+  }
+}
+
+/** Older way, used only if automatic updates aren't available: a notice with a download link. */
 async function checkUpdate() {
   if (!invoke) return;
   try {
+    const st = await invoke("update_status");
+    if (["downloading", "ready"].includes(st.state)) return;
     const u = await invoke("check_update");
     if (!u.newer) return;
+    manualUpdate = true;
+    $("update-title").textContent = "Update available";
     $("update-text").textContent = `Legend AI ${u.latest} is out. You have ${u.current}. Your chats and models stay when you install it.`;
+    $("update-btn").textContent = "Download";
+    $("update-btn").hidden = false;
     $("update-box").hidden = false;
   } catch {}
 }
-$("update-btn").onclick = () => invoke("open_update").catch((e) => alert(e));
+$("update-btn").onclick = async () => {
+  const btn = $("update-btn");
+  if (manualUpdate) { invoke("open_update").catch((e) => alert(e)); return; }
+  btn.disabled = true;
+  btn.textContent = "Restarting…";
+  setStatus("starting", "Installing the update…");
+  try { await invoke("update_install_now"); }
+  catch (e) { alert(e); btn.disabled = false; btn.textContent = "Restart now"; waitForEngine(); }
+};
+if (listen) listen("update-status", (e) => renderUpdate(e.payload));
+if (invoke) invoke("update_status").then(renderUpdate).catch(() => {});
 
 // ---------------- events ----------------
 els.form.addEventListener("submit", (e) => {
@@ -1180,7 +1219,7 @@ document.addEventListener("keydown", (e) => {
   await loadModels();
   refreshModelViews();
   setEffort(effort);
-  checkUpdate();
+  setTimeout(checkUpdate, 60000);
   await waitForEngine();
   refreshModelViews();
   startPlugins();

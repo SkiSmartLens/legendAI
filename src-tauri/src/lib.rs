@@ -12,6 +12,7 @@ mod mcp;
 mod models;
 mod share;
 mod tools;
+mod updates;
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -470,6 +471,30 @@ async fn check_update() -> Value {
     json!({ "current": current, "latest": latest, "newer": newer })
 }
 
+#[tauri::command]
+fn update_status(app: AppHandle) -> Value {
+    updates::status(&app)
+}
+
+/// Stops everything, installs the downloaded update and starts the new version.
+#[tauri::command]
+fn update_install_now(app: AppHandle) -> Result<(), String> {
+    share::stop(&app);
+    api::stop(&app);
+    stop_engine(&app);
+    app.state::<AppState>().mcp.lock().unwrap().clear();
+    match updates::install_pending(&app) {
+        Ok(true) => app.restart(),
+        Ok(false) => Err("No update is waiting.".into()),
+        Err(e) => {
+            // Put the AI back so the app keeps working.
+            let id = saved_model(&app);
+            let _ = start_engine(&app, &id);
+            Err(e)
+        }
+    }
+}
+
 /// Opens the installer download for this computer in the web browser.
 #[tauri::command]
 fn open_update(app: AppHandle) -> Result<(), String> {
@@ -484,6 +509,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .manage(AppState::default())
         .manage(share::Share::default())
         .manage(api::Api::default())
@@ -492,6 +519,8 @@ pub fn run() {
             engine_memory,
             check_update,
             open_update,
+            update_status,
+            update_install_now,
             list_models,
             switch_model,
             download_model,
@@ -525,6 +554,7 @@ pub fn run() {
             if api::load_settings(&handle).enabled {
                 let _ = api::start(&handle, api_ctx(&handle));
             }
+            updates::start(handle.clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -536,6 +566,8 @@ pub fn run() {
             api::stop(handle);
             stop_engine(handle);
             handle.state::<AppState>().mcp.lock().unwrap().clear();
+            // A downloaded update installs as the app closes; the next start is the new version.
+            let _ = updates::install_pending(handle);
         }
     });
 }

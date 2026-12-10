@@ -26,7 +26,8 @@ Each model shows the memory it uses, and the real figure measured on this comput
 **API keys** (sidebar): an OpenAI-compatible API for your own programs at
 `http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
 
-**Updates:** the app tells you when a new version is out and opens its download.
+**Updates:** from 0.4.0 the app downloads new versions by itself and installs them when it closes
+(or press Restart now). Setup for the owner: docs/UPDATES.md.
 
 **Share online** (sidebar): one button puts the AI on the internet through Cloudflare, with no
 terminal. The app runs a small chat page with limits (questions per visitor per hour, answer

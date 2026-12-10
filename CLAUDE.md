@@ -51,7 +51,13 @@ models. See README.md for features and build steps.
   user message (their template ignores system messages). Legend AI uses stop ["User:", "<|eot_id|>"].
 - Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB); the app measures the engine's
   real RSS (`engine_memory`) and shows estimate struck through + the real figure.
-- Update notice: `check_update` reads the `downloads` release asset label "(vX.Y.Z)" for this OS.
+- Automatic updates (updates.rs, tauri-plugin-updater): check 8 s after start + every 6 h, download,
+  install on app exit or "Restart now". Endpoint: downloads release `latest.json`, written by
+  scripts/updater_json.py from the version's `.sig` assets (needs secret TAURI_SIGNING_PRIVATE_KEY,
+  empty password; public key in tauri.conf.json). Tested on Linux: 0.4.0 AppImage → 0.4.1 via
+  Restart now (file replaced, relaunched). Not tested on Windows/macOS. docs/UPDATES.md.
+- Fallback notice: `check_update` reads the `downloads` release asset label "(vX.Y.Z)" for this OS.
+- This session can't set GitHub secrets or use GraphQL (`gh release view --json`); use `gh api`.
 - UI test: tests/e2e (tauri-driver + WebKitWebDriver + Xvfb + xdotool for the GTK folder dialog).
 
 - Windows signing: release.yml signs with Azure Artifact Signing (trusted-signing-cli via a
@@ -60,8 +66,8 @@ models. See README.md for features and build steps.
   can't use Artifact Signing.
 
 ## Known gaps
-- Intel Macs not built. Installers unsigned. No payments/license keys. Updates are a notice +
-  download (no silent auto-install). A live Cloudflare tunnel is still untested (test VM).
+- Intel Macs not built. Installers unsigned. No payments/license keys. Automatic updates need the
+  TAURI_SIGNING_PRIVATE_KEY secret (owner adds it; see docs/UPDATES.md). A live Cloudflare tunnel is still untested (test VM).
 
 ## Related work (outside this repo)
 - Website and app screen designs: https://claude.ai/artifact/UgHgQpBqT61BdaJLGNsboV
