@@ -12,9 +12,10 @@ const MAX_FILES = 5;
 const MAX_PROJECT_CHARS = 6000;    // a project's reference files, together (small models see 4096 tokens)
 const PASTE_AS_FILE = 2000;        // a paste longer than this becomes an attachment
 // "Effort": how hard New Horizon tries, in Claude's five levels. Higher levels allow longer answers,
-// and from High up New Horizon Pro thinks before answering (folded "Thinking" box). The small
+// and from High up New Horizon Pro and Ultra think before answering (folded "Thinking" box). The small
 // models can't think out loud, so for them each level adds a note asking for more care instead.
-// Answer length is still capped by each model's context (4096 tokens, Pro 8192).
+// Answer length is still capped by each model's context (4096 tokens, Pro 8192, Ultra 16384).
+// Ultra (Qwen3.8 base) thinks at three depths and needs more room to think: see ULTRA below.
 const EFFORTS = {
   low: { label: "Low", sub: "Short answers, fastest", max: 512, temp: 0.4, think: false,
     note: "Answer briefly, in a few sentences at most." },
@@ -25,6 +26,16 @@ const EFFORTS = {
     note: "Think through the problem step by step, check your work, then give a clear final answer." },
   max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
     note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
+};
+// New Horizon Ultra (Ternary Bonsai 2.5 27B, a Qwen3.8 model): how deep it thinks at each level
+// (the chat template's reasoning_effort: low, medium or xhigh), room for thinking plus the answer,
+// and Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8).
+const ULTRA = {
+  low: { max: 768 },
+  medium: { max: 2000 },
+  high: { max: 4096, depth: "low" },
+  xhigh: { max: 8192, depth: "medium" },
+  max: { max: 12288, depth: "xhigh" },
 };
 // Names from before 0.5.3, so a saved choice carries over.
 const OLD_EFFORTS = { quick: "low", balanced: "medium", thorough: "high" };
@@ -654,7 +665,7 @@ function userActions(row, i, text) {
   return bar;
 }
 
-/** A folded "Thinking" box above an answer (High effort and up, with New Horizon Pro). */
+/** A folded "Thinking" box above an answer (High effort and up, with New Horizon Pro or Ultra). */
 function addThinking(bubble, text, open) {
   const box = document.createElement("details");
   box.className = "think";
@@ -723,7 +734,7 @@ function fileBlock(files) {
 /** Drop the oldest turns until the conversation fits what the model can see, with room to answer. */
 function fitContext(msgs) {
   const ctx = engine.context || (engine.tools ? 8192 : 4096);
-  const room = ctx - Math.min(EFFORTS[effort].max, Math.floor(ctx / 3));
+  const room = ctx - Math.min(maxTokens(), Math.floor(ctx / 3));
   const tokens = (m) => Math.ceil((m.content || "").length / 3.2) + 6;
   const total = () => msgs.reduce((t, m) => t + tokens(m), 0);
   while (msgs.length > 2 && total() > room) msgs.splice(1, 1);
@@ -732,10 +743,16 @@ function fitContext(msgs) {
 }
 
 /** Request settings for the chosen effort and the running model. */
+const maxTokens = () => (engine.model === "ultra" ? ULTRA[effort].max : EFFORTS[effort].max);
 function effortOptions() {
   const e = EFFORTS[effort];
-  const opts = { temperature: e.temp, max_tokens: e.max };
-  if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro (Gemma 4)
+  const opts = { temperature: e.temp, max_tokens: maxTokens() };
+  if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro and Ultra
+  if (engine.model === "ultra") {
+    const u = ULTRA[effort];
+    if (u.depth) opts.chat_template_kwargs.reasoning_effort = u.depth;
+    Object.assign(opts, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
+  }
   if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
   return opts;
 }
@@ -753,7 +770,7 @@ function chatMessages() {
   const notes = guidance();
   const ref = projectFiles();
   let system = CHAT_SYSTEM;
-  // New Horizon Pro reads system messages; the BitNet models don't, so for them it all rides on the question.
+  // New Horizon Pro and Ultra read system messages; the BitNet models don't, so for them it all rides on the question.
   if (engine.tools && notes.length) system += "\n\n" + notes.join("\n\n");
   if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
   const msgs = [{ role: "system", content: system }];
@@ -1013,7 +1030,8 @@ async function toolLoop(context, defs, maxResult, retryText) {
       const res = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: "POST",
         headers: engineHeaders(),
-        body: JSON.stringify({ messages: context, tools: defs, ...effortOptions(), temperature: 0.3 }),
+        // Steady tool use: low temperature, except for Ultra, whose thinking goes in circles when greedy (Qwen's advice).
+        body: JSON.stringify({ messages: context, tools: defs, ...effortOptions(), ...(engine.model === "ultra" ? {} : { temperature: 0.3 }) }),
         signal: abort.signal,
       });
       if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -1058,8 +1076,8 @@ function renderToolsMenu() {
   const note = $("tools-note");
   note.hidden = can;
   note.textContent = models.some((m) => m.tools && m.installed)
-    ? "Tools work with New Horizon Pro. Switch to it in the model menu."
-    : "Tools work with New Horizon Pro. Download it from Manage models.";
+    ? "Tools work with New Horizon Pro and Ultra. Switch to one in the model menu."
+    : "Tools work with New Horizon Pro and Ultra. Download one from Manage models.";
   const row = (name, sub, on, set, disabled) => {
     const label = document.createElement("label");
     label.className = "tool-row" + (disabled ? " off" : "");
@@ -1222,7 +1240,7 @@ function updateMode() {
   els.prompt.placeholder = work ? "Ask New Horizon to do something in this folder…" : "Ask New Horizon anything…";
   els.emptyTitle.textContent = work ? "Work with your files" : "What are you working on?";
   els.emptyText.textContent = work
-    ? "New Horizon Pro can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything."
+    ? `${engine.tools ? modelName() : "New Horizon Pro or Ultra"} can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything.`
     : "Everything runs on this computer, and nothing you type leaves it. Start with an idea below, or ask anything.";
   els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready` : "";
   updateToolsButton();
@@ -1241,7 +1259,7 @@ async function setMode(next) {
       updateMode();
       return;
     }
-    openModels("Workspace mode needs New Horizon Pro. Download it here, then switch to it.");
+    openModels("Workspace mode needs New Horizon Pro or Ultra. Download one here, then switch to it.");
     return;
   }
   if (next === mode) return;
@@ -1258,7 +1276,7 @@ let activeDownload = null; // id downloading now
 
 async function loadModels() {
   if (WEB) { models = []; return; }
-  if (!invoke) { models = [{ id: "legend", name: "New Horizon", detail: "BitNet 2B", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4, partial: 0 }]; return; }
+  if (!invoke) { models = [{ id: "legend", name: "New Horizon", base: "Microsoft BitNet b1.58", params: "2.4B", detail: "1.58-bit · fast and light", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4, uses_gb: 1.5, full_gb: 5.1, partial: 0 }]; return; }
   const data = await invoke("list_models");
   models = data.models;
   ramGb = data.ram_gb;
@@ -1318,6 +1336,7 @@ function renderMenu() {
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span><span class="mi-tag"></span>`;
     if (current) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = m.name;
+    b.querySelector(".mi-name").after(baseLine(m, "mi-base"));
     b.querySelector(".mi-sub").textContent = m.detail;
     b.querySelector(".mi-text").appendChild(memoryLine(m));
     b.querySelector(".mi-tag").textContent = tag;
@@ -1346,23 +1365,39 @@ function renderMenu() {
   all.textContent = `Download all (${fmtGB(left.reduce((t, m) => t + m.size, 0))})`;
 }
 
-/** "Uses about 1.5 GB", or, once measured here: "Uses ~~1.5 GB~~ 1.3 GB on this computer". */
+/** Memory: what the model would need uncompressed, struck through, next to what it needs compressed
+ * ("~~25.6 GB~~ 8.5 GB of memory"), or, once measured here, what it really used on this computer. */
 function memoryLine(m) {
   const p = document.createElement("p");
   p.className = "mi-mem";
-  const est = `${Number(m.uses_gb).toFixed(1)} GB`;
   const real = measured[m.id];
-  if (real) {
-    p.append("Uses ");
+  const now = real ? real / 1e9 : Number(m.uses_gb);
+  p.append("Memory: ");
+  if (m.full_gb) {
     const s = document.createElement("s");
     s.className = "est";
-    s.textContent = est;
-    s.title = "Our estimate";
-    const b = document.createElement("strong");
-    b.textContent = `${(real / 1073741824).toFixed(1)} GB on this computer`;
-    p.append(s, " ", b);
-  } else {
-    p.textContent = `Uses about ${est} of memory`;
+    s.textContent = `${Number(m.full_gb).toFixed(1)} GB`;
+    s.title = "Memory it would need without compression (every weight at 16 bits)";
+    p.append(s, " ");
+  }
+  const b = document.createElement("strong");
+  b.textContent = `${now.toFixed(1)} GB`;
+  b.title = real ? "Measured on this computer" : "Memory it needs compressed";
+  p.append(b, real ? " on this computer" : m.full_gb ? " compressed" : " of memory");
+  return p;
+}
+
+/** The real model under a tier, in lighter gray: "Google Gemma 4 · 12B". */
+function baseLine(m, cls) {
+  const p = document.createElement("p");
+  p.className = cls;
+  if (!m.base) { p.hidden = true; return p; }
+  p.textContent = m.base;
+  if (m.params) {
+    const n = document.createElement("span");
+    n.className = "params";
+    n.textContent = m.params;
+    p.append(" · ", n);
   }
   return p;
 }
@@ -1379,7 +1414,7 @@ function renderEffortMenu() {
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
     if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = e.label;
-    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro)" : "");
+    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro or Ultra)" : "");
     b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
     box.appendChild(b);
   }
@@ -1433,6 +1468,7 @@ function renderModels() {
     const info = document.createElement("div");
     info.innerHTML = `<p class="m-name"></p><p class="m-sub"></p>`;
     info.querySelector(".m-name").textContent = m.name + (active ? " · in use" : m.installed ? " · downloaded" : "");
+    info.querySelector(".m-name").after(baseLine(m, "m-base"));
     info.querySelector(".m-sub").textContent = `${m.detail} · ${fmtGB(m.size)} download · for computers with ${m.min_ram_gb} GB or more`;
     info.appendChild(memoryLine(m));
     if (ramGb && m.min_ram_gb > ramGb) {

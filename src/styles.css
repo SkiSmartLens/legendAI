@@ -241,6 +241,10 @@ button { cursor: pointer; }
 .menu-item .mi-text { flex-grow: 1; min-width: 0; }
 .menu-item .mi-name { margin: 0; font-weight: 600; }
 .menu-item .mi-sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+/* The real model under a tier name ("Google Gemma 4 · 12B"), lighter than the description. */
+.mi-base, .m-base { margin: 1px 0 0; font-size: 12px; color: var(--faint); }
+.m-base { font-size: 12.5px; }
+.mi-base .params, .m-base .params { font-weight: 600; }
 .menu-item .mi-tag { font-size: 12px; font-weight: 600; color: var(--brand); white-space: nowrap; }
 .menu-foot { display: flex; gap: 8px; padding: 8px 4px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
 .menu-foot button { flex: 1 1 auto; white-space: nowrap; }
