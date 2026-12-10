@@ -18,9 +18,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest   # Legend AI Setup .exe (NSIS)
-          - os: macos-14         # Apple Silicon .dmg
+          - os: macos-latest     # Apple Silicon .dmg
           - os: ubuntu-22.04     # .AppImage
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"   # the BitNet scripts read and write UTF-8 files (Windows defaults to cp1252)
 
     steps:
       - uses: actions/checkout@v4

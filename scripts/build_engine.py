@@ -57,10 +57,10 @@ def patch_sources(src: Path):
     """Small fix so the pinned BitNet release compiles with current clang
     (a missing `const` that newer compilers reject)."""
     f = src / "src" / "ggml-bitnet-mad.cpp"
-    text = f.read_text()
+    text = f.read_text(encoding="utf-8")
     fixed = text.replace("        int8_t * y_col = y + col * by;", "        const int8_t * y_col = y + col * by;")
     if fixed != text:
-        f.write_text(fixed)
+        f.write_text(fixed, encoding="utf-8")
         print("Patched ggml-bitnet-mad.cpp (const fix)")
 
 
