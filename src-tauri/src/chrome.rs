@@ -233,7 +233,11 @@ impl Session {
     }
 
     pub fn type_text(&mut self, n: u64, text: &str, submit: bool) -> Result<String, String> {
-        self.element(n, "el.focus(); if ('value' in el && el.tagName !== 'SELECT') { el.select?.(); } return 'ok';")?;
+        let r = self.element(n, "if ((el.getAttribute('type') || '').toLowerCase() === 'password') return 'password'; \
+             el.focus(); if ('value' in el && el.tagName !== 'SELECT') { el.select?.(); } return 'ok';")?;
+        if r.as_str() == Some("password") {
+            return Err("New Horizon doesn't type passwords. The person can type it in the Chrome window themselves.".into());
+        }
         // Replace what's there, then type like a person so the page's own scripts notice.
         self.send("Input.dispatchKeyEvent", json!({ "type": "keyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46 }))?;
         self.send("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46 }))?;
