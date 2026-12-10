@@ -95,6 +95,20 @@ def patch_sources(src: Path):
         ggml_c.write_text(code, encoding="utf-8")
         print("Patched ggml.c (I2_S scratch buffers on the heap: no crash on long prompts)")
 
+    # Apple Silicon: the I2_S batch multiply works on 8 prompt tokens at a time, but its
+    # 8-wide kernel needs a multiple of PARALLEL_SIZE (8). A leftover group of 4 tokens
+    # falls back to a one-at-a-time kernel that treats them as weight rows: it reads past
+    # the end of the weights and leaves part of the result unwritten. Depending on the
+    # prompt length this gave garbage or crashed the engine (signal 11). With
+    # PARALLEL_SIZE 4 every group (8 or 4 tokens) uses the right kernel.
+    cfg = src / "include" / "gemm-config.h"
+    text = cfg.read_text(encoding="utf-8")
+    arm_old = ("#if defined(__ARM_FEATURE_DOTPROD)\n#if defined(ACT_PARALLEL)\n"
+               "    #define ROW_BLOCK_SIZE 8\n    #define COL_BLOCK_SIZE 256\n    #define PARALLEL_SIZE 8\n")
+    if arm_old in text:
+        cfg.write_text(text.replace(arm_old, arm_old.replace("PARALLEL_SIZE 8", "PARALLEL_SIZE 4")), encoding="utf-8")
+        print("Patched gemm-config.h (Apple Silicon: no crash on some prompt lengths)")
+
 
 def codegen(src: Path):
     """Generate the kernel header bitnet.cpp compiles against (same settings

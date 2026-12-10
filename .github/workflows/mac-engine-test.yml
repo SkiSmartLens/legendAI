@@ -12,7 +12,12 @@ on:
 jobs:
   engine:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # "released" = the engine as built for 0.4.2/0.5.0, "fixed" = with today's patches
+        build: [released, fixed]
     env:
       PYTHONUTF8: "1"
     steps:
@@ -20,6 +25,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Use the engine build script from 0.4.2
+        if: matrix.build == 'released'
+        run: git show 9ab2408:scripts/build_engine.py > scripts/build_engine.py
       - name: Build the BitNet engine
         run: python scripts/build_engine.py --engine bitnet
       - name: Download the model
@@ -52,3 +60,23 @@ jobs:
           if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; else wait $PID; echo "ENGINE EXITED: $?"; fi
           echo "----- engine log -----"; tail -60 engine.log
           kill $PID 2>/dev/null || true
+      - name: Ask many questions of different lengths like the app does
+        shell: bash
+        run: |
+          BIN=$(ls src-tauri/binaries/bitnet-server-* | head -1)
+          "$BIN" -m src-tauri/resources/models/ggml-model-i2_s.gguf --host 127.0.0.1 --port 8098 \
+            -c 4096 -t 7 --alias legend-ai > engine2.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8098/health && break; sleep 2; done
+          echo
+          set +e
+          python tests/engine_prompts.py 8098 $PID
+          RESULT=$?
+          if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; kill $PID; else wait $PID; echo "ENGINE EXITED: $?"; fi
+          echo "----- engine log -----"; tail -40 engine2.log
+          CRASH=$(ls -t ~/Library/Logs/DiagnosticReports/*bitnet* 2>/dev/null | head -1)
+          if [ -n "$CRASH" ]; then
+            echo "----- crash report $CRASH -----"
+            grep -o '"symbol":"[^"]*"' "$CRASH" | head -25
+          fi
+          exit $RESULT
