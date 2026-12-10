@@ -18,26 +18,28 @@
   --body: Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
 }
-/* dark: the same horizon at night */
+/* dark (the default): the same horizon at night, in deep dark blues */
 :root[data-theme=dark] {
-  --bg: #0A1330; --surface: #101C45; --surface-2: #14234F; --line: #1F3165; --line-strong: #2B4079;
-  --ink: #E8EEFF; --soft: #C6D2F2; --muted: #96A7D0; --faint: #7586B0;
-  --brand: #3B82F6; --brand-2: #2563EB; --accent-soft: #172B63; --accent-text: #C3D6FF;
-  --sky: #7DD3FC; --sky-soft: #0C2D4A; --side-a: #06102E; --side-b: #0B1C4D;
+  --bg: #050B24; --surface: #0B1638; --surface-2: #0F1D47; --line: #1A2B5E; --line-strong: #24397A;
+  --ink: #E6EDFF; --soft: #C2CFF2; --muted: #8FA3D6; --faint: #6F82B6;
+  --brand: #3B82F6; --brand-2: #2563EB; --accent-soft: #12245A; --accent-text: #BFD4FF;
+  --sky: #60A5FA; --sky-soft: #0B2350; --side-a: #030A22; --side-b: #0A1A4A;
+  --side-line: rgba(147,180,255,.14); --side-ink: #A9BFF2; --side-hover: rgba(96,165,250,.10); --side-on: rgba(96,165,250,.18);
   --ok: #4ADE80; --warn: #FBBF24; --bad: #F87171;
-  --code-bg: #1A2B5C; --pre-bg: #060E26;
-  --topbar: rgba(10,19,48,.88); --shadow: rgba(0,0,0,.5); --scrim: rgba(0,0,0,.55);
+  --code-bg: #142659; --pre-bg: #030820; --pre-ink: #DDE7FF;
+  --topbar: rgba(5,11,36,.88); --shadow: rgba(0,0,0,.55); --scrim: rgba(1,4,18,.6);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme=system] {
-    --bg: #0A1330; --surface: #101C45; --surface-2: #14234F; --line: #1F3165; --line-strong: #2B4079;
-    --ink: #E8EEFF; --soft: #C6D2F2; --muted: #96A7D0; --faint: #7586B0;
-    --brand: #3B82F6; --brand-2: #2563EB; --accent-soft: #172B63; --accent-text: #C3D6FF;
-    --sky: #7DD3FC; --sky-soft: #0C2D4A; --side-a: #06102E; --side-b: #0B1C4D;
+    --bg: #050B24; --surface: #0B1638; --surface-2: #0F1D47; --line: #1A2B5E; --line-strong: #24397A;
+    --ink: #E6EDFF; --soft: #C2CFF2; --muted: #8FA3D6; --faint: #6F82B6;
+    --brand: #3B82F6; --brand-2: #2563EB; --accent-soft: #12245A; --accent-text: #BFD4FF;
+    --sky: #60A5FA; --sky-soft: #0B2350; --side-a: #030A22; --side-b: #0A1A4A;
+    --side-line: rgba(147,180,255,.14); --side-ink: #A9BFF2; --side-hover: rgba(96,165,250,.10); --side-on: rgba(96,165,250,.18);
     --ok: #4ADE80; --warn: #FBBF24; --bad: #F87171;
-    --code-bg: #1A2B5C; --pre-bg: #060E26;
-    --topbar: rgba(10,19,48,.88); --shadow: rgba(0,0,0,.5); --scrim: rgba(0,0,0,.55);
+    --code-bg: #142659; --pre-bg: #030820; --pre-ink: #DDE7FF;
+    --topbar: rgba(5,11,36,.88); --shadow: rgba(0,0,0,.55); --scrim: rgba(1,4,18,.6);
     color-scheme: dark;
   }
 }
@@ -60,6 +62,9 @@ button { cursor: pointer; }
 .brand .logo { flex-shrink: 0; border-radius: 9px; filter: drop-shadow(0 4px 12px rgba(56,189,248,.35)); }
 .new-chat { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: var(--radius);
   border: 0; background: #fff; color: #1640B0; font-weight: 600; transition: transform .12s ease, box-shadow .2s ease; }
+/* in dark mode the white buttons on the sidebar turn bright blue, so nothing glares */
+:root[data-theme=dark] .new-chat, :root[data-theme=dark] .update-box .btn-primary { background: linear-gradient(135deg, #3B82F6, #1D4ED8); color: #fff; }
+@media (prefers-color-scheme: dark) { :root[data-theme=system] .new-chat, :root[data-theme=system] .update-box .btn-primary { background: linear-gradient(135deg, #3B82F6, #1D4ED8); color: #fff; } }
 .new-chat:hover { box-shadow: 0 8px 22px -10px rgba(0,0,0,.45); transform: translateY(-1px); }
 .new-chat:active { transform: translateY(0) scale(.98); }
 .find { position: relative; }

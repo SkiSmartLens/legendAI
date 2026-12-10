@@ -1350,15 +1350,15 @@ document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => {
   else els.prompt.focus();
 }));
 
-// ---------------- theme: light, dark, or match the computer ----------------
-const THEMES = ["light", "dark", "system"];
+// ---------------- theme: dark (default), light, or match the computer ----------------
+const THEMES = ["dark", "light", "system"];
 const THEME_NAMES = { light: "Light", dark: "Dark", system: "Match computer" };
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
-  try { localStorage.setItem("nh-theme", t); } catch {}
+  try { localStorage.setItem("nh-theme-v2", t); } catch {}
   $("theme-label").textContent = "Theme: " + THEME_NAMES[t];
 }
-applyTheme(THEMES.includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : "light");
+applyTheme(THEMES.includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : "dark");
 /** The new theme spreads out in a circle from the button, like New Horizon's. */
 $("theme-btn").onclick = (e) => {
   const now = document.documentElement.dataset.theme;
