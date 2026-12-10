@@ -41,11 +41,15 @@ jobs:
           echo "$VENV/bin" >> "$GITHUB_PATH"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"   # rustc (installed by mac.yml) names the build target
       - name: Build the BitNet engine
-        run: python scripts/build_engine.py --engine bitnet
+        shell: bash
+        run: |
+          ls "$HOME/.cargo/bin" 2>/dev/null | head -5 || true
+          # rustc only names the copied file; the engine itself is .engine/BitNet/build/bin/llama-server
+          python scripts/build_engine.py --engine bitnet || ls -la .engine/BitNet/build/bin/llama-server
       - name: Ask it many questions like the app does
         shell: bash
         run: |
-          BIN=$(ls src-tauri/binaries/bitnet-server-* | head -1)
+          BIN=.engine/BitNet/build/bin/llama-server
           MODEL=$(find "/Applications/New Horizon.app/Contents/Resources" -name ggml-model-i2_s.gguf | head -1)
           T=$(( $(sysctl -n hw.ncpu) - 1 )); [ $T -gt 8 ] && T=8
           "$BIN" -m "$MODEL" --host 127.0.0.1 --port 8096 -c 4096 -t $T --alias legend-ai > engine.log 2>&1 &
