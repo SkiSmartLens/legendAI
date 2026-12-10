@@ -100,12 +100,17 @@ def build(src: Path) -> Path:
     # the CPU features up front (__AVX2__ / __ARM_FEATURE_DOTPROD). Without this the
     # model loads but answers with nonsense. Target: AVX2 PCs (~2013+), Apple Silicon.
     if arch() == "x86_64":
-        cpu = "/arch:AVX2" if system == "Windows" else "-mavx2 -mfma -mf16c"
+        cpu = "/arch:AVX2 -mfma -mf16c" if system == "Windows" else "-mavx2 -mfma -mf16c"
     elif system == "Darwin":
         cpu = "-mcpu=apple-m1"
     else:
         cpu = "-march=armv8.2-a+dotprod"
-    flags += [f"-DCMAKE_C_FLAGS={cpu}", f"-DCMAKE_CXX_FLAGS={cpu}"]
+    if system == "Windows":
+        # Setting CMAKE_*_FLAGS replaces MSVC's defaults, so keep them (/EHsc = C++ exceptions).
+        c_flags, cxx_flags = f"/DWIN32 /D_WINDOWS {cpu}", f"/DWIN32 /D_WINDOWS /EHsc /GR {cpu}"
+    else:
+        c_flags = cxx_flags = cpu
+    flags += [f"-DCMAKE_C_FLAGS={c_flags}", f"-DCMAKE_CXX_FLAGS={cxx_flags}"]
     flags.append("-DLLAMA_OPENSSL=OFF")       # the engine only serves localhost: no HTTPS needed
 
     run(["cmake", "-S", src, "-B", build_dir, *flags])
