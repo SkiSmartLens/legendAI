@@ -23,6 +23,22 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: `node` + jsdom harness (not in the repo) drove the UI in app and browser modes;
   `cargo test --lib browser`. In a sandbox with HTTPS_PROXY set, ureq goes through the proxy and
   local tests get 405: run them with `env -u HTTPS_PROXY -u https_proxy`.
+- Tools in chat (Pro only): a Tools menu by the + button switches on Terminal, Chrome and each running
+  plugin server (localStorage `legend-ai-tools` {terminal, chrome, plugins:{server:bool}}, all off by
+  default). With any on, `send()` uses `sendToolChat` → `toolLoop` (non-streaming, results cut to 3000
+  chars and not kept for later turns). Workspace mode uses the same loop; it adds Chrome when switched on.
+  Approval needed: write_file, run_command, browser_open/click/type, every plugin tool.
+- Terminal (terminal.rs): each command is a fresh `sh -c` / `cmd /D /S /C` started in the tracked folder;
+  a `__NH_CWD__` marker line + `pwd`/`cd` carries `cd` over. Lines stream as `terminal-line` events
+  {id,text,err}; Stop kills the process group (Unix) or `taskkill /T` (Windows); AI commands time out
+  at 120 s, the person's at 600 s. Starts in Documents/New Horizon, or the Workspace folder once chosen.
+  `run_command` (Workspace and chat) now runs here; tools::run_command is unused. Error lines can arrive
+  after the marker (separate pipe), so they are kept.
+- Chrome (chrome.rs): finds Chrome, Edge, Chromium or Brave (or `NH_CHROME`), starts it visible with
+  `--remote-debugging-port` and its own profile in app data `chrome-profile`, and talks DevTools over
+  `tungstenite`. Pages are read as text (2500-char parts) plus numbered clickable/typeable items marked
+  with `data-nh-id`. It refuses non-http(s) addresses and won't type into password boxes. Only tested
+  against a fake DevTools server (no Chrome in the test VM).
 - Left out on purpose: images (small models can't see them; Pro needs an untested vision file), web
   search (offline app), voice typing (no offline speech engine), memory across chats (small context).
 
