@@ -1,0 +1,48 @@
+name: Test the Mac engine
+
+# Builds only the BitNet engine on an Apple Silicon machine and asks it a question the
+# same way the app does (CORS preflight from tauri://localhost, then a streamed chat).
+# Quick check for "Load failed" on Mac without building the whole installer.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/mac-engine-test.yml", ".github/test-mac-engine"]
+
+jobs:
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the BitNet engine
+        run: python scripts/build_engine.py --engine bitnet
+      - name: Download the model
+        run: python scripts/fetch_model.py
+      - name: Ask it a question like the app does
+        shell: bash
+        run: |
+          set -x
+          BIN=$(ls src-tauri/binaries/bitnet-server-* | head -1)
+          file "$BIN"; otool -L "$BIN" || true
+          "$BIN" -m src-tauri/resources/models/ggml-model-i2_s.gguf --host 127.0.0.1 --port 8099 \
+            -c 4096 -t 2 --alias legend-ai > engine.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8099/health && break; sleep 2; done
+          echo
+          curl -si -X OPTIONS http://127.0.0.1:8099/v1/chat/completions \
+            -H 'Origin: tauri://localhost' -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type' || true
+          echo
+          curl -si -N http://127.0.0.1:8099/v1/chat/completions -H 'Origin: tauri://localhost' \
+            -H 'Content-Type: application/json' \
+            -d '{"messages":[{"role":"user","content":"hello"}],"stream":true,"max_tokens":40,"stop":["User:","<|eot_id|>"]}' || echo "CHAT REQUEST FAILED: $?"
+          echo
+          if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; else wait $PID; echo "ENGINE EXITED: $?"; fi
+          echo "----- engine log -----"; tail -60 engine.log
+          kill $PID 2>/dev/null || true
