@@ -183,8 +183,12 @@ pub fn run_with(
         }
         // Hold back a blank last line: on Unix it may be the one we print before the marker.
         let mut limit = marker.unwrap_or(lines.len());
-        if !cfg!(windows) && limit > 0 && matches!(&lines[limit - 1], (l, false) if l.is_empty()) {
-            limit -= 1;
+        if !cfg!(windows) {
+            if let Some(i) = lines[..limit].iter().rposition(|(_, e)| !e) {
+                if lines[i].0.is_empty() {
+                    limit = i;
+                }
+            }
         }
         while sent < limit {
             on_line(&lines[sent].0, lines[sent].1);
@@ -227,9 +231,16 @@ pub fn run_with(
                 new_cwd = Some(p);
             }
         }
-        if !cfg!(windows) && matches!(lines.last(), Some((l, false)) if l.is_empty()) {
-            lines.pop();
+        // The blank line we print before the marker is the last normal line before it (Unix).
+        if !cfg!(windows) {
+            if let Some(i) = lines.iter().rposition(|(_, e)| !e) {
+                if lines[i].0.is_empty() && i >= sent {
+                    lines.remove(i);
+                }
+            }
         }
+        // Error lines can arrive after the marker, because they come through their own pipe.
+        lines.extend(after.into_iter().filter(|(_, e)| *e));
     }
     while sent < lines.len() {
         on_line(&lines[sent].0, lines[sent].1);
