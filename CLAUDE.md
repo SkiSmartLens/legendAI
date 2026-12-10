@@ -113,17 +113,20 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   setup steps for the owner are in docs/WINDOWS-SIGNING.md. Azure free/trial subscriptions
   can't use Artifact Signing.
 
-## Use in browser (browser.rs, browser/)
+## Browser side panel extension (extension.rs, browser/)
+- Two browser features since the combined update: browser.rs = the whole app on 127.0.0.1:8789
+  (see above); extension.rs = the side panel extension and its connect page on the API port.
+  Commands: extension_save (write to Downloads), extension_page_open (open the connect page).
 - The local API server (127.0.0.1:<api port>, default 8788) also serves the chat page on `/`
   (browser/page.html with browser/extension/chat.js + chat.css put inline). The app opens
   `/#pair=<code>`: one-time code (128 bits, 2 minutes), swapped for the API key by POST /pair
   (JSON only, no CORS headers, Origin must be this server). Non-/v1 requests need Host
-  127.0.0.1/localhost/[::1] (DNS rebinding). "Open in my browser" also turns the API on.
+  127.0.0.1/localhost/[::1] (DNS rebinding). "Connect the extension" also turns the API on.
 - Extension (browser/extension, Manifest V3, Chromium only): side panel, "Use this page",
   right-click selection / summarize. Gets the key from the page's "Connect the extension"
   button (connect.js on loopback pages only, background.js checks the sender). The app writes it
   to Downloads/"New Horizon browser extension" for Load unpacked; files are built into the app
-  (browser.rs EXTENSION_FILES: add new files there). Chrome Web Store publishing = owner's account.
+  (extension.rs EXTENSION_FILES: add new files there). Chrome Web Store publishing = owner's account.
 - Keep browser/extension/manifest.json "version" with the app version.
 - Page text sent to the model is cut to fit: ~5,600 characters for the 4K-context models.
 - Fully in-browser models (WebGPU) were ruled out: no browser runtime runs BitNet i2_s, and each
