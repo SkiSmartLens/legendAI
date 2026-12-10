@@ -1,6 +1,6 @@
 # Legend AI: notes for Claude
 
-Private, offline AI desktop app (v0.4). Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.4.1). Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Facts learned the hard way (don't undo these)
@@ -58,6 +58,10 @@ models. See README.md for features and build steps.
   Restart now (file replaced, relaunched). Not tested on Windows/macOS. docs/UPDATES.md.
 - Fallback notice: `check_update` reads the `downloads` release asset label "(vX.Y.Z)" for this OS.
 - This session can't set GitHub secrets or use GraphQL (`gh release view --json`); use `gh api`.
+- 0.4.1: engine output kept (last 80 lines, `engine_log`), `restart_engine`, failed answers show
+  "Restart the AI" + "Copy engine log"; app version shown under the status. 0.3.0 and older Mac builds
+  lacked the heap patch, a likely cause of "Load failed" on Mac. `.github/workflows/mac-engine-test.yml`
+  asks the Mac engine a question in CI (edit `.github/test-mac-engine` to rerun).
 - UI test: tests/e2e (tauri-driver + WebKitWebDriver + Xvfb + xdotool for the GTK folder dialog).
 
 - Windows signing: release.yml signs with Azure Artifact Signing (trusted-signing-cli via a

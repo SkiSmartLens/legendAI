@@ -239,3 +239,17 @@ s.est { color: var(--muted); text-decoration-line: line-through; text-decoration
 .update-box p { margin: 0 0 8px; }
 .update-box strong { color: var(--text); font-size: 13px; }
 .update-box .btn-primary { width: 100%; }
+
+/* 0.4.1: version, chat delete, code copy, restart */
+.app-version { margin: 8px 0 0; padding-left: 2px; font-size: 11px; color: var(--faint); }
+.history button { position: relative; padding-right: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history .chat-del { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; line-height: 20px;
+  text-align: center; border-radius: 6px; color: var(--faint); font-size: 15px; opacity: 0; }
+.history button:hover .chat-del, .history button.active .chat-del { opacity: 1; }
+.history .chat-del:hover { background: var(--line); color: var(--text); }
+pre.code-block, .code-wrap { position: relative; }
+.code-copy { position: absolute; top: 6px; right: 6px; border: 1px solid var(--line); background: var(--card); color: var(--soft);
+  font-size: 11px; padding: 2px 8px; border-radius: 6px; cursor: pointer; opacity: .85; }
+.code-copy:hover { color: var(--text); opacity: 1; }
+.msg.ai .bubble.error + .msg-actions { opacity: 1; }
+.msg-actions button.restart { color: #FFB27A; }

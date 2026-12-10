@@ -25,6 +25,25 @@ const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
 const listen = window.__TAURI__?.event?.listen;
 
+/** Copy text. The system clipboard API is not always allowed inside the app window, so fall back to a hidden text box. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* use the fallback */ }
+  const t = document.createElement("textarea");
+  t.value = text;
+  t.setAttribute("readonly", "");
+  t.style.cssText = "position:fixed;top:-1000px;opacity:0";
+  document.body.appendChild(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  t.remove();
+  return ok;
+}
+function flash(btn, ok, label = "Copy") {
+  btn.textContent = ok ? "Copied" : "Couldn't copy";
+  setTimeout(() => (btn.textContent = label), 1500);
+}
+
 const els = {
   messages: $("messages"), empty: $("empty"), emptyTitle: $("empty-title"), emptyText: $("empty-text"),
   prompt: $("prompt"), send: $("send"), stop: $("stop"), form: $("composer"),
@@ -92,6 +111,49 @@ async function waitForEngine() {
   }
 }
 
+/** Turn a failed request into a message that says what happened, using the engine's own state. */
+async function explainFailure(err) {
+  let info = null;
+  try { if (invoke) info = await invoke("engine_info"); } catch { /* ignore */ }
+  if (info?.error) return info.error;
+  if (info && !info.port) return "The AI engine isn't running. Press Restart the AI to start it again.";
+  const network = err instanceof TypeError || /load failed|failed to fetch|network/i.test(err.message);
+  return network
+    ? "The AI engine didn't answer. It may have stopped while writing. Press Restart the AI to try again."
+    : "Something went wrong: " + err.message;
+}
+
+/** A Restart button under a failed answer: starts the engine again, then asks the same question again. */
+function addRestart(bubble, text) {
+  if (!invoke) return;
+  const row = bubble.parentElement.querySelector(".msg-actions") || bubble.parentElement;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = "Restart the AI";
+  b.className = "restart";
+  b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = "Restarting…";
+    try { await invoke("restart_engine"); } catch (e) { b.textContent = String(e); return; }
+    await waitForEngine();
+    b.textContent = "Restarted";
+    if (text && baseUrl && !busy) {
+      bubble.parentElement.remove();
+      current.items = current.items.filter((it, i, all) => !(i === all.length - 1 && it.role === "assistant"));
+      const last = current.items[current.items.length - 1];
+      if (last?.role === "user" && last.content === text) current.items.pop();
+      els.messages.lastElementChild?.classList.contains("user") && els.messages.lastElementChild.remove();
+      send(text);
+    }
+  };
+  row.appendChild(b);
+  const log = document.createElement("button");
+  log.type = "button";
+  log.textContent = "Copy engine log";
+  log.onclick = async () => flash(log, await copyText((await invoke("engine_log")).join("\n") || "(no engine output)"), "Copy engine log");
+  row.appendChild(log);
+}
+
 // ---------------- chats ----------------
 function loadChats() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
@@ -114,6 +176,14 @@ function openChat(id) {
   render();
 }
 
+function deleteChat(id) {
+  const c = chats.find((x) => x.id === id);
+  if (!c || !confirm(`Delete "${c.title}"?`)) return;
+  chats = chats.filter((x) => x.id !== id);
+  saveChats();
+  if (current.id === id) newChat(); else render();
+}
+
 function render() {
   els.title.textContent = current.title;
   els.messages.querySelectorAll(".msg, .tool").forEach((n) => n.remove());
@@ -133,6 +203,13 @@ function render() {
     if (c.mode === "work") b.classList.add("work");
     if (c.id === current.id) b.classList.add("active");
     b.onclick = () => openChat(c.id);
+    const del = document.createElement("span");
+    del.className = "chat-del";
+    del.title = "Delete chat";
+    del.setAttribute("role", "button");
+    del.textContent = "×";
+    del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
+    b.appendChild(del);
     els.history.appendChild(b);
   }
   scrollDown();
@@ -181,6 +258,14 @@ function markdown(src) {
 function setAnswer(bubble, text) {
   bubble.dataset.raw = text;
   bubble.innerHTML = markdown(text);
+  bubble.querySelectorAll("pre.code-block").forEach((pre) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "code-copy";
+    b.textContent = "Copy";
+    b.onclick = async () => flash(b, await copyText(pre.querySelector("code").textContent));
+    pre.appendChild(b);
+  });
 }
 
 function addBubble(role, text, file) {
@@ -204,9 +289,7 @@ function addBubble(role, text, file) {
     copy.type = "button";
     copy.textContent = "Copy";
     copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(bubble.dataset.raw || bubble.textContent); copy.textContent = "Copied"; }
-      catch { copy.textContent = "Couldn't copy"; }
-      setTimeout(() => (copy.textContent = "Copy"), 1500);
+      flash(copy, await copyText(bubble.dataset.raw || bubble.textContent));
     };
     actions.appendChild(copy);
     row.appendChild(actions);
@@ -341,8 +424,9 @@ async function sendChat(text) {
   } catch (err) {
     if (err.name !== "AbortError") {
       bubble.classList.add("error");
-      reply = reply || "Something went wrong: " + err.message;
+      reply = reply || await explainFailure(err);
       setAnswer(bubble, reply);
+      addRestart(bubble, text);
     }
   }
   bubble.classList.remove("cursor");
@@ -479,8 +563,9 @@ async function sendWork(text) {
   } catch (err) {
     thinking.parentElement?.remove();
     if (err.name !== "AbortError") {
-      const b = addBubble("assistant", "Something went wrong: " + err.message);
+      const b = addBubble("assistant", await explainFailure(err));
       b.classList.add("error");
+      addRestart(b, null);
     }
   }
 }
@@ -1085,12 +1170,11 @@ ap.save.onclick = async () => {
 $("api-open-share").onclick = (e) => { e.preventDefault(); ap.panel.hidden = true; openShare(); };
 document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {
   const el = $(b.dataset.copy);
-  try { await navigator.clipboard.writeText(el.value); }
-  catch { const t = el.type; el.type = "text"; el.select(); document.execCommand("copy"); el.type = t; }
-  b.textContent = "Copied";
-  setTimeout(() => (b.textContent = "Copy"), 1500);
+  flash(b, await copyText(el.value !== undefined ? el.value : el.textContent));
 }));
 $("open-api").onclick = openApi;
+// Show which version is running, so it's easy to tell an update worked.
+window.__TAURI__?.app?.getVersion?.().then((v) => { $("app-version").textContent = "Legend AI " + v; }).catch(() => {});
 if (invoke) invoke("api_get").then((d) => { ap.dot.hidden = !d.status.running; }).catch(() => {});
 
 // ---------------- attachments ----------------

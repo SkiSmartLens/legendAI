@@ -36,6 +36,8 @@ struct AppState {
     workspace: Mutex<Option<PathBuf>>,
     downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     mcp: Arc<Mutex<HashMap<String, mcp::Server>>>,
+    /// The engine's last output lines, shown when something goes wrong.
+    log: Arc<Mutex<std::collections::VecDeque<String>>>,
 }
 
 // ---------------- helpers ----------------
@@ -157,17 +159,29 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
 
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
+        let log = handle.state::<AppState>().log.clone();
+        log.lock().unwrap().clear();
         while let Some(event) = rx.recv().await {
+            if let CommandEvent::Stderr(line) | CommandEvent::Stdout(line) = &event {
+                let mut l = log.lock().unwrap();
+                l.push_back(String::from_utf8_lossy(line).trim_end().to_string());
+                while l.len() > 80 {
+                    l.pop_front();
+                }
+            }
             if let CommandEvent::Terminated(status) = event {
                 let state = handle.state::<AppState>();
                 // Only report it if this engine is still the current one.
                 let mut current = state.port.lock().unwrap();
                 if *current == Some(port) {
                     *current = None;
-                    *state.error.lock().unwrap() = Some(format!(
-                        "The AI engine stopped (exit code {:?}). The computer may not have enough memory for this model.",
-                        status.code
-                    ));
+                    *state.error.lock().unwrap() = Some(match (status.code, status.signal) {
+                        (_, Some(sig)) => format!("The AI engine crashed (signal {sig}). Press Restart the AI to try again."),
+                        (code, None) => format!(
+                            "The AI engine stopped (exit code {:?}). The computer may not have enough memory for this model.",
+                            code
+                        ),
+                    });
                 }
             }
         }
@@ -202,6 +216,20 @@ struct EngineInfo {
     port: Option<u16>,
     error: Option<String>,
     tools: bool,
+}
+
+#[tauri::command]
+fn engine_log(state: State<'_, AppState>) -> Vec<String> {
+    state.log.lock().unwrap().iter().cloned().collect()
+}
+
+/// Start the current model's engine again (after a crash or a failed answer).
+#[tauri::command]
+async fn restart_engine(app: AppHandle) -> Result<(), String> {
+    let id = app.state::<AppState>().model.lock().unwrap().clone().unwrap_or_else(|| "legend".into());
+    tauri::async_runtime::spawn_blocking(move || start_engine(&app, &id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -516,6 +544,8 @@ pub fn run() {
         .manage(api::Api::default())
         .invoke_handler(tauri::generate_handler![
             engine_info,
+            engine_log,
+            restart_engine,
             engine_memory,
             check_update,
             open_update,

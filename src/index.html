@@ -47,6 +47,7 @@
     </div>
     <div class="status-box">
       <div id="status" class="status starting"><span class="dot"></span><span id="status-text">Starting the AI…</span></div>
+      <p id="app-version" class="app-version"></p>
     </div>
   </aside>
 
@@ -258,9 +259,9 @@
 
     <details class="adv"><summary>Example code</summary>
       <label class="field-label">Python (pip install openai)</label>
-      <pre class="code small-code" id="api-py"></pre>
+      <div class="code-wrap"><pre class="code small-code" id="api-py"></pre><button type="button" class="btn-outline small code-copy" data-copy="api-py">Copy</button></div>
       <label class="field-label">Command line (curl)</label>
-      <pre class="code small-code" id="api-curl"></pre>
+      <div class="code-wrap"><pre class="code small-code" id="api-curl"></pre><button type="button" class="btn-outline small code-copy" data-copy="api-curl">Copy</button></div>
     </details>
     <details class="adv"><summary>More settings</summary>
       <label class="field-label">Local port<input id="api-port" class="text-input" type="number" min="1024" max="65535"></label>
