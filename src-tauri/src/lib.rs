@@ -8,6 +8,7 @@
 //! - Stops everything when the app closes, and cleans up after a crash.
 
 mod api;
+mod browser;
 mod mcp;
 mod models;
 mod share;
@@ -216,6 +217,8 @@ struct EngineInfo {
     port: Option<u16>,
     error: Option<String>,
     tools: bool,
+    /// How many tokens the model can see at once.
+    context: Option<u32>,
 }
 
 #[tauri::command]
@@ -235,8 +238,10 @@ async fn restart_engine(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     let model = state.model.lock().unwrap().clone();
-    let tools = model.as_deref().and_then(models::spec).map(|m| m.tools).unwrap_or(false);
-    EngineInfo { model, port: *state.port.lock().unwrap(), error: state.error.lock().unwrap().clone(), tools }
+    let spec = model.as_deref().and_then(models::spec);
+    let tools = spec.map(|m| m.tools).unwrap_or(false);
+    let context = spec.map(|m| m.context);
+    EngineInfo { model, port: *state.port.lock().unwrap(), error: state.error.lock().unwrap().clone(), tools, context }
 }
 
 /// Free space on the drive that holds downloaded models.
@@ -456,6 +461,74 @@ fn api_new_key(app: AppHandle) -> Result<String, String> {
     Ok(s.key)
 }
 
+// ---------------- commands: use in your browser ----------------
+
+fn browser_info(app: &AppHandle) -> browser::Info {
+    let (h1, h2) = (app.clone(), app.clone());
+    browser::Info {
+        engine_port: engine_port_fn(app),
+        model: Arc::new(move || h1.state::<AppState>().model.lock().unwrap().clone()),
+        error: Arc::new(move || h2.state::<AppState>().error.lock().unwrap().clone()),
+    }
+}
+
+#[tauri::command]
+fn browser_get(app: AppHandle) -> Value {
+    let s = browser::load_settings(&app);
+    json!({ "settings": { "enabled": s.enabled, "port": s.port }, "status": browser::status(&app) })
+}
+
+/// Turn browser use on or off (and whether it starts with the app).
+#[tauri::command]
+fn browser_save(app: AppHandle, enabled: bool, port: u16, running: bool) -> Result<browser::Status, String> {
+    let old = browser::load_settings(&app);
+    let s = browser::Settings { enabled, port, ..old.clone() };
+    browser::save_settings(&app, &s)?;
+    if running {
+        if !browser::status(&app).running || old.port != port {
+            browser::start(&app, browser_info(&app))?;
+        }
+    } else {
+        browser::stop(&app);
+    }
+    Ok(browser::status(&app))
+}
+
+/// Opens the private link in the computer's web browser, starting the server if needed.
+#[tauri::command]
+fn browser_open(app: AppHandle) -> Result<browser::Status, String> {
+    if !browser::status(&app).running {
+        browser::start(&app, browser_info(&app))?;
+    }
+    let st = browser::status(&app);
+    if let Some(link) = &st.link {
+        #[allow(deprecated)]
+        app.shell().open(link.clone(), None).map_err(|e| e.to_string())?;
+    }
+    Ok(st)
+}
+
+/// A new private link: browsers that have the old one must open the new one.
+#[tauri::command]
+fn browser_new_key(app: AppHandle) -> Result<browser::Status, String> {
+    let s = browser::Settings { key: api::new_key(), ..browser::load_settings(&app) };
+    browser::save_settings(&app, &s)?;
+    Ok(browser::status(&app))
+}
+
+// ---------------- commands: files ----------------
+
+/// Save text the user chose to keep (a code block, a chat) where they pick.
+#[tauri::command]
+async fn save_text_file(app: AppHandle, name: String, text: String) -> Result<bool, String> {
+    let safe: String = name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let picked = app.dialog().file().set_file_name(&safe).blocking_save_file();
+    let Some(path) = picked else { return Ok(false) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("Couldn't save the file: {e}"))?;
+    Ok(true)
+}
+
 // ---------------- updates ----------------
 
 const DOWNLOADS: &str = "https://github.com/SkiSmartLens/legendAI/releases/download/downloads/";
@@ -509,6 +582,7 @@ fn update_status(app: AppHandle) -> Value {
 fn update_install_now(app: AppHandle) -> Result<(), String> {
     share::stop(&app);
     api::stop(&app);
+    browser::stop(&app);
     stop_engine(&app);
     app.state::<AppState>().mcp.lock().unwrap().clear();
     match updates::install_pending(&app) {
@@ -542,6 +616,7 @@ pub fn run() {
         .manage(AppState::default())
         .manage(share::Share::default())
         .manage(api::Api::default())
+        .manage(browser::Browser::default())
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_log,
@@ -569,7 +644,12 @@ pub fn run() {
             share_status,
             api_get,
             api_save,
-            api_new_key
+            api_new_key,
+            browser_get,
+            browser_save,
+            browser_open,
+            browser_new_key,
+            save_text_file
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -584,6 +664,9 @@ pub fn run() {
             if api::load_settings(&handle).enabled {
                 let _ = api::start(&handle, api_ctx(&handle));
             }
+            if browser::load_settings(&handle).enabled {
+                let _ = browser::start(&handle, browser_info(&handle));
+            }
             updates::start(handle.clone());
             Ok(())
         })
@@ -594,6 +677,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             share::stop(handle);
             api::stop(handle);
+            browser::stop(handle);
             stop_engine(handle);
             handle.state::<AppState>().mcp.lock().unwrap().clear();
             // A downloaded update installs as the app closes; the next start is the new version.

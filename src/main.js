@@ -7,23 +7,67 @@ const WORK_SYSTEM = (folder) =>
   "Use the tools to look at files before answering questions about them. Paths are relative to that folder. " +
   "Before changing a file, read it first. Keep answers short and say what you did. " +
   "Never invent file contents.";
-const MAX_FILE_CHARS = 8000;
-// "Effort": how hard New Horizon tries. Thorough lets New Horizon Pro think before answering.
+const MAX_FILE_CHARS = 8000;       // all files attached to one message, together
+const MAX_FILES = 5;
+const MAX_PROJECT_CHARS = 6000;    // a project's reference files, together (small models see 4096 tokens)
+const PASTE_AS_FILE = 2000;        // a paste longer than this becomes an attachment
+// "Effort": how hard New Horizon tries, in Claude's five levels. Higher levels allow longer answers,
+// and from High up New Horizon Pro thinks before answering (folded "Thinking" box). The small
+// models can't think out loud, so for them each level adds a note asking for more care instead.
+// Answer length is still capped by each model's context (4096 tokens, Pro 8192).
 const EFFORTS = {
-  quick: { label: "Quick", sub: "Short answers, fastest", max: 800, temp: 0.5, think: false,
+  low: { label: "Low", sub: "Short answers, fastest", max: 512, temp: 0.4, think: false,
     note: "Answer briefly, in a few sentences at most." },
-  balanced: { label: "Balanced", sub: "Clear answers at normal speed", max: 2000, temp: 0.6, think: false, note: "" },
-  thorough: { label: "Thorough", sub: "Thinks it through first. Slower, best for hard questions", max: 8000, temp: 0.6, think: true,
+  medium: { label: "Medium", sub: "Clear answers at normal speed", max: 1500, temp: 0.6, think: false, note: "" },
+  high: { label: "High", sub: "Thinks before answering, more complete answers", max: 3000, temp: 0.6, think: true,
+    note: "Think it through first, then give a clear and complete answer." },
+  xhigh: { label: "Extra high", sub: "Thinks longer and checks its work. Slower", max: 6000, temp: 0.6, think: true,
     note: "Think through the problem step by step, check your work, then give a clear final answer." },
+  max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
+    note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
 };
+// Names from before 0.5.2, so a saved choice carries over.
+const OLD_EFFORTS = { quick: "low", balanced: "medium", thorough: "high" };
 const EFFORT_KEY = "legend-ai-effort";
 const MEM_KEY = "legend-ai-memory";
 const MAX_STEPS = 15;
 const STORE_KEY = "legend-ai-chats";
+const PROJECTS_KEY = "legend-ai-projects";
+const PREFS_KEY = "legend-ai-prefs";
+const STYLE_KEY = "legend-ai-style";
+// Styles: how New Horizon writes, like Claude's styles. Each adds a short instruction.
+const STYLES = {
+  normal: { label: "Normal", sub: "Default answers", note: "" },
+  concise: { label: "Concise", sub: "Shorter answers, straight to the point", note: "Be concise: answer in as few words as the question needs." },
+  explanatory: { label: "Explanatory", sub: "Teaches step by step, with examples", note: "Explain like a patient teacher: go step by step, define new words and give an example." },
+  formal: { label: "Formal", sub: "Clear, professional wording", note: "Write in a clear, formal and professional tone." },
+  learning: { label: "Learning", sub: "Guides you to the answer with hints", note: "Help me learn: guide me with hints and questions instead of giving the final answer straight away." },
+};
 
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
 const listen = window.__TAURI__?.event?.listen;
+// In a web browser (Use in browser): the page comes from the app's local server, which answers
+// chat requests only with the private key from the link (#key=…), kept in this browser's storage.
+const WEB = !invoke && !!window.NH_WEB;
+let webKey = null;
+if (WEB) {
+  const m = location.hash.match(/key=([\w-]+)/);
+  if (m) {
+    try { localStorage.setItem("nh-web-key", m[1]); } catch { /* private window */ }
+    webKey = m[1];
+    history.replaceState(null, "", location.pathname);
+  } else {
+    try { webKey = localStorage.getItem("nh-web-key"); } catch { webKey = null; }
+  }
+  document.documentElement.classList.add("web");
+}
+function engineHeaders() {
+  const h = { "Content-Type": "application/json" };
+  if (WEB && webKey) h.Authorization = "Bearer " + webKey;
+  return h;
+}
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** Copy text. The system clipboard API is not always allowed inside the app window, so fall back to a hidden text box. */
 async function copyText(text) {
@@ -65,7 +109,6 @@ let engine = { model: null, port: null, error: null, tools: false };
 let baseUrl = null;
 let busy = false;
 let abort = null;
-let attached = null;
 let mode = "chat";
 let folder = null;
 let pluginTools = [];               // [{server, tool, def}]
@@ -74,9 +117,20 @@ let models = [];
 let ramGb = 0;
 const downloads = {};               // id -> {received,total,stage,message}
 let chats = loadChats();
-let effort = (() => { try { return EFFORTS[localStorage.getItem(EFFORT_KEY)] ? localStorage.getItem(EFFORT_KEY) : "balanced"; } catch { return "balanced"; } })();
+let effort = (() => {
+  try {
+    const saved = localStorage.getItem(EFFORT_KEY);
+    const id = OLD_EFFORTS[saved] || saved;
+    return EFFORTS[id] ? id : "medium";
+  } catch { return "medium"; }
+})();
 let measured = (() => { try { return JSON.parse(localStorage.getItem(MEM_KEY)) || {}; } catch { return {}; } })();
 let current = null;
+let attachments = [];               // [{name, text}] for the next message
+let projects = (() => { try { return JSON.parse(localStorage.getItem(PROJECTS_KEY)) || []; } catch { return []; } })();
+let activeProject = null;           // the project whose chats the sidebar shows; new chats join it
+let prefs = (() => { try { return localStorage.getItem(PREFS_KEY) || ""; } catch { return ""; } })();
+let style = (() => { try { const s = localStorage.getItem(STYLE_KEY); return STYLES[s] ? s : "normal"; } catch { return "normal"; } })();
 
 // ---------------- engine ----------------
 function setStatus(kind, text) {
@@ -86,9 +140,24 @@ function setStatus(kind, text) {
 
 async function refreshEngine() {
   if (invoke) engine = await invoke("engine_info");
+  else if (WEB) {
+    if (!webKey) {
+      engine = { model: null, port: null, error: "Open this page from the New Horizon app: Use in browser → Open in browser.", tools: false };
+    } else {
+      const res = await fetch("/nh/info", { headers: engineHeaders() });
+      const d = await res.json();
+      engine = res.ok
+        ? { model: d.model, port: d.ready ? "web" : null, error: d.error || null, tools: !!d.tools, context: d.context, name: d.name, version: d.version }
+        : { model: null, port: null, error: d.error || "New Horizon didn't accept this page.", tools: false };
+    }
+  }
   else engine = { model: "legend", port: Number(new URLSearchParams(location.search).get("port")) || 8080, error: null, tools: new URLSearchParams(location.search).has("tools") };
+  els.modelName.textContent = modelName();
+}
+/** The name of the model that answers. */
+function modelName() {
   const m = models.find((x) => x.id === engine.model);
-  els.modelName.textContent = m ? m.name : "New Horizon";
+  return m ? m.name : engine.name || "New Horizon";
 }
 
 async function waitForEngine() {
@@ -99,6 +168,14 @@ async function waitForEngine() {
     try {
       await refreshEngine();
       if (engine.error) { setStatus("error", engine.error); return; }
+      if (engine.port && WEB) {
+        baseUrl = location.origin;
+        setStatus("ready", "Running on this computer");
+        $("app-version").textContent = `New Horizon ${engine.version || ""} · in your browser`;
+        updateMode();
+        updateSend();
+        return;
+      }
       if (engine.port) {
         const res = await fetch(`http://127.0.0.1:${engine.port}/health`);
         if (res.ok) {
@@ -120,6 +197,7 @@ async function explainFailure(err) {
   try { if (invoke) info = await invoke("engine_info"); } catch { /* ignore */ }
   if (info?.error) return info.error;
   if (info && !info.port) return "The AI engine isn't running. Press Restart the AI to start it again.";
+  if (WEB) return "New Horizon didn't answer. Check that the app is still open on this computer, then try again.";
   const network = err instanceof TypeError || /load failed|failed to fetch|network/i.test(err.message);
   return network
     ? "The AI engine didn't answer. It may have stopped while writing. Press Restart the AI to try again."
@@ -164,12 +242,14 @@ function loadChats() {
 function saveChats() {
   try {
     const keep = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)].slice(0, 50);
-    const slim = chats.filter((c) => keep.includes(c)).map((c) => ({ id: c.id, title: c.title, mode: c.mode, items: c.items, pinned: c.pinned || undefined }));
+    const slim = chats.filter((c) => keep.includes(c)).map((c) => ({
+      id: c.id, title: c.title, mode: c.mode, items: c.items, pinned: c.pinned || undefined, project: c.project || undefined,
+    }));
     localStorage.setItem(STORE_KEY, JSON.stringify(slim));
   } catch { /* storage full */ }
 }
 function newChat() {
-  current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [] };
+  current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
   closeDrawer();
   render();
   playHero();
@@ -179,6 +259,7 @@ function openChat(id) {
   if (!c) return;
   current = c;
   current.context = current.context || [];
+  if (activeProject && c.project !== activeProject) activeProject = null;
   closeDrawer();
   render();
 }
@@ -203,14 +284,15 @@ function render() {
   els.messages.querySelectorAll(".msg, .tool").forEach((n) => n.remove());
   els.empty.hidden = current.items.length > 0;
   let lastAi = null;
-  for (const it of current.items) {
+  current.items.forEach((it, i) => {
     if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied);
     else {
-      const b = addBubble(it.role, it.content, it.file, { model: it.model });
+      const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
       if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
       lastAi = it.role === "assistant" ? b : null;
     }
-  }
+  });
+  renderProjectBits();
   // The newest answer keeps its buttons in view, and a chat answer can be asked again.
   if (lastAi) {
     const row = lastAi.closest(".msg");
@@ -227,17 +309,92 @@ function render() {
   scrollDown();
 }
 
-/** Ask the last question again and replace its answer. */
+/** Ask the last question again. The earlier answer stays as version 1 (‹ 1 / 2 › under the question). */
 function retryLast() {
   if (busy || !baseUrl) return;
+  const i = current.items.map((it) => it.role).lastIndexOf("user");
+  if (i < 0) return;
+  editAndResend(i, current.items[i].content);
+}
+
+// ---------------- versions: edit a sent message, keep every version ----------------
+// The chat shows one version at a time in current.items. A question that was edited (or asked
+// again) carries alts: every version of the chat from that question on, and alt: the one shown.
+// The shown version lives in current.items, so its own slot in alts stays empty (null).
+const clone = (v) => JSON.parse(JSON.stringify(v));
+function stripHead(tail) {
+  const [head, ...rest] = tail;
+  const { alts, alt, ...plain } = head; // eslint-disable-line no-unused-vars
+  return [plain, ...rest];
+}
+/** Start a new version at message i with a new question. */
+function branchAt(i, question) {
   const items = current.items;
-  if (items[items.length - 1]?.role !== "assistant") return;
-  items.pop();
-  const u = items.pop();
-  if (u?.role !== "user") { if (u) items.push(u); return; }
-  if (u.fileText) attached = { name: u.file, text: u.fileText };
+  const head = items[i];
+  const alts = head.alts ? head.alts.slice() : [null];
+  const at = head.alts ? head.alt : 0;
+  alts[at] = clone(stripHead(items.slice(i)));
+  alts.push(null);
+  items.splice(i);
+  items.push({ ...question, alts, alt: alts.length - 1 });
+}
+/** Show another version of the chat from message i on. */
+function showVersion(i, to) {
+  if (busy) return;
+  const head = current.items[i];
+  if (!head?.alts || to < 0 || to >= head.alts.length || to === head.alt) return;
+  const alts = head.alts.slice();
+  alts[head.alt] = clone(stripHead(current.items.slice(i)));
+  const tail = alts[to];
+  alts[to] = null;
+  current.items.splice(i, Infinity, { ...tail[0], alts, alt: to }, ...tail.slice(1));
+  current.context = [];
+  saveChats();
   render();
-  send(u.content);
+}
+/** Ask question i again with new words (or the same words, for Try again). */
+function editAndResend(i, text) {
+  if (busy || !baseUrl) return;
+  const old = current.items[i];
+  const { alts, alt, ...plain } = old; // eslint-disable-line no-unused-vars
+  branchAt(i, { ...plain, content: text });
+  render();
+  send(text, { reuse: true });
+}
+/** Turn a question into a box to edit it, with Save and Cancel. */
+function startEdit(row, i) {
+  if (busy || current.mode === "work") return;
+  const it = current.items[i];
+  const box = document.createElement("div");
+  box.className = "edit-box";
+  const ta = document.createElement("textarea");
+  ta.value = it.content;
+  ta.rows = Math.min(10, Math.max(2, it.content.split("\n").length));
+  ta.setAttribute("aria-label", "Edit your message");
+  const bar = document.createElement("div");
+  bar.className = "edit-bar";
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.className = "btn-outline small"; cancel.textContent = "Cancel";
+  const save = document.createElement("button");
+  save.type = "button"; save.className = "btn-primary small"; save.textContent = "Send";
+  cancel.onclick = () => render();
+  save.onclick = () => { const v = ta.value.trim(); if (v) editAndResend(i, v); };
+  ta.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save.click(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); render(); }
+  };
+  bar.append(cancel, save);
+  box.append(ta, bar);
+  row.replaceChildren(box);
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function editLast() {
+  const i = current.items.map((it) => it.role).lastIndexOf("user");
+  const rows = els.messages.querySelectorAll(".msg.user");
+  if (i < 0 || !rows.length || busy || current.mode === "work") return false;
+  startEdit(rows[rows.length - 1], i);
+  return true;
 }
 
 // ---------------- chat list: search, pins, renaming ----------------
@@ -313,7 +470,7 @@ function startRename(row, c) {
 }
 function renderList() {
   const q = query.trim().toLowerCase();
-  const list = chats.filter((c) => chatMatches(c, q));
+  const list = chats.filter((c) => chatMatches(c, q) && (!activeProject || c.project === activeProject));
   els.history.innerHTML = "";
   const group = (name, arr) => {
     if (!arr.length) return;
@@ -328,7 +485,7 @@ function renderList() {
   if (!list.length) {
     const p = document.createElement("p");
     p.className = "list-empty";
-    p.textContent = q ? "No chats match that." : "Your chats will show up here.";
+    p.textContent = q ? "No chats match that." : activeProject ? "Chats in this project will show up here." : "Your chats will show up here.";
     els.history.appendChild(p);
   }
 }
@@ -352,8 +509,11 @@ function markdown(src) {
   parts.forEach((part, i) => {
     if (i % 2 === 1) {
       const nl = part.indexOf("\n");
-      const body = nl >= 0 && /^[\w+-]*$/.test(part.slice(0, nl).trim()) ? part.slice(nl + 1) : part;
-      out.push(`<pre class="code-block"><code>${esc(body.replace(/\n$/, ""))}</code></pre>`);
+      const first = nl >= 0 ? part.slice(0, nl).trim() : "";
+      const hasLang = nl >= 0 && /^[\w+#.-]*$/.test(first);
+      const body = hasLang ? part.slice(nl + 1) : part;
+      const lang = hasLang ? first.toLowerCase().replace(/[^\w+#.-]/g, "").slice(0, 20) : "";
+      out.push(`<pre class="code-block" data-lang="${lang}"><code>${esc(body.replace(/\n$/, ""))}</code></pre>`);
       return;
     }
     let list = null;
@@ -378,12 +538,27 @@ function setAnswer(bubble, text) {
   bubble.dataset.raw = text;
   bubble.innerHTML = markdown(text);
   bubble.querySelectorAll("pre.code-block").forEach((pre) => {
+    const tools = document.createElement("div");
+    tools.className = "code-tools";
+    if (pre.dataset.lang) {
+      const tag = document.createElement("span");
+      tag.className = "code-lang";
+      tag.textContent = pre.dataset.lang;
+      tools.appendChild(tag);
+    }
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "code-copy";
+    open.textContent = "Open";
+    open.title = "Open in the side panel";
+    open.onclick = () => openDoc({ kind: "code", lang: pre.dataset.lang, text: pre.querySelector("code").textContent });
     const b = document.createElement("button");
     b.type = "button";
     b.className = "code-copy";
     b.textContent = "Copy";
     b.onclick = async () => flash(b, await copyText(pre.querySelector("code").textContent));
-    pre.appendChild(b);
+    tools.append(open, b);
+    pre.appendChild(tools);
   });
 }
 
@@ -407,8 +582,11 @@ function addBubble(role, text, file, opts = {}) {
     chip.textContent = "Attached: " + file;
     bubble.appendChild(chip);
   }
-  if (role === "user") row.appendChild(bubble);
-  else {
+  if (role === "user") {
+    row.appendChild(bubble);
+    const i = opts.index;
+    if (i !== undefined) row.appendChild(userActions(row, i, text));
+  } else {
     row.insertAdjacentHTML("beforeend", '<svg class="avatar" viewBox="0 0 34 34" aria-hidden="true"><use href="#nh-logo"/></svg>');
     const col = document.createElement("div");
     col.className = "bot-col";
@@ -424,6 +602,14 @@ function addBubble(role, text, file, opts = {}) {
       flash(copy, await copyText(bubble.dataset.raw || bubble.textContent));
     };
     actions.appendChild(copy);
+    // Long answers can be read and saved in the side panel.
+    if ((text || "").length > 1200) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open in panel";
+      open.onclick = () => openDoc({ kind: "markdown", lang: "md", text: bubble.dataset.raw || text });
+      actions.appendChild(open);
+    }
     col.append(who, bubble, actions);
     row.appendChild(col);
   }
@@ -432,7 +618,43 @@ function addBubble(role, text, file, opts = {}) {
   return bubble;
 }
 
-/** A folded "Thinking" box above an answer (Thorough effort with New Horizon Pro). */
+/** Under a question: Copy, Edit and, once it has been edited or asked again, ‹ 1 / 2 ›. */
+function userActions(row, i, text) {
+  const it = current.items[i];
+  const bar = document.createElement("div");
+  bar.className = "msg-actions user-actions";
+  if (it?.alts) {
+    const nav = document.createElement("span");
+    nav.className = "versions";
+    const prev = document.createElement("button");
+    prev.type = "button"; prev.textContent = "‹"; prev.setAttribute("aria-label", "Earlier version");
+    prev.disabled = it.alt === 0;
+    prev.onclick = () => showVersion(i, it.alt - 1);
+    const label = document.createElement("span");
+    label.textContent = `${it.alt + 1} / ${it.alts.length}`;
+    const next = document.createElement("button");
+    next.type = "button"; next.textContent = "›"; next.setAttribute("aria-label", "Later version");
+    next.disabled = it.alt === it.alts.length - 1;
+    next.onclick = () => showVersion(i, it.alt + 1);
+    nav.append(prev, label, next);
+    bar.appendChild(nav);
+  }
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "Copy";
+  copy.onclick = async () => flash(copy, await copyText(text));
+  bar.appendChild(copy);
+  if (current.mode !== "work") {
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Edit";
+    edit.onclick = () => startEdit(row, i);
+    bar.appendChild(edit);
+  }
+  return bar;
+}
+
+/** A folded "Thinking" box above an answer (High effort and up, with New Horizon Pro). */
 function addThinking(bubble, text, open) {
   const box = document.createElement("details");
   box.className = "think";
@@ -465,17 +687,49 @@ function addToolCard(label, detail, result, denied) {
 }
 function scrollDown() { els.messages.scrollTop = els.messages.scrollHeight; }
 
-function startTurn(text, file) {
+function startTurn(text, files) {
   if (current.title === "New chat") current.title = text.slice(0, 48).trim() || "New chat";
   current.mode = mode;
   if (!chats.includes(current)) chats.unshift(current);
-  current.items.push({ role: "user", content: text, file });
-  addBubble("user", text, file, { enter: true });
+  const item = { role: "user", content: text };
+  if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
+  current.items.push(item);
+  addBubble("user", text, item.file, { enter: true, index: current.items.length - 1 });
   els.title.textContent = current.title;
 }
 
 // ---------------- chat mode (streaming) ----------------
 function currentModel() { return models.find((m) => m.id === engine.model); }
+
+// ---------------- what New Horizon is told: preferences, project, style ----------------
+function projectOf(c) { return c?.project ? projects.find((p) => p.id === c.project) : null; }
+/** Short instructions for this chat, in the order they matter least to most. */
+function guidance() {
+  const parts = [];
+  if (prefs.trim()) parts.push("About me and how I like answers: " + prefs.trim());
+  const p = projectOf(current);
+  if (p?.instructions?.trim()) parts.push(`Instructions for my project "${p.name}": ${p.instructions.trim()}`);
+  if (STYLES[style].note) parts.push(STYLES[style].note);
+  return parts;
+}
+function projectFiles() {
+  const p = projectOf(current);
+  if (!p?.files?.length) return "";
+  return p.files.map((f) => `File "${f.name}":\n${f.text}`).join("\n\n");
+}
+function fileBlock(files) {
+  return files.map((f) => `Here is the file "${f.name}":\n\n${f.text}`).join("\n\n---\n\n");
+}
+/** Drop the oldest turns until the conversation fits what the model can see, with room to answer. */
+function fitContext(msgs) {
+  const ctx = engine.context || (engine.tools ? 8192 : 4096);
+  const room = ctx - Math.min(EFFORTS[effort].max, Math.floor(ctx / 3));
+  const tokens = (m) => Math.ceil((m.content || "").length / 3.2) + 6;
+  const total = () => msgs.reduce((t, m) => t + tokens(m), 0);
+  while (msgs.length > 2 && total() > room) msgs.splice(1, 1);
+  while (msgs.length > 2 && msgs[1].role !== "user") msgs.splice(1, 1);
+  return msgs;
+}
 
 /** Request settings for the chosen effort and the running model. */
 function effortOptions() {
@@ -496,22 +750,36 @@ function withEffortNote(msgs) {
 }
 
 function chatMessages() {
-  const msgs = [{ role: "system", content: CHAT_SYSTEM }];
+  const notes = guidance();
+  const ref = projectFiles();
+  let system = CHAT_SYSTEM;
+  // New Horizon Pro reads system messages; the BitNet models don't, so for them it all rides on the question.
+  if (engine.tools && notes.length) system += "\n\n" + notes.join("\n\n");
+  if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
+  const msgs = [{ role: "system", content: system }];
   for (const it of current.items) {
     if (it.kind === "tool") continue;
     let content = it.content;
-    if (it.fileText) content = `Here is the file "${it.file}":\n\n${it.fileText}\n\n---\n\n${content}`;
+    const files = it.files || (it.fileText ? [{ name: it.file, text: it.fileText }] : []);
+    if (files.length) content = `${fileBlock(files)}\n\n---\n\n${content}`;
     msgs.push({ role: it.role, content });
   }
   while (msgs.length > 13) msgs.splice(1, 1);
-  return withEffortNote(msgs);
+  if (!engine.tools && (notes.length || ref)) {
+    const last = msgs[msgs.length - 1];
+    const before = (ref ? `Reference files for this project:\n\n${ref}\n\n---\n\n` : "") + (notes.length ? `(${notes.join(" ")})\n\n` : "");
+    if (last?.role === "user") msgs[msgs.length - 1] = { ...last, content: before + last.content };
+  }
+  return fitContext(withEffortNote(msgs));
 }
 
-async function sendChat(text) {
-  startTurn(text, attached?.name);
-  if (attached) current.items[current.items.length - 1].fileText = attached.text;
-  clearAttachment();
-  const who = currentModel()?.name || "New Horizon";
+async function sendChat(text, opts = {}) {
+  if (!opts.reuse) {
+    startTurn(text, attachments);
+    clearAttachment();
+  }
+  if (WEB) await refreshEngine().catch(() => {});
+  const who = modelName();
   const bubble = addBubble("assistant", "", null, { enter: true, model: who });
   const row = bubble.closest(".msg");
   row.classList.add("live");
@@ -522,7 +790,7 @@ async function sendChat(text) {
   try {
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: engineHeaders(),
       body: JSON.stringify({ messages: chatMessages(), stream: true, ...effortOptions() }),
       signal: abort.signal,
     });
@@ -664,9 +932,12 @@ async function runToolCall(name, args) {
 
 async function sendWork(text) {
   startTurn(text);
-  if (!current.context.length) current.context.push({ role: "system", content: WORK_SYSTEM(folder) });
+  if (!current.context.length) {
+    const notes = guidance();
+    current.context.push({ role: "system", content: WORK_SYSTEM(folder) + (notes.length ? "\n\n" + notes.join("\n\n") : "") });
+  }
   current.context.push({ role: "user", content: text });
-  const who = currentModel()?.name || "New Horizon";
+  const who = modelName();
   const thinking = addBubble("assistant", "", null, { enter: true, model: who });
   const thinkingRow = thinking.closest(".msg");
   thinkingRow.classList.add("live");
@@ -675,7 +946,7 @@ async function sendWork(text) {
     for (let step = 0; step < MAX_STEPS; step++) {
       const res = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: engineHeaders(),
         body: JSON.stringify({ messages: current.context, tools: toolDefs(), ...effortOptions(), temperature: 0.3 }),
         signal: abort.signal,
       });
@@ -719,12 +990,12 @@ function updateSend() {
   els.send.hidden = busy;
 }
 
-async function send(text) {
+async function send(text, opts = {}) {
   busy = true;
   abort = new AbortController();
   updateSend();
   if (mode === "work") await sendWork(text);
-  else await sendChat(text);
+  else await sendChat(text, opts);
   saveChats();
   busy = false;
   render();
@@ -779,6 +1050,7 @@ const queue = [];          // model ids waiting to download
 let activeDownload = null; // id downloading now
 
 async function loadModels() {
+  if (WEB) { models = []; return; }
   if (!invoke) { models = [{ id: "legend", name: "New Horizon", detail: "BitNet 2B", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4, partial: 0 }]; return; }
   const data = await invoke("list_models");
   models = data.models;
@@ -791,8 +1063,7 @@ const missing = () => models.filter((m) => m.downloadable && !m.installed);
 const missingBytes = () => missing().reduce((t, m) => t + m.size - (m.partial || 0), 0);
 
 function refreshModelViews() {
-  const m = models.find((x) => x.id === engine.model);
-  els.modelName.textContent = m ? m.name : "New Horizon";
+  els.modelName.textContent = modelName();
   if (!els.modelsPanel.hidden) renderModels();
   if (!els.modelMenu.hidden) renderMenu();
   renderDownloadBox();
@@ -851,8 +1122,17 @@ function renderMenu() {
     };
     box.appendChild(b);
   }
+  if (WEB) {
+    const b = document.createElement("div");
+    b.className = "menu-item current";
+    b.innerHTML = `<span class="check"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub">Active in the New Horizon app</p></span>`;
+    b.querySelector(".mi-name").textContent = modelName();
+    box.appendChild(b);
+  }
   renderEffortMenu();
+  renderStyleMenu();
   const all = $("menu-download-all");
+  if (!all) return;
   const left = missing().filter((m) => !isDownloading(m.id));
   all.hidden = left.length === 0;
   all.textContent = `Download all (${fmtGB(left.reduce((t, m) => t + m.size, 0))})`;
@@ -891,7 +1171,7 @@ function renderEffortMenu() {
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
     if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = e.label;
-    b.querySelector(".mi-sub").textContent = e.sub + (id === "thorough" && !engine.tools ? " (thinks out loud only with New Horizon Pro)" : "");
+    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro)" : "");
     b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
     box.appendChild(b);
   }
@@ -900,7 +1180,7 @@ function renderEffortMenu() {
 function setEffort(id) {
   effort = id;
   try { localStorage.setItem(EFFORT_KEY, id); } catch {}
-  els.effortName.textContent = EFFORTS[id].label;
+  els.effortName.textContent = EFFORTS[id].label + (style !== "normal" ? " · " + STYLES[style].label : "");
 }
 
 /** Remember how much memory each model really used on this computer (the highest seen). */
@@ -1071,7 +1351,10 @@ $("menu-download-all").onclick = () => { closeMenu(); downloadAll(); };
 $("get-more-btn").onclick = downloadAll;
 $("menu-manage").onclick = () => { closeMenu(); openModels(); };
 $("dl-box").onclick = () => openModels();
-document.addEventListener("click", (e) => { if (!e.target.closest(".picker")) closeMenu(); });
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".picker")) closeMenu();
+  if (!e.target.closest(".chat-menu-wrap")) closeChatMenu();
+});
 
 // ---------------- plugins panel ----------------
 const EXAMPLE_SERVER = {
@@ -1319,28 +1602,576 @@ $("open-api").onclick = openApi;
 window.__TAURI__?.app?.getVersion?.().then((v) => { $("app-version").textContent = "New Horizon " + v; }).catch(() => {});
 if (invoke) invoke("api_get").then((d) => { ap.dot.hidden = !d.status.running; }).catch(() => {});
 
-// ---------------- attachments ----------------
+// ---------------- attachments: several text or code files, dropped, picked or pasted ----------------
+const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|html?|css|m?js|tsx?|jsx|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|sh|bat|ps1|ya?ml|xml|sql|log|ini|toml|tex|svg|srt|cfg|conf|env\.example|gitignore|dockerfile)$/i;
+function looksBinary(text) {
+  const sample = text.slice(0, 4000);
+  if (sample.includes("\u0000")) return true;
+  const odd = (sample.match(/[\u0001-\u0008\u000e-\u001f�]/g) || []).length;
+  return sample.length > 0 && odd / sample.length > 0.02;
+}
+/** Read files as text, skipping pictures and other non-text files. Returns [{name, text}] and a note. */
+async function readTextFiles(fileList, room) {
+  const out = [];
+  const skipped = [];
+  let cut = false;
+  for (const f of fileList) {
+    if (f.size > 20 * 1024 * 1024 || (!TEXT_EXT.test(f.name) && f.type && !f.type.startsWith("text/") && !/json|xml|javascript|svg/.test(f.type))) { skipped.push(f.name); continue; }
+    let text;
+    try { text = await f.text(); } catch { skipped.push(f.name); continue; }
+    if (looksBinary(text)) { skipped.push(f.name); continue; }
+    if (room <= 0) { cut = true; break; }
+    if (text.length > room) { text = text.slice(0, room); cut = true; }
+    room -= text.length;
+    out.push({ name: f.name, text });
+  }
+  const notes = [];
+  if (skipped.length) notes.push(`Only text and code files can be attached, so I left out ${skipped.join(", ")}.`);
+  if (cut) notes.push("The files were long, so only the first part is attached.");
+  return { files: out, note: notes.join(" ") };
+}
+function roomLeft() { return MAX_FILE_CHARS - attachments.reduce((t, a) => t + a.text.length, 0); }
+function renderAttachments(note) {
+  const box = els.attachment;
+  box.innerHTML = "";
+  box.hidden = !attachments.length && !note;
+  attachments.forEach((a, i) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const name = document.createElement("span");
+    name.className = "chip-name";
+    name.textContent = a.name;
+    name.title = `${a.name} · ${a.text.length.toLocaleString()} characters`;
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "chip-x";
+    x.setAttribute("aria-label", `Remove ${a.name}`);
+    x.textContent = "×";
+    x.onclick = () => { attachments.splice(i, 1); renderAttachments(); updateSend(); };
+    chip.append(name, x);
+    box.appendChild(chip);
+  });
+  if (note) {
+    const p = document.createElement("p");
+    p.className = "chip-note";
+    p.textContent = note;
+    box.appendChild(p);
+  }
+}
+async function addAttachments(fileList) {
+  if (mode === "work") return;
+  const list = [...fileList].slice(0, Math.max(0, MAX_FILES - attachments.length));
+  const extra = fileList.length - list.length;
+  const { files, note } = await readTextFiles(list, roomLeft());
+  attachments.push(...files);
+  renderAttachments([note, extra > 0 ? `You can attach up to ${MAX_FILES} files to one message.` : ""].filter(Boolean).join(" "));
+  updateSend();
+}
 function clearAttachment() {
-  attached = null;
-  els.attachment.hidden = true;
-  els.attachment.innerHTML = "";
+  attachments = [];
+  renderAttachments();
   els.file.value = "";
 }
 els.file.addEventListener("change", async () => {
-  const f = els.file.files?.[0];
-  if (!f) return;
-  let text = await f.text();
-  const cut = text.length > MAX_FILE_CHARS;
-  if (cut) text = text.slice(0, MAX_FILE_CHARS);
-  attached = { name: f.name, text };
-  els.attachment.hidden = false;
-  els.attachment.textContent = `Attached: ${f.name}${cut ? " (first part only)" : ""} `;
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.textContent = "Remove";
-  remove.onclick = clearAttachment;
-  els.attachment.appendChild(remove);
+  if (els.file.files?.length) await addAttachments(els.file.files);
+  els.file.value = "";
 });
+// A long paste becomes an attachment, so the message box stays readable.
+els.prompt.addEventListener("paste", (e) => {
+  const text = e.clipboardData?.getData("text/plain") || "";
+  if (mode === "work" || text.length < PASTE_AS_FILE || attachments.length >= MAX_FILES || roomLeft() <= 0) return;
+  e.preventDefault();
+  const room = roomLeft();
+  const n = attachments.filter((a) => a.name.startsWith("Pasted text")).length + 1;
+  attachments.push({ name: n > 1 ? `Pasted text ${n}` : "Pasted text", text: text.slice(0, room) });
+  renderAttachments(text.length > room ? "The paste was long, so only the first part is attached." : "");
+  updateSend();
+});
+// Drag and drop anywhere in the chat.
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+document.addEventListener("dragenter", (e) => {
+  if (!hasFiles(e) || mode === "work") return;
+  dragDepth++;
+  $("drop-hint").hidden = false;
+});
+document.addEventListener("dragleave", (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("drop-hint").hidden = true;
+});
+document.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $("drop-hint").hidden = true;
+  if (mode === "work") return;
+  const target = $("projects-panel").hidden ? null : $("project-form");
+  if (target && !target.hidden) addProjectFiles(e.dataTransfer.files);
+  else addAttachments(e.dataTransfer.files);
+});
+
+// ---------------- styles ----------------
+function renderStyleMenu() {
+  const box = $("style-items");
+  box.innerHTML = "";
+  for (const [id, s] of Object.entries(STYLES)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-item" + (id === style ? " current" : "");
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(id === style));
+    b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
+    if (id === style) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    b.querySelector(".mi-name").textContent = s.label;
+    b.querySelector(".mi-sub").textContent = s.sub;
+    b.onclick = (ev) => { ev.stopPropagation(); setStyle(id); renderStyleMenu(); };
+    box.appendChild(b);
+  }
+}
+function setStyle(id) {
+  style = STYLES[id] ? id : "normal";
+  try { localStorage.setItem(STYLE_KEY, style); } catch {}
+  setEffort(effort);
+}
+
+// ---------------- projects ----------------
+function saveProjects() {
+  try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); return true; } catch { return false; }
+}
+function enterProject(id) {
+  activeProject = id;
+  $("projects-panel").hidden = true;
+  if (current.items.length || current.project !== id) newChat();
+  else { current.project = id; render(); }
+  renderList();
+}
+function leaveProject() {
+  activeProject = null;
+  if (!current.items.length) current.project = undefined;
+  render();
+  renderList();
+}
+function renderProjectBits() {
+  const p = projects.find((x) => x.id === activeProject);
+  $("project-bar").hidden = !p;
+  if (p) $("project-name").textContent = p.name;
+  const cp = projectOf(current);
+  const chip = $("chat-project");
+  chip.hidden = !cp || (p && p.id === cp.id);
+  if (cp) { chip.textContent = cp.name; chip.title = `In the project "${cp.name}". Click to show its chats.`; }
+  const intro = $("project-intro");
+  const showIntro = !current.items.length && cp;
+  intro.hidden = !showIntro;
+  if (showIntro) {
+    const files = cp.files?.length ? ` It has ${cp.files.length} reference file${cp.files.length > 1 ? "s" : ""}.` : "";
+    intro.textContent = `New chat in ${cp.name}. New Horizon follows this project's instructions.${files}`;
+  }
+  $("chat-menu-btn").hidden = !current.items.length;
+}
+$("chat-project").onclick = () => { const cp = projectOf(current); if (cp) { activeProject = cp.id; renderProjectBits(); renderList(); } };
+$("project-exit").onclick = leaveProject;
+$("project-edit").onclick = () => { openProjects(); editProject(activeProject); };
+
+let editing = null;   // {id?, name, instructions, files}
+function chatsIn(id) { return chats.filter((c) => c.project === id).length; }
+function openProjects() {
+  $("projects-panel").hidden = false;
+  $("project-form").hidden = true;
+  $("project-new").hidden = false;
+  editing = null;
+  renderProjectList();
+}
+function renderProjectList() {
+  const box = $("project-list");
+  box.innerHTML = "";
+  if (!projects.length) {
+    const p = document.createElement("p");
+    p.className = "m-sub";
+    p.textContent = "No projects yet. Make one for a class, a hobby or anything you come back to.";
+    box.appendChild(p);
+    return;
+  }
+  for (const pr of projects) {
+    const row = document.createElement("div");
+    row.className = "project-row" + (pr.id === activeProject ? " current" : "");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "project-open";
+    open.innerHTML = `<strong></strong><span class="m-sub"></span>`;
+    open.querySelector("strong").textContent = pr.name;
+    const n = chatsIn(pr.id);
+    open.querySelector("span").textContent = `${n} chat${n === 1 ? "" : "s"}${pr.files?.length ? ` · ${pr.files.length} file${pr.files.length > 1 ? "s" : ""}` : ""}${pr.instructions ? " · has instructions" : ""}`;
+    open.onclick = () => enterProject(pr.id);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "btn-outline small";
+    edit.textContent = "Edit";
+    edit.onclick = () => editProject(pr.id);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn-outline small danger";
+    del.textContent = "Delete";
+    del.onclick = () => deleteProject(pr.id);
+    row.append(open, edit, del);
+    box.appendChild(row);
+  }
+}
+function editProject(id) {
+  const pr = projects.find((x) => x.id === id);
+  editing = pr ? clone(pr) : { name: "", instructions: "", files: [] };
+  $("pf-name").value = editing.name;
+  $("pf-instructions").value = editing.instructions || "";
+  $("pf-limit").textContent = MAX_PROJECT_CHARS.toLocaleString();
+  $("pf-msg").textContent = "";
+  $("project-form").hidden = false;
+  $("project-new").hidden = true;
+  renderProjectFiles();
+  $("pf-name").focus();
+}
+function renderProjectFiles() {
+  const box = $("pf-files");
+  box.innerHTML = "";
+  (editing.files || []).forEach((f, i) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.innerHTML = `<span class="chip-name"></span><button type="button" class="chip-x">×</button>`;
+    chip.querySelector(".chip-name").textContent = f.name;
+    chip.querySelector(".chip-x").setAttribute("aria-label", `Remove ${f.name}`);
+    chip.querySelector(".chip-x").onclick = () => { editing.files.splice(i, 1); renderProjectFiles(); };
+    box.appendChild(chip);
+  });
+  const used = (editing.files || []).reduce((t, f) => t + f.text.length, 0);
+  box.dataset.used = used;
+}
+async function addProjectFiles(list) {
+  if (!editing) return;
+  editing.files = editing.files || [];
+  const used = editing.files.reduce((t, f) => t + f.text.length, 0);
+  const { files, note } = await readTextFiles([...list].slice(0, 10), MAX_PROJECT_CHARS - used);
+  editing.files.push(...files);
+  $("pf-msg").textContent = note;
+  renderProjectFiles();
+}
+$("pf-file").addEventListener("change", async () => { await addProjectFiles($("pf-file").files); $("pf-file").value = ""; });
+$("project-new").onclick = () => editProject(null);
+$("pf-cancel").onclick = () => { $("project-form").hidden = true; $("project-new").hidden = false; editing = null; };
+$("project-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("pf-name").value.trim();
+  if (!name) return;
+  const data = { name, instructions: $("pf-instructions").value.trim(), files: editing.files || [] };
+  let pr = editing.id && projects.find((x) => x.id === editing.id);
+  if (pr) Object.assign(pr, data);
+  else { pr = { id: "p" + Date.now().toString(36), ...data }; projects.unshift(pr); }
+  if (!saveProjects()) { $("pf-msg").textContent = "There isn't room to save that. Try smaller files."; return; }
+  $("project-form").hidden = true;
+  $("project-new").hidden = false;
+  const isNew = !editing.id;
+  editing = null;
+  renderProjectList();
+  renderProjectBits();
+  if (isNew) enterProject(pr.id);
+});
+function deleteProject(id) {
+  const pr = projects.find((x) => x.id === id);
+  if (!pr) return;
+  const n = chatsIn(id);
+  if (!confirm(`Delete the project "${pr.name}"?${n ? ` Its ${n} chat${n > 1 ? "s" : ""} stay in your list.` : ""}`)) return;
+  projects = projects.filter((x) => x.id !== id);
+  chats.forEach((c) => { if (c.project === id) delete c.project; });
+  if (current.project === id) delete current.project;
+  if (activeProject === id) activeProject = null;
+  saveProjects();
+  saveChats();
+  renderProjectList();
+  render();
+  renderList();
+}
+$("open-projects").onclick = openProjects;
+
+// ---------------- the chat's ⋯ menu: export, copy, move, delete ----------------
+function chatAsMarkdown(c) {
+  const out = [`# ${c.title}`, ""];
+  const pr = projectOf(c);
+  if (pr) out.push(`_Project: ${pr.name}_`, "");
+  for (const it of c.items) {
+    if (it.kind === "tool") { out.push(`> ${it.label}${it.detail ? `: ${it.detail}` : ""}`, ""); continue; }
+    const who = it.role === "user" ? "You" : (it.model || "New Horizon");
+    out.push(`**${who}:**`, "");
+    if (it.file) out.push(`_Attached: ${it.file}_`, "");
+    out.push(it.content || "", "");
+  }
+  return out.join("\n").trim() + "\n";
+}
+function fileNameFor(title, ext) {
+  const base = (title || "chat").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "chat";
+  return `${base}.${ext}`;
+}
+/** Save text to a file: the app asks where; the browser downloads it. */
+async function saveText(name, text) {
+  if (invoke) return invoke("save_text_file", { name, text });
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return true;
+}
+async function exportChat() {
+  if (!current.items.length) return;
+  try { await saveText(fileNameFor(current.title, "md"), chatAsMarkdown(current)); }
+  catch (e) { alert("Couldn't save the chat: " + e); }
+}
+function openChatMenu() {
+  const box = $("cm-projects");
+  box.innerHTML = "";
+  const opts = [{ id: undefined, name: "No project" }, ...projects];
+  for (const o of opts) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-item" + ((current.project || undefined) === o.id ? " current" : "");
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String((current.project || undefined) === o.id));
+    b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p></span>`;
+    if ((current.project || undefined) === o.id) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    b.querySelector(".mi-name").textContent = o.name;
+    b.onclick = () => {
+      if (o.id) current.project = o.id; else delete current.project;
+      if (activeProject && current.project !== activeProject) activeProject = null;
+      saveChats();
+      closeChatMenu();
+      renderProjectBits();
+      renderList();
+    };
+    box.appendChild(b);
+  }
+  if (!projects.length) {
+    const p = document.createElement("p");
+    p.className = "menu-note";
+    p.textContent = "Make a project under Projects to group chats.";
+    box.appendChild(p);
+  }
+  $("chat-menu").hidden = false;
+  $("chat-menu-btn").setAttribute("aria-expanded", "true");
+}
+function closeChatMenu() {
+  $("chat-menu").hidden = true;
+  $("chat-menu-btn").setAttribute("aria-expanded", "false");
+}
+$("chat-menu-btn").onclick = (e) => { e.stopPropagation(); $("chat-menu").hidden ? openChatMenu() : closeChatMenu(); };
+$("chat-menu").addEventListener("click", (e) => e.stopPropagation());
+$("cm-export").onclick = () => { closeChatMenu(); exportChat(); };
+$("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
+$("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
+
+let toastTimer = null;
+function setToast(text) {
+  let t = $("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 1800);
+}
+
+// ---------------- settings: personal preferences ----------------
+function openSettings() {
+  $("prefs-text").value = prefs;
+  $("prefs-msg").textContent = "";
+  $("settings-panel").hidden = false;
+  $("prefs-text").focus();
+}
+$("prefs-save").onclick = () => {
+  prefs = $("prefs-text").value.trim();
+  try { localStorage.setItem(PREFS_KEY, prefs); $("prefs-msg").textContent = "Saved. New answers follow it."; }
+  catch { $("prefs-msg").textContent = "Couldn't save."; }
+};
+$("open-settings").onclick = openSettings;
+
+// ---------------- keyboard shortcuts ----------------
+const MOD = isMac ? "⌘" : "Ctrl";
+const SHORTCUTS = [
+  [`${MOD} N`, "New chat"],
+  [`${MOD} K`, "Search chats"],
+  [`${MOD} B`, "Show or hide the chat list"],
+  [`${MOD} Shift C`, "Copy the last answer"],
+  [`${MOD} Shift E`, "Export the chat as Markdown"],
+  [`${MOD} /`, "Show these shortcuts"],
+  ["Enter", "Send"],
+  ["Shift Enter", "New line"],
+  ["↑ in an empty box", "Edit your last message"],
+  ["Esc", "Stop the answer, or close a panel"],
+];
+function openShortcuts() {
+  const t = $("shortcut-table");
+  t.innerHTML = "";
+  for (const [keys, what] of SHORTCUTS) {
+    const tr = document.createElement("tr");
+    const k = document.createElement("td");
+    keys.split(" ").forEach((part, i) => {
+      if (i) k.append(" ");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = part.replace("↑ in an empty box", "↑");
+      k.appendChild(kbd);
+    });
+    if (keys.startsWith("↑")) { k.innerHTML = ""; const kbd = document.createElement("kbd"); kbd.textContent = "↑"; k.append(kbd, " in an empty box"); }
+    const w = document.createElement("td");
+    w.textContent = what;
+    tr.append(k, w);
+    t.appendChild(tr);
+  }
+  $("shortcuts-panel").hidden = false;
+}
+$("open-shortcuts").onclick = () => { $("settings-panel").hidden = true; openShortcuts(); };
+function lastAnswer() {
+  for (let i = current.items.length - 1; i >= 0; i--) if (current.items[i].role === "assistant" && current.items[i].content) return current.items[i].content;
+  return "";
+}
+
+// ---------------- side panel for code and long answers ----------------
+const EXT = { js: "js", javascript: "js", ts: "ts", typescript: "ts", py: "py", python: "py", html: "html", css: "css", json: "json",
+  md: "md", markdown: "md", sh: "sh", bash: "sh", shell: "sh", java: "java", c: "c", cpp: "cpp", "c++": "cpp", cs: "cs", csharp: "cs",
+  go: "go", rust: "rs", rs: "rs", ruby: "rb", rb: "rb", php: "php", swift: "swift", kotlin: "kt", sql: "sql", xml: "xml", svg: "svg",
+  yaml: "yml", yml: "yml", toml: "toml", jsx: "jsx", tsx: "tsx", txt: "txt", text: "txt", csv: "csv", latex: "tex", tex: "tex" };
+let doc = null;    // {kind, lang, text, view}
+function canPreview(d) { return ["html", "svg", "md", "markdown"].includes(d.lang) || d.kind === "markdown"; }
+function previewDoc(d) {
+  const theme = getComputedStyle(document.documentElement);
+  const fg = theme.getPropertyValue("--text").trim() || "#222";
+  const bg = theme.getPropertyValue("--bg").trim() || "#fff";
+  if (d.lang === "html") return d.text;
+  if (d.lang === "svg") return `<!doctype html><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#fff">${d.text}</body>`;
+  return `<!doctype html><meta charset="utf-8"><style>body{font:15px/1.6 system-ui,sans-serif;color:${fg};background:${bg};max-width:46rem;margin:0 auto;padding:20px}pre{background:rgba(127,127,127,.12);padding:10px;border-radius:8px;overflow:auto}code{font-family:ui-monospace,monospace}table{border-collapse:collapse}td,th{border:1px solid rgba(127,127,127,.4);padding:4px 8px}a{color:inherit}</style><body>${markdown(d.text)}</body>`;
+}
+function renderDoc() {
+  if (!doc) return;
+  const body = $("doc-body");
+  body.innerHTML = "";
+  const preview = canPreview(doc);
+  $("doc-tabs").hidden = !preview;
+  $("doc-tab-preview").classList.toggle("on", doc.view === "preview");
+  $("doc-tab-preview").setAttribute("aria-pressed", String(doc.view === "preview"));
+  $("doc-tab-code").classList.toggle("on", doc.view !== "preview");
+  $("doc-tab-code").setAttribute("aria-pressed", String(doc.view !== "preview"));
+  $("doc-tab-code").textContent = doc.kind === "markdown" ? "Text" : "Code";
+  $("doc-note").hidden = !(preview && doc.view === "preview" && ["html", "svg"].includes(doc.lang));
+  if (preview && doc.view === "preview") {
+    const f = document.createElement("iframe");
+    f.className = "doc-frame";
+    f.setAttribute("sandbox", "");               // no scripts, no forms, no navigation
+    f.setAttribute("referrerpolicy", "no-referrer");
+    f.title = "Preview";
+    f.srcdoc = previewDoc(doc);
+    body.appendChild(f);
+  } else {
+    const pre = document.createElement("pre");
+    pre.className = "doc-code";
+    const code = document.createElement("code");
+    code.textContent = doc.text;
+    pre.appendChild(code);
+    body.appendChild(pre);
+  }
+}
+function openDoc(d) {
+  const lang = (d.lang || "").toLowerCase();
+  doc = { ...d, lang, view: d.kind === "markdown" || ["html", "svg"].includes(lang) ? "preview" : "code" };
+  $("doc-title").textContent = d.kind === "markdown" ? "Answer" : lang ? lang.toUpperCase() : "Code";
+  $("doc-panel").hidden = false;
+  els.app.classList.add("doc-open");
+  renderDoc();
+}
+function closeDoc() {
+  doc = null;
+  $("doc-panel").hidden = true;
+  els.app.classList.remove("doc-open");
+  $("doc-body").innerHTML = "";
+}
+$("doc-close").onclick = closeDoc;
+$("doc-tab-preview").onclick = () => { if (doc) { doc.view = "preview"; renderDoc(); } };
+$("doc-tab-code").onclick = () => { if (doc) { doc.view = "code"; renderDoc(); } };
+$("doc-copy").onclick = async (e) => { if (doc) flash(e.currentTarget, await copyText(doc.text)); };
+$("doc-save").onclick = async () => {
+  if (!doc) return;
+  const ext = doc.kind === "markdown" ? "md" : EXT[doc.lang] || "txt";
+  const name = doc.kind === "markdown" ? fileNameFor(current.title, "md") : `${(current.title || "code").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "code"}.${ext}`;
+  try { await saveText(name, doc.text); } catch (err) { alert("Couldn't save: " + err); }
+};
+
+// ---------------- use in your browser (the app side) ----------------
+const bp = {
+  panel: $("browser-panel"), state: $("browser-state"), stateText: $("browser-state-text"), msg: $("browser-msg"),
+  linkRow: $("browser-link-row"), link: $("browser-link"), enabled: $("browser-enabled"), port: $("browser-port"),
+  err: $("browser-err"), stop: $("browser-stop"), open: $("browser-open"), dot: $("browser-dot"),
+};
+let browserData = null;
+function renderBrowser() {
+  const st = browserData?.status || {};
+  const s = browserData?.settings || {};
+  bp.dot.hidden = !st.running;
+  bp.state.className = "share-state " + (st.running ? "online" : st.error ? "error" : "off");
+  bp.stateText.textContent = st.running ? "On" : st.error ? "Problem" : "Off";
+  bp.msg.textContent = st.running
+    ? `Open the link in any browser on this computer. ${st.requests ? `${st.requests} answer${st.requests === 1 ? "" : "s"} so far.` : ""}`
+    : st.error || "Turn it on to open New Horizon in your browser.";
+  bp.linkRow.hidden = !st.running || !st.link;
+  bp.link.value = st.link || "";
+  bp.enabled.checked = !!s.enabled;
+  if (document.activeElement !== bp.port) bp.port.value = s.port || 8789;
+  bp.stop.hidden = !st.running;
+  bp.open.textContent = st.running ? "Open in browser" : "Turn on and open";
+}
+async function openBrowserPanel() {
+  bp.err.textContent = "";
+  bp.panel.hidden = false;
+  try { browserData = await invoke("browser_get"); } catch (e) { bp.err.textContent = String(e); }
+  renderBrowser();
+}
+async function saveBrowser(running) {
+  bp.err.textContent = "";
+  const port = Math.round(Number(bp.port.value)) || 8789;
+  if (port < 1024 || port > 65535) { bp.err.textContent = "Choose a port from 1024 to 65535."; return; }
+  try {
+    const status = await invoke("browser_save", { enabled: bp.enabled.checked, port, running });
+    browserData = { settings: { enabled: bp.enabled.checked, port }, status };
+  } catch (e) { bp.err.textContent = String(e); }
+  renderBrowser();
+}
+bp.open.onclick = async () => {
+  bp.err.textContent = "";
+  try {
+    const status = await invoke("browser_open");
+    browserData = { ...(browserData || {}), status };
+  } catch (e) { bp.err.textContent = String(e); }
+  renderBrowser();
+};
+bp.stop.onclick = () => saveBrowser(false);
+bp.enabled.onchange = () => saveBrowser(!!browserData?.status?.running || bp.enabled.checked);
+bp.port.onchange = () => saveBrowser(!!browserData?.status?.running);
+$("browser-copy").onclick = async (e) => flash(e.currentTarget, await copyText(bp.link.value), "Copy link");
+$("browser-new").onclick = async () => {
+  if (!confirm("Make a new private link? The old link stops working, and browsers using it will need the new one.")) return;
+  try { browserData = { ...(browserData || {}), status: await invoke("browser_new_key") }; } catch (e) { bp.err.textContent = String(e); }
+  renderBrowser();
+};
+$("open-browser").onclick = openBrowserPanel;
+if (invoke) invoke("browser_get").then((d) => { browserData = d; bp.dot.hidden = !d.status.running; }).catch(() => {});
+
+// ---------------- the browser version: chat only ----------------
+if (WEB) {
+  for (const id of ["open-models", "open-browser", "open-share", "open-plugins", "open-api", "mode-work", "update-box", "dl-box", "get-more"]) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
+  document.querySelector(".modes")?.setAttribute("hidden", "");
+  const foot = document.querySelector("#model-menu .menu-foot");
+  if (foot) foot.innerHTML = '<p class="menu-note">To switch models, use the New Horizon app.</p>';
+  $("attach-label").title = "Attach text or code files";
+}
 
 // ---------------- ideas and updates ----------------
 document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => {
@@ -1350,15 +2181,15 @@ document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => {
   else els.prompt.focus();
 }));
 
-// ---------------- theme: light, dark, or match the computer ----------------
-const THEMES = ["light", "dark", "system"];
+// ---------------- theme: dark (default), light, or match the computer ----------------
+const THEMES = ["dark", "light", "system"];
 const THEME_NAMES = { light: "Light", dark: "Dark", system: "Match computer" };
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
-  try { localStorage.setItem("nh-theme", t); } catch {}
+  try { localStorage.setItem("nh-theme-v2", t); } catch {}
   $("theme-label").textContent = "Theme: " + THEME_NAMES[t];
 }
-applyTheme(THEMES.includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : "light");
+applyTheme(THEMES.includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : "dark");
 /** The new theme spreads out in a circle from the button, like New Horizon's. */
 $("theme-btn").onclick = (e) => {
   const now = document.documentElement.dataset.theme;
@@ -1439,7 +2270,11 @@ els.prompt.addEventListener("input", () => {
   updateSend();
 });
 els.prompt.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); els.form.requestSubmit(); }
+  else if (e.key === "ArrowUp" && !els.prompt.value && !busy && mode !== "work") {
+    if (editLast()) e.preventDefault();
+  }
 });
 els.stop.onclick = () => abort?.abort();
 els.newChat.onclick = newChat;
@@ -1468,20 +2303,40 @@ els.chooseFolder.onclick = async () => {
 };
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (b.closest(".overlay").hidden = true)));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); closeDrawer(); }
+  if (e.key === "Escape") {
+    if (e.defaultPrevented) return;
+    const open = [...document.querySelectorAll(".overlay")].some((o) => !o.hidden) || !els.modelMenu.hidden || !$("chat-menu").hidden || els.app.classList.contains("drawer");
+    if (open) { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); closeChatMenu(); closeDrawer(); return; }
+    if (busy) { abort?.abort(); return; }
+    if (!$("doc-panel").hidden) closeDoc();
+    return;
+  }
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "n" && !busy) { e.preventDefault(); newChat(); els.prompt.focus(); }
-  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
+  if (!mod || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (!e.shiftKey && k === "n" && !busy) { e.preventDefault(); newChat(); els.prompt.focus(); }
+  else if (!e.shiftKey && k === "k") { e.preventDefault(); els.app.classList.remove("side-hidden"); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
+  else if (!e.shiftKey && (k === "/" || e.code === "Slash")) { e.preventDefault(); openShortcuts(); }
+  else if (!e.shiftKey && k === "b") { e.preventDefault(); toggleSidebar(); }
+  else if (e.shiftKey && k === "c") { const t = lastAnswer(); if (t) { e.preventDefault(); copyText(t).then((ok) => setToast(ok ? "Last answer copied" : "Couldn't copy")); } }
+  else if (e.shiftKey && k === "e") { e.preventDefault(); exportChat(); }
 });
+/** Ctrl/⌘ B: hide the chat list on a wide window, or slide it in on a narrow one. */
+function toggleSidebar() {
+  if (matchMedia("(max-width: 860px)").matches) els.app.classList.toggle("drawer");
+  else els.app.classList.toggle("side-hidden");
+}
 
 (async () => {
   newChat();
   await loadModels();
   refreshModelViews();
   setEffort(effort);
-  setTimeout(checkUpdate, 60000);
+  renderList();
+  if (!WEB) setTimeout(checkUpdate, 60000);
   await waitForEngine();
   refreshModelViews();
+  if (WEB) return;
   startPlugins();
   setInterval(measureMemory, 10000);
   setTimeout(measureMemory, 3000);

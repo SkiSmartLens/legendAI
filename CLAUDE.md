@@ -3,6 +3,29 @@
 Private, offline AI desktop app (v0.5.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
+## Theme (since the next release after 0.5.1)
+The app opens in dark mode (deep dark blues). The theme button cycles Dark → Light → Match computer and the choice is saved in localStorage key `nh-theme-v2` (src/theme.js, main.js). The old `nh-theme` key from 0.5.0/0.5.1 is ignored on purpose, so everyone starts in dark once.
+
+## Features added on branch nh-features (built on nh-dark-default)
+- Storage (all localStorage, keep the names): `legend-ai-projects` ([{id,name,instructions,files:[{name,text}]}]),
+  `legend-ai-prefs` (string), `legend-ai-style` (normal|concise|explanatory|formal|learning). Chats gained
+  optional `project`, user items gained `files:[{name,text}]` (old `file`+`fileText` still read), and a
+  question can hold `alts` + `alt` (earlier versions of the chat from that question on; the shown one
+  is `null` in `alts` because it lives in `items`). Chats saved by 0.5.1 open unchanged.
+- Instructions (preferences, project, style) go in the system message for Pro; BitNet ignores system
+  messages, so for New Horizon and Plus they are put in front of the last question. `fitContext`
+  trims the oldest turns to fit `engine.context` (about 3.2 characters per token).
+- Use in browser: src-tauri/src/browser.rs serves src/index.html, main.js, styles.css (embedded at build)
+  plus `/web.js` (sets `window.NH_WEB`), `/nh/info` and `/v1/*` (api::handle with the browser key) on
+  127.0.0.1:8789. Settings in app data `browser.json` (chmod 600). main.js reads the key from `#key=`,
+  keeps it in localStorage `nh-web-key`, and clears the address bar. The page checks the Host header.
+- Previews in the side panel use `iframe srcdoc` with `sandbox=""`, so scripts and forms never run.
+- Tests: `node` + jsdom harness (not in the repo) drove the UI in app and browser modes;
+  `cargo test --lib browser`. In a sandbox with HTTPS_PROXY set, ureq goes through the proxy and
+  local tests get 405: run them with `env -u HTTPS_PROXY -u https_proxy`.
+- Left out on purpose: images (small models can't see them; Pro needs an untested vision file), web
+  search (offline app), voice typing (no offline speech engine), memory across chats (small context).
+
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).
   Internal names stay Legend so nobody loses data or updates: identifier `ai.legend.desktop`
@@ -62,7 +85,9 @@ models. See README.md for features and build steps.
 - API keys (api.rs): OpenAI-compatible API on 127.0.0.1:8788/v1, key in app data api.json
   (`lgd-` + 40 hex), streaming passed through, also served by the share server on /v1 when
   "Also allow it online" is on. Engines start with `--alias legend-ai[-plus|-pro]`.
-- Effort (Quick/Balanced/Thorough) in main.js: Gemma gets `chat_template_kwargs.enable_thinking`
+- Effort (Low/Medium/High/Extra high/Max, like Claude; default Medium; old saved quick/balanced/thorough map to
+  low/medium/high) in main.js EFFORTS: max_tokens 512/1500/3000/6000/8192 (capped by model context);
+  High and up turn on thinking for Gemma via `chat_template_kwargs.enable_thinking`
   (reasoning streams as `reasoning_content`, shown folded); BitNet models get a note on the last
   user message (their template ignores system messages). New Horizon uses stop ["User:", "<|eot_id|>"].
 - Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB); the app measures the engine's
