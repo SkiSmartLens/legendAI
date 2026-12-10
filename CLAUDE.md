@@ -72,6 +72,9 @@ models. See README.md for features and build steps.
   scripts/updater_json.py from the version's `.sig` assets (needs secret TAURI_SIGNING_PRIVATE_KEY,
   empty password; public key in tauri.conf.json). Tested on Linux: 0.4.0 AppImage → 0.4.1 via
   Restart now (file replaced, relaunched). Not tested on Windows/macOS. docs/UPDATES.md.
+- Mac update files: bundle targets need "app" (with only dmg, Tauri made no .app.tar.gz, so latest.json
+  had no darwin-aarch64 through 0.5.1). mac-update-file.yml adds one to an already-released version from
+  its dmg; mac-update-test.yml tests old → new on GitHub's Mac with a throwaway key.
 - Fallback notice: `check_update` reads the `downloads` release asset label "(vX.Y.Z)" for this OS.
 - This session can't set GitHub secrets or use GraphQL (`gh release view --json`); use `gh api`.
 - 0.4.1: engine output kept (last 80 lines, `engine_log`), `restart_engine`, failed answers show
@@ -86,8 +89,7 @@ models. See README.md for features and build steps.
   can't use Artifact Signing.
 
 ## Known gaps
-- Intel Macs not built. Installers unsigned. No payments/license keys. Automatic updates need the
-  TAURI_SIGNING_PRIVATE_KEY secret (owner adds it; see docs/UPDATES.md). A live Cloudflare tunnel is still untested (test VM).
+- Intel Macs not built. Installers unsigned. No payments/license keys. A live Cloudflare tunnel is still untested (test VM).
 
 ## Related work (outside this repo)
 - Website and app screen designs: https://claude.ai/artifact/UgHgQpBqT61BdaJLGNsboV

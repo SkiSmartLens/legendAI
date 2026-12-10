@@ -1,6 +1,6 @@
 # Automatic updates
 
-From version 0.4.0, New Horizon checks for a new version when it starts (and every 6 hours),
+From version 0.4.1, New Horizon checks for a new version when it starts (and every 6 hours),
 downloads it in the background, and installs it when the app closes. People can also press
 **Restart now** in the sidebar box.
 
@@ -27,6 +27,17 @@ The key has no password, so no second secret is needed.
 
 Bump the version in package.json, src-tauri/Cargo.toml and src-tauri/tauri.conf.json and push.
 When the builds finish, installed apps pick the update up by themselves.
+
+## Mac
+
+Mac builds made no update file until the `app` bundle target was added (after 0.5.1): with only
+`dmg`, Tauri skipped the updater bundle ("no updater-enabled targets were built"). Every Mac app
+from 0.4.1 on already has the updater, so they update themselves as soon as `latest.json` lists
+`darwin-aarch64`. For a version whose Mac installer was built without it, write the version into
+`.github/mac-update-file` and push: `mac-update-file.yml` makes the update file from the
+released .dmg (`scripts/mac_update_file.sh`), signs it and rewrites `latest.json`.
+`mac-update-test.yml` checks on GitHub's Mac that an installed old copy updates itself (both
+"New Horizon.app" and the old "Legend AI.app" name keep their name and get the new version).
 
 Notes: macOS installs must be in Applications to update. Each update is about 1 GB because
 the built-in model ships inside the app.
