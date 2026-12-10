@@ -2,260 +2,337 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>New Horizon – a private AI that runs on your computer</title>
-<meta name="description" content="New Horizon is a free desktop app that runs AI models on your own computer, offline and private. Windows, Mac and Linux.">
+<meta name="description" content="New Horizon is a free desktop app that runs AI models on your own computer, offline and private. Windows, Mac and Linux. Try it right in your browser.">
+<meta name="theme-color" content="#040A20">
 <meta property="og:title" content="New Horizon – private, offline AI">
 <meta property="og:description" content="A desktop app that runs AI on your own computer. Works offline, even on older laptops.">
-<meta property="og:image" content="/icon.png">
-<link rel="icon" type="image/png" href="/favicon.png">
+<meta property="og:image" content="/icon-512.png">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Bricolage+Grotesque:opsz,wght@12..96,500..800&amp;display=swap" rel="stylesheet">
-<style>
-body{margin:0;background:#F3F6FC}
-a{color:#1D4ED8}a:hover{color:#1E40AF}
-h1,h2,h3{font-family:'Bricolage Grotesque',system-ui,sans-serif}
-</style>
-<style>
-html{scroll-behavior:smooth}
-.dl-btn{display:inline-flex;align-items:center;gap:12px;color:#0F1B3D;text-decoration:none;padding:14px 22px;border-radius:12px;border:1px solid #2563EB;min-height:44px;box-sizing:border-box}
-.dl-btn span{display:flex;flex-direction:column;line-height:1.3}.dl-btn small{color:#33436A;font-size:13px;font-weight:400}
-.dl-btn.primary{background:#2563EB;color:#FFFFFF;border-color:#2563EB}.dl-btn.primary small{color:#DBEAFE}
-.dl-btn.soon{border-style:dashed;border-color:#93B4F5;color:#5A6A8C;pointer-events:none}
-.dl-btn:hover{filter:brightness(1.08)}
-.step{background:#FFFFFF;border:1px solid #C8D4EA;border-radius:16px;padding:22px 24px;font-size:15px;color:#33436A}
-.step h3{margin:6px 0 8px;font-size:19px;color:#0F1B3D}.step p{margin:0 0 8px}.step strong,.step em{color:#0F1B3D}
-.step .num{margin:0;color:#2563EB;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:18px}
-
-.dl-btn,a[href="#download"]{transition:transform .15s ease,filter .2s}.dl-btn:active{transform:scale(.97)}
-#top > div{animation:nh-up .7s cubic-bezier(.2,.8,.2,1) both}#top > div + div{animation-delay:.15s}
-@keyframes nh-up{from{opacity:0;transform:translateY(14px)}}
-@media (prefers-reduced-motion: reduce){#top > div{animation:none}}
-@media (max-width: 720px) { section > div[style*="width: 685px"] { width: auto !important; height: auto !important; } }
-</style>
+<link rel="stylesheet" href="/site.css?v=6">
 </head>
 <body>
-<div style="background: linear-gradient(180deg, #DCE8FF 0, #F3F6FC 720px); color: #0F1B3D; font-family: Figtree, system-ui, sans-serif; font-size: 17px; line-height: 1.55">
 
-<header style="max-width: 1200px; margin: 0 auto; padding: 24px 32px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between">
-<a href="#top" style="display: flex; align-items: center; gap: 10px; color: #0F1B3D; text-decoration: none; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 22px">
-<svg width="30" height="30" viewBox="0 0 34 34" aria-hidden="true" style="border-radius: 8px; flex-shrink: 0"><defs><linearGradient id="nh-k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B2A7A"/><stop offset="1" stop-color="#3B82F6"/></linearGradient></defs><rect width="34" height="34" rx="8" fill="url(#nh-k)"/><path d="M9.5 21a7.5 7.5 0 0 1 15 0z" fill="#fff"/><rect y="21" width="34" height="13" fill="#1E40AF"/><path d="M3.5 21h27" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M11.5 24.7h11M14 27.9h6" stroke="#BFDBFE" stroke-width="1.5" stroke-linecap="round"/></svg>
-New Horizon</a>
-<nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 28px; font-size: 15px">
-<a href="#how" style="color: #33436A; text-decoration: none">How it works</a>
-<a href="#workspace" style="color: #33436A; text-decoration: none">Workspace</a>
-<a href="#models" style="color: #33436A; text-decoration: none">Models</a>
-<a href="#requirements" style="color: #33436A; text-decoration: none">Requirements</a>
-<a href="#faq" style="color: #33436A; text-decoration: none">FAQ</a>
+<header class="site-header" id="header">
+<div class="wrap">
+<a class="brand" href="#top"><img src="/favicon.svg" alt="" width="30" height="30">New Horizon</a>
+<button class="menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+<nav class="nav" id="nav" aria-label="Main">
+<a href="#features">Features</a>
+<a href="#try">Try it</a>
+<a href="#models">Models</a>
+<a href="#requirements">Requirements</a>
+<a href="#faq">FAQ</a>
 </nav>
-<a href="#download" style="background: #2563EB; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 15px; padding: 12px 20px; border-radius: 10px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center">Download</a>
+<a class="btn btn-primary" href="#download">Download</a>
+</div>
 </header>
 
-<section id="top" style="max-width: 1200px; margin: 0 auto; padding: 64px 32px 88px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
-<div style="flex: 1 1 460px; min-width: 0">
-<p style="margin: 0 0 20px; color: #1D4ED8; font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase">Desktop app · Offline · Private</p>
-<h1 style="margin: 0; font-size: clamp(40px, 6vw, 64px); line-height: 1.04; font-weight: 700; letter-spacing: -0.02em">A private AI that runs on your computer with no limits</h1>
-<p style="margin: 24px 0 0; color: #33436A; font-size: 20px; max-width: 520px">New Horizon is a desktop app with a 1.58-bit BitNet model built in. It works with Wi-Fi off, even on older laptops, and nothing you type leaves your machine.</p>
-<div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px">
-<a href="#download" style="background: #2563EB; color: #FFFFFF; text-decoration: none; font-weight: 600; padding: 16px 26px; border-radius: 12px; min-height: 44px; box-sizing: border-box">Download New Horizon</a>
-<a href="#models" style="color: #0F1B3D; text-decoration: none; font-weight: 500; padding: 16px 26px; border-radius: 12px; border: 1px solid #C8D4EA; min-height: 44px; box-sizing: border-box">See the models</a>
+<main id="top">
+<section class="hero">
+<div class="sky"></div>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+<div class="horizon" aria-hidden="true"><div class="sun"></div><div class="sea"></div></div>
+
+<div class="wrap hero-inner">
+<div>
+<a class="pill" href="#try"><b>New</b> Talk to it right here in your browser</a>
+<h1><span class="line"><span>Your own AI.</span></span><span class="line"><span class="grad-text">On your computer.</span></span><span class="line"><span>Nothing leaves it.</span></span></h1>
+<p class="lede">New Horizon is a free desktop app that runs AI models on your own processor. It works with Wi-Fi off, even on older laptops, and what you type stays on your machine.</p>
+<div class="ctas">
+<a class="btn btn-primary" href="#download"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download free</a>
+<a class="btn btn-ghost" href="#try"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Try it in your browser</a>
 </div>
-<p style="margin: 20px 0 0; color: #5A6A8C; font-size: 14px"><span id="hero-systems">Windows, Mac and Linux</span> · Free · No account needed</p>
+<p class="meta"><span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="hero-systems">Windows, Mac and Linux</span></span><span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Free</span><span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>No account</span></p>
 </div>
 
-<div style="flex: 1 1 500px; min-width: 0; background: #FFFFFF; border: 1px solid #C8D4EA; border-radius: 14px; overflow: hidden; width: 685px; height: 489px">
-<div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #DCE4F2; background: #FFFFFF">
-<span style="width: 11px; height: 11px; border-radius: 50%; background: #C8D4EA"></span><span style="width: 11px; height: 11px; border-radius: 50%; background: #C8D4EA"></span><span style="width: 11px; height: 11px; border-radius: 50%; background: #C8D4EA"></span>
-<span style="margin-left: 8px; color: #5A6A8C; font-size: 13px">New Horizon</span>
-<span style="margin-left: auto; color: #16A34A; font-size: 12px; font-weight: 600">● Offline</span>
+<div class="window" id="hero-window" aria-label="New Horizon app preview">
+<div class="window-bar"><i></i><i></i><i></i><span class="title">New Horizon</span><span class="status">Offline</span></div>
+<div class="window-body">
+<div class="mini-side" aria-hidden="true">
+<div class="new">+ New chat</div>
+<div class="on" id="mock-title">Trip packing list</div>
+<div>Lease summary</div>
+<div>Email to landlord</div>
+<div>Study plan</div>
 </div>
-<div style="padding: 24px; display: flex; flex-direction: column; gap: 16px">
-<div style="align-self: flex-end; max-width: 80%; background: #2563EB; color: #FFFFFF; border: 1px solid #2563EB; border-radius: 14px 14px 4px 14px; padding: 12px 16px; font-size: 15px">Summarize this lease in five bullet points.<span style="display: block; margin-top: 8px; color: #DBEAFE; font-size: 13px">Attached: lease-agreement.pdf</span></div>
-<div style="max-width: 88%; background: #F3F6FC; border: 1px solid #DCE4F2; border-radius: 14px 14px 14px 4px; padding: 14px 16px; font-size: 15px; color: #33436A">Here are the key points:<span style="display: block; margin-top: 6px; color: #33436A">• 12-month term, renews monthly after<br>• Rent due on the 1st, 5-day grace period<br>• 60 days' notice to move out</span></div>
-<div style="display: flex; gap: 10px; align-items: center; border: 1px solid #C8D4EA; border-radius: 12px; padding: 12px 14px; color: #6A7A9C; font-size: 14px">Ask New Horizon anything…<span style="margin-left: auto; background: #2563EB; color: #FFFFFF; border-radius: 8px; padding: 6px 12px; font-weight: 600; font-size: 13px">Send</span></div>
+<div class="mock-chat">
+<div class="mock-msgs" id="mock-msgs" aria-live="off"></div>
+<div class="mock-input" aria-hidden="true">Ask New Horizon anything…<span class="chip" id="mock-model">New Horizon · Balanced</span><span class="send"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+</div>
+</div>
 </div>
 </div>
 </section>
 
-<section style="border-top: 1px solid #DCE4F2; border-bottom: 1px solid #DCE4F2; background: #FFFFFF">
-<div style="max-width: 1200px; margin: 0 auto; padding: 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px">
-<div><p style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 24px; font-weight: 600">BitNet 1.58-bit</p><p style="margin: 4px 0 0; color: #5A6A8C; font-size: 15px">Ultra-compressed, runs on CPU</p></div>
-<div><p style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 24px; font-weight: 600">100% offline</p><p style="margin: 4px 0 0; color: #5A6A8C; font-size: 15px">Nothing is sent to the cloud</p></div>
-<div><p style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 24px; font-weight: 600">No graphics card</p><p style="margin: 4px 0 0; color: #5A6A8C; font-size: 15px">Made for everyday laptops</p></div>
-<div><p style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 24px; font-weight: 600">Open models</p><p style="margin: 4px 0 0; color: #5A6A8C; font-size: 15px">Microsoft, TII Falcon and Google Gemma</p></div>
+<section class="stats">
+<div class="wrap">
+<div class="stat"><b><span data-count="1.58">0</span>-bit</b><span>BitNet model, runs on your processor</span></div>
+<div class="stat"><b><span data-count="100">0</span>%</b><span>Offline once it's installed</span></div>
+<div class="stat"><b><span data-count="3">0</span> models</b><span>From light and fast to smartest</span></div>
+<div class="stat"><b><span data-count="0">0</span> accounts</b><span>Nothing to sign up for</span></div>
 </div>
 </section>
 
-<section id="how" style="max-width: 1200px; margin: 0 auto; padding: 104px 32px 40px">
-<h2 style="margin: 0; font-size: clamp(32px, 4vw, 44px); font-weight: 700; letter-spacing: -0.01em">Up and running in three steps</h2>
-<div style="margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px">
-<div style="background: #FFFFFF; border: 1px solid #DCE4F2; border-radius: 16px; padding: 28px"><p style="margin: 0; color: #2563EB; font-family: 'Bricolage Grotesque', sans-serif; font-size: 18px; font-weight: 700">01</p><h3 style="margin: 12px 0 8px; font-size: 22px; font-weight: 600">Download the app</h3><p style="margin: 0; color: #33436A; font-size: 16px">One installer with the AI model inside. No Python, no setup, no extra downloads.</p></div>
-<div style="background: #FFFFFF; border: 1px solid #DCE4F2; border-radius: 16px; padding: 28px"><p style="margin: 0; color: #2563EB; font-family: 'Bricolage Grotesque', sans-serif; font-size: 18px; font-weight: 700">02</p><h3 style="margin: 12px 0 8px; font-size: 22px; font-weight: 600">Open New Horizon</h3><p style="margin: 0; color: #33436A; font-size: 16px">The model starts on your own processor in a few seconds. No sign-in.</p></div>
-<div style="background: #FFFFFF; border: 1px solid #DCE4F2; border-radius: 16px; padding: 28px"><p style="margin: 0; color: #2563EB; font-family: 'Bricolage Grotesque', sans-serif; font-size: 18px; font-weight: 700">03</p><h3 style="margin: 12px 0 8px; font-size: 22px; font-weight: 600">Work anywhere</h3><p style="margin: 0; color: #33436A; font-size: 16px">Draft, rewrite and ask questions, on a plane, in the field or with Wi-Fi off.</p></div>
+<section class="section" id="features">
+<div class="wrap">
+<div class="section-head reveal">
+<span class="eyebrow">What it can do</span>
+<h2>Everything you'd want from an AI, <span class="grad-text">without the cloud.</span></h2>
+<p>Write, rewrite, summarize, plan and work with your files. New Horizon does it on your own computer.</p>
+</div>
+
+<div class="bento">
+<article class="card big reveal">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h3>Private and offline</h3>
+<p>The model runs on your own processor. Turn Wi-Fi off and keep chatting. There's no account, and New Horizon doesn't collect what you type.</p>
+<div class="demo offline-demo" aria-hidden="true"><span class="wifi"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/></svg></span><span class="tok"><i></i><i></i><i></i><i></i></span><small>Still answering with the internet off</small></div>
+</article>
+
+<article class="card reveal" style="--d:.08s">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16M4 9h5M4 15h5" stroke="currentColor" stroke-width="2"/></svg></div>
+<h3>Runs on everyday laptops</h3>
+<p>No graphics card needed. The built-in model uses about 1.5 GB of memory.</p>
+</article>
+
+<article class="card wide reveal">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+<h3>Three models, one menu</h3>
+<p>Start with the light one that's built in. Download bigger, smarter ones from inside the app and switch any time.</p>
+<div class="demo models-demo" aria-hidden="true">
+<div class="m"><b>New Horizon</b><span class="bar"><i style="--w:30%"></i></span><span>1.2 GB</span></div>
+<div class="m"><b>Plus</b><span class="bar"><i style="--w:62%; --d:.15s"></i></span><span>4 GB</span></div>
+<div class="m"><b>Pro</b><span class="bar"><i style="--w:100%; --d:.3s"></i></span><span>6.7 GB</span></div>
+</div>
+</article>
+
+<article class="card wide reveal" style="--d:.08s">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<h3>Workspace: it works in your folders</h3>
+<p>With New Horizon Pro, pick a folder and ask. It reads and writes files and runs commands, and asks before changing anything.</p>
+<div class="demo steps-demo" aria-hidden="true">
+<div><b>Read file</b><span>notes.txt</span></div>
+<div><b>Search</b><span>"deadline"</span></div>
+<div><b>Write file</b><span>summary.txt</span><em>Allow</em></div>
+<div><b>Done</b><span>summary.txt saved</span></div>
+</div>
+</article>
+
+<article class="card reveal">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h3V9H4zM10.5 18h3V5h-3zM17 18h3v-6h-3z" fill="currentColor"/></svg></div>
+<h3>Choose how hard it thinks</h3>
+<p>Quick, Balanced or Thorough. Thorough lets Pro think before it answers.</p>
+<div class="demo" aria-hidden="true"><div class="effort"><i></i><i></i><i></i><i></i><i></i></div><div class="effort-labels"><span>Quick</span><span>Thorough</span></div></div>
+</article>
+
+<article class="card reveal" style="--d:.06s">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h3>Plugins</h3>
+<p>Add MCP servers, the same standard Cline and Claude use, for notes, databases and more.</p>
+</article>
+
+<article class="card reveal" style="--d:.12s">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h3>Updates itself</h3>
+<p>New versions download in the background and install when you close the app. Your chats and models stay.</p>
+</article>
+
+<article class="card wide reveal">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg></div>
+<h3>Share online</h3>
+<p>Press Start sharing and anyone with your link can chat with the AI on your computer, with limits you set. No server to rent.</p>
+<div class="demo share-demo" aria-hidden="true"><span class="node">Your computer</span><span class="line"></span><span class="node">Cloudflare link</span><span class="line"></span><span class="node">Friends</span></div>
+</article>
+
+<article class="card wide reveal" style="--d:.08s">
+<span class="badge now">In the app</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h3>Your own programs can use it</h3>
+<p>Turn on the API and use New Horizon from any tool that works with OpenAI's API, with a private key.</p>
+<div class="demo code-demo" aria-hidden="true"><span class="k">base_url</span> = <span class="s">"http://127.0.0.1:8788/v1"</span>
+<span class="k">model</span>    = <span class="s">"legend-ai"</span></div>
+</article>
+
+<article class="card full reveal">
+<span class="badge next">Next update</span>
+<div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<h3>Coming in the next update</h3>
+<p>Already built and being tested. They arrive through the app's automatic update.</p>
+<div class="demo tags">
+<span>Dark mode by default</span><span>Five effort levels, Low to Max</span><span>Projects with their own instructions</span><span>Writing styles</span><span>Edit a message, keep every version</span><span>Side panel for code and long answers</span><span>Several files at once, drag and drop</span><span>Export a chat</span><span>Keyboard shortcuts</span><span>Use New Horizon in your browser</span><span>Chrome extension</span>
+</div>
+</article>
+</div>
 </div>
 </section>
 
-<section id="workspace" style="max-width: 1200px; margin: 0 auto; padding: 72px 32px 8px">
-<div style="display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
-<div style="flex: 1 1 440px; min-width: 0">
-<p style="margin: 0; color: #1D4ED8; font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase">Workspace mode · New Horizon Pro</p>
-<h2 style="margin: 12px 0 16px; font-size: clamp(30px, 3.8vw, 42px); font-weight: 700; letter-spacing: -0.01em">An assistant that works in your folders</h2>
-<p style="margin: 0; color: #33436A; font-size: 18px">Pick a folder and ask. New Horizon Pro reads and searches your files, writes new ones and runs commands, and it asks before changing anything. Add plugins (MCP servers, the same standard Cline and Claude use) for notes, databases and more.</p>
+<section class="section chat-section" id="try">
+<div class="wrap">
+<div class="reveal">
+<span class="eyebrow">Try it now</span>
+<div class="section-head"><h2>Talk to it <span class="grad-text">right here.</span></h2>
+<p>This chat runs an AI inside your own browser, the same way New Horizon runs on your computer. No server answers it, and what you type isn't sent anywhere.</p></div>
+<div class="chat-notes">
+<div><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span><b style="color:var(--text)">Demo in your browser:</b> a small open model (Qwen2.5) downloads once, then answers using your computer's graphics chip. It's smaller than the app's models, so treat it as a taste.</span></div>
+<div><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 20h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span><b style="color:var(--text)">Your New Horizon app:</b> already installed it? Turn on the API in the app and this page talks to your real model on your computer.</span></div>
+<div><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>The browser demo needs a browser with WebGPU, like Chrome or Edge on a computer. Phones may not have enough memory for it.</span></div>
 </div>
-<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
-<div style="background: #FFFFFF; border: 1px solid #C8D4EA; border-radius: 12px; padding: 12px 16px; font-size: 14px"><strong style="font-weight: 600">Read file</strong> <span style="color: #5A6A8C">notes.txt</span></div>
-<div style="background: #FFFFFF; border: 1px solid #C8D4EA; border-radius: 12px; padding: 12px 16px; font-size: 14px"><strong style="font-weight: 600">Write file</strong> <span style="color: #5A6A8C">summary.txt</span><span style="display: flex; gap: 8px; margin-top: 10px"><span style="background: #2563EB; color: #FFFFFF; font-weight: 600; padding: 6px 12px; border-radius: 8px">Allow</span><span style="border: 1px solid #C8D4EA; padding: 6px 12px; border-radius: 8px">Deny</span></span></div>
-<div style="background: #FFFFFF; border: 1px solid #C8D4EA; border-radius: 12px; padding: 12px 16px; font-size: 14px"><strong style="font-weight: 600">Plugin</strong> <span style="color: #5A6A8C">your own local tools</span></div>
+</div>
+
+<div class="live reveal" style="--d:.1s" id="live">
+<div class="live-top">
+<img src="/favicon.svg" alt="" width="28" height="28">
+<div class="name">New Horizon <small id="live-status">Not started</small></div>
+<div class="seg" role="group" aria-label="Which AI answers">
+<button type="button" id="mode-web" aria-pressed="true">Demo in browser</button>
+<button type="button" id="mode-app" aria-pressed="false">My app</button>
+</div>
+</div>
+<div class="live-msgs" id="live-msgs" aria-live="polite"></div>
+<div class="starters" id="starters" hidden>
+<button type="button">Write a short thank-you note to my teacher</button>
+<button type="button">Explain photosynthesis in two sentences</button>
+<button type="button">Give me three names for a coffee shop</button>
+</div>
+<form class="live-form" id="live-form">
+<label for="live-input" class="sr-only">Message</label>
+<textarea id="live-input" class="field" rows="1" placeholder="Start the demo to chat" disabled></textarea>
+<button class="btn btn-primary" id="live-send" type="submit" disabled aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</form>
+<div class="live-foot"><span id="live-model">Answers can be wrong.</span><button type="button" id="live-clear" hidden>Clear chat</button></div>
 </div>
 </div>
 </section>
 
-<section id="share" style="max-width: 1200px; margin: 0 auto; padding: 72px 32px 8px">
-<div style="background: #FFFFFF; border: 1px solid #DCE4F2; border-radius: 24px; padding: 40px 48px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center">
-<div style="flex: 1 1 480px; min-width: 0">
-<p style="margin: 0; color: #1D4ED8; font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase">Share online</p>
-<h2 style="margin: 12px 0 16px; font-size: clamp(28px, 3.4vw, 38px); font-weight: 700">Let others use the AI on your computer</h2>
-<p style="margin: 0; color: #33436A; font-size: 18px">Press Start sharing and New Horizon gives you a web address through Cloudflare. Anyone with the link can chat with your AI, with limits you set. No terminal, no server to rent.</p>
-</div>
-<div style="flex: 0 1 320px; min-width: 0; background: #FFFFFF; border: 1px solid #86EFAC; border-radius: 14px; padding: 18px 20px; font-size: 14px">
-<p style="margin: 0; color: #16A34A; font-weight: 600">● Online</p>
-<p style="margin: 8px 0 0; color: #33436A; word-break: break-all">https://your-demo.trycloudflare.com</p>
-<p style="margin: 8px 0 0; color: #5A6A8C">20 questions per visitor per hour</p>
+<section class="section" id="how">
+<div class="wrap">
+<div class="section-head reveal"><span class="eyebrow">How it works</span><h2>Up and running in a minute</h2></div>
+<div class="how reveal">
+<div class="how-step"><div class="n">1</div><h3>Download the app</h3><p>One installer with the AI model inside. No Python, no setup, no extra downloads.</p></div>
+<div class="how-step"><div class="n">2</div><h3>Open New Horizon</h3><p>The model starts on your own processor in a few seconds. No sign-in.</p></div>
+<div class="how-step"><div class="n">3</div><h3>Work anywhere</h3><p>Draft, rewrite and ask questions on a plane, in class or with Wi-Fi off.</p></div>
 </div>
 </div>
 </section>
 
-<section id="models" style="max-width: 1200px; margin: 0 auto; padding: 88px 32px">
-<h2 style="margin: 0; font-size: clamp(32px, 4vw, 44px); font-weight: 700; letter-spacing: -0.01em">Models</h2>
-<p style="margin: 16px 0 0; color: #33436A; font-size: 18px; max-width: 640px">New Horizon comes inside the app. The bigger models download from the app itself: get one, or press Download all (about 11 GB), then switch between them any time from the menu at the top.</p>
-<div style="margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px">
-<div style="background: #E8EFFF; border: 2px solid #2563EB; border-radius: 18px; padding: 27px; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><h3 style="margin: 0; font-size: 24px; font-weight: 600">New Horizon</h3><span style="background: #2563EB; color: #FFFFFF; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px">Available now</span></div>
-<p style="margin: 0; color: #33436A; font-size: 15px">BitNet 2B · 1.58-bit · ~1.2 GB</p>
-<p style="margin: 0; color: #33436A; font-size: 16px; flex-grow: 1">Fast and light. Rewriting, short summaries, quick answers and everyday drafting.</p>
-<p style="margin: 8px 0 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 22px; font-weight: 600">Free</p>
-</div>
-<div style="background: #FFFFFF; border: 1px solid #93B4F5; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><h3 style="margin: 0; font-size: 24px; font-weight: 600">New Horizon Plus</h3><span style="border: 1px solid #2563EB; color: #1D4ED8; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px">BitNet 1.58-bit</span></div>
-<p style="margin: 0; color: #5A6A8C; font-size: 15px">Falcon3 10B · ~4 GB · 8 GB RAM</p>
-<p style="margin: 0; color: #33436A; font-size: 16px; flex-grow: 1">Five times bigger than New Horizon, still light enough for everyday laptops. One-click download inside the app.</p>
-<p style="margin: 8px 0 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 22px; font-weight: 600">Free</p>
-</div>
-<div style="background: #FFFFFF; border: 1px solid #93B4F5; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><h3 style="margin: 0; font-size: 24px; font-weight: 600">New Horizon Pro</h3><span style="border: 1px solid #2563EB; color: #1D4ED8; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px">New</span></div>
-<p style="margin: 0; color: #5A6A8C; font-size: 15px">Gemma 4 12B · 4-bit · 6.7 GB · 16 GB RAM</p>
-<p style="margin: 0; color: #33436A; font-size: 16px; flex-grow: 1">Much smarter. Works with your files, runs commands you approve and uses plugins. One-click download inside the app.</p>
-<p style="margin: 8px 0 0; font-family: 'Bricolage Grotesque', sans-serif; font-size: 22px; font-weight: 600">Free</p>
+<section class="section" id="models">
+<div class="wrap">
+<div class="section-head reveal"><span class="eyebrow">Models</span><h2>Pick the model that fits your computer</h2>
+<p>New Horizon comes inside the app. The bigger models download from the app itself: get one, or press Download all (about 11 GB), then switch any time from the menu.</p></div>
+<div class="models">
+<article class="model featured reveal tilt">
+<span class="tag">Built in</span><h3>New Horizon</h3><p class="spec">BitNet 2B · 1.58-bit · ~1.2 GB</p>
+<p>Fast and light. Rewriting, short summaries, quick answers and everyday drafting.</p>
+<ul><li>Older laptops with 4 GB+</li><li>Starts in seconds</li></ul>
+<p class="price">Free</p>
+</article>
+<article class="model reveal tilt" style="--d:.08s">
+<span class="tag">BitNet 1.58-bit</span><h3>New Horizon Plus</h3><p class="spec">Falcon3 10B · ~4 GB · 8 GB RAM</p>
+<p>Five times bigger than New Horizon, still light enough for everyday laptops.</p>
+<ul><li>Better writing and reasoning</li><li>One-click download in the app</li></ul>
+<p class="price">Free</p>
+</article>
+<article class="model reveal tilt" style="--d:.16s">
+<span class="tag">Smartest</span><h3>New Horizon Pro</h3><p class="spec">Gemma 4 12B · 4-bit · 6.7 GB · 16 GB RAM</p>
+<p>Much smarter. Works with your files, runs commands you approve and uses plugins.</p>
+<ul><li>Workspace mode and plugins</li><li>Thinks before it answers</li></ul>
+<p class="price">Free</p>
+</article>
 </div>
 </div>
 </section>
 
-<section id="download" style="max-width: 1200px; margin: 0 auto; padding: 24px 32px 88px">
-<div style="background: linear-gradient(135deg, #E8EFFF, #FFFFFF); border: 1px solid #93B4F5; border-radius: 24px; padding: 48px; box-sizing: border-box">
-<h2 style="margin: 0; font-size: clamp(30px, 3.6vw, 42px); font-weight: 700">Download New Horizon</h2>
-<p style="margin: 12px 0 0; color: #33436A; font-size: 18px; max-width: 680px">One installer with the app and the New Horizon model inside. After installing, download the bigger models from inside the app.</p>
-<div id="dl-buttons" style="margin-top: 32px; display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch">
-<a data-os="windows" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.4/LegendAI-Windows-Setup.exe"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Windows</strong><small>Windows 10 or 11 · 64-bit</small></span></a>
-<a data-os="mac" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.5/LegendAI-Mac-AppleSilicon.dmg"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Mac</strong><small>Apple Silicon (M1 or newer)</small></span></a>
-<a data-os="linux" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.4/LegendAI-Linux.AppImage"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Linux</strong><small>.AppImage · x86-64</small></span></a>
+<section class="section" id="download">
+<div class="wrap">
+<div class="download-box reveal">
+<h2>Download <span class="grad-text">New Horizon</span></h2>
+<p>One installer with the app and the New Horizon model inside. After installing, get the bigger models from inside the app.</p>
+<div id="dl-buttons">
+<a data-os="windows" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/downloads/LegendAI-Windows-Setup.exe"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Windows</strong><small>Windows 10 or 11 · 64-bit</small></span></a>
+<a data-os="mac" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/downloads/LegendAI-Mac-AppleSilicon.dmg"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Mac</strong><small>Apple Silicon (M1 or newer)</small></span></a>
+<a data-os="linux" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/downloads/LegendAI-Linux.AppImage"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Linux</strong><small>.AppImage · x86-64</small></span></a>
 </div>
-<p id="dl-version" style="margin: 18px 0 0; color: #33436A; font-size: 14px">About 1 GB download · works offline after install · <a href="https://github.com/SkiSmartLens/legendAI/releases">All versions</a></p>
-
-<div style="margin-top: 36px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
-<div class="step"><p class="num">1</p><h3>Install</h3>
+<p id="dl-version">About 1 GB download · works offline after install · <a href="https://github.com/SkiSmartLens/legendAI/releases">All versions</a></p>
+<div class="install-steps">
+<div><p class="num">1</p><h3>Install</h3>
 <p><strong>Windows:</strong> if you see "Windows protected your PC", click <em>More info</em> → <em>Run anyway</em>.</p>
-<p><strong>Mac:</strong> drag New Horizon to Applications and open it. If macOS says it "could not verify" the app, click <em>Done</em>, open <em>System Settings → Privacy &amp; Security</em>, scroll down, click <em>Open Anyway</em> next to New Horizon and enter your password. You only do this once.</p>
+<p><strong>Mac:</strong> drag New Horizon to Applications and open it. If macOS says it "could not verify" the app, click <em>Done</em>, open <em>System Settings → Privacy &amp; Security</em>, scroll down, click <em>Open Anyway</em> and enter your password. You only do this once.</p>
 <p><strong>Linux:</strong> right-click the file → Properties → allow running as a program.</p></div>
-<div class="step"><p class="num">2</p><h3>Open New Horizon</h3><p>The built-in model starts on your own computer in a few seconds. No account, no sign-in.</p></div>
-<div class="step"><p class="num">3</p><h3>Get more models</h3><p>Click the model name at the top of the app, then <em>Download all</em>. Switch models any time from the same menu.</p></div>
+<div><p class="num">2</p><h3>Open New Horizon</h3><p>The built-in model starts on your own computer in a few seconds. No account, no sign-in.</p></div>
+<div><p class="num">3</p><h3>Get more models</h3><p>Click the model name in the app, then <em>Download all</em>. Switch models any time from the same menu.</p></div>
 </div>
-<p style="margin: 20px 0 0; color: #5A6A8C; font-size: 13px">The warnings appear because New Horizon is new and not yet signed with a paid publisher certificate. The app is open source: <a href="https://github.com/SkiSmartLens/legendAI">see the code</a>.</p>
+<p class="fine">The warnings appear because New Horizon is new and not yet signed with a paid publisher certificate. The app is open source: <a href="https://github.com/SkiSmartLens/legendAI">see the code</a>.</p>
+</div>
 </div>
 </section>
 
-<section id="requirements" style="max-width: 1200px; margin: 0 auto; padding: 8px 32px 88px">
-<h2 style="margin: 0 0 24px; font-size: clamp(28px, 3.4vw, 38px); font-weight: 700">What your computer needs</h2>
-<div style="overflow-x: auto; border: 1px solid #DCE4F2; border-radius: 16px">
-<table style="width: 100%; border-collapse: collapse; font-size: 15px; min-width: 720px">
-<thead><tr style="background: #FFFFFF; text-align: left"><th style="padding: 14px 18px">Model</th><th style="padding: 14px 18px">Memory it uses</th><th style="padding: 14px 18px">Best on computers with</th><th style="padding: 14px 18px">Disk space</th><th style="padding: 14px 18px">Good for</th></tr></thead>
+<section class="section" id="requirements">
+<div class="wrap">
+<div class="section-head reveal"><span class="eyebrow">Requirements</span><h2>What your computer needs</h2></div>
+<div class="table-wrap reveal">
+<table>
+<thead><tr><th>Model</th><th>Memory it uses</th><th>Best on computers with</th><th>Disk space</th><th>Good for</th></tr></thead>
 <tbody>
-<tr style="border-top: 1px solid #DCE4F2"><td style="padding: 14px 18px"><strong>New Horizon</strong></td><td style="padding: 14px 18px">about 1.5 GB</td><td style="padding: 14px 18px">4 GB+</td><td style="padding: 14px 18px">1.2 GB (included)</td><td style="padding: 14px 18px; color: #33436A">Quick answers, rewriting, older laptops</td></tr>
-<tr style="border-top: 1px solid #DCE4F2"><td style="padding: 14px 18px"><strong>New Horizon Plus</strong></td><td style="padding: 14px 18px">about 4.7 GB</td><td style="padding: 14px 18px">8 GB+</td><td style="padding: 14px 18px">4.0 GB</td><td style="padding: 14px 18px; color: #33436A">Better writing and reasoning</td></tr>
-<tr style="border-top: 1px solid #DCE4F2"><td style="padding: 14px 18px"><strong>New Horizon Pro</strong></td><td style="padding: 14px 18px">about 8.5 GB</td><td style="padding: 14px 18px">12 GB+</td><td style="padding: 14px 18px">6.7 GB</td><td style="padding: 14px 18px; color: #33436A">Smartest; works with your files and plugins</td></tr>
+<tr><td><strong>New Horizon</strong></td><td>about 1.5 GB</td><td>4 GB+</td><td>1.2 GB (included)</td><td>Quick answers, rewriting, older laptops</td></tr>
+<tr><td><strong>New Horizon Plus</strong></td><td>about 4.7 GB</td><td>8 GB+</td><td>4.0 GB</td><td>Better writing and reasoning</td></tr>
+<tr><td><strong>New Horizon Pro</strong></td><td>about 8.5 GB</td><td>12 GB+</td><td>6.7 GB</td><td>Smartest; works with your files and plugins</td></tr>
 </tbody></table></div>
-<p style="margin: 16px 0 0; color: #5A6A8C; font-size: 14px">All three models together need about 12 GB of disk space. Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
-</section>
-
-<section id="business" style="max-width: 1200px; margin: 0 auto; padding: 24px 32px 88px">
-<div style="background: #FFFFFF; border: 1px solid #DCE4F2; border-radius: 24px; padding: 48px; display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
-<div style="flex: 1 1 480px; min-width: 0">
-<p style="margin: 0; color: #1D4ED8; font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase">For business</p>
-<h2 style="margin: 12px 0 16px; font-size: clamp(28px, 3.4vw, 38px); font-weight: 700">A model trained on your own documents</h2>
-<p style="margin: 0; color: #33436A; font-size: 18px">Send us your manuals, templates or past work. We fine-tune a private model and deliver it as your own offline app, so client data never touches the cloud.</p>
-</div>
-<a href="https://github.com/SkiSmartLens/legendAI/issues" style="color: #0F1B3D; text-decoration: none; font-weight: 600; padding: 16px 26px; border-radius: 12px; border: 1px solid #2563EB; min-height: 44px; box-sizing: border-box">Talk to us</a>
+<p class="req-note">All three models together need about 12 GB of disk space. Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
 </div>
 </section>
 
-<section id="faq" style="max-width: 860px; margin: 0 auto; padding: 24px 32px 104px">
-<h2 style="margin: 0 0 32px; font-size: clamp(32px, 4vw, 44px); font-weight: 700">Questions</h2>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Does it really work without internet?</h3><p style="margin: 0; color: #33436A; font-size: 16px">Yes. The model runs on your own processor. You only need internet to download the app.</p></div>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Is it as smart as ChatGPT?</h3><p style="margin: 0; color: #33436A; font-size: 16px">No. New Horizon is a small model built for speed and privacy: drafting, rewriting and quick answers. New Horizon Pro (Gemma 4 12B) is much smarter if your computer has 16 GB of memory.</p></div>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">What is BitNet?</h3><p style="margin: 0; color: #33436A; font-size: 16px">A way of building AI models with weights of only −1, 0 or +1. That makes the model several times smaller than usual, so it fits on ordinary computers.</p></div>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">How do I switch between models?</h3><p style="margin: 0; color: #33436A; font-size: 16px">In the desktop app, click the model name under the message box (like in Claude). Pick a model, and choose how hard it tries: Quick, Balanced or Thorough. Thorough makes New Horizon Pro think before it answers. Bigger models download from the same menu, or press Download all.</p></div>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Why does my computer warn me when installing?</h3><p style="margin: 0; color: #33436A; font-size: 16px">Windows and Mac warn about apps that aren't signed with a paid certificate yet. New Horizon is open source, and you can read every line of its code on GitHub.</p></div>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">How do I get updates?</h3><p style="margin: 0; color: #33436A; font-size: 16px">From version 0.4.0, New Horizon updates itself: it downloads new versions in the background and installs them when you close the app (or press Restart now). Your chats and downloaded models stay. If you have an older version, download it once more from this page.</p></div>
-<div style="border-top: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Can my own programs use it?</h3><p style="margin: 0; color: #33436A; font-size: 16px">Yes. Open API keys in the app and turn on the API. It works like OpenAI's API, with a base URL on your computer and a private key, so most tools that let you set a base URL can use New Horizon. You can also allow it through Share online.</p></div>
-<div style="border-top: 1px solid #DCE4F2; border-bottom: 1px solid #DCE4F2; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">What happens to my data?</h3><p style="margin: 0; color: #33436A; font-size: 16px">It stays on your computer. New Horizon has no account and does not collect what you type.</p></div>
+<section class="section" id="business">
+<div class="wrap">
+<div class="biz reveal">
+<div><span class="eyebrow">For business</span><h2>A model trained on your own documents</h2>
+<p>Send us your manuals, templates or past work. We fine-tune a private model and deliver it as your own offline app, so client data never touches the cloud.</p></div>
+<a class="btn btn-ghost" href="https://github.com/SkiSmartLens/legendAI/issues">Talk to us</a>
+</div>
+</div>
 </section>
 
-<footer style="border-top: 1px solid #DCE4F2">
-<div style="max-width: 1200px; margin: 0 auto; padding: 32px; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; color: #5A6A8C; font-size: 14px">
-<p style="margin: 0">© 2026 New Horizon. Includes Microsoft BitNet b1.58 2B4T (MIT). New Horizon Pro uses Google Gemma 4 (Apache 2.0). New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute.</p>
-<p style="margin: 0"><a href="/privacy.html">Privacy</a> · <a href="https://github.com/SkiSmartLens/legendAI/blob/main/src-tauri/resources/THIRD-PARTY-NOTICES.txt">Licenses</a> · <a href="https://github.com/SkiSmartLens/legendAI/issues">Contact</a></p>
+<section class="section" id="faq">
+<div class="wrap faq">
+<div class="section-head reveal" style="margin-bottom:28px"><span class="eyebrow">FAQ</span><h2>Questions</h2></div>
+<div class="reveal">
+<details><summary>Does it really work without internet?</summary><p class="ans">Yes. The model runs on your own processor. You only need internet to download the app and the optional bigger models.</p></details>
+<details><summary>What answers the chat on this page?</summary><p class="ans">In "Demo in browser" mode, a small open model (Qwen2.5, 0.5B or 1.5B) runs inside your browser using WebGPU. Its files download once from Hugging Face and your browser keeps them for next time. It's smaller than the app's own models, so its answers are simpler. In "My app" mode, the page talks to New Horizon on your own computer through the app's API, so you get your real model.</p></details>
+<details><summary>Is it as smart as ChatGPT?</summary><p class="ans">No. New Horizon is a small model built for speed and privacy: drafting, rewriting and quick answers. New Horizon Pro (Gemma 4 12B) is much smarter if your computer has 16 GB of memory.</p></details>
+<details><summary>What is BitNet?</summary><p class="ans">A way of building AI models with weights of only −1, 0 or +1. That makes the model several times smaller than usual, so it fits on ordinary computers.</p></details>
+<details><summary>How do I switch between models?</summary><p class="ans">In the app, click the model name under the message box. Pick a model, and choose how hard it tries: Quick, Balanced or Thorough. Thorough makes New Horizon Pro think before it answers. Bigger models download from the same menu, or press Download all.</p></details>
+<details><summary>Why does my computer warn me when installing?</summary><p class="ans">Windows and Mac warn about apps that aren't signed with a paid certificate yet. New Horizon is open source, and you can read every line of its code on GitHub.</p></details>
+<details><summary>How do I get updates?</summary><p class="ans">New Horizon updates itself: it downloads new versions in the background and installs them when you close the app (or press Restart now). Your chats and downloaded models stay. If you have a version older than 0.4.1, download it once more from this page.</p></details>
+<details><summary>Can my own programs use it?</summary><p class="ans">Yes. Open API keys in the app and turn on the API. It works like OpenAI's API, with a base URL on your computer and a private key, so most tools that let you set a base URL can use New Horizon. You can also allow it through Share online.</p></details>
+<details><summary>What happens to my data?</summary><p class="ans">It stays on your computer. New Horizon has no account and does not collect what you type. The chat on this page doesn't send what you type to us either. See <a href="/privacy.html">Privacy</a>.</p></details>
+</div>
+</div>
+</section>
+</main>
+
+<footer class="site-footer">
+<div class="wrap">
+<p>© 2026 New Horizon. Includes Microsoft BitNet b1.58 2B4T (MIT). New Horizon Pro uses Google Gemma 4 (Apache 2.0). New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute. The browser demo runs Qwen2.5 (Apache 2.0) with WebLLM (Apache 2.0).</p>
+<p><a href="/privacy.html">Privacy</a> · <a href="https://github.com/SkiSmartLens/legendAI/blob/main/src-tauri/resources/THIRD-PARTY-NOTICES.txt">Licenses</a> · <a href="https://github.com/SkiSmartLens/legendAI/issues">Contact</a></p>
 </div>
 </footer>
-</div>
-<script>
-// Point each download button at the newest release that actually has that file,
-// highlight the visitor's own system, and show sizes. Falls back to the links above.
-(function () {
-  var files = { windows: "LegendAI-Windows-Setup.exe", mac: "LegendAI-Mac-AppleSilicon.dmg", linux: "LegendAI-Linux.AppImage" };
-  var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || "";
-  var mine = /win/i.test(ua) ? "windows" : /mac/i.test(ua) ? "mac" : /linux|x11/i.test(ua) && !/android/i.test(ua) ? "linux" : null;
-  function mark() {
-    document.querySelectorAll(".dl-btn").forEach(function (b) {
-      if (b.dataset.os === mine && !b.classList.contains("soon")) { b.classList.add("primary"); b.parentNode.prepend(b); }
-    });
-  }
-  mark();
-  fetch("https://api.github.com/repos/SkiSmartLens/legendAI/releases?per_page=15")
-    .then(function (r) { return r.ok ? r.json() : []; })
-    .then(function (releases) {
-      // Prefer the permanent "downloads" release, then the newest versions.
-      releases.sort(function (a, b) { return (b.tag_name === "downloads") - (a.tag_name === "downloads"); });
-      var found = {}, systems = [];
-      Object.keys(files).forEach(function (os) {
-        for (var i = 0; i < releases.length; i++) {
-          var a = (releases[i].assets || []).find(function (x) { return x.name === files[os] && x.state === "uploaded"; });
-          if (a) { found[os] = a; break; }
-        }
-      });
-      document.querySelectorAll(".dl-btn").forEach(function (b) {
-        var a = found[b.dataset.os];
-        if (!a) return;
-        b.href = a.browser_download_url;
-        b.classList.remove("soon"); b.removeAttribute("aria-disabled");
-        var small = b.querySelector("small");
-        var label = { windows: "Windows 10 or 11", mac: "M1 or newer", linux: ".AppImage" }[b.dataset.os];
-        small.textContent = label + " · " + (a.size / 1e9).toFixed(1) + " GB";
-      });
-      ["windows", "mac", "linux"].forEach(function (os) { if (found[os]) systems.push({ windows: "Windows", mac: "Mac", linux: "Linux" }[os]); });
-      if (systems.length) document.getElementById("hero-systems").textContent = systems.join(", ").replace(/, ([^,]*)$/, " and $1");
-      mark();
-    })
-    .catch(function () {});
-})();
-</script>
+
+<script src="/site.js?v=6" defer></script>
+<script type="module" src="/chat.js?v=6"></script>
 </body>
 </html>
