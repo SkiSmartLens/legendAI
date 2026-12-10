@@ -18,6 +18,15 @@ h1,h2,h3{font-family:'Space Grotesk',system-ui,sans-serif}
 </style>
 <style>
 html{scroll-behavior:smooth}
+.dl-btn{display:inline-flex;align-items:center;gap:12px;color:#F4EFE8;text-decoration:none;padding:14px 22px;border-radius:12px;border:1px solid #FF8A3D;min-height:44px;box-sizing:border-box}
+.dl-btn span{display:flex;flex-direction:column;line-height:1.3}.dl-btn small{color:#CFC5B9;font-size:13px;font-weight:400}
+.dl-btn.primary{background:#FF8A3D;color:#1A0F06;border-color:#FF8A3D}.dl-btn.primary small{color:#3A2210}
+.dl-btn.soon{border-style:dashed;border-color:#5A3418;color:#A89E92;pointer-events:none}
+.dl-btn:hover{filter:brightness(1.08)}
+.step{background:#1E1A16;border:1px solid #3A322A;border-radius:16px;padding:22px 24px;font-size:15px;color:#CFC5B9}
+.step h3{margin:6px 0 8px;font-size:19px;color:#F4EFE8}.step p{margin:0 0 8px}.step strong,.step em{color:#F4EFE8}
+.step .num{margin:0;color:#FF8A3D;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:18px}
+
 @media (max-width: 720px) { section > div[style*="width: 685px"] { width: auto !important; height: auto !important; } }
 </style>
 </head>
@@ -32,7 +41,7 @@ Legend AI</a>
 <a href="#how" style="color: #CFC5B9; text-decoration: none">How it works</a>
 <a href="#workspace" style="color: #CFC5B9; text-decoration: none">Workspace</a>
 <a href="#models" style="color: #CFC5B9; text-decoration: none">Models</a>
-<a href="#business" style="color: #CFC5B9; text-decoration: none">For business</a>
+<a href="#requirements" style="color: #CFC5B9; text-decoration: none">Requirements</a>
 <a href="#faq" style="color: #CFC5B9; text-decoration: none">FAQ</a>
 </nav>
 <a href="#download" style="background: #FF8A3D; color: #1A0F06; text-decoration: none; font-weight: 600; font-size: 15px; padding: 12px 20px; border-radius: 10px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center">Download</a>
@@ -45,9 +54,9 @@ Legend AI</a>
 <p style="margin: 24px 0 0; color: #CFC5B9; font-size: 20px; max-width: 520px">Legend AI is a desktop app with a 1.58-bit BitNet model built in. It works with Wi-Fi off, even on older laptops, and nothing you type leaves your machine.</p>
 <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px">
 <a href="#download" style="background: #FF8A3D; color: #1A0F06; text-decoration: none; font-weight: 600; padding: 16px 26px; border-radius: 12px; min-height: 44px; box-sizing: border-box">Download Legend AI</a>
-<a href="#share" style="color: #F4EFE8; text-decoration: none; font-weight: 500; padding: 16px 26px; border-radius: 12px; border: 1px solid #3A322A; min-height: 44px; box-sizing: border-box">Try it online</a>
+<a href="#models" style="color: #F4EFE8; text-decoration: none; font-weight: 500; padding: 16px 26px; border-radius: 12px; border: 1px solid #3A322A; min-height: 44px; box-sizing: border-box">See the models</a>
 </div>
-<p style="margin: 20px 0 0; color: #A89E92; font-size: 14px">Windows and Linux now, Mac soon · ~1.2 GB model · No account needed</p>
+<p style="margin: 20px 0 0; color: #A89E92; font-size: 14px"><span id="hero-systems">Windows, Mac and Linux</span> · Free · No account needed</p>
 </div>
 
 <div style="flex: 1 1 500px; min-width: 0; background: #1E1A16; border: 1px solid #3A322A; border-radius: 14px; overflow: hidden; width: 685px; height: 489px">
@@ -114,7 +123,7 @@ Legend AI</a>
 
 <section id="models" style="max-width: 1200px; margin: 0 auto; padding: 88px 32px">
 <h2 style="margin: 0; font-size: clamp(32px, 4vw, 44px); font-weight: 700; letter-spacing: -0.01em">Models</h2>
-<p style="margin: 16px 0 0; color: #CFC5B9; font-size: 18px; max-width: 640px">Legend AI comes with the app. Bigger models download with one click inside it, when your computer can run them.</p>
+<p style="margin: 16px 0 0; color: #CFC5B9; font-size: 18px; max-width: 640px">Legend AI comes inside the app. The bigger models download from the app itself: get one, or press Download all (about 11 GB), then switch between them any time from the menu at the top.</p>
 <div style="margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px">
 <div style="background: #2A1C12; border: 2px solid #FF8A3D; border-radius: 18px; padding: 27px; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><h3 style="margin: 0; font-size: 24px; font-weight: 600">Legend AI</h3><span style="background: #FF8A3D; color: #1A0F06; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px">Available now</span></div>
@@ -140,14 +149,37 @@ Legend AI</a>
 <section id="download" style="max-width: 1200px; margin: 0 auto; padding: 24px 32px 88px">
 <div style="background: #2A1C12; border: 1px solid #5A3418; border-radius: 24px; padding: 48px; box-sizing: border-box">
 <h2 style="margin: 0; font-size: clamp(30px, 3.6vw, 42px); font-weight: 700">Download Legend AI</h2>
-<p style="margin: 12px 0 0; color: #E4DBD0; font-size: 18px; max-width: 640px">Press download, run the installer, and open the app. The BitNet model is already inside.</p>
-<div style="margin-top: 32px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
-<a href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.4/LegendAI-Windows-Setup.exe" style="display: inline-flex; align-items: center; gap: 10px; background: #FF8A3D; color: #1A0F06; text-decoration: none; font-weight: 600; padding: 16px 26px; border-radius: 12px; min-height: 44px; box-sizing: border-box"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="#1A0F06" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>Download for Windows</a>
-<!-- MAC_BUTTON --><span title="The Mac version is being built" style="display: inline-flex; align-items: center; gap: 10px; color: #A89E92; font-weight: 600; padding: 16px 26px; border-radius: 12px; border: 1px dashed #5A3418; min-height: 44px; box-sizing: border-box">Mac: coming soon</span>
-<a href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.4/LegendAI-Linux.AppImage" style="display: inline-flex; align-items: center; gap: 10px; color: #F4EFE8; text-decoration: none; font-weight: 600; padding: 16px 26px; border-radius: 12px; border: 1px solid #5A3418; min-height: 44px; box-sizing: border-box">Linux (.AppImage)</a>
+<p style="margin: 12px 0 0; color: #E4DBD0; font-size: 18px; max-width: 680px">One installer with the app and the Legend AI model inside. After installing, download the bigger models from inside the app.</p>
+<div id="dl-buttons" style="margin-top: 32px; display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch">
+<a data-os="windows" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.4/LegendAI-Windows-Setup.exe"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Windows</strong><small>Windows 10 or 11 · 64-bit</small></span></a>
+<a data-os="mac" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.5/LegendAI-Mac-AppleSilicon.dmg"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Mac</strong><small>Apple Silicon (M1 or newer)</small></span></a>
+<a data-os="linux" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/v0.2.4/LegendAI-Linux.AppImage"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Linux</strong><small>.AppImage · x86-64</small></span></a>
 </div>
-<p style="margin: 20px 0 0; color: #CFC5B9; font-size: 14px">Version 0.2.4 · about 1.3 GB · works offline after install</p>
+<p id="dl-version" style="margin: 18px 0 0; color: #CFC5B9; font-size: 14px">About 1 GB download · works offline after install · <a href="https://github.com/SkiSmartLens/legendAI/releases">All versions</a></p>
+
+<div style="margin-top: 36px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+<div class="step"><p class="num">1</p><h3>Install</h3>
+<p><strong>Windows:</strong> if you see "Windows protected your PC", click <em>More info</em> → <em>Run anyway</em>.</p>
+<p><strong>Mac:</strong> drag Legend AI to Applications and open it. If macOS blocks it, go to <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em> (older macOS: right-click → <em>Open</em>).</p>
+<p><strong>Linux:</strong> right-click the file → Properties → allow running as a program.</p></div>
+<div class="step"><p class="num">2</p><h3>Open Legend AI</h3><p>The built-in model starts on your own computer in a few seconds. No account, no sign-in.</p></div>
+<div class="step"><p class="num">3</p><h3>Get more models</h3><p>Click the model name at the top of the app, then <em>Download all</em>. Switch models any time from the same menu.</p></div>
 </div>
+<p style="margin: 20px 0 0; color: #A89E92; font-size: 13px">The warnings appear because Legend AI is new and not yet signed with a paid publisher certificate. The app is open source: <a href="https://github.com/SkiSmartLens/legendAI">see the code</a>.</p>
+</div>
+</section>
+
+<section id="requirements" style="max-width: 1200px; margin: 0 auto; padding: 8px 32px 88px">
+<h2 style="margin: 0 0 24px; font-size: clamp(28px, 3.4vw, 38px); font-weight: 700">What your computer needs</h2>
+<div style="overflow-x: auto; border: 1px solid #2E2822; border-radius: 16px">
+<table style="width: 100%; border-collapse: collapse; font-size: 15px; min-width: 620px">
+<thead><tr style="background: #1E1A16; text-align: left"><th style="padding: 14px 18px">Model</th><th style="padding: 14px 18px">Memory (RAM)</th><th style="padding: 14px 18px">Disk space</th><th style="padding: 14px 18px">Good for</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #2E2822"><td style="padding: 14px 18px"><strong>Legend AI</strong></td><td style="padding: 14px 18px">4 GB</td><td style="padding: 14px 18px">1.2 GB (included)</td><td style="padding: 14px 18px; color: #CFC5B9">Quick answers, rewriting, older laptops</td></tr>
+<tr style="border-top: 1px solid #2E2822"><td style="padding: 14px 18px"><strong>Legend AI Plus</strong></td><td style="padding: 14px 18px">8 GB</td><td style="padding: 14px 18px">4.0 GB</td><td style="padding: 14px 18px; color: #CFC5B9">Better writing and reasoning</td></tr>
+<tr style="border-top: 1px solid #2E2822"><td style="padding: 14px 18px"><strong>Legend AI Pro</strong></td><td style="padding: 14px 18px">16 GB</td><td style="padding: 14px 18px">6.7 GB</td><td style="padding: 14px 18px; color: #CFC5B9">Smartest; works with your files and plugins</td></tr>
+</tbody></table></div>
+<p style="margin: 16px 0 0; color: #A89E92; font-size: 14px">All three models together need about 12 GB of disk space. Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
 </section>
 
 <section id="business" style="max-width: 1200px; margin: 0 auto; padding: 24px 32px 88px">
@@ -166,15 +198,58 @@ Legend AI</a>
 <div style="border-top: 1px solid #2E2822; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Does it really work without internet?</h3><p style="margin: 0; color: #CFC5B9; font-size: 16px">Yes. The model runs on your own processor. You only need internet to download the app.</p></div>
 <div style="border-top: 1px solid #2E2822; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Is it as smart as ChatGPT?</h3><p style="margin: 0; color: #CFC5B9; font-size: 16px">No. Legend AI is a small model built for speed and privacy: drafting, rewriting and quick answers. Legend AI Pro (Gemma 4 12B) is much smarter if your computer has 16 GB of memory.</p></div>
 <div style="border-top: 1px solid #2E2822; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">What is BitNet?</h3><p style="margin: 0; color: #CFC5B9; font-size: 16px">A way of building AI models with weights of only −1, 0 or +1. That makes the model several times smaller than usual, so it fits on ordinary computers.</p></div>
+<div style="border-top: 1px solid #2E2822; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">How do I switch between models?</h3><p style="margin: 0; color: #CFC5B9; font-size: 16px">Click the model name at the top of the app. Downloaded models switch with one click; the others show a Download button. Download all gets every model at once.</p></div>
+<div style="border-top: 1px solid #2E2822; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Why does my computer warn me when installing?</h3><p style="margin: 0; color: #CFC5B9; font-size: 16px">Windows and Mac warn about apps that aren't signed with a paid certificate yet. Legend AI is open source, and you can read every line of its code on GitHub.</p></div>
 <div style="border-top: 1px solid #2E2822; border-bottom: 1px solid #2E2822; padding: 24px 0"><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">What happens to my data?</h3><p style="margin: 0; color: #CFC5B9; font-size: 16px">It stays on your computer. Legend AI has no account and does not collect what you type.</p></div>
 </section>
 
 <footer style="border-top: 1px solid #2E2822">
 <div style="max-width: 1200px; margin: 0 auto; padding: 32px; display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; color: #A89E92; font-size: 14px">
 <p style="margin: 0">© 2026 Legend AI. Includes Microsoft BitNet b1.58 2B4T (MIT). Legend AI Pro uses Google Gemma 4 (Apache 2.0). Legend AI Plus is built using artificial intelligence technology from the Technology Innovation Institute.</p>
-<p style="margin: 0"><a href="#faq">Privacy</a> · <a href="#faq">License</a> · <a href="https://github.com/SkiSmartLens/legendAI/issues">Contact</a></p>
+<p style="margin: 0"><a href="/privacy.html">Privacy</a> · <a href="https://github.com/SkiSmartLens/legendAI/blob/main/src-tauri/resources/THIRD-PARTY-NOTICES.txt">Licenses</a> · <a href="https://github.com/SkiSmartLens/legendAI/issues">Contact</a></p>
 </div>
 </footer>
 </div>
+<script>
+// Point each download button at the newest release that actually has that file,
+// highlight the visitor's own system, and show sizes. Falls back to the links above.
+(function () {
+  var files = { windows: "LegendAI-Windows-Setup.exe", mac: "LegendAI-Mac-AppleSilicon.dmg", linux: "LegendAI-Linux.AppImage" };
+  var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || "";
+  var mine = /win/i.test(ua) ? "windows" : /mac/i.test(ua) ? "mac" : /linux|x11/i.test(ua) && !/android/i.test(ua) ? "linux" : null;
+  function mark() {
+    document.querySelectorAll(".dl-btn").forEach(function (b) {
+      if (b.dataset.os === mine && !b.classList.contains("soon")) { b.classList.add("primary"); b.parentNode.prepend(b); }
+    });
+  }
+  mark();
+  fetch("https://api.github.com/repos/SkiSmartLens/legendAI/releases?per_page=15")
+    .then(function (r) { return r.ok ? r.json() : []; })
+    .then(function (releases) {
+      // Prefer the permanent "downloads" release, then the newest versions.
+      releases.sort(function (a, b) { return (b.tag_name === "downloads") - (a.tag_name === "downloads"); });
+      var found = {}, systems = [];
+      Object.keys(files).forEach(function (os) {
+        for (var i = 0; i < releases.length; i++) {
+          var a = (releases[i].assets || []).find(function (x) { return x.name === files[os] && x.state === "uploaded"; });
+          if (a) { found[os] = a; break; }
+        }
+      });
+      document.querySelectorAll(".dl-btn").forEach(function (b) {
+        var a = found[b.dataset.os];
+        if (!a) return;
+        b.href = a.browser_download_url;
+        b.classList.remove("soon"); b.removeAttribute("aria-disabled");
+        var small = b.querySelector("small");
+        var label = { windows: "Windows 10 or 11", mac: "M1 or newer", linux: ".AppImage" }[b.dataset.os];
+        small.textContent = label + " · " + (a.size / 1e9).toFixed(1) + " GB";
+      });
+      ["windows", "mac", "linux"].forEach(function (os) { if (found[os]) systems.push({ windows: "Windows", mac: "Mac", linux: "Linux" }[os]); });
+      if (systems.length) document.getElementById("hero-systems").textContent = systems.join(", ").replace(/, ([^,]*)$/, " and $1");
+      mark();
+    })
+    .catch(function () {});
+})();
+</script>
 </body>
 </html>

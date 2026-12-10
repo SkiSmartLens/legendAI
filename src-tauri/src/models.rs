@@ -1,7 +1,7 @@
 //! The model catalog and download-on-demand for the bigger models.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use futures_util::StreamExt;
@@ -118,6 +118,8 @@ pub struct ModelInfo {
     downloadable: bool,
     tools: bool,
     min_ram_gb: u64,
+    /// Bytes already downloaded of an unfinished download.
+    partial: u64,
 }
 
 pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
@@ -132,6 +134,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             downloadable: m.url.is_some(),
             tools: m.tools,
             min_ram_gb: m.min_ram_gb,
+            partial: model_path(app, m).map(|p| partial_bytes(&p)).unwrap_or(0),
         })
         .collect()
 }
@@ -145,88 +148,184 @@ struct Progress {
     message: Option<String>,
 }
 
-async fn sha256_file(path: &PathBuf) -> Result<String, String> {
-    let mut f = tokio::fs::File::open(path).await.map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Ok(hex::encode(h.finalize()))
+const SEGMENTS: u64 = 6; // parallel connections per download (Hugging Face slows single streams)
+
+fn segment_path(dest: &std::path::Path, i: u64) -> PathBuf {
+    dest.with_extension(format!("gguf.part{i}"))
 }
 
-/// Download a model with resume support, then verify its checksum.
+/// Bytes already downloaded for a model (for showing "Resume").
+pub fn partial_bytes(dest: &std::path::Path) -> u64 {
+    (0..SEGMENTS).map(|i| std::fs::metadata(segment_path(dest, i)).map(|m| m.len()).unwrap_or(0)).sum()
+}
+
+async fn fetch_segment(
+    client: reqwest::Client,
+    url: &'static str,
+    path: PathBuf,
+    start: u64,
+    end: u64, // inclusive
+    received: Arc<AtomicU64>,
+    cancel: Arc<AtomicBool>,
+) -> Result<(), String> {
+    let want = end - start + 1;
+    let mut have = tokio::fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
+    if have > want {
+        let _ = tokio::fs::remove_file(&path).await;
+        received.fetch_sub(have, Ordering::Relaxed);
+        have = 0;
+    }
+    let mut attempts = 0;
+    while have < want {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Download paused".into());
+        }
+        let res = client
+            .get(url)
+            .header("Range", format!("bytes={}-{}", start + have, end))
+            .send()
+            .await;
+        let res = match res {
+            Ok(r) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT => r,
+            Ok(r) => return Err(format!("Download failed (HTTP {})", r.status())),
+            Err(e) => {
+                attempts += 1;
+                if attempts > 5 {
+                    return Err(format!("Could not connect: {e}"));
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(2 * attempts)).await;
+                continue;
+            }
+        };
+        let mut file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut stream = res.bytes_stream();
+        let mut broke = false;
+        while let Some(chunk) = stream.next().await {
+            if cancel.load(Ordering::Relaxed) {
+                file.flush().await.ok();
+                return Err("Download paused".into());
+            }
+            match chunk {
+                Ok(chunk) => {
+                    file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+                    have += chunk.len() as u64;
+                    received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                }
+                Err(_) => {
+                    broke = true; // connection dropped: reconnect and continue from here
+                    break;
+                }
+            }
+        }
+        file.flush().await.map_err(|e| e.to_string())?;
+        if broke {
+            attempts += 1;
+            if attempts > 5 {
+                return Err("The connection kept dropping. Press Resume to continue.".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    }
+    Ok(())
+}
+
+/// Download a model over several connections at once, with resume, then join the
+/// pieces while checking the SHA-256.
 pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let m = spec(&id).ok_or("Unknown model")?;
     let url = m.url.ok_or("This model is already part of the app")?;
     let dest = models_dir(&app)?.join(m.file);
-    let part = dest.with_extension("gguf.part");
+    let _ = tokio::fs::remove_file(dest.with_extension("gguf.part")).await; // from v0.2's single-stream downloads
     let emit = |received: u64, stage: &'static str, message: Option<String>| {
         let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: m.size, stage, message });
     };
 
-    let mut have = tokio::fs::metadata(&part).await.map(|md| md.len()).unwrap_or(0);
-    if have > m.size {
-        let _ = tokio::fs::remove_file(&part).await;
-        have = 0;
+    let received = Arc::new(AtomicU64::new(partial_bytes(&dest)));
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let chunk = m.size.div_ceil(SEGMENTS);
+    let mut tasks = Vec::new();
+    for i in 0..SEGMENTS {
+        let start = i * chunk;
+        if start >= m.size {
+            break;
+        }
+        let end = ((i + 1) * chunk).min(m.size) - 1;
+        tasks.push(tokio::spawn(fetch_segment(
+            client.clone(),
+            url,
+            segment_path(&dest, i),
+            start,
+            end,
+            received.clone(),
+            cancel.clone(),
+        )));
     }
-    if have < m.size {
-        let client = reqwest::Client::builder()
-            .user_agent("LegendAI/0.2")
-            .build()
-            .map_err(|e| e.to_string())?;
-        let mut req = client.get(url);
-        if have > 0 {
-            req = req.header("Range", format!("bytes={have}-"));
-        }
-        let res = req.send().await.map_err(|e| format!("Could not connect: {e}"))?;
-        if !res.status().is_success() {
-            return Err(format!("Download failed (HTTP {})", res.status()));
-        }
-        if have > 0 && res.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-            have = 0; // server ignored the range: start over
-        }
-        let mut file = tokio::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(have > 0)
-            .truncate(have == 0)
-            .open(&part)
-            .await
-            .map_err(|e| e.to_string())?;
-        let mut stream = res.bytes_stream();
-        let mut received = have;
-        let mut last_emit = 0u64;
-        while let Some(chunk) = stream.next().await {
-            if cancel.load(Ordering::Relaxed) {
-                file.flush().await.ok();
-                emit(received, "error", Some("Download paused".into()));
-                return Err("Download paused".into());
+    // Report progress twice a second while the pieces download.
+    let done = Arc::new(AtomicBool::new(false));
+    {
+        let (app, id, received, done, total) = (app.clone(), id.clone(), received.clone(), done.clone(), m.size);
+        tokio::spawn(async move {
+            while !done.load(Ordering::Relaxed) {
+                let _ = app.emit(
+                    "download-progress",
+                    Progress { id: id.clone(), received: received.load(Ordering::Relaxed), total, stage: "downloading", message: None },
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
-            let chunk = chunk.map_err(|e| format!("Connection lost: {e}"))?;
-            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-            received += chunk.len() as u64;
-            if received - last_emit > 8 * 1024 * 1024 {
-                last_emit = received;
-                emit(received, "downloading", None);
-            }
+        });
+    }
+    let mut first_err = None;
+    for t in tasks {
+        if let Err(e) = t.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            cancel.store(true, Ordering::Relaxed); // stop the other pieces too
+            first_err.get_or_insert(e);
         }
-        file.flush().await.map_err(|e| e.to_string())?;
+    }
+    done.store(true, Ordering::Relaxed);
+    if let Some(e) = first_err {
+        emit(received.load(Ordering::Relaxed), "error", Some(e.clone()));
+        return Err(e);
     }
 
+    // Join the pieces into the final file, hashing as we go.
     emit(m.size, "checking", None);
-    let actual = sha256_file(&part).await?;
-    if actual != m.sha256 {
-        let _ = tokio::fs::remove_file(&part).await;
-        let msg = "The download was damaged. Please try again.".to_string();
+    let joined = dest.with_extension("gguf.joining");
+    let mut out = tokio::fs::File::create(&joined).await.map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    for i in 0..SEGMENTS {
+        let p = segment_path(&dest, i);
+        let Ok(mut f) = tokio::fs::File::open(&p).await else { continue };
+        loop {
+            let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+            out.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
+        }
+    }
+    out.flush().await.map_err(|e| e.to_string())?;
+    drop(out);
+    for i in 0..SEGMENTS {
+        let _ = tokio::fs::remove_file(segment_path(&dest, i)).await;
+    }
+    if hex::encode(h.finalize()) != m.sha256 {
+        let _ = tokio::fs::remove_file(&joined).await;
+        let msg = "The download was damaged. Please download it again.".to_string();
         emit(0, "error", Some(msg.clone()));
         return Err(msg);
     }
-    tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())?;
+    tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
     emit(m.size, "done", None);
     Ok(())
 }
@@ -235,32 +334,38 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
 mod tests {
     use super::*;
 
-    /// Real download of Legend AI Pro (6.7 GB). Runs only when LEGEND_DOWNLOAD_TEST is set.
+    /// Real download of Legend AI Plus (4 GB). Runs only when LEGEND_DOWNLOAD_TEST is set.
     /// Pauses part-way, resumes, and checks the SHA-256.
     #[test]
-    fn download_pro_with_resume() {
+    fn download_with_pause_and_resume() {
         if std::env::var("LEGEND_DOWNLOAD_TEST").is_err() {
             return;
         }
+        let id = std::env::var("LEGEND_DOWNLOAD_TEST").unwrap();
+        let id = if id == "1" { "plus".to_string() } else { id };
         let app = tauri::test::mock_app();
         let handle = app.handle().clone();
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let started = std::time::Instant::now();
         rt.block_on(async {
             let cancel = Arc::new(AtomicBool::new(false));
             let c2 = cancel.clone();
             tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                 c2.store(true, Ordering::Relaxed);
             });
-            let first = download(handle.clone(), "pro".into(), cancel).await;
+            let first = download(handle.clone(), id.clone(), cancel).await;
             assert_eq!(first.unwrap_err(), "Download paused");
-            let part = models_dir(&handle).unwrap().join("gemma-4-12B-it-qat-UD-Q4_K_XL.gguf.part");
-            let partial = std::fs::metadata(&part).unwrap().len();
-            println!("paused at {partial} bytes, resuming");
+            let dest = models_dir(&handle).unwrap().join(spec(&id).unwrap().file);
+            let partial = partial_bytes(&dest);
+            println!("paused at {partial} bytes after 10 s, resuming");
             assert!(partial > 0);
-            download(handle.clone(), "pro".into(), Arc::new(AtomicBool::new(false))).await.unwrap();
+            download(handle.clone(), id.clone(), Arc::new(AtomicBool::new(false))).await.unwrap();
         });
-        assert!(installed(&handle, spec("pro").unwrap()));
-        println!("installed at {}", model_path(&handle, spec("pro").unwrap()).unwrap().display());
+        let m = spec(&id).unwrap();
+        assert!(installed(&handle, m));
+        let secs = started.elapsed().as_secs_f64();
+        println!("installed {} in {secs:.0} s ({:.0} MB/s)", m.file, m.size as f64 / secs / 1e6);
+        std::fs::remove_file(model_path(&handle, m).unwrap()).unwrap();
     }
 }

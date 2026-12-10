@@ -1,6 +1,6 @@
 # Legend AI: notes for Claude
 
-Private, offline AI desktop app (v0.2). Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.3). Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Facts learned the hard way (don't undo these)
@@ -35,6 +35,9 @@ models. See README.md for features and build steps.
 - Not yet run: a live Cloudflare tunnel (test VM was rate-limited by trycloudflare).
 - Not yet run: Windows and macOS builds (GitHub Actions).
 
+- Model downloads: 6 parallel ranged connections per file, per-piece resume, joined + SHA-256
+  checked at the end (models.rs). Measured 4 GB in 93 s on the test VM.
+
 ## Known gaps
 - Intel Macs not built. Installers unsigned. No payments/license keys. No auto-update.
 
@@ -46,9 +49,15 @@ models. See README.md for features and build steps.
   the design canvas: prices say "Free", contact goes to GitHub issues, download buttons use the
   permanent release names uploaded by release.yml (LegendAI-Windows-Setup.exe,
   LegendAI-Mac-AppleSilicon.dmg, LegendAI-Linux.AppImage).
-- website/index.html shows "Mac: coming soon" (marked `<!-- MAC_BUTTON -->`) until
-  LegendAI-Mac-AppleSilicon.dmg is on the latest release; then restore the Mac download link
-  (same style as the Linux button, href .../releases/latest/download/LegendAI-Mac-AppleSilicon.dmg).
+- website/index.html is now edited directly (it is the source of truth; the design canvas is only a
+  reference). Its download buttons (`.dl-btn[data-os]`) have static fallback hrefs, and a small
+  script asks the GitHub API for the newest release holding each file (preferring the permanent
+  `downloads` release that release.yml updates only after an upload finishes). A missing file
+  shows "Coming soon" (the Mac button turns on by itself once a .dmg exists).
+- Never point the website at `releases/latest/download/...`: a new release becomes "latest" before
+  its files finish uploading, and the links 404 (this happened with v0.2.5).
+- GitHub's macOS arm64 runners often have no capacity ("job was not acquired by Runner"); the Mac
+  job then gets cancelled. Retrying later works; it isn't a build error.
 - Installers: changing `version` in package.json on main runs release.yml, which tags vX.Y.Z and
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
   Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same.

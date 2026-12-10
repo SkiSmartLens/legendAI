@@ -191,9 +191,22 @@ fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     EngineInfo { model, port: *state.port.lock().unwrap(), error: state.error.lock().unwrap().clone(), tools }
 }
 
+/// Free space on the drive that holds downloaded models.
+fn free_bytes(app: &AppHandle) -> u64 {
+    let Ok(dir) = models::models_dir(app) else { return 0 };
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks
+        .list()
+        .iter()
+        .filter(|d| dir.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+        .map(|d| d.available_space())
+        .unwrap_or(0)
+}
+
 #[tauri::command]
 fn list_models(app: AppHandle) -> Value {
-    json!({ "models": models::list(&app), "ram_gb": models::total_ram_gb() })
+    json!({ "models": models::list(&app), "ram_gb": models::total_ram_gb(), "free_bytes": free_bytes(&app) })
 }
 
 #[tauri::command]
@@ -230,7 +243,13 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     }
     let path = models::model_path(&app, m)?;
     let _ = std::fs::remove_file(path.with_extension("gguf.part"));
-    std::fs::remove_file(path).map_err(|e| e.to_string())
+    for i in 0..8 {
+        let _ = std::fs::remove_file(path.with_extension(format!("gguf.part{i}")));
+    }
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 // ---------------- commands: workspace tools ----------------

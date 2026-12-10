@@ -20,7 +20,7 @@ const els = {
   prompt: $("prompt"), send: $("send"), stop: $("stop"), form: $("composer"),
   file: $("file"), attachLabel: $("attach-label"), attachment: $("attachment"),
   history: $("history"), title: $("chat-title"), status: $("status"), statusText: $("status-text"),
-  newChat: $("new-chat"), modelButton: $("model-button"), modelName: $("model-name"),
+  newChat: $("new-chat"), modelButton: $("model-button"), modelName: $("model-name"), modelMenu: $("model-menu"),
   modeChat: $("mode-chat"), modeWork: $("mode-work"), workbar: $("workbar"), workFolder: $("work-folder"),
   chooseFolder: $("choose-folder"), workNote: $("work-note"),
   modelsPanel: $("models-panel"), modelList: $("model-list"), ram: $("ram"),
@@ -399,11 +399,21 @@ function updateMode() {
     ? "Legend AI Pro can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything."
     : "Everything runs on this computer. Nothing is sent to the internet.";
   els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready` : "";
+  renderGetMore();
   updateSend();
 }
 
-function setMode(next) {
+async function setMode(next) {
   if (next === "work" && !engine.tools) {
+    const pro = models.find((m) => m.tools && m.installed);
+    if (pro) {
+      if (!confirm(`Workspace mode needs ${pro.name}. Switch to it now?`)) return;
+      mode = "work";
+      await useModel(pro.id);
+      newChat();
+      updateMode();
+      return;
+    }
     openModels("Workspace mode needs Legend AI Pro. Download it here, then switch to it.");
     return;
   }
@@ -413,18 +423,109 @@ function setMode(next) {
   updateMode();
 }
 
-// ---------------- models panel ----------------
+// ---------------- models: menu, panel, downloads ----------------
 function fmtGB(bytes) { return (bytes / 1e9).toFixed(1) + " GB"; }
+let freeBytes = 0;
+const queue = [];          // model ids waiting to download
+let activeDownload = null; // id downloading now
 
 async function loadModels() {
-  if (!invoke) { models = [{ id: "legend", name: "Legend AI", detail: "BitNet 2B", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4 }]; return; }
+  if (!invoke) { models = [{ id: "legend", name: "Legend AI", detail: "BitNet 2B", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4, partial: 0 }]; return; }
   const data = await invoke("list_models");
   models = data.models;
   ramGb = data.ram_gb;
+  freeBytes = data.free_bytes || 0;
+}
+
+const isDownloading = (id) => activeDownload === id || queue.includes(id);
+const missing = () => models.filter((m) => m.downloadable && !m.installed);
+const missingBytes = () => missing().reduce((t, m) => t + m.size - (m.partial || 0), 0);
+
+function refreshModelViews() {
+  const m = models.find((x) => x.id === engine.model);
+  els.modelName.textContent = m ? m.name : "Legend AI";
+  if (!els.modelsPanel.hidden) renderModels();
+  if (!els.modelMenu.hidden) renderMenu();
+  renderDownloadBox();
+  renderGetMore();
+}
+
+function renderGetMore() {
+  const left = missing().filter((m) => !isDownloading(m.id));
+  $("get-more").hidden = !invoke || mode !== "chat" || left.length === 0;
+  $("get-more-size").textContent = fmtGB(left.reduce((t, m) => t + m.size, 0));
+}
+
+function renderDownloadBox() {
+  const box = $("dl-box");
+  if (!activeDownload) { box.hidden = true; return; }
+  const m = models.find((x) => x.id === activeDownload);
+  const d = downloads[activeDownload] || { received: m?.partial || 0, total: m?.size || 1, stage: "downloading" };
+  box.hidden = false;
+  const pct = Math.min(100, Math.round((d.received / d.total) * 100));
+  const more = queue.length ? ` · ${queue.length} more waiting` : "";
+  $("dl-text").textContent = d.stage === "checking" ? `Checking ${m?.name}…` : `Downloading ${m?.name} · ${pct}%${more}`;
+  $("dl-bar").style.width = pct + "%";
+}
+
+function renderMenu() {
+  const box = $("menu-items");
+  box.innerHTML = "";
+  for (const m of models) {
+    const current = engine.model === m.id;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-item" + (current ? " current" : "");
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(current));
+    const d = downloads[m.id];
+    let tag = "";
+    if (isDownloading(m.id)) {
+      tag = activeDownload === m.id && d ? `${Math.round((d.received / d.total) * 100)}%` : "waiting";
+    } else if (!m.installed) {
+      tag = `Download · ${fmtGB(m.size)}`;
+    } else if (ramGb && m.min_ram_gb > ramGb) {
+      tag = `needs ${m.min_ram_gb} GB`;
+    }
+    b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span><span class="mi-tag"></span>`;
+    if (current) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    b.querySelector(".mi-name").textContent = m.name;
+    b.querySelector(".mi-sub").textContent = m.detail;
+    b.querySelector(".mi-tag").textContent = tag;
+    if (current || isDownloading(m.id)) b.disabled = current;
+    b.onclick = () => {
+      closeMenu();
+      if (isDownloading(m.id)) { openModels(); return; }
+      if (!m.installed) { queueDownloads([m.id]); return; }
+      if (!current) useModel(m.id);
+    };
+    box.appendChild(b);
+  }
+  const all = $("menu-download-all");
+  const left = missing().filter((m) => !isDownloading(m.id));
+  all.hidden = left.length === 0;
+  all.textContent = `Download all (${fmtGB(left.reduce((t, m) => t + m.size, 0))})`;
+}
+
+function openMenu() {
+  renderMenu();
+  els.modelMenu.hidden = false;
+  els.modelButton.setAttribute("aria-expanded", "true");
+}
+function closeMenu() {
+  els.modelMenu.hidden = true;
+  els.modelButton.setAttribute("aria-expanded", "false");
 }
 
 function renderModels() {
   els.ram.textContent = ramGb ? `${ramGb} GB` : "unknown";
+  $("disk").textContent = freeBytes ? fmtGB(freeBytes) : "unknown";
+  const left = missing().filter((m) => !isDownloading(m.id));
+  const need = left.reduce((t, m) => t + m.size, 0);
+  $("download-all").hidden = left.length === 0;
+  $("download-all").textContent = `Download all (${fmtGB(need)})`;
+  $("all-text").textContent = !missing().length ? "All models are downloaded."
+    : freeBytes && need > freeBytes ? `Not enough free space for all of them: ${fmtGB(need)} needed.` : "";
   els.modelList.innerHTML = "";
   for (const m of models) {
     const card = document.createElement("div");
@@ -432,7 +533,7 @@ function renderModels() {
     card.className = "model-card" + (active ? " active" : "");
     const info = document.createElement("div");
     info.innerHTML = `<p class="m-name"></p><p class="m-sub"></p>`;
-    info.querySelector(".m-name").textContent = m.name + (active ? " · in use" : "");
+    info.querySelector(".m-name").textContent = m.name + (active ? " · in use" : m.installed ? " · downloaded" : "");
     info.querySelector(".m-sub").textContent = `${m.detail} · ${fmtGB(m.size)}${m.min_ram_gb ? ` · needs ${m.min_ram_gb} GB memory` : ""}`;
     if (ramGb && m.min_ram_gb > ramGb) {
       const w = document.createElement("p");
@@ -441,7 +542,7 @@ function renderModels() {
       info.appendChild(w);
     }
     const d = downloads[m.id];
-    if (d && (d.stage === "downloading" || d.stage === "checking")) {
+    if (activeDownload === m.id && d && (d.stage === "downloading" || d.stage === "checking")) {
       const bar = document.createElement("div");
       bar.className = "bar";
       bar.innerHTML = "<div></div>";
@@ -451,7 +552,12 @@ function renderModels() {
       p.className = "m-sub";
       p.textContent = d.stage === "checking" ? "Checking the download…" : `${fmtGB(d.received)} of ${fmtGB(d.total)}`;
       info.appendChild(p);
-    } else if (d?.message) {
+    } else if (queue.includes(m.id)) {
+      const p = document.createElement("p");
+      p.className = "m-sub";
+      p.textContent = "Waiting to download…";
+      info.appendChild(p);
+    } else if (d?.message && !m.installed) {
       const p = document.createElement("p");
       p.className = "m-warn";
       p.textContent = d.message;
@@ -464,9 +570,9 @@ function renderModels() {
       b.type = "button"; b.className = cls; b.textContent = label; b.onclick = fn;
       actions.appendChild(b);
     };
-    const downloading = d && (d.stage === "downloading" || d.stage === "checking");
-    if (!m.installed && !downloading) btn(d?.received ? "Resume download" : "Download", "btn-primary small", () => startDownload(m.id));
-    if (downloading && d.stage === "downloading") btn("Pause", "btn-outline small", () => invoke("cancel_download", { id: m.id }));
+    if (!m.installed && !isDownloading(m.id)) btn(m.partial ? "Resume download" : "Download", "btn-primary small", () => queueDownloads([m.id]));
+    if (activeDownload === m.id && d?.stage !== "checking") btn("Pause", "btn-outline small", () => pauseDownloads());
+    if (queue.includes(m.id)) btn("Cancel", "btn-outline small", () => { queue.splice(queue.indexOf(m.id), 1); refreshModelViews(); });
     if (m.installed && !active) btn("Use this model", "btn-primary small", () => useModel(m.id));
     if (m.installed && !active && m.downloadable) btn("Remove", "btn-outline small", () => removeModel(m.id));
     card.append(info, actions);
@@ -486,20 +592,40 @@ async function openModels(message) {
   }
 }
 
-async function startDownload(id) {
-  downloads[id] = { received: 0, total: models.find((m) => m.id === id).size, stage: "downloading" };
-  renderModels();
-  try {
-    await invoke("download_model", { id });
-  } catch (err) {
-    downloads[id] = { ...(downloads[id] || {}), stage: "error", message: String(err) };
+/** Add models to the download line; they download one after another in the background. */
+function queueDownloads(ids) {
+  for (const id of ids) if (!isDownloading(id)) queue.push(id);
+  refreshModelViews();
+  runQueue();
+}
+
+async function runQueue() {
+  if (activeDownload) return;
+  while (queue.length) {
+    activeDownload = queue.shift();
+    const m = models.find((x) => x.id === activeDownload);
+    downloads[activeDownload] = { received: m?.partial || 0, total: m?.size || 1, stage: "downloading" };
+    refreshModelViews();
+    try {
+      await invoke("download_model", { id: activeDownload });
+      downloads[activeDownload] = { ...downloads[activeDownload], stage: "done", message: null };
+    } catch (err) {
+      downloads[activeDownload] = { ...(downloads[activeDownload] || {}), stage: "error", message: String(err) };
+      if (String(err).includes("paused")) queue.length = 0; // Pause stops the whole line
+    }
+    activeDownload = null;
+    await loadModels();
+    refreshModelViews();
   }
-  await loadModels();
-  renderModels();
+}
+
+function pauseDownloads() {
+  if (activeDownload) invoke("cancel_download", { id: activeDownload });
 }
 
 async function useModel(id) {
   els.modelsPanel.hidden = true;
+  closeMenu();
   setStatus("starting", "Switching model…");
   try {
     await invoke("switch_model", { id });
@@ -507,8 +633,9 @@ async function useModel(id) {
     setStatus("error", String(err));
     return;
   }
-  if (mode === "work") { mode = "chat"; newChat(); }
+  if (mode === "work" && !models.find((m) => m.id === id)?.tools) { mode = "chat"; newChat(); }
   await waitForEngine();
+  refreshModelViews();
   updateMode();
 }
 
@@ -516,15 +643,23 @@ async function removeModel(id) {
   if (!confirm("Remove this model from your computer? You can download it again later.")) return;
   try { await invoke("delete_model", { id }); } catch (err) { alert(err); }
   await loadModels();
-  renderModels();
+  refreshModelViews();
 }
 
 if (listen) {
   listen("download-progress", (e) => {
     downloads[e.payload.id] = e.payload;
-    if (!els.modelsPanel.hidden) renderModels();
+    refreshModelViews();
   });
 }
+
+const downloadAll = () => queueDownloads(missing().map((m) => m.id));
+$("download-all").onclick = downloadAll;
+$("menu-download-all").onclick = () => { closeMenu(); downloadAll(); };
+$("get-more-btn").onclick = downloadAll;
+$("menu-manage").onclick = () => { closeMenu(); openModels(); };
+$("dl-box").onclick = () => openModels();
+document.addEventListener("click", (e) => { if (!e.target.closest(".picker")) closeMenu(); });
 
 // ---------------- plugins panel ----------------
 const EXAMPLE_SERVER = {
@@ -723,7 +858,7 @@ els.stop.onclick = () => abort?.abort();
 els.newChat.onclick = newChat;
 els.modeChat.onclick = () => setMode("chat");
 els.modeWork.onclick = () => setMode("work");
-els.modelButton.onclick = () => openModels();
+els.modelButton.onclick = (e) => { e.stopPropagation(); els.modelMenu.hidden ? openMenu() : closeMenu(); };
 $("open-models").onclick = () => openModels();
 $("open-plugins").onclick = openPlugins;
 els.chooseFolder.onclick = async () => {
@@ -740,12 +875,14 @@ els.chooseFolder.onclick = async () => {
 };
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (b.closest(".overlay").hidden = true)));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true));
+  if (e.key === "Escape") { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); }
 });
 
 (async () => {
   newChat();
   await loadModels();
+  refreshModelViews();
   await waitForEngine();
+  refreshModelViews();
   startPlugins();
 })();

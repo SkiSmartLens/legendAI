@@ -33,6 +33,10 @@
         Plugins
       </button>
     </div>
+    <div id="dl-box" class="dl-box" hidden>
+      <p id="dl-text" class="dl-text">Downloading…</p>
+      <div class="bar"><div id="dl-bar"></div></div>
+    </div>
     <div class="status-box">
       <div id="status" class="status starting"><span class="dot"></span><span id="status-text">Starting the AI…</span></div>
     </div>
@@ -46,10 +50,19 @@
           <button id="mode-chat" type="button" class="mode on" aria-pressed="true">Chat</button>
           <button id="mode-work" type="button" class="mode" aria-pressed="false">Workspace</button>
         </div>
-        <button id="model-button" class="model-button" type="button">
-          <span id="model-name">Legend AI</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="#CFC5B9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
+        <div class="picker">
+          <button id="model-button" class="model-button" type="button" aria-haspopup="menu" aria-expanded="false">
+            <span id="model-name">Legend AI</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="#CFC5B9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="model-menu" class="menu" role="menu" aria-label="Choose a model" hidden>
+            <div id="menu-items"></div>
+            <div class="menu-foot">
+              <button id="menu-download-all" type="button" class="btn-primary small">Download all</button>
+              <button id="menu-manage" type="button" class="btn-outline small">Manage models</button>
+            </div>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -64,6 +77,10 @@
       <div id="empty" class="empty">
         <h1 id="empty-title">What can I help with?</h1>
         <p id="empty-text">Everything runs on this computer. Nothing is sent to the internet.</p>
+        <div id="get-more" class="get-more" hidden>
+          <p><strong>Want smarter answers?</strong> Download Legend AI Plus and Legend AI Pro (<span id="get-more-size"></span>), then switch between models from the menu at the top.</p>
+          <button id="get-more-btn" type="button" class="btn-primary small">Download all models</button>
+        </div>
       </div>
     </section>
 
@@ -91,7 +108,12 @@
       <h2 id="models-title">Models</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <p class="panel-sub">Your computer has <strong id="ram">?</strong> of memory. Bigger models are smarter but need more memory and download once.</p>
+    <p class="panel-sub">Your computer has <strong id="ram">?</strong> of memory and <strong id="disk">?</strong> free for models. Bigger models are smarter but need more memory. Download them once, then switch any time from the menu at the top.</p>
+    <div class="row all-row">
+      <span id="all-text" class="m-sub"></span>
+      <span class="grow"></span>
+      <button id="download-all" type="button" class="btn-primary small">Download all</button>
+    </div>
     <div id="model-list" class="model-list"></div>
     <div class="model-card soon"><div><p class="m-name">[SMARTER MODEL]</p><p class="m-sub">Coming soon</p></div></div>
   </div>

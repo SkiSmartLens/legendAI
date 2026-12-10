@@ -147,3 +147,26 @@ textarea::placeholder { color: var(--faint); }
 
 /* hidden always wins over display rules */
 [hidden] { display: none !important; }
+
+/* ---- v0.3: model menu, download all ---- */
+.picker { position: relative; }
+.menu { position: absolute; right: 0; top: 48px; width: 360px; z-index: 15; background: var(--card); border: 1px solid var(--line2); border-radius: 14px; padding: 8px; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+.menu-item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; color: var(--text); }
+.menu-item:hover:not(:disabled) { background: var(--line); }
+.menu-item:disabled { cursor: default; }
+.menu-item.current { background: var(--warm); }
+.menu-item .check { width: 18px; flex-shrink: 0; }
+.menu-item .mi-text { flex-grow: 1; min-width: 0; }
+.menu-item .mi-name { margin: 0; font-weight: 600; }
+.menu-item .mi-sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.menu-item .mi-tag { font-size: 12px; font-weight: 600; color: #FFB27A; white-space: nowrap; }
+.menu-foot { display: flex; gap: 8px; padding: 8px 4px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
+.menu-foot button { flex: 1 1 auto; white-space: nowrap; }
+.dl-box { padding: 10px 6px 4px; border-top: 1px solid var(--line); }
+.dl-text { margin: 0; font-size: 12px; color: var(--soft); }
+.dl-box .bar { margin-top: 6px; }
+#dl-bar { height: 6px; border-radius: 3px; background: var(--accent); width: 0; }
+.all-row { margin: -6px 0 14px; }
+.get-more { margin: 28px auto 0; max-width: 460px; border: 1px solid var(--warm-line); background: var(--warm); border-radius: 14px; padding: 16px 18px; text-align: left; color: var(--soft); }
+.get-more p { margin: 0 0 12px; }
+.get-more strong { color: var(--text); }

@@ -5,8 +5,12 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | Model | What it is | Size | Memory | How users get it |
 | --- | --- | --- | --- | --- |
 | **Legend AI** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Inside the installer |
-| **Legend AI Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | One-click download in the app |
-| **Legend AI Pro** | Google Gemma 4 12B, 4-bit QAT (Apache 2.0) | 6.7 GB | 16 GB | One-click download in the app (resumes, checksum-verified) |
+| **Legend AI Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
+| **Legend AI Pro** | Google Gemma 4 12B, 4-bit QAT (Apache 2.0) | 6.7 GB | 16 GB | Download in the app |
+
+Switch models from the menu at the top of the app (one click for downloaded models). **Download all**
+gets every model in one go, one after another in the background, over 6 parallel connections per
+file (~40 MB/s measured), with pause/resume and a SHA-256 check.
 
 **Modes**
 - **Chat:** ask anything, attach a text file. Works with both models.
@@ -29,10 +33,11 @@ tunnel token from the Cloudflare dashboard. Visitors use whichever model is acti
 1. Create a GitHub repository and upload this folder.
 2. **Actions → Build installers → Run workflow**, or change `version` in package.json (also in
    `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`) and push to main.
-3. After roughly 30–60 minutes, **Releases** has a new release with:
-   `Legend AI_0.2.0_x64-setup.exe` (Windows), `Legend AI_0.2.0_aarch64.dmg` (Apple Silicon Mac),
-   `Legend AI_0.2.0_amd64.AppImage` (Linux).
-4. The website's download buttons always point at the newest release.
+3. After roughly 30–60 minutes, **Releases** has a new release (and the permanent `downloads`
+   release that the website links to) with:
+   `LegendAI-Windows-Setup.exe`, `LegendAI-Mac-AppleSilicon.dmg`, `LegendAI-Linux.AppImage`.
+4. The website asks GitHub for the newest release that has each file, so its buttons never point at
+   a file that is still uploading.
 
 ## Build on your own computer
 
