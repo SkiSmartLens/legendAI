@@ -1,0 +1,21 @@
+name: Diagnose the engine on the owner's Mac
+
+# Runs on the owner's own Mac (self-hosted runner, label legendai-mac). Uses the New Horizon
+# app installed in /Applications: prints the chip and macOS version, the newest engine crash
+# report, then starts the installed engine like the app does and asks it a few questions.
+# Prints only engine crash details. Rerun by editing .github/diagnose-mac.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/diagnose-mac"]
+
+jobs:
+  diagnose:
+    if: github.actor == github.repository_owner
+    runs-on: [self-hosted, macOS, ARM64, legendai-mac]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Diagnose the installed engine
+        run: /usr/bin/python3 -u tests/mac_diagnose.py
