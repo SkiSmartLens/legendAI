@@ -24,6 +24,34 @@ choose how hard the AI tries, with Claude's effort levels: Low, Medium, High, Ex
 (from High up, New Horizon Pro thinks before answering).
 Each model shows the memory it uses, and the real figure measured on this computer.
 
+**Projects** (sidebar): group chats about one thing. Each project has its own instructions and a few
+small reference files (text or code, 6,000 characters in all), and every chat in it follows them.
+
+**Settings → Personal preferences:** a few lines about you and how you like answers, used in every chat.
+**Styles** (in the model menu): Normal, Concise, Explanatory, Formal or Learning (a step-by-step tutor).
+
+**Edit and versions:** edit any message you sent and New Horizon answers again. Try again and edits keep
+the earlier versions; flip between them with ‹ 1 / 2 ›.
+
+**Side panel:** code blocks get Open, which shows the code in a side panel to copy or save as a file.
+HTML, SVG and Markdown show a preview there (scripts never run). Long answers get Open in panel.
+
+**Attachments:** up to 5 text or code files per message (8,000 characters in all), by the + button or by
+dropping them on the chat. A long paste becomes an attachment by itself.
+
+**Chat menu (⋯):** export the chat as Markdown, copy the whole chat, move it to a project, delete it.
+Answers use only as much of the chat as the model can see, dropping the oldest messages first.
+
+**Keyboard shortcuts** (Ctrl or ⌘ + / shows them): N new chat, K search, B hide the chat list,
+Shift C copy the last answer, Shift E export, ↑ in an empty box edits your last message, Esc stops an answer.
+
+**Use in browser** (sidebar): opens New Horizon in Chrome, Safari, Edge or Firefox on the same computer,
+using the model active in the app. A local server on `127.0.0.1:8789` serves the same page with a
+private key in the link (`#key=…`, never sent in requests' addresses). Only this computer can open it,
+and only with the key; other host names are refused. Chat, projects, styles and effort work there;
+Workspace, plugins and model downloads stay in the app. Browser chats are kept by that browser.
+It can turn on with the app, and **Make a new private link** stops old links working.
+
 **API keys** (sidebar): an OpenAI-compatible API for your own programs at
 `http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
 
@@ -94,6 +122,7 @@ src-tauri/src/models.rs      model catalog, resumable download with SHA-256 chec
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
+src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
 scripts/build_engine.py      builds bitnet-server and gguf-server
 scripts/fetch_model.py       downloads the bundled BitNet model
 web-demo/                    online demo page + Cloudflare Tunnel guide

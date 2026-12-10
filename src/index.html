@@ -46,11 +46,25 @@
       <label for="find" class="sr-only">Search chats</label>
       <input id="find" type="search" placeholder="Search chats" autocomplete="off" title="Search chats (Ctrl+K)">
     </div>
+    <div id="project-bar" class="project-bar" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <strong id="project-name"></strong>
+      <button id="project-edit" type="button" class="pb-btn">Edit</button>
+      <button id="project-exit" type="button" class="pb-btn" title="Show all chats">All chats</button>
+    </div>
     <nav id="history" class="history" aria-label="Chats"></nav>
     <div class="side-links">
+      <button id="open-projects" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Projects
+      </button>
       <button id="open-models" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         Models
+      </button>
+      <button id="open-browser" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Use in browser <span id="browser-dot" class="share-dot" hidden></span>
       </button>
       <button id="open-share" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -63,6 +77,10 @@
       <button id="open-api" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M18 12v4M21 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         API keys <span id="api-dot" class="share-dot" hidden></span>
+      </button>
+      <button id="open-settings" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Settings
       </button>
       <button id="theme-btn" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -90,7 +108,22 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
       </button>
       <p id="chat-title" class="chat-title">New chat</p>
+      <button id="chat-project" class="chat-project" type="button" hidden></button>
       <div class="top-right">
+        <div class="chat-menu-wrap">
+          <button id="chat-menu-btn" class="chat-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Chat options" title="Chat options" hidden>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>
+          </button>
+          <div id="chat-menu" class="menu chat-menu" role="menu" aria-label="Chat options" hidden>
+            <button id="cm-export" type="button" class="menu-item" role="menuitem"><span class="mi-text"><p class="mi-name">Export as Markdown</p><p class="mi-sub">Save this chat as a .md file</p></span></button>
+            <button id="cm-copy" type="button" class="menu-item" role="menuitem"><span class="mi-text"><p class="mi-name">Copy the whole chat</p></span></button>
+            <div class="menu-sep"></div>
+            <p class="menu-label">Move to project</p>
+            <div id="cm-projects"></div>
+            <div class="menu-sep"></div>
+            <button id="cm-delete" type="button" class="menu-item danger" role="menuitem"><span class="mi-text"><p class="mi-name">Delete chat</p></span></button>
+          </div>
+        </div>
         <div class="modes" role="group" aria-label="Mode">
           <button id="mode-chat" type="button" class="mode on" aria-pressed="true">Chat</button>
           <button id="mode-work" type="button" class="mode" aria-pressed="false">Workspace</button>
@@ -128,6 +161,7 @@
         </svg>
         <h1 id="empty-title">What are you working on?</h1>
         <p id="empty-text">Everything runs on this computer. Nothing is sent to the internet.</p>
+        <div id="project-intro" class="project-intro" hidden></div>
         <div id="ideas" class="starters">
           <button type="button" class="starter" data-idea="Explain how the internet works, simply, in a few short paragraphs."><b>Explain something</b><span>How does the internet work, simply?</span></button>
           <button type="button" class="starter" data-idea="Write a short, friendly email asking my teacher for an extension on my project."><b>Write an email</b><span>Ask my teacher for an extension</span></button>
@@ -143,12 +177,12 @@
 
     <form id="composer" class="composer">
       <div class="box">
-        <div id="attachment" class="attachment" hidden></div>
+        <div id="attachment" class="attachments" hidden></div>
         <label for="prompt" class="sr-only">Message</label>
         <textarea id="prompt" rows="1" placeholder="Ask New Horizon anything…"></textarea>
         <div class="box-bar">
-          <label class="icon-btn" id="attach-label" title="Attach a text file" aria-label="Attach a text file">
-            <input id="file" type="file" accept=".txt,.md,.csv,.json,.html,.log" hidden>
+          <label class="icon-btn" id="attach-label" title="Attach text or code files (or drop them here)" aria-label="Attach text or code files">
+            <input id="file" type="file" multiple accept=".txt,.md,.markdown,.csv,.tsv,.json,.html,.htm,.css,.js,.mjs,.ts,.jsx,.tsx,.py,.java,.kt,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.swift,.sh,.bat,.ps1,.yml,.yaml,.xml,.sql,.log,.ini,.toml,.tex,.svg,.srt" hidden>
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </label>
           <span class="grow"></span>
@@ -164,6 +198,9 @@
               <div class="menu-sep"></div>
               <p class="menu-label">Effort <span>how hard New Horizon tries</span></p>
               <div id="effort-items"></div>
+              <div class="menu-sep"></div>
+              <p class="menu-label">Style <span>how New Horizon writes</span></p>
+              <div id="style-items"></div>
               <div class="menu-foot">
                 <button id="menu-download-all" type="button" class="btn-primary small">Download all</button>
                 <button id="menu-manage" type="button" class="btn-outline small">Manage models</button>
@@ -180,7 +217,24 @@
       </div>
       <p class="hint">New Horizon can make mistakes. Check important information.</p>
     </form>
+    <div id="drop-hint" class="drop-hint" hidden><p>Drop text or code files to attach them</p></div>
   </main>
+
+  <!-- Side panel for code and long answers -->
+  <aside id="doc-panel" class="doc-panel" aria-label="Side panel" hidden>
+    <div class="doc-head">
+      <p id="doc-title" class="doc-title">Code</p>
+      <div class="doc-tabs" id="doc-tabs" role="group" aria-label="View" hidden>
+        <button id="doc-tab-preview" type="button" class="mode on" aria-pressed="true">Preview</button>
+        <button id="doc-tab-code" type="button" class="mode" aria-pressed="false">Code</button>
+      </div>
+      <button id="doc-copy" type="button" class="btn-outline small">Copy</button>
+      <button id="doc-save" type="button" class="btn-outline small">Save</button>
+      <button id="doc-close" type="button" class="close" aria-label="Close side panel">×</button>
+    </div>
+    <div id="doc-body" class="doc-body"></div>
+    <p id="doc-note" class="doc-note" hidden>Preview only: scripts don't run here.</p>
+  </aside>
 </div>
 
 <!-- Models panel -->
@@ -326,6 +380,96 @@
       <span id="api-err" class="m-warn"></span>
       <span class="grow"></span>
       <button id="api-save" type="button" class="btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Projects panel -->
+<div id="projects-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="projects-title">
+    <div class="panel-head">
+      <h2 id="projects-title">Projects</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Keep chats about one thing together. Each project can have its own instructions and reference files, and every chat in it follows them.</p>
+    <div id="project-list" class="project-list"></div>
+    <div class="row"><span class="grow"></span><button id="project-new" type="button" class="btn-primary">New project</button></div>
+    <form id="project-form" class="project-form" hidden>
+      <label class="field-label" for="pf-name">Name</label>
+      <input id="pf-name" class="text-input" maxlength="60" required placeholder="Science fair">
+      <label class="field-label" for="pf-instructions">Instructions <span class="muted">(what New Horizon should know or do in every chat here)</span></label>
+      <textarea id="pf-instructions" class="text-input" rows="5" maxlength="2000" placeholder="I'm building a volcano model for my science fair. Keep explanations simple and suggest cheap materials."></textarea>
+      <p class="field-label">Reference files <span class="muted">(text or code, up to <span id="pf-limit"></span> characters in all)</span></p>
+      <div id="pf-files" class="pf-files"></div>
+      <div class="row">
+        <label class="btn-outline small">Add files<input id="pf-file" type="file" multiple hidden></label>
+        <span id="pf-msg" class="m-sub"></span>
+        <span class="grow"></span>
+        <button id="pf-cancel" type="button" class="btn-outline">Cancel</button>
+        <button id="pf-save" type="submit" class="btn-primary">Save project</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Settings panel -->
+<div id="settings-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="panel-head">
+      <h2 id="settings-title">Settings</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <label class="field-label" for="prefs-text"><strong>Personal preferences</strong>: what should New Horizon know about you, and how should it answer? It follows this in every chat.</label>
+    <textarea id="prefs-text" class="text-input" rows="5" maxlength="1500" placeholder="I'm in 10th grade. Explain things simply, and use examples from sports when you can."></textarea>
+    <p class="m-sub">Kept on this computer only. Short preferences work best with the smaller models.</p>
+    <div class="row">
+      <button id="open-shortcuts" type="button" class="btn-outline small">Keyboard shortcuts</button>
+      <span id="prefs-msg" class="m-sub"></span>
+      <span class="grow"></span>
+      <button id="prefs-save" type="button" class="btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Keyboard shortcuts -->
+<div id="shortcuts-panel" class="overlay" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+    <div class="panel-head">
+      <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <table id="shortcut-table" class="shortcuts"></table>
+  </div>
+</div>
+
+<!-- Use in browser panel -->
+<div id="browser-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="browser-title">
+    <div class="panel-head">
+      <h2 id="browser-title">Use in your browser</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Chat with New Horizon in Chrome, Safari, Edge or Firefox on this computer, using whichever model is active here. Nothing goes on the internet: only this computer can open the page, and only with its private link. Keep the app open while you use it.</p>
+    <div id="browser-state" class="share-state off">
+      <div class="share-line"><span class="dot"></span><strong id="browser-state-text">Off</strong></div>
+      <p id="browser-msg" class="m-sub"></p>
+      <div id="browser-link-row" class="row" hidden>
+        <input id="browser-link" class="text-input mono" type="password" readonly aria-label="Private link">
+        <button id="browser-copy" type="button" class="btn-outline small">Copy link</button>
+      </div>
+    </div>
+    <label class="switch-row"><input id="browser-enabled" type="checkbox"> <span><strong>Turn on when New Horizon starts</strong>, so a bookmarked link keeps working</span></label>
+    <p class="m-sub">In the browser you get chat, projects, styles and effort. Workspace mode, plugins and model downloads stay in the app. Chats you have in the browser are kept by that browser.</p>
+    <details class="adv"><summary>More settings</summary>
+      <label class="field-label">Local port<input id="browser-port" class="text-input" type="number" min="1024" max="65535"></label>
+      <button id="browser-new" type="button" class="btn-outline small">Make a new private link</button>
+      <p class="m-sub">A new link stops the old one working, for example if someone else saw it.</p>
+    </details>
+    <div class="row">
+      <span id="browser-err" class="m-warn"></span>
+      <span class="grow"></span>
+      <button id="browser-stop" type="button" class="btn-outline" hidden>Turn off</button>
+      <button id="browser-open" type="button" class="btn-primary">Open in browser</button>
     </div>
   </div>
 </div>
