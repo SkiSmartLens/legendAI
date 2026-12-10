@@ -80,25 +80,19 @@ jobs:
           test -f "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz.sig"
           echo "OK: the release build made the Mac update file and its signature"
 
+      # Two update files for 9.0.1: the one Tauri's build made, and one made from the 9.0.1 .dmg
+      # by scripts/mac_update_file.sh (how update files are added to an already-released version).
       - name: Start the local update server
         run: |
-          mkdir -p "$RUNNER_TEMP/srv"
-          cp "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz" "$RUNNER_TEMP/srv/nh.app.tar.gz"
-          SIG=$(cat "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz.sig") python3 - <<'PY'
-          import json, os
-          json.dump({
-              "version": "9.0.1",
-              "notes": "test",
-              "pub_date": "2026-12-10T00:00:00Z",
-              "platforms": {"darwin-aarch64": {
-                  "signature": os.environ["SIG"],
-                  "url": "http://127.0.0.1:8765/nh.app.tar.gz",
-              }},
-          }, open(os.path.join(os.environ["RUNNER_TEMP"], "srv", "latest.json"), "w"))
-          PY
-          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/srv" > "$RUNNER_TEMP/server.log" 2>&1 &
+          mkdir -p "$RUNNER_TEMP/srv" "$RUNNER_TEMP/repack"
+          cp "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz" "$RUNNER_TEMP/srv/built.app.tar.gz"
+          cp "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz.sig" "$RUNNER_TEMP/srv/built.app.tar.gz.sig"
+          scripts/mac_update_file.sh src-tauri/target/release/bundle/dmg/*.dmg "$RUNNER_TEMP/repack" 9.0.1
+          cp "$RUNNER_TEMP/repack/New.Horizon_aarch64.app.tar.gz" "$RUNNER_TEMP/srv/repacked.app.tar.gz"
+          cp "$RUNNER_TEMP/repack/New.Horizon_aarch64.app.tar.gz.sig" "$RUNNER_TEMP/srv/repacked.app.tar.gz.sig"
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/srv" >> "$RUNNER_TEMP/server.log" 2>&1 &
           sleep 2
-          curl -fsS http://127.0.0.1:8765/latest.json
+          curl -fsS -o /dev/null http://127.0.0.1:8765/built.app.tar.gz
 
       - name: Old copy updates itself
         shell: bash
@@ -109,8 +103,20 @@ jobs:
           echo "my chats" > "$DATA/update-test-marker.txt"
 
           run_case() {
-            local APP="/Applications/$1"
-            echo "::group::Update test with $APP"
+            local APP="/Applications/$1" TAR=$2
+            SIG=$(cat "$RUNNER_TEMP/srv/$TAR.sig") TAR="$TAR" python3 - <<'PY'
+          import json, os
+          json.dump({
+              "version": "9.0.1",
+              "notes": "test",
+              "pub_date": "2026-12-10T00:00:00Z",
+              "platforms": {"darwin-aarch64": {
+                  "signature": os.environ["SIG"],
+                  "url": "http://127.0.0.1:8765/" + os.environ["TAR"],
+              }},
+          }, open(os.path.join(os.environ["RUNNER_TEMP"], "srv", "latest.json"), "w"))
+          PY
+            echo "::group::Update test with $APP and $TAR"
             rm -rf "$APP"
             ditto "$RUNNER_TEMP/old/New Horizon.app" "$APP"
             echo "Installed: $(defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString)"
@@ -119,11 +125,11 @@ jobs:
 
             echo "Waiting for the app to download the update…"
             for i in $(seq 1 120); do
-              grep -q 'GET /nh.app.tar.gz HTTP/1.1" 200' "$RUNNER_TEMP/server.log" && break
+              grep -q "GET /$TAR HTTP/1.1\" 200" "$RUNNER_TEMP/server.log" && break
               sleep 2
             done
             cat "$RUNNER_TEMP/server.log"
-            grep -q 'GET /nh.app.tar.gz HTTP/1.1" 200' "$RUNNER_TEMP/server.log" || { echo "The app never downloaded the update"; exit 1; }
+            grep -q "GET /$TAR HTTP/1.1\" 200" "$RUNNER_TEMP/server.log" || { echo "The app never downloaded the update"; exit 1; }
             sleep 20   # let the download and signature check finish
 
             echo "Quitting the app (the update installs as it closes)…"
@@ -153,10 +159,10 @@ jobs:
             for i in $(seq 1 30); do pgrep -f "Contents/MacOS/legend-ai" >/dev/null || break; sleep 2; done
             pkill -f "Contents/MacOS/legend-ai" || true
             [ -f "$DATA/update-test-marker.txt" ] || { echo "FAILED: data folder lost"; exit 1; }
-            echo "PASSED with $APP"
+            echo "PASSED with $APP and $TAR"
             echo "::endgroup::"
           }
 
-          run_case "New Horizon.app"
-          run_case "Legend AI.app"
+          run_case "New Horizon.app" built.app.tar.gz
+          run_case "Legend AI.app" repacked.app.tar.gz
           ls /Applications | grep -iE "horizon|legend"
