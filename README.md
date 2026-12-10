@@ -27,11 +27,12 @@ tunnel token from the Cloudflare dashboard. Visitors use whichever model is acti
 ## Get installers (no building on your computer)
 
 1. Create a GitHub repository and upload this folder.
-2. **Actions → Build installers → Run workflow.**
-3. After roughly 30–60 minutes, **Releases** has a draft with:
+2. **Actions → Build installers → Run workflow**, or change `version` in package.json (also in
+   `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`) and push to main.
+3. After roughly 30–60 minutes, **Releases** has a new release with:
    `Legend AI_0.2.0_x64-setup.exe` (Windows), `Legend AI_0.2.0_aarch64.dmg` (Apple Silicon Mac),
    `Legend AI_0.2.0_amd64.AppImage` (Linux).
-4. Publish the release and put the three links on the website's download buttons.
+4. The website's download buttons always point at the newest release.
 
 ## Build on your own computer
 

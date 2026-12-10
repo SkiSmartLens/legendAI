@@ -2,6 +2,7 @@
   "name": "legend-ai",
   "private": true,
   "version": "0.2.0",
+  "description": "Legend AI: a private, offline AI desktop app",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

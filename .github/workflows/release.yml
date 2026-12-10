@@ -1,10 +1,12 @@
 name: Build installers
 
-# Run by hand from the Actions tab, or push a tag such as v0.1.0.
+# Builds and publishes installers when the version in package.json changes on main
+# (bump "version" to release), or by hand from the Actions tab.
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["package.json"]
 
 permissions:
   contents: write
