@@ -1,0 +1,14 @@
+[package]
+name = "armpack_check"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Runs the app's own Apple Silicon repack code (src-tauri/src/armpack.rs) on a model file.
+# Used by .github/workflows/mac-plus-test.yml. Usage: cargo run --release -- <model.gguf>
+
+[dependencies]
+sha2 = "0.10"
+hex = "0.4"
+
+[workspace]

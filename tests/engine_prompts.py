@@ -2,7 +2,8 @@
 prompts of many different lengths (some prompt lengths crashed the Mac engine).
 
 Usage: python tests/engine_prompts.py <port> <engine pid>
-Exits non-zero if the engine dies or gives an empty answer."""
+Exits non-zero if the engine dies, gives an empty answer, or answers the capital question
+wrongly most of the time (a model in the wrong weight layout answers with random words)."""
 import json
 import os
 import sys
@@ -43,6 +44,7 @@ def ask(messages, max_tokens=24):
 
 
 failed = False
+paris = 0
 fillers = ["Please", "tell", "me", "the", "answer", "to", "this", "short", "question", "now",
            "if", "you", "can", "thank", "you", "kindly"]
 for k in range(17):
@@ -53,6 +55,7 @@ for k in range(17):
     except Exception as e:  # noqa: BLE001
         text, tokens = f"<request failed: {e}>", None
     ok = alive() and text.strip() and not text.startswith("<request failed")
+    paris += "paris" in text.lower()
     print(f"[{'ok' if ok else 'FAIL'}] {k:2d} extra words, prompt tokens {tokens}: {text.strip()[:80]!r}",
           flush=True)
     if not ok:
@@ -78,4 +81,8 @@ if alive():
             break
         msgs.append({"role": "assistant", "content": text})
 
+print(f"Paris in {paris} of 17 capital answers", flush=True)
+if paris < 12:
+    print("FAIL: the model is not answering sensibly", flush=True)
+    failed = True
 sys.exit(1 if failed else 0)

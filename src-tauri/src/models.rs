@@ -358,7 +358,21 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
         emit(0, "error", Some(msg.clone()));
         return Err(msg);
     }
+    // Apple Silicon: rearrange the weights for the Mac engine (see armpack.rs) before the file
+    // gets its final name, so a half-done rearrangement is never used.
+    if crate::armpack::needed(m) {
+        let j = joined.clone();
+        let res = tauri::async_runtime::spawn_blocking(move || crate::armpack::repack_file(&j)).await.map_err(|e| e.to_string());
+        if let Err(e) = res.and_then(|r| r) {
+            let _ = tokio::fs::remove_file(&joined).await;
+            emit(0, "error", Some(e.clone()));
+            return Err(e);
+        }
+    }
     tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+    if crate::armpack::needed(m) {
+        let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
+    }
     emit(m.size, "done", None);
     Ok(())
 }

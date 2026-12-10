@@ -8,6 +8,7 @@
 //! - Stops everything when the app closes, and cleans up after a crash.
 
 mod api;
+mod armpack;
 mod browser;
 mod extension;
 mod chrome;
@@ -116,6 +117,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         return Err(format!("{} is not downloaded yet.", m.name));
     }
     stop_engine(app);
+    // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
+    armpack::ensure(&path, m)?;
     let port = free_port().map_err(|e| format!("No free local port: {e}"))?;
     let mut args: Vec<String> = vec![
         "-m".into(),
@@ -313,6 +316,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     }
     let path = models::model_path(&app, m)?;
     models::remove_partial(&path, m.size);
+    let _ = std::fs::remove_file(armpack::marker(&path));
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
     }

@@ -1,0 +1,69 @@
+name: Test New Horizon Plus on the owner's Mac
+
+# Runs on the owner's own Mac (self-hosted runner, label legendai-mac). Downloads New Horizon Plus
+# (kept in the runner's tool cache), rearranges it for Apple Silicon twice, with
+# scripts/repack_i2s_arm.py and with the app's own Rust code (src-tauri/src/armpack.rs), checks
+# both give the same bytes, then asks the engine built from this commit questions with it.
+# Rerun by editing .github/test-mac-plus (any branch).
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/test-mac-plus"]
+
+jobs:
+  plus:
+    if: github.actor == github.repository_owner
+    runs-on: [self-hosted, macOS, ARM64, legendai-mac]
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python, cmake and Rust on the owner's Mac
+        shell: bash
+        run: |
+          VENV="$RUNNER_TOOL_CACHE/legendai-venv"
+          [ -x "$VENV/bin/python" ] || /usr/bin/python3 -m venv "$VENV"
+          "$VENV/bin/python" -m pip install --quiet cmake numpy
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          df -h "$RUNNER_TOOL_CACHE" | tail -1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the BitNet engine
+        shell: bash
+        run: python scripts/build_engine.py --engine bitnet || ls -la .engine/BitNet/build/bin/llama-server
+      - name: Download New Horizon Plus
+        shell: bash
+        run: python -u tests/fetch_plus.py "$RUNNER_TOOL_CACHE/legendai-models/plus-x86.gguf"
+      - name: Rearrange it with the script and with the app's code, compare
+        shell: bash
+        run: |
+          SRC="$RUNNER_TOOL_CACHE/legendai-models/plus-x86.gguf"
+          W="$RUNNER_TEMP/plus"; mkdir -p "$W"
+          cp "$SRC" "$W/py.gguf"
+          python scripts/repack_i2s_arm.py "$W/py.gguf"
+          PY=$(shasum -a 256 "$W/py.gguf" | cut -d' ' -f1); rm "$W/py.gguf"
+          cp "$SRC" "$W/app.gguf"
+          cargo run --quiet --release --manifest-path tests/armpack_check/Cargo.toml -- "$W/app.gguf"
+          APP=$(shasum -a 256 "$W/app.gguf" | cut -d' ' -f1)
+          echo "script: $PY"; echo "app:    $APP"
+          [ "$PY" = "$APP" ] && echo "SAME BYTES" || { echo "DIFFERENT"; exit 1; }
+      - name: Ask New Horizon Plus many questions like the app does
+        shell: bash
+        run: |
+          BIN=.engine/BitNet/build/bin/llama-server
+          MODEL="$RUNNER_TEMP/plus/app.gguf"
+          T=$(( $(sysctl -n hw.ncpu) - 1 )); [ $T -gt 8 ] && T=8
+          "$BIN" -m "$MODEL" --host 127.0.0.1 --port 8097 -c 4096 -t $T --alias legend-ai-plus > engine.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 150); do curl -sf http://127.0.0.1:8097/health >/dev/null && break; sleep 2; done
+          set +e
+          python -u tests/engine_prompts.py 8097 $PID
+          RESULT=$?
+          if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; kill $PID; else wait $PID; echo "ENGINE EXITED: $?"; fi
+          tail -15 engine.log
+          exit $RESULT
+      - name: Clean up
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/plus"
