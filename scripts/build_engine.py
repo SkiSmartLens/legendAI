@@ -63,6 +63,16 @@ def patch_sources(src: Path):
         f.write_text(fixed, encoding="utf-8")
         print("Patched ggml-bitnet-mad.cpp (const fix)")
 
+    # Newer Microsoft C++ libraries no longer pull in <chrono> indirectly, so files that
+    # use std::chrono must include it themselves.
+    llama = src / "3rdparty" / "llama.cpp"
+    for folder in ("common", "src", "examples", "tools"):
+        for cpp in (llama / folder).rglob("*.cpp") if (llama / folder).exists() else []:
+            code = cpp.read_text(encoding="utf-8", errors="surrogateescape")
+            if "std::chrono" in code and "#include <chrono>" not in code:
+                cpp.write_text("#include <chrono>\n" + code, encoding="utf-8", errors="surrogateescape")
+                print(f"Patched {cpp.relative_to(src)} (#include <chrono>)")
+
 
 def codegen(src: Path):
     """Generate the kernel header bitnet.cpp compiles against (same settings
