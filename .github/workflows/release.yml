@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest   # Legend AI Setup .exe (NSIS)
-          - os: macos-latest     # Apple Silicon .dmg
+          - os: macos-15         # Apple Silicon .dmg
           - os: ubuntu-22.04     # .AppImage
     runs-on: ${{ matrix.os }}
     env:
