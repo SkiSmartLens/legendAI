@@ -15,8 +15,29 @@ jobs:
   # Create the release once, before the three builds start, so they don't race to create it.
   release:
     runs-on: ubuntu-latest
+    outputs:
+      mac_runner: ${{ steps.pick.outputs.mac_runner }}
     steps:
       - uses: actions/checkout@v4
+      # Mac builds run on the owner's own Mac when .github/mac-runner says "mine"
+      # (see docs/MAC-RUNNER.md). Only pushes and manual runs started by the owner may
+      # use it; anything else, or any other word in that file, uses GitHub's Mac.
+      - name: Choose the Mac machine
+        id: pick
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          CHOICE=$(cat .github/mac-runner 2>/dev/null | tr -d '[:space:]')
+          if [ "$CHOICE" = "mine" ] && { [ "$EVENT" = push ] || [ "$EVENT" = workflow_dispatch ]; } && [ "$ACTOR" = "$OWNER" ]; then
+            echo 'mac_runner=["self-hosted","macOS","ARM64","legendai-mac"]' >> "$GITHUB_OUTPUT"
+            echo "Mac build: on the owner's own Mac (label legendai-mac)"
+          else
+            echo 'mac_runner="macos-15"' >> "$GITHUB_OUTPUT"
+            echo "Mac build: on GitHub's Mac (macos-15)"
+          fi
       - name: Create the release for this version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -33,7 +54,7 @@ jobs:
       matrix:
         include:
           - os: macos-15         # Apple Silicon .dmg
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && fromJSON(needs.release.outputs.mac_runner) || matrix.os }}
     env:
       PYTHONUTF8: "1"   # the BitNet scripts read and write UTF-8 files (Windows defaults to cp1252)
 
@@ -60,6 +81,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      # GitHub's Macs come with cmake; the owner's own Mac may not.
+      - name: Get cmake on the owner's Mac
+        if: runner.os == 'macOS' && runner.environment == 'self-hosted'
+        run: python -m pip install --quiet cmake
 
       - name: Build the BitNet engine
         run: python scripts/build_engine.py

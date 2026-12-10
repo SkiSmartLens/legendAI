@@ -95,6 +95,9 @@ models. See README.md for features and build steps.
 - GitHub's macOS arm64 runners often have no capacity ("job was not acquired by Runner"); the Mac
   job then gets cancelled. Retrying later works; it isn't a build error. To retry only the Mac
   build for the current version, edit `.github/build-mac` and push (runs .github/workflows/mac.yml).
+- Mac builds can run on the owner's own Apple Silicon Mac (self-hosted runner, labels
+  self-hosted/macOS/ARM64/legendai-mac). `.github/mac-runner` = `mine` uses it, `github` uses macos-15;
+  only owner pushes/manual runs may use it. Engine test stays on GitHub's Mac. Owner setup: docs/MAC-RUNNER.md.
 - Installers: changing `version` in package.json on main runs release.yml, which tags vX.Y.Z and
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
   Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same.
