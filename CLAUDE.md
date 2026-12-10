@@ -1,6 +1,6 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.5.0), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.5.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Name (since 0.5.0)
@@ -27,6 +27,10 @@ models. See README.md for features and build steps.
   `scripts/repack_i2s_arm.py` on the bundled model for Mac builds (not token_embd). Models downloaded in
   the app (New Horizon Plus) are NOT repacked yet, so they will answer nonsense on Mac until that's added.
 - The BitNet engine version does not accept `--no-webui`.
+- Apple Silicon crash (signal 11, 0.4.2-0.5.0): the pinned ARM I2_S batch kernel (gemm, 8 tokens per block,
+  PARALLEL_SIZE 8) sends a leftover block of 4 prompt tokens to the 1x1 kernel, which reads them as weight
+  rows (out of bounds, half the result unwritten). `patch_sources()` sets the ARM dotprod PARALLEL_SIZE to 4.
+  tests/engine_prompts.py + mac-engine-test.yml ask 17 prompt lengths with the app's system message, -t 7.
 - The BitNet model's chat template ignores system messages.
 - `gguf-server` is llama.cpp tag v1.1.1. It needs `--jinja` for Gemma 4 tool calling.
 - New Horizon Pro file: unsloth/gemma-4-12B-it-qat-GGUF, `gemma-4-12B-it-qat-UD-Q4_K_XL.gguf`,
