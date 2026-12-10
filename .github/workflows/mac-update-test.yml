@@ -5,12 +5,12 @@ name: Test Mac automatic updates
 # a local update server), installs the old one in /Applications, opens it, quits it, and
 # checks that /Applications now holds 9.0.1 and still opens. Runs the same check with the
 # old bundle name "Legend AI.app" (installs from 0.4.x). Uses no secrets and publishes nothing.
-# Rerun by editing .github/test-mac-update.
+# Run it by creating or editing .github/test-mac-update. Passed on 2026-12-10.
 on:
   workflow_dispatch:
   push:
-    branches: [main, mac-auto-update]
-    paths: [".github/workflows/mac-update-test.yml", ".github/test-mac-update"]
+    branches: [main]
+    paths: [".github/test-mac-update"]
 
 jobs:
   update:
