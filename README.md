@@ -20,7 +20,8 @@ file (~40 MB/s measured), with pause/resume and a SHA-256 check.
   Set them up in **Plugins** in the sidebar. Many plugins need Node.js installed.
 
 **Model and effort picker** (under the message box, like Claude): switch models in one click and
-choose how hard the AI tries: Quick, Balanced or Thorough (New Horizon Pro thinks before answering).
+choose how hard the AI tries, with Claude's effort levels: Low, Medium, High, Extra high or Max
+(from High up, New Horizon Pro thinks before answering).
 Each model shows the memory it uses, and the real figure measured on this computer.
 
 **API keys** (sidebar): an OpenAI-compatible API for your own programs at

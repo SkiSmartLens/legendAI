@@ -65,7 +65,9 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - API keys (api.rs): OpenAI-compatible API on 127.0.0.1:8788/v1, key in app data api.json
   (`lgd-` + 40 hex), streaming passed through, also served by the share server on /v1 when
   "Also allow it online" is on. Engines start with `--alias legend-ai[-plus|-pro]`.
-- Effort (Quick/Balanced/Thorough) in main.js: Gemma gets `chat_template_kwargs.enable_thinking`
+- Effort (Low/Medium/High/Extra high/Max, like Claude; default Medium; old saved quick/balanced/thorough map to
+  low/medium/high) in main.js EFFORTS: max_tokens 512/1500/3000/6000/8192 (capped by model context);
+  High and up turn on thinking for Gemma via `chat_template_kwargs.enable_thinking`
   (reasoning streams as `reasoning_content`, shown folded); BitNet models get a note on the last
   user message (their template ignores system messages). New Horizon uses stop ["User:", "<|eot_id|>"].
 - Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB); the app measures the engine's

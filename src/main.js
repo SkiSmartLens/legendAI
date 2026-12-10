@@ -8,14 +8,23 @@ const WORK_SYSTEM = (folder) =>
   "Before changing a file, read it first. Keep answers short and say what you did. " +
   "Never invent file contents.";
 const MAX_FILE_CHARS = 8000;
-// "Effort": how hard New Horizon tries. Thorough lets New Horizon Pro think before answering.
+// "Effort": how hard New Horizon tries, in Claude's five levels. Higher levels allow longer answers,
+// and from High up New Horizon Pro thinks before answering (folded "Thinking" box). The small
+// models can't think out loud, so for them each level adds a note asking for more care instead.
+// Answer length is still capped by each model's context (4096 tokens, Pro 8192).
 const EFFORTS = {
-  quick: { label: "Quick", sub: "Short answers, fastest", max: 800, temp: 0.5, think: false,
+  low: { label: "Low", sub: "Short answers, fastest", max: 512, temp: 0.4, think: false,
     note: "Answer briefly, in a few sentences at most." },
-  balanced: { label: "Balanced", sub: "Clear answers at normal speed", max: 2000, temp: 0.6, think: false, note: "" },
-  thorough: { label: "Thorough", sub: "Thinks it through first. Slower, best for hard questions", max: 8000, temp: 0.6, think: true,
+  medium: { label: "Medium", sub: "Clear answers at normal speed", max: 1500, temp: 0.6, think: false, note: "" },
+  high: { label: "High", sub: "Thinks before answering, more complete answers", max: 3000, temp: 0.6, think: true,
+    note: "Think it through first, then give a clear and complete answer." },
+  xhigh: { label: "Extra high", sub: "Thinks longer and checks its work. Slower", max: 6000, temp: 0.6, think: true,
     note: "Think through the problem step by step, check your work, then give a clear final answer." },
+  max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
+    note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
 };
+// Names from before 0.5.2, so a saved choice carries over.
+const OLD_EFFORTS = { quick: "low", balanced: "medium", thorough: "high" };
 const EFFORT_KEY = "legend-ai-effort";
 const MEM_KEY = "legend-ai-memory";
 const MAX_STEPS = 15;
@@ -74,7 +83,13 @@ let models = [];
 let ramGb = 0;
 const downloads = {};               // id -> {received,total,stage,message}
 let chats = loadChats();
-let effort = (() => { try { return EFFORTS[localStorage.getItem(EFFORT_KEY)] ? localStorage.getItem(EFFORT_KEY) : "balanced"; } catch { return "balanced"; } })();
+let effort = (() => {
+  try {
+    const saved = localStorage.getItem(EFFORT_KEY);
+    const id = OLD_EFFORTS[saved] || saved;
+    return EFFORTS[id] ? id : "medium";
+  } catch { return "medium"; }
+})();
 let measured = (() => { try { return JSON.parse(localStorage.getItem(MEM_KEY)) || {}; } catch { return {}; } })();
 let current = null;
 
@@ -432,7 +447,7 @@ function addBubble(role, text, file, opts = {}) {
   return bubble;
 }
 
-/** A folded "Thinking" box above an answer (Thorough effort with New Horizon Pro). */
+/** A folded "Thinking" box above an answer (High effort and up, with New Horizon Pro). */
 function addThinking(bubble, text, open) {
   const box = document.createElement("details");
   box.className = "think";
@@ -891,7 +906,7 @@ function renderEffortMenu() {
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
     if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = e.label;
-    b.querySelector(".mi-sub").textContent = e.sub + (id === "thorough" && !engine.tools ? " (thinks out loud only with New Horizon Pro)" : "");
+    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro)" : "");
     b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
     box.appendChild(b);
   }
