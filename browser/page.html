@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="new-horizon-page" content="1">
+<meta name="referrer" content="no-referrer">
+<title>New Horizon</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='8' fill='%231E40AF'/%3E%3Cpath d='M9.5 21a7.5 7.5 0 0 1 15 0z' fill='%23fff'/%3E%3Cpath d='M3.5 21h27' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E">
+<style>/*NH_CSS*/</style>
+</head>
+<body>
+<div id="app"></div>
+<script>/*NH_CHAT_JS*/</script>
+<script>
+// The page New Horizon serves on this computer (http://127.0.0.1:<port>/). The app opens it
+// with a one-time code (#pair=…), which this page swaps for the API key once.
+(async () => {
+  const KEY = "nh-browser-key";
+  const base = location.origin + "/v1";
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or blocked */ } },
+  };
+
+  let pairError = "";
+  const code = new URLSearchParams(location.hash.slice(1)).get("pair");
+  if (code) {
+    history.replaceState(null, "", location.pathname); // keep the code out of the address bar
+    try {
+      const r = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const d = await r.json();
+      if (r.ok && d.key) store.set(KEY, d.key);
+      else pairError = d.error || "That link was already used.";
+    } catch { pairError = "Couldn't reach New Horizon."; }
+  }
+
+  const env = {
+    surface: "page",
+    defaultBase: base,
+    fixedBase: true,
+    greeting: "What can I help with?",
+    subtitle: "New Horizon runs on your own computer. Your chats stay in this browser.",
+    connectHelp: "In the New Horizon app, open Use in browser and press Open in my browser. That connects this page by itself.",
+    offlineHelp: "",
+    settingsHelp: "This page is already pointed at your New Horizon app. If it asks for a key, press Open in my browser in the app's Use in browser, or paste the key from the app's API keys.",
+    starters: [
+      { label: "Explain something", sub: "A topic, an idea, a word", fill: "Explain " },
+      { label: "Help me write", sub: "An email, an essay, a message", fill: "Help me write " },
+      { label: "Make a study plan", sub: "For a test or a project", fill: "Make me a study plan for " },
+      { label: "Brainstorm ideas", sub: "Names, gifts, projects", fill: "Give me 10 ideas for " },
+    ],
+    load: async (k) => store.get(k),
+    save: async (k, v) => store.set(k, v),
+    getConnection: async () => { const key = store.get(KEY); return key ? { base, key } : null; },
+    saveConnection: async (c) => store.set(KEY, c.key),
+  };
+
+  const chat = await NHChat.start(document.getElementById("app"), env);
+  if (pairError) chat.showBanner("This link has expired", pairError + " In the New Horizon app, press Open in my browser again.");
+
+  // The New Horizon browser extension, when installed, offers to take this page's connection.
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "pill-btn";
+  btn.textContent = "Connect the extension";
+  btn.title = "Let the New Horizon browser extension use your AI too";
+  btn.hidden = true;
+  chat.headExtra.appendChild(btn);
+  const offer = () => { if (store.get(KEY)) btn.hidden = false; };
+  if (document.documentElement.dataset.nhExtension === "ready") offer();
+  window.addEventListener("nh-extension-ready", offer);
+  btn.onclick = () => window.postMessage({ type: "nh-connect-extension", base, key: store.get(KEY) }, location.origin);
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.origin !== location.origin || e.data?.type !== "nh-extension-connected") return;
+    btn.textContent = e.data.ok ? "Extension connected ✓" : "Couldn't connect";
+    btn.disabled = true;
+  });
+})();
+</script>
+</body>
+</html>

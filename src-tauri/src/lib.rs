@@ -9,6 +9,7 @@
 
 mod api;
 mod browser;
+mod extension;
 mod mcp;
 mod models;
 mod share;
@@ -529,6 +530,36 @@ async fn save_text_file(app: AppHandle, name: String, text: String) -> Result<bo
     Ok(true)
 }
 
+// ---------------- browser extension (side panel) ----------------
+
+/// Turns the local API on and opens its small chat page (where the extension gets connected)
+/// in the default browser with a one-time pairing code.
+#[tauri::command]
+fn extension_page_open(app: AppHandle) -> Result<String, String> {
+    let mut s = api::load_settings(&app);
+    if !s.enabled {
+        s.enabled = true;
+        api::save_settings(&app, &s)?;
+    }
+    let wanted = format!("http://127.0.0.1:{}/v1", s.port);
+    if api::status(&app).url.as_deref() != Some(wanted.as_str()) {
+        api::start(&app, api_ctx(&app))?;
+    }
+    let code = app.state::<api::Api>().pairing.new_code();
+    #[allow(deprecated)]
+    app.shell().open(format!("http://127.0.0.1:{}/#pair={code}", s.port), None).map_err(|e| e.to_string())?;
+    Ok(format!("http://127.0.0.1:{}/", s.port))
+}
+
+/// Writes the browser extension to the Downloads folder and shows it.
+#[tauri::command]
+fn extension_save(app: AppHandle) -> Result<String, String> {
+    let dir = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
+    let root = extension::write_extension(&dir)?;
+    let _ = extension::reveal(&root);
+    Ok(root.display().to_string())
+}
+
 // ---------------- updates ----------------
 
 const DOWNLOADS: &str = "https://github.com/SkiSmartLens/legendAI/releases/download/downloads/";
@@ -643,6 +674,8 @@ pub fn run() {
             share_stop,
             share_status,
             api_get,
+            extension_page_open,
+            extension_save,
             api_save,
             api_new_key,
             browser_get,

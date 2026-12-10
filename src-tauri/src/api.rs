@@ -6,6 +6,9 @@
 //! Optionally the same API is reachable through the "Share online" address
 //! (https://<address>/v1), still protected by the key. The engine itself never
 //! listens anywhere but 127.0.0.1 on a random port.
+//!
+//! The local server also serves New Horizon's chat page for web browsers on `/`
+//! (see browser.rs); it gets the key through a one-time pairing code.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -60,6 +63,8 @@ pub struct Api {
     pub key: Arc<Mutex<String>>,
     pub online: Arc<AtomicBool>,
     status: Mutex<Status>,
+    /// One-time codes that let the extension's connect page get the key (extension.rs).
+    pub pairing: Arc<crate::extension::Pairing>,
 }
 
 /// A new random key like `lgd-3f9a…` (40 hex characters).
@@ -145,7 +150,7 @@ fn error(code: u16, kind: &str, message: &str) -> Resp {
 }
 
 /// Same length and same bytes, without stopping at the first difference.
-fn same(a: &str, b: &str) -> bool {
+pub fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -247,6 +252,79 @@ fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<St
     with_cors(tiny_http::Response::new(tiny_http::StatusCode(code), headers, reader, None, None))
 }
 
+// ---------------- the browser page ----------------
+
+fn header_value(req: &tiny_http::Request, name: &str) -> Option<String> {
+    req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string())
+}
+
+fn plain(code: u16, v: Value) -> Resp {
+    // No CORS headers: other websites can't read these answers.
+    let body: Box<dyn Read + Send> = Box::new(std::io::Cursor::new(v.to_string().into_bytes()));
+    tiny_http::Response::new(
+        tiny_http::StatusCode(code),
+        vec![header("Content-Type", "application/json"), header("Cache-Control", "no-store")],
+        body,
+        None,
+        None,
+    )
+}
+
+/// Everything on the local server that isn't /v1: the chat page, pairing and a short info
+/// answer. Only for requests addressed to this computer by name (127.0.0.1 / localhost).
+pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::extension::Pairing, port: u16) {
+    if !crate::extension::host_allowed(header_value(&req, "Host").as_deref(), port) {
+        let _ = req.respond(plain(403, json!({ "error": format!("Open New Horizon at http://127.0.0.1:{port}/") })));
+        return;
+    }
+    let path = req.url().split(['?', '#']).next().unwrap_or("").to_string();
+    let resp = match (req.method().clone(), path.as_str()) {
+        (tiny_http::Method::Get, "/" | "/index.html") => {
+            let body: Box<dyn Read + Send> = Box::new(std::io::Cursor::new(crate::extension::page().into_bytes()));
+            tiny_http::Response::new(
+                tiny_http::StatusCode(200),
+                vec![
+                    header("Content-Type", "text/html; charset=utf-8"),
+                    header("Cache-Control", "no-store"),
+                    header("X-Frame-Options", "DENY"),
+                    header("Referrer-Policy", "no-referrer"),
+                    header(
+                        "Content-Security-Policy",
+                        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; \
+                         connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    ),
+                ],
+                body,
+                None,
+                None,
+            )
+        }
+        (tiny_http::Method::Post, "/pair") => {
+            // JSON only: a browser must ask first before sending JSON from another site,
+            // and this server never says yes (no CORS headers).
+            let json_type = header_value(&req, "Content-Type").is_some_and(|t| t.starts_with("application/json"));
+            let origin_ok = header_value(&req, "Origin").is_none_or(|o| {
+                ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().any(|h| o == format!("{h}:{port}"))
+            });
+            let mut body = String::new();
+            let _ = req.as_reader().take(4096).read_to_string(&mut body);
+            let code = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["code"].as_str().map(String::from));
+            match code {
+                Some(c) if json_type && origin_ok && pairing.take(&c) => {
+                    plain(200, json!({ "key": ctx.key.lock().unwrap().clone() }))
+                }
+                _ => plain(403, json!({ "error": "That link has expired or was already used." })),
+            }
+        }
+        (tiny_http::Method::Get, "/info") => json_resp(
+            200,
+            json!({ "name": "New Horizon API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),
+        ),
+        _ => plain(404, json!({ "error": "Not found. The chat is at / and the API at /v1." })),
+    };
+    let _ = req.respond(resp);
+}
+
 // ---------------- start / stop ----------------
 
 pub fn ctx<R: Runtime>(
@@ -275,8 +353,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
     };
     api.stop.store(false, Ordering::Relaxed);
     let ctx = Arc::new(ctx);
+    let port = settings.port;
     for _ in 0..8 {
-        let (server, stop, ctx) = (server.clone(), api.stop.clone(), ctx.clone());
+        let (server, stop, ctx, pairing) = (server.clone(), api.stop.clone(), ctx.clone(), api.pairing.clone());
         std::thread::spawn(move || loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -285,10 +364,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
             if req.url().starts_with("/v1") {
                 handle(req, &ctx);
             } else {
-                let _ = req.respond(json_resp(
-                    200,
-                    json!({ "name": "New Horizon API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),
-                ));
+                serve_local(req, &ctx, &pairing, port);
             }
         });
     }
@@ -328,6 +404,82 @@ mod tests {
         assert!(!same(&a, &a[..43]));
         assert_eq!(model_id("legend"), "legend-ai");
         assert_eq!(model_id("plus"), "legend-ai-plus");
+    }
+
+    fn local_server(port: u16, engine: u16) -> (Arc<Ctx>, Arc<crate::extension::Pairing>) {
+        let server = Arc::new(tiny_http::Server::http(("127.0.0.1", port)).unwrap());
+        let ctx = Arc::new(Ctx {
+            key: Arc::new(Mutex::new("lgd-testkeytestkeytestkey".into())),
+            engine_port: Arc::new(move || Some(engine)),
+            model: Arc::new(|| Some("legend".into())),
+            requests: Arc::default(),
+            online: Arc::default(),
+        });
+        let pairing = Arc::new(crate::extension::Pairing::default());
+        for _ in 0..4 {
+            let (server, ctx, pairing) = (server.clone(), ctx.clone(), pairing.clone());
+            std::thread::spawn(move || {
+                while let Ok(req) = server.recv() {
+                    if req.url().starts_with("/v1") {
+                        handle(req, &ctx);
+                    } else {
+                        serve_local(req, &ctx, &pairing, port);
+                    }
+                }
+            });
+        }
+        (ctx, pairing)
+    }
+
+    #[test]
+    fn browser_page_and_pairing() {
+        let (_ctx, pairing) = local_server(18791, 1);
+        let base = "http://127.0.0.1:18791";
+        let page = ureq::get(&format!("{base}/")).call().unwrap();
+        assert!(page.header("Content-Type").unwrap().starts_with("text/html"));
+        assert!(page.header("Access-Control-Allow-Origin").is_none());
+        assert!(page.header("Content-Security-Policy").unwrap().contains("frame-ancestors 'none'"));
+        assert!(page.into_string().unwrap().contains("window.NHChat"));
+        // A look-alike name pointing at this computer is turned away.
+        assert!(matches!(
+            ureq::get(&format!("{base}/")).set("Host", "attacker.example:18791").call(),
+            Err(ureq::Error::Status(403, _))
+        ));
+        // Pairing: JSON only, right origin only, once only.
+        let code = pairing.new_code();
+        assert!(matches!(
+            ureq::post(&format!("{base}/pair")).set("Content-Type", "text/plain").send_string(&format!("{{\"code\":\"{code}\"}}")),
+            Err(ureq::Error::Status(403, _))
+        ));
+        assert!(matches!(
+            ureq::post(&format!("{base}/pair")).set("Origin", "https://attacker.example").send_json(json!({ "code": code })),
+            Err(ureq::Error::Status(403, _))
+        ));
+        let r = ureq::post(&format!("{base}/pair")).set("Origin", base).send_json(json!({ "code": code })).unwrap();
+        assert!(r.header("Access-Control-Allow-Origin").is_none());
+        let v: Value = r.into_json().unwrap();
+        assert_eq!(v["key"], "lgd-testkeytestkeytestkey");
+        assert!(matches!(
+            ureq::post(&format!("{base}/pair")).send_json(json!({ "code": code })),
+            Err(ureq::Error::Status(403, _))
+        ));
+        assert!(matches!(ureq::get(&format!("{base}/nothing")).call(), Err(ureq::Error::Status(404, _))));
+    }
+
+    /// Serves the browser page for a manual or WebDriver test:
+    /// NH_SERVE_PORT=<port> NH_ENGINE_PORT=<engine> cargo test serve_for_browser_test -- --ignored
+    /// Prints a pairing code and keeps running for NH_SERVE_SECONDS (default 600).
+    #[test]
+    #[ignore]
+    fn serve_for_browser_test() {
+        let port: u16 = std::env::var("NH_SERVE_PORT").map(|p| p.parse().unwrap()).unwrap_or(18792);
+        let engine: u16 = std::env::var("NH_ENGINE_PORT").unwrap().parse().unwrap();
+        let secs: u64 = std::env::var("NH_SERVE_SECONDS").map(|p| p.parse().unwrap()).unwrap_or(600);
+        let (_ctx, pairing) = local_server(port, engine);
+        let code = pairing.new_code();
+        std::fs::write(std::env::temp_dir().join("nh-pair-code"), &code).unwrap();
+        println!("http://127.0.0.1:{port}/#pair={code}");
+        std::thread::sleep(Duration::from_secs(secs));
     }
 
     /// Needs a running engine: LEGEND_SHARE_TEST_ENGINE=<port>.

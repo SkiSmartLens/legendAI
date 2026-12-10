@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Side panel test</title>
+<link rel="stylesheet" href="chat.css">
+<script>
+// Stand-in for the parts of the `chrome` extension API the side panel uses.
+(() => {
+  const area = (name) => {
+    const data = {}, listeners = [];
+    return {
+      async get(k) { return k in data ? { [k]: structuredClone(data[k]) } : {}; },
+      async set(obj) {
+        const changes = {};
+        for (const [k, v] of Object.entries(obj)) { changes[k] = { newValue: v, oldValue: data[k] }; data[k] = structuredClone(v); }
+        listeners.forEach((l) => l(changes, name));
+      },
+      async remove(k) { delete data[k]; },
+      onChanged: { addListener: (l) => listeners.push(l) },
+    };
+  };
+  let allowed = false;
+  window.__permissionAsked = null;
+  window.__pageText = "Volcanoes are openings in the crust where lava, ash and gas escape. ".repeat(20);
+  window.chrome = {
+    storage: { local: area("local"), session: area("session") },
+    tabs: { query: async () => [{ id: 7, url: "https://example.org/volcanoes", title: "Volcanoes - Example" }] },
+    scripting: {
+      executeScript: async () => {
+        if (!allowed) throw new Error("Cannot access contents of the page.");
+        return [{ result: { title: "Volcanoes - Example", url: "https://example.org/volcanoes", text: window.__pageText } }];
+      },
+    },
+    permissions: { request: async (p) => { window.__permissionAsked = p.origins; allowed = true; return true; } },
+  };
+  chrome.storage.local.set({ "nh-connection": { base: "http://127.0.0.1:18792/v1", key: location.hash.slice(1) } });
+})();
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script src="chat.js"></script>
+<script src="sidepanel.js"></script>
+</body>
+</html>

@@ -2159,6 +2159,20 @@ $("browser-new").onclick = async () => {
   renderBrowser();
 };
 $("open-browser").onclick = openBrowserPanel;
+// The side panel extension (extension.rs): written to Downloads, then connected through the API's page.
+$("ext-get").onclick = async () => {
+  const msg = $("ext-get-msg");
+  try { msg.textContent = "Saved to " + (await invoke("extension_save")); } catch (err) { msg.textContent = String(err); }
+};
+$("ext-connect").onclick = async () => {
+  const msg = $("ext-connect-msg");
+  msg.textContent = "Opening…";
+  try {
+    const url = await invoke("extension_page_open");
+    msg.textContent = `Opened ${url} in your browser. Press Connect the extension there.`;
+    ap.dot.hidden = false;
+  } catch (err) { msg.textContent = String(err); }
+};
 if (invoke) invoke("browser_get").then((d) => { browserData = d; bp.dot.hidden = !d.status.running; }).catch(() => {});
 
 // ---------------- the browser version: chat only ----------------

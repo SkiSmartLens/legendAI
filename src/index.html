@@ -471,6 +471,23 @@
       <button id="browser-stop" type="button" class="btn-outline" hidden>Turn off</button>
       <button id="browser-open" type="button" class="btn-primary">Open in browser</button>
     </div>
+
+    <h3 class="browser-h">Side panel extension (Chrome, Edge, Brave, Arc)</h3>
+    <p class="m-sub">Adds a New Horizon side panel to your browser: summarize or ask about the page you're on, or right-click selected text and choose "Ask New Horizon".</p>
+    <div class="row">
+      <button id="ext-get" type="button" class="btn-outline">Get the extension</button>
+      <span id="ext-get-msg" class="m-sub"></span>
+    </div>
+    <ol class="browser-steps">
+      <li>Press <strong>Get the extension</strong>. A folder called "New Horizon browser extension" appears in your Downloads.</li>
+      <li>In Chrome, open <code id="browser-ext-url">chrome://extensions</code> <button type="button" class="btn-outline small" data-copy="browser-ext-url">Copy</button> and turn on <strong>Developer mode</strong>.</li>
+      <li>Press <strong>Load unpacked</strong> and choose that folder.</li>
+      <li>Press <strong>Connect the extension</strong> below. A small New Horizon page opens; press <strong>Connect the extension</strong> there too. This also turns on the API (see API keys), which the extension uses.</li>
+    </ol>
+    <div class="row">
+      <button id="ext-connect" type="button" class="btn-outline">Connect the extension</button>
+      <span id="ext-connect-msg" class="m-sub"></span>
+    </div>
   </div>
 </div>
 
