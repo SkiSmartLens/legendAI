@@ -1,0 +1,162 @@
+name: Test Mac automatic updates
+
+# Checks on GitHub's Apple Silicon Mac that an installed copy of New Horizon updates itself:
+# builds an "old" 9.0.0 and a "new" 9.0.1 (stub engines, no model, a throwaway update key,
+# a local update server), installs the old one in /Applications, opens it, quits it, and
+# checks that /Applications now holds 9.0.1 and still opens. Runs the same check with the
+# old bundle name "Legend AI.app" (installs from 0.4.x). Uses no secrets and publishes nothing.
+# Rerun by editing .github/test-mac-update.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, mac-auto-update]
+    paths: [".github/workflows/mac-update-test.yml", ".github/test-mac-update"]
+
+jobs:
+  update:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install app tooling
+        run: npm ci
+
+      # Tiny stand-ins for the two AI engines, so the app builds and opens without the model.
+      - name: Stub engines and model
+        run: |
+          printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' > "$RUNNER_TEMP/stub.c"
+          for b in bitnet-server gguf-server; do
+            cc -O2 -o "src-tauri/binaries/$b-aarch64-apple-darwin" "$RUNNER_TEMP/stub.c"
+          done
+          echo "test" > src-tauri/resources/models/placeholder.txt
+
+      - name: Throwaway update key and test settings
+        shell: bash
+        run: |
+          npx tauri signer generate --ci -p "" -w "$RUNNER_TEMP/test.key"
+          { echo "TAURI_SIGNING_PRIVATE_KEY<<__END__"; cat "$RUNNER_TEMP/test.key"; echo; echo "__END__"; } >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=" >> "$GITHUB_ENV"
+          PUB=$(cat "$RUNNER_TEMP/test.key.pub")
+          for v in 9.0.0 9.0.1; do
+            PUB="$PUB" V="$v" python3 - <<'PY'
+          import json, os
+          cfg = {
+              "version": os.environ["V"],
+              "bundle": {"createUpdaterArtifacts": True},
+              "plugins": {"updater": {
+                  "pubkey": os.environ["PUB"],
+                  "endpoints": ["http://127.0.0.1:8765/latest.json"],
+                  "dangerousInsecureTransportProtocol": True,
+              }},
+          }
+          json.dump(cfg, open(f"src-tauri/test-{os.environ['V']}.json", "w"))
+          PY
+          done
+
+      - name: Build the old version (9.0.0)
+        run: |
+          npx tauri build --config src-tauri/test-9.0.0.json --bundles app
+          ditto "src-tauri/target/release/bundle/macos/New Horizon.app" "$RUNNER_TEMP/old/New Horizon.app"
+
+      # The real release targets from tauri.conf.json (dmg + app), so this also checks that a
+      # release build makes the Mac update file next to the .dmg.
+      - name: Build the new version (9.0.1) with the release targets
+        run: |
+          npx tauri build --config src-tauri/test-9.0.1.json
+          ls -la src-tauri/target/release/bundle/macos src-tauri/target/release/bundle/dmg
+          test -f "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz"
+          test -f "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz.sig"
+          echo "OK: the release build made the Mac update file and its signature"
+
+      - name: Start the local update server
+        run: |
+          mkdir -p "$RUNNER_TEMP/srv"
+          cp "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz" "$RUNNER_TEMP/srv/nh.app.tar.gz"
+          SIG=$(cat "src-tauri/target/release/bundle/macos/New Horizon.app.tar.gz.sig") python3 - <<'PY'
+          import json, os
+          json.dump({
+              "version": "9.0.1",
+              "notes": "test",
+              "pub_date": "2026-12-10T00:00:00Z",
+              "platforms": {"darwin-aarch64": {
+                  "signature": os.environ["SIG"],
+                  "url": "http://127.0.0.1:8765/nh.app.tar.gz",
+              }},
+          }, open(os.path.join(os.environ["RUNNER_TEMP"], "srv", "latest.json"), "w"))
+          PY
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/srv" > "$RUNNER_TEMP/server.log" 2>&1 &
+          sleep 2
+          curl -fsS http://127.0.0.1:8765/latest.json
+
+      - name: Old copy updates itself
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATA="$HOME/Library/Application Support/ai.legend.desktop"
+          mkdir -p "$DATA"
+          echo "my chats" > "$DATA/update-test-marker.txt"
+
+          run_case() {
+            local APP="/Applications/$1"
+            echo "::group::Update test with $APP"
+            rm -rf "$APP"
+            ditto "$RUNNER_TEMP/old/New Horizon.app" "$APP"
+            echo "Installed: $(defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString)"
+            : > "$RUNNER_TEMP/server.log"
+            open "$APP"
+
+            echo "Waiting for the app to download the update…"
+            for i in $(seq 1 120); do
+              grep -q 'GET /nh.app.tar.gz HTTP/1.1" 200' "$RUNNER_TEMP/server.log" && break
+              sleep 2
+            done
+            cat "$RUNNER_TEMP/server.log"
+            grep -q 'GET /nh.app.tar.gz HTTP/1.1" 200' "$RUNNER_TEMP/server.log" || { echo "The app never downloaded the update"; exit 1; }
+            sleep 20   # let the download and signature check finish
+
+            echo "Quitting the app (the update installs as it closes)…"
+            osascript -e 'tell application id "ai.legend.desktop" to quit' || true
+            for i in $(seq 1 60); do
+              pgrep -f "Contents/MacOS/legend-ai" >/dev/null || break
+              sleep 2
+            done
+            if pgrep -f "Contents/MacOS/legend-ai" >/dev/null; then echo "The app did not close"; exit 1; fi
+            sleep 3
+
+            V=$(defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString)
+            echo "Version in $APP after quitting: $V"
+            [ "$V" = "9.0.1" ] || { echo "FAILED: the app did not update itself"; exit 1; }
+
+            echo "Extended attributes on the updated app (no quarantine expected):"
+            xattr -l "$APP" || true
+            if xattr -p com.apple.quarantine "$APP" >/dev/null 2>&1; then echo "Note: updated app is quarantined"; fi
+            codesign -dv "$APP" 2>&1 | head -5 || true
+            spctl -a -vv "$APP" 2>&1 || true   # unsigned, so Gatekeeper rejects a fresh assessment
+
+            echo "Opening the updated app…"
+            open "$APP"
+            sleep 15
+            pgrep -f "Contents/MacOS/legend-ai" >/dev/null || { echo "FAILED: the updated app didn't stay open"; exit 1; }
+            osascript -e 'tell application id "ai.legend.desktop" to quit' || true
+            for i in $(seq 1 30); do pgrep -f "Contents/MacOS/legend-ai" >/dev/null || break; sleep 2; done
+            pkill -f "Contents/MacOS/legend-ai" || true
+            [ -f "$DATA/update-test-marker.txt" ] || { echo "FAILED: data folder lost"; exit 1; }
+            echo "PASSED with $APP"
+            echo "::endgroup::"
+          }
+
+          run_case "New Horizon.app"
+          run_case "Legend AI.app"
+          ls /Applications | grep -iE "horizon|legend"
