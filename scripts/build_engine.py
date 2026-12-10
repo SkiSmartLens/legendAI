@@ -140,7 +140,10 @@ def build(src: Path) -> Path:
     else:
         flags += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
     if system == "Darwin":
-        flags += ["-DGGML_METAL=OFF", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"]
+        # No Accelerate (BLAS) backend: it takes big prompts (32+ tokens, e.g. any question with
+        # the app's system message) and dequantizes I2_S weights row by row, which reads past
+        # the end of the weights and crashes the engine (signal 11 in dequantize_row_i2_s).
+        flags += ["-DGGML_METAL=OFF", "-DGGML_BLAS=OFF", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"]
 
     # The BitNet kernels only compile their fast paths when the compiler is told
     # the CPU features up front (__AVX2__ / __ARM_FEATURE_DOTPROD). Without this the

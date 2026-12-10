@@ -19,3 +19,40 @@ jobs:
       - uses: actions/checkout@v4
       - name: Diagnose the installed engine
         run: /usr/bin/python3 -u tests/mac_diagnose.py
+
+  # Build the BitNet engine from this commit on the owner's Mac and ask it many questions of
+  # different lengths (with the app's system message) using the installed app's model.
+  # Run before publishing a Mac engine fix.
+  test-built-engine:
+    needs: diagnose
+    if: github.actor == github.repository_owner
+    runs-on: [self-hosted, macOS, ARM64, legendai-mac]
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python and cmake on the owner's Mac
+        shell: bash
+        run: |
+          VENV="$RUNNER_TOOL_CACHE/legendai-venv"
+          [ -x "$VENV/bin/python" ] || /usr/bin/python3 -m venv "$VENV"
+          "$VENV/bin/python" -m pip install --quiet cmake numpy
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+      - name: Build the BitNet engine
+        run: python scripts/build_engine.py --engine bitnet
+      - name: Ask it many questions like the app does
+        shell: bash
+        run: |
+          BIN=$(ls src-tauri/binaries/bitnet-server-* | head -1)
+          MODEL=$(find "/Applications/New Horizon.app/Contents/Resources" -name ggml-model-i2_s.gguf | head -1)
+          T=$(( $(sysctl -n hw.ncpu) - 1 )); [ $T -gt 8 ] && T=8
+          "$BIN" -m "$MODEL" --host 127.0.0.1 --port 8096 -c 4096 -t $T --alias legend-ai > engine.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8096/health >/dev/null && break; sleep 2; done
+          set +e
+          python -u tests/engine_prompts.py 8096 $PID
+          RESULT=$?
+          if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; kill $PID; else wait $PID; echo "ENGINE EXITED: $?"; fi
+          tail -15 engine.log
+          exit $RESULT
