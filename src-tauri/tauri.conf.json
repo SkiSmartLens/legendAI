@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Legend AI",
+  "version": "0.2.0",
+  "identifier": "ai.legend.desktop",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Legend AI",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 720,
+        "minHeight": 520
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "dmg",
+      "appimage"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/bitnet-server",
+      "binaries/gguf-server"
+    ],
+    "resources": [
+      "resources/models/*",
+      "resources/THIRD-PARTY-NOTICES.txt"
+    ],
+    "category": "Productivity",
+    "shortDescription": "Private, offline AI on your own computer",
+    "copyright": "\u00a9 2026 Legend AI. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads Google Gemma 4 (Apache 2.0).",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  }
+}

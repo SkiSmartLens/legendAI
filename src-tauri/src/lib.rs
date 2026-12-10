@@ -1,0 +1,402 @@
+//! Legend AI desktop shell.
+//!
+//! - Starts the right local engine for the chosen model as a hidden sidecar on a
+//!   free 127.0.0.1 port (BitNet engine for Legend AI, llama.cpp for Legend AI Pro).
+//! - Downloads bigger models on demand, with resume and checksum.
+//! - Gives the UI workspace tools (files, search, commands) inside a folder the
+//!   user picked, plus local MCP servers (plugins).
+//! - Stops everything when the app closes, and cleans up after a crash.
+
+mod mcp;
+mod models;
+mod share;
+mod tools;
+
+use std::collections::HashMap;
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
+use tauri_plugin_shell::ShellExt;
+
+#[derive(Default)]
+struct AppState {
+    model: Mutex<Option<String>>,
+    port: Mutex<Option<u16>>,
+    error: Mutex<Option<String>>,
+    child: Mutex<Option<CommandChild>>,
+    workspace: Mutex<Option<PathBuf>>,
+    downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    mcp: Arc<Mutex<HashMap<String, mcp::Server>>>,
+}
+
+// ---------------- helpers ----------------
+
+fn data_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    let dir = app.path().app_data_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(name))
+}
+
+fn config_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(name))
+}
+
+fn saved_model(app: &AppHandle) -> String {
+    data_file(app, "settings.json")
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v["model"].as_str().map(String::from))
+        .unwrap_or_else(|| "legend".into())
+}
+
+fn save_model(app: &AppHandle, id: &str) {
+    if let Some(p) = data_file(app, "settings.json") {
+        let _ = std::fs::write(p, json!({ "model": id }).to_string());
+    }
+}
+
+/// Kill an engine left running by a crash of a previous session.
+fn kill_stale_engine(app: &AppHandle) {
+    let Some(pid_file) = data_file(app, "engine.pid") else { return };
+    let Some(pid) = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<usize>().ok()) else {
+        return;
+    };
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    if let Some(p) = sys.process(sysinfo::Pid::from(pid)) {
+        let name = p.name().to_string_lossy().to_lowercase();
+        if name.contains("bitnet-server") || name.contains("gguf-server") {
+            p.kill();
+        }
+    }
+    let _ = std::fs::remove_file(pid_file);
+}
+
+fn free_port() -> std::io::Result<u16> {
+    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
+}
+
+fn thread_count() -> usize {
+    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    n.saturating_sub(1).clamp(1, 8)
+}
+
+fn stop_engine(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    *state.port.lock().unwrap() = None;
+    if let Some(child) = state.child.lock().unwrap().take() {
+        let _ = child.kill();
+    }
+    if let Some(p) = data_file(app, "engine.pid") {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
+    let m = models::spec(id).ok_or("Unknown model")?;
+    let path = models::model_path(app, m)?;
+    if !path.exists() {
+        return Err(format!("{} is not downloaded yet.", m.name));
+    }
+    stop_engine(app);
+    let port = free_port().map_err(|e| format!("No free local port: {e}"))?;
+    let mut args: Vec<String> = vec![
+        "-m".into(),
+        path.to_string_lossy().into(),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.to_string(),
+        "-c".into(),
+        m.context.to_string(),
+        "-t".into(),
+        thread_count().to_string(),
+    ];
+    let sidecar = match m.engine {
+        models::Engine::Bitnet => "bitnet-server",
+        models::Engine::Gguf => {
+            args.push("--jinja".into()); // needed for tool calling
+            if cfg!(target_os = "macos") {
+                args.extend(["-ngl".into(), "99".into()]); // use the Apple Silicon GPU
+            }
+            "gguf-server"
+        }
+    };
+
+    let (mut rx, child) = app
+        .shell()
+        .sidecar(sidecar)
+        .map_err(|e| format!("Engine not found: {e}"))?
+        .args(args)
+        .spawn()
+        .map_err(|e| format!("Engine failed to start: {e}"))?;
+
+    if let Some(p) = data_file(app, "engine.pid") {
+        let _ = std::fs::write(p, child.pid().to_string());
+    }
+    let state = app.state::<AppState>();
+    *state.port.lock().unwrap() = Some(port);
+    *state.error.lock().unwrap() = None;
+    *state.model.lock().unwrap() = Some(id.to_string());
+    *state.child.lock().unwrap() = Some(child);
+    save_model(app, id);
+
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = rx.recv().await {
+            if let CommandEvent::Terminated(status) = event {
+                let state = handle.state::<AppState>();
+                // Only report it if this engine is still the current one.
+                let mut current = state.port.lock().unwrap();
+                if *current == Some(port) {
+                    *current = None;
+                    *state.error.lock().unwrap() = Some(format!(
+                        "The AI engine stopped (exit code {:?}). The computer may not have enough memory for this model.",
+                        status.code
+                    ));
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+fn workspace(state: &State<'_, AppState>) -> Result<PathBuf, String> {
+    state.workspace.lock().unwrap().clone().ok_or_else(|| "Pick a workspace folder first.".into())
+}
+
+// ---------------- commands: engine and models ----------------
+
+#[derive(Serialize)]
+struct EngineInfo {
+    model: Option<String>,
+    port: Option<u16>,
+    error: Option<String>,
+    tools: bool,
+}
+
+#[tauri::command]
+fn engine_info(state: State<'_, AppState>) -> EngineInfo {
+    let model = state.model.lock().unwrap().clone();
+    let tools = model.as_deref().and_then(models::spec).map(|m| m.tools).unwrap_or(false);
+    EngineInfo { model, port: *state.port.lock().unwrap(), error: state.error.lock().unwrap().clone(), tools }
+}
+
+#[tauri::command]
+fn list_models(app: AppHandle) -> Value {
+    json!({ "models": models::list(&app), "ram_gb": models::total_ram_gb() })
+}
+
+#[tauri::command]
+async fn switch_model(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || start_engine(&app, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn download_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.downloads.lock().unwrap().insert(id.clone(), cancel.clone());
+    let result = models::download(app.clone(), id.clone(), cancel).await;
+    state.downloads.lock().unwrap().remove(&id);
+    result
+}
+
+#[tauri::command]
+fn cancel_download(state: State<'_, AppState>, id: String) {
+    if let Some(flag) = state.downloads.lock().unwrap().get(&id) {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let m = models::spec(&id).ok_or("Unknown model")?;
+    if m.url.is_none() {
+        return Err("The built-in model can't be removed.".into());
+    }
+    if state.model.lock().unwrap().as_deref() == Some(id.as_str()) {
+        return Err("Switch to another model before removing this one.".into());
+    }
+    let path = models::model_path(&app, m)?;
+    let _ = std::fs::remove_file(path.with_extension("gguf.part"));
+    std::fs::remove_file(path).map_err(|e| e.to_string())
+}
+
+// ---------------- commands: workspace tools ----------------
+
+#[tauri::command]
+async fn choose_workspace(app: AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let picked = app.dialog().file().set_title("Choose a workspace folder").blocking_pick_folder();
+    let Some(folder) = picked else { return Ok(None) };
+    let path = folder.into_path().map_err(|e| e.to_string())?;
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    *state.workspace.lock().unwrap() = Some(path.clone());
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// Runs one built-in tool. Writing files and running commands are approved in the UI first.
+#[tauri::command]
+async fn run_tool(state: State<'_, AppState>, name: String, args: Value) -> Result<String, String> {
+    let root = workspace(&state)?;
+    let s = move |k: &str| args[k].as_str().unwrap_or("").to_string();
+    tauri::async_runtime::spawn_blocking(move || match name.as_str() {
+        "list_folder" => tools::list_dir(&root, &s("path")),
+        "read_file" => tools::read_file(&root, &s("path")),
+        "search_files" => tools::search(&root, &s("text")),
+        "write_file" => tools::write_file(&root, &s("path"), &s("content")),
+        "run_command" => tools::run_command(&root, &s("command")),
+        other => Err(format!("Unknown tool: {other}")),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---------------- commands: MCP servers (plugins) ----------------
+
+#[tauri::command]
+fn mcp_get_config(app: AppHandle) -> Result<Value, String> {
+    let path = config_file(&app, "mcp.json")?;
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| mcp::EXAMPLE_CONFIG.to_string());
+    Ok(json!({ "path": path.to_string_lossy(), "text": text }))
+}
+
+#[tauri::command]
+fn mcp_save_config(app: AppHandle, text: String) -> Result<(), String> {
+    serde_json::from_str::<mcp::Config>(&text).map_err(|e| format!("That isn't valid settings JSON: {e}"))?;
+    std::fs::write(config_file(&app, "mcp.json")?, text).map_err(|e| e.to_string())
+}
+
+/// (Re)start every configured server and return the tools each one offers.
+#[tauri::command]
+async fn mcp_start(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let path = config_file(&app, "mcp.json")?;
+    let cfg: mcp::Config = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let servers = state.mcp.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut map = servers.lock().unwrap();
+        map.clear();
+        let mut report = vec![];
+        for (name, sc) in cfg.servers {
+            match mcp::Server::start(&sc) {
+                Ok(server) => {
+                    report.push(json!({ "server": name, "tools": server.tools.clone() }));
+                    map.insert(name, server);
+                }
+                Err(e) => report.push(json!({ "server": name, "error": e })),
+            }
+        }
+        Ok(json!(report))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn mcp_call(state: State<'_, AppState>, server: String, tool: String, args: Value) -> Result<String, String> {
+    let servers = state.mcp.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut map = servers.lock().unwrap();
+        let s = map.get_mut(&server).ok_or_else(|| format!("Plugin `{server}` is not running."))?;
+        s.call_tool(&tool, args)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---------------- commands: share online ----------------
+
+#[tauri::command]
+fn share_get(app: AppHandle) -> Value {
+    json!({ "settings": share::load_settings(&app), "status": share::status(&app) })
+}
+
+#[tauri::command]
+fn share_save_settings(app: AppHandle, settings: share::Settings) -> Result<(), String> {
+    share::save_settings(&app, &settings)
+}
+
+#[tauri::command]
+async fn share_start(app: AppHandle) -> Result<(), String> {
+    let h = app.clone();
+    let engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync> =
+        Arc::new(move || *h.state::<AppState>().port.lock().unwrap());
+    tauri::async_runtime::spawn_blocking(move || share::start(app, engine_port))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn share_stop(app: AppHandle) {
+    share::stop(&app);
+}
+
+#[tauri::command]
+fn share_status(app: AppHandle) -> share::Status {
+    share::status(&app)
+}
+
+// ---------------- app ----------------
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
+        .manage(share::Share::default())
+        .invoke_handler(tauri::generate_handler![
+            engine_info,
+            list_models,
+            switch_model,
+            download_model,
+            cancel_download,
+            delete_model,
+            choose_workspace,
+            run_tool,
+            mcp_get_config,
+            mcp_save_config,
+            mcp_start,
+            mcp_call,
+            share_get,
+            share_save_settings,
+            share_start,
+            share_stop,
+            share_status
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            kill_stale_engine(&handle);
+            let mut id = saved_model(&handle);
+            if !models::spec(&id).map(|m| models::installed(&handle, m)).unwrap_or(false) {
+                id = "legend".into();
+            }
+            if let Err(message) = start_engine(&handle, &id) {
+                *handle.state::<AppState>().error.lock().unwrap() = Some(message);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Legend AI");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            share::stop(handle);
+            stop_engine(handle);
+            handle.state::<AppState>().mcp.lock().unwrap().clear();
+        }
+    });
+}

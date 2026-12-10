@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try Legend AI</title>
+<style>
+  :root { --bg:#14110E; --card:#1E1A16; --line:#3A322A; --text:#F4EFE8; --soft:#CFC5B9; --muted:#A89E92; --accent:#FF8A3D; --warm:#2A1C12; --warm-line:#5A3418; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding: 20px; }
+  header { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  header a { margin-left: auto; font-size: 14px; font-weight: 600; color: #1A0F06; background: var(--accent); padding: 10px 16px; border-radius: 10px; text-decoration: none; }
+  .note { color: var(--muted); font-size: 14px; margin: 14px 0; }
+  #log { flex-grow: 1; display: flex; flex-direction: column; gap: 14px; padding: 8px 0 20px; }
+  .u { align-self: flex-end; max-width: 80%; background: var(--warm); border: 1px solid var(--warm-line); border-radius: 16px 16px 4px 16px; padding: 10px 14px; white-space: pre-wrap; }
+  .a { color: #E4DBD0; white-space: pre-wrap; }
+  .err { color: #FF8F7A; }
+  form { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 6px; display: flex; gap: 10px; }
+  textarea { flex-grow: 1; resize: none; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font: inherit; min-height: 48px; }
+  button { background: var(--accent); color: #1A0F06; border: 0; border-radius: 12px; padding: 0 20px; font: 600 15px inherit; cursor: pointer; min-height: 48px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2L14 19.5l-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z" fill="none" stroke="#FF8A3D" stroke-width="2" stroke-linejoin="round"/></svg>
+    Legend AI · online demo
+    <a href="[YOUR WEBSITE]/#download">Download the app</a>
+  </header>
+  <p class="note">This demo runs on a single home computer, so answers can take a moment and there is a limit per hour. Don't share private information here. The desktop app runs entirely on your own computer.</p>
+  <div id="log" aria-live="polite"></div>
+  <form id="f">
+    <label for="q" class="sr">Your question</label>
+    <textarea id="q" rows="1" maxlength="2000" placeholder="Ask Legend AI something…"></textarea>
+    <button id="b" type="submit">Send</button>
+  </form>
+</div>
+<script>
+  const log = document.getElementById("log"), q = document.getElementById("q"), b = document.getElementById("b");
+  const history = [];
+  function add(cls, text) { const d = document.createElement("div"); d.className = cls; d.textContent = text; log.appendChild(d); d.scrollIntoView({ block: "end" }); return d; }
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = q.value.trim();
+    if (!text) return;
+    q.value = ""; b.disabled = true;
+    add("u", text);
+    history.push({ role: "user", content: text });
+    const a = add("a", "Thinking…");
+    try {
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.slice(-6) }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Something went wrong.");
+      a.textContent = d.answer;
+      history.push({ role: "assistant", content: d.answer });
+    } catch (err) { a.className = "a err"; a.textContent = err.message; history.pop(); }
+    b.disabled = false; q.focus();
+  });
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("f").requestSubmit(); } });
+</script>
+</body>
+</html>

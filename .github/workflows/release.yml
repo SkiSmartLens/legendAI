@@ -1,0 +1,87 @@
+name: Build installers
+
+# Run by hand from the Actions tab, or push a tag such as v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest   # Legend AI Setup .exe (NSIS)
+          - os: macos-14         # Apple Silicon .dmg
+          - os: ubuntu-22.04     # .AppImage
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      - name: Build the BitNet engine
+        run: python scripts/build_engine.py
+
+      - name: Download the model
+        run: python scripts/fetch_model.py
+
+      - name: Install app tooling
+        run: npm ci
+
+      - name: Build installer and attach it to the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional code signing: add these as repository secrets when you have certificates.
+          # Windows: see https://v2.tauri.app/distribute/sign/windows/
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Legend AI v__VERSION__
+          releaseBody: Download Legend AI for your computer below, or from the website.
+          releaseDraft: false
+          prerelease: false
+
+      - name: Also upload installers with simple, permanent names (used by the website)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          B=src-tauri/target/release/bundle
+          case "${{ runner.os }}" in
+            Windows) F=LegendAI-Windows-Setup.exe;    cp "$(ls $B/nsis/*.exe | head -1)" "$F" ;;
+            macOS)   F=LegendAI-Mac-AppleSilicon.dmg; cp "$(ls $B/dmg/*.dmg | head -1)" "$F" ;;
+            Linux)   F=LegendAI-Linux.AppImage;       cp "$(ls $B/appimage/*.AppImage | head -1)" "$F" ;;
+          esac
+          gh release upload "v$VERSION" "$F" --clobber

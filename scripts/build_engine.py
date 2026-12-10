@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Build the BitNet inference engine (llama-server from microsoft/BitNet) and
+place it where Tauri expects its sidecar:
+
+    src-tauri/binaries/llama-server-<rust-target-triple>[.exe]
+
+Runs on Windows (Visual Studio 2022 with the ClangCL toolset), macOS (Xcode
+command line tools) and Linux (clang, cmake). Needs Python 3.9+, git, cmake.
+
+Usage:  python scripts/build_engine.py [--src PATH_TO_EXISTING_BITNET_CHECKOUT]
+"""
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+BITNET_REPO = "https://github.com/microsoft/BitNet.git"
+# Pinned to the March 2026 release: later commits (July 2026+) switched the llama.cpp
+# submodule and give garbled answers with the published 2B4T GGUF file.
+BITNET_COMMIT = "01eb415772c342d9f20dc42772f1583ae1e5b102"  # tested 2026-12-10
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN_DIR = ROOT / "src-tauri" / "binaries"
+
+
+def run(cmd, cwd=None):
+    print("+", " ".join(str(c) for c in cmd), flush=True)
+    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True)
+
+
+def rust_target_triple():
+    out = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    for line in out.splitlines():
+        if line.startswith("host:"):
+            return line.split(":", 1)[1].strip()
+    sys.exit("Could not read the Rust target triple from `rustc -vV`.")
+
+
+def arch():
+    m = platform.machine().lower()
+    return "arm64" if m in ("arm64", "aarch64") else "x86_64"
+
+
+def checkout(dest: Path):
+    if not dest.exists():
+        run(["git", "clone", "--recursive", BITNET_REPO, dest])
+    run(["git", "fetch", "--quiet", "origin", BITNET_COMMIT], cwd=dest)
+    run(["git", "checkout", "--force", BITNET_COMMIT], cwd=dest)
+    run(["git", "submodule", "sync", "--recursive"], cwd=dest)
+    run(["git", "submodule", "update", "--init", "--recursive", "--force"], cwd=dest)
+
+
+def patch_sources(src: Path):
+    """Small fix so the pinned BitNet release compiles with current clang
+    (a missing `const` that newer compilers reject)."""
+    f = src / "src" / "ggml-bitnet-mad.cpp"
+    text = f.read_text()
+    fixed = text.replace("        int8_t * y_col = y + col * by;", "        const int8_t * y_col = y + col * by;")
+    if fixed != text:
+        f.write_text(fixed)
+        print("Patched ggml-bitnet-mad.cpp (const fix)")
+
+
+def codegen(src: Path):
+    """Generate the kernel header bitnet.cpp compiles against (same settings
+    the official setup_env.py uses for BitNet-b1.58-2B-4T)."""
+    run([sys.executable, "-m", "pip", "install", "--quiet", "numpy"])
+    if arch() == "arm64":
+        run([sys.executable, "utils/codegen_tl1.py", "--model", "bitnet_b1_58-3B",
+             "--BM", "160,320,320", "--BK", "64,128,64", "--bm", "32,64,32"], cwd=src)
+    else:
+        run([sys.executable, "utils/codegen_tl2.py", "--model", "bitnet_b1_58-3B",
+             "--BM", "160,320,320", "--BK", "96,96,96", "--bm", "32,32,32"], cwd=src)
+
+
+def build(src: Path) -> Path:
+    system = platform.system()
+    build_dir = src / "build"
+    flags = [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLLAMA_BUILD_TOOLS=ON", "-DLLAMA_BUILD_EXAMPLES=ON",
+        "-DLLAMA_BUILD_COMMON=ON", "-DLLAMA_BUILD_SERVER=ON",
+        "-DLLAMA_BUILD_TESTS=OFF",
+        "-DLLAMA_CURL=OFF",           # no libcurl dependency on users' machines
+        "-DBUILD_SHARED_LIBS=OFF",    # one self-contained executable
+        "-DGGML_NATIVE=OFF",          # don't tune for the build machine's CPU
+    ]
+    flags.append("-DBITNET_ARM_TL1=OFF" if arch() == "arm64" else "-DBITNET_X86_TL2=OFF")
+    if system == "Windows":
+        flags += ["-T", "ClangCL"]
+    else:
+        flags += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
+    if system == "Darwin":
+        flags += ["-DGGML_METAL=OFF", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"]
+
+    # The BitNet kernels only compile their fast paths when the compiler is told
+    # the CPU features up front (__AVX2__ / __ARM_FEATURE_DOTPROD). Without this the
+    # model loads but answers with nonsense. Target: AVX2 PCs (~2013+), Apple Silicon.
+    if arch() == "x86_64":
+        cpu = "/arch:AVX2" if system == "Windows" else "-mavx2 -mfma -mf16c"
+    elif system == "Darwin":
+        cpu = "-mcpu=apple-m1"
+    else:
+        cpu = "-march=armv8.2-a+dotprod"
+    flags += [f"-DCMAKE_C_FLAGS={cpu}", f"-DCMAKE_CXX_FLAGS={cpu}"]
+    flags.append("-DLLAMA_OPENSSL=OFF")       # the engine only serves localhost: no HTTPS needed
+
+    run(["cmake", "-S", src, "-B", build_dir, *flags])
+    jobs = str(os.cpu_count() or 2)
+    run(["cmake", "--build", build_dir, "--config", "Release", "--target", "llama-server", "-j", jobs])
+
+    exe = "llama-server.exe" if system == "Windows" else "llama-server"
+    for candidate in (build_dir / "bin" / "Release" / exe, build_dir / "bin" / exe):
+        if candidate.exists():
+            return candidate
+    sys.exit("Build finished but llama-server was not found.")
+
+
+LLAMACPP_REPO = "https://github.com/ggml-org/llama.cpp.git"
+LLAMACPP_TAG = "v1.1.1"  # tested 2026-12-10 with Gemma 4
+
+
+def build_standard(src: Path) -> Path:
+    """Upstream llama.cpp server, used for regular GGUF models such as Gemma 4."""
+    if not src.exists():
+        run(["git", "clone", "--depth", "1", "--branch", LLAMACPP_TAG, LLAMACPP_REPO, src])
+    system = platform.system()
+    build_dir = src / "build"
+    flags = [
+        "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DLLAMA_CURL=OFF",
+        "-DLLAMA_OPENSSL=OFF", "-DLLAMA_BUILD_TESTS=OFF", "-DLLAMA_BUILD_EXAMPLES=OFF",
+        "-DLLAMA_BUILD_SERVER=ON", "-DGGML_NATIVE=OFF",
+    ]
+    if arch() == "x86_64":
+        # AVX2 baseline, same as the BitNet engine (~2013+ PCs).
+        flags += ["-DGGML_AVX=ON", "-DGGML_AVX2=ON", "-DGGML_FMA=ON", "-DGGML_F16C=ON", "-DGGML_BMI2=ON"]
+    if system == "Darwin":
+        # Apple Silicon GPU: much faster for 12B models.
+        flags += ["-DGGML_METAL=ON", "-DGGML_METAL_EMBED_LIBRARY=ON", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"]
+    run(["cmake", "-S", src, "-B", build_dir, *flags])
+    run(["cmake", "--build", build_dir, "--config", "Release", "--target", "llama-server", "-j", str(os.cpu_count() or 2)])
+    exe = "llama-server.exe" if system == "Windows" else "llama-server"
+    for candidate in (build_dir / "bin" / "Release" / exe, build_dir / "bin" / exe):
+        if candidate.exists():
+            return candidate
+    sys.exit("Build finished but the standard llama-server was not found.")
+
+
+def install(built: Path, name: str):
+    BIN_DIR.mkdir(parents=True, exist_ok=True)
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    target = BIN_DIR / f"{name}-{rust_target_triple()}{suffix}"
+    shutil.copy2(built, target)
+    print(f"Engine ready: {target}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", choices=["bitnet", "standard", "all"], default="all")
+    parser.add_argument("--src", type=Path, default=ROOT / ".engine" / "BitNet",
+                        help="where to clone microsoft/BitNet (or an existing checkout)")
+    parser.add_argument("--llamacpp-src", type=Path, default=ROOT / ".engine" / "llama.cpp")
+    parser.add_argument("--skip-checkout", action="store_true")
+    args = parser.parse_args()
+
+    if args.engine in ("bitnet", "all"):
+        src = args.src.resolve()
+        if not args.skip_checkout:
+            src.parent.mkdir(parents=True, exist_ok=True)
+            checkout(src)
+        patch_sources(src)
+        codegen(src)
+        install(build(src), "bitnet-server")
+        shutil.copy2(src / "LICENSE", BIN_DIR / "BITNET-LICENSE.txt")
+
+    if args.engine in ("standard", "all"):
+        src = args.llamacpp_src.resolve()
+        src.parent.mkdir(parents=True, exist_ok=True)
+        install(build_standard(src), "gguf-server")
+        shutil.copy2(src / "LICENSE", BIN_DIR / "LLAMACPP-LICENSE.txt")
+
+
+if __name__ == "__main__":
+    main()

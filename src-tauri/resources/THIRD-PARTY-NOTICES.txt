@@ -1,0 +1,31 @@
+Legend AI includes or downloads the following third-party software and models.
+
+Microsoft BitNet b1.58 2B4T model (bundled)
+  https://huggingface.co/microsoft/bitnet-b1.58-2B-4T
+  License: MIT. Copyright (c) Microsoft Corporation. See models/MODEL-LICENSE.txt.
+
+bitnet.cpp engine (bundled, "bitnet-server")
+  https://github.com/microsoft/BitNet
+  License: MIT. Copyright (c) Microsoft Corporation.
+
+llama.cpp engine (bundled, "gguf-server")
+  https://github.com/ggml-org/llama.cpp
+  License: MIT. Copyright (c) the ggml authors.
+
+Falcon3 10B Instruct 1.58-bit model (downloaded on request as "Legend AI Plus")
+  https://huggingface.co/tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF
+  License: TII Falcon License (https://falconllm.tii.ae/falcon-terms-and-conditions.html).
+  Legend AI Plus is built using artificial intelligence technology from the Technology
+  Innovation Institute. Use of this model must follow TII's Acceptable Use Policy
+  (https://falconllm.tii.ae/acceptable-use-policy.html).
+
+Cloudflare cloudflared (downloaded on request for "Share online")
+  https://github.com/cloudflare/cloudflared  License: Apache License 2.0.
+
+Google Gemma 4 12B model (downloaded on request as "Legend AI Pro")
+  https://huggingface.co/google/gemma-4-12B-it
+  4-bit file prepared by Unsloth: https://huggingface.co/unsloth/gemma-4-12B-it-qat-GGUF
+  License: Apache License 2.0.
+
+Tauri application framework
+  https://tauri.app  License: MIT or Apache 2.0.

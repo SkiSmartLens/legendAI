@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legend AI</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2L14 19.5l-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z" fill="none" stroke="#FF8A3D" stroke-width="2" stroke-linejoin="round"/></svg>
+      Legend AI
+    </div>
+    <button id="new-chat" class="btn-outline" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="#FFB27A" stroke-width="2.2" stroke-linecap="round"/></svg>
+      New chat
+    </button>
+    <p class="label">Recent</p>
+    <nav id="history" class="history" aria-label="Recent chats"></nav>
+    <div class="side-links">
+      <button id="open-models" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Models
+      </button>
+      <button id="open-share" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Share online <span id="share-dot" class="share-dot" hidden></span>
+      </button>
+      <button id="open-plugins" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v4M15 3v4M7 7h10v5a5 5 0 0 1-10 0zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Plugins
+      </button>
+    </div>
+    <div class="status-box">
+      <div id="status" class="status starting"><span class="dot"></span><span id="status-text">Starting the AI…</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <p id="chat-title" class="chat-title">New chat</p>
+      <div class="top-right">
+        <div class="modes" role="group" aria-label="Mode">
+          <button id="mode-chat" type="button" class="mode on" aria-pressed="true">Chat</button>
+          <button id="mode-work" type="button" class="mode" aria-pressed="false">Workspace</button>
+        </div>
+        <button id="model-button" class="model-button" type="button">
+          <span id="model-name">Legend AI</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="#CFC5B9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="workbar" class="workbar" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="#FFB27A" stroke-width="2"/></svg>
+      <span id="work-folder">No folder chosen</span>
+      <button id="choose-folder" type="button" class="link-btn">Choose folder</button>
+      <span id="work-note" class="work-note"></span>
+    </div>
+
+    <section id="messages" class="messages" aria-live="polite">
+      <div id="empty" class="empty">
+        <h1 id="empty-title">What can I help with?</h1>
+        <p id="empty-text">Everything runs on this computer. Nothing is sent to the internet.</p>
+      </div>
+    </section>
+
+    <form id="composer" class="composer">
+      <div id="attachment" class="attachment" hidden></div>
+      <div class="input-row">
+        <label class="icon-btn" id="attach-label" title="Attach a text file" aria-label="Attach a text file">
+          <input id="file" type="file" accept=".txt,.md,.csv,.json,.html,.log" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7" fill="none" stroke="#CFC5B9" stroke-width="2" stroke-linecap="round"/></svg>
+        </label>
+        <label for="prompt" class="sr-only">Message</label>
+        <textarea id="prompt" rows="1" placeholder="Ask Legend AI anything…"></textarea>
+        <button id="stop" class="btn-outline small" type="button" hidden>Stop</button>
+        <button id="send" class="btn-primary" type="submit" disabled>Send</button>
+      </div>
+      <p class="hint">Legend AI can make mistakes. Check important information.</p>
+    </form>
+  </main>
+</div>
+
+<!-- Models panel -->
+<div id="models-panel" class="overlay" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="models-title">
+    <div class="panel-head">
+      <h2 id="models-title">Models</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Your computer has <strong id="ram">?</strong> of memory. Bigger models are smarter but need more memory and download once.</p>
+    <div id="model-list" class="model-list"></div>
+    <div class="model-card soon"><div><p class="m-name">[SMARTER MODEL]</p><p class="m-sub">Coming soon</p></div></div>
+  </div>
+</div>
+
+<!-- Plugins panel -->
+<div id="plugins-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="plugins-title">
+    <div class="panel-head">
+      <h2 id="plugins-title">Plugins (local MCP servers)</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Plugins give Legend AI Pro extra tools in Workspace mode, such as browsing a notes folder, reading a database or using GitHub. They use MCP, the same standard Cline and Claude use, and run on this computer. Only add plugins you trust.</p>
+    <label for="mcp-text" class="field-label">Plugin settings (<span id="mcp-path"></span>)</label>
+    <textarea id="mcp-text" class="code" spellcheck="false" rows="10"></textarea>
+    <div class="row">
+      <button id="mcp-example" type="button" class="btn-outline small">Add example: files plugin</button>
+      <span class="grow"></span>
+      <button id="mcp-save" type="button" class="btn-primary">Save and start plugins</button>
+    </div>
+    <p id="mcp-msg" class="panel-msg"></p>
+    <div id="mcp-list" class="mcp-list"></div>
+  </div>
+</div>
+
+<!-- Share online panel -->
+<div id="share-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <div class="panel-head">
+      <h2 id="share-title">Share online</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Let anyone on the internet chat with the AI running on this computer, through Cloudflare. Visitors get a simple chat page with limits, and they use whichever model is active here. Keep this app open and the computer awake while sharing.</p>
+
+    <div id="share-state" class="share-state off">
+      <div class="share-line"><span class="dot"></span><strong id="share-state-text">Not sharing</strong></div>
+      <p id="share-msg" class="m-sub"></p>
+      <div id="share-url-row" class="row" hidden>
+        <input id="share-url" class="text-input" readonly aria-label="Public address">
+        <button id="share-copy" type="button" class="btn-outline small">Copy</button>
+      </div>
+      <p id="share-stats" class="m-sub"></p>
+    </div>
+
+    <fieldset class="fs">
+      <legend>Address</legend>
+      <label class="radio"><input type="radio" name="share-mode" value="quick" checked> <span><strong>Quick address</strong>: free, no account needed. Cloudflare gives a random address that changes each time you start.</span></label>
+      <label class="radio"><input type="radio" name="share-mode" value="token"> <span><strong>My own domain</strong>: a permanent address like demo.yourdomain.com (your domain must be on Cloudflare).</span></label>
+      <div id="token-fields" hidden>
+        <ol class="steps">
+          <li>In the Cloudflare dashboard open <strong>Zero Trust → Networks → Tunnels</strong> and create a tunnel (type: Cloudflared).</li>
+          <li>Copy the tunnel <strong>token</strong> (the long text after <code>--token</code>) and paste it below.</li>
+          <li>Add a <strong>public hostname</strong> for the tunnel, pointing to <code>http://localhost:<span id="port-hint">8787</span></code>.</li>
+        </ol>
+        <label class="field-label" for="share-token">Tunnel token (kept on this computer)</label>
+        <input id="share-token" class="text-input" type="password" autocomplete="off">
+        <label class="field-label" for="share-host">Public hostname</label>
+        <input id="share-host" class="text-input" placeholder="demo.yourdomain.com">
+      </div>
+    </fieldset>
+
+    <fieldset class="fs">
+      <legend>Limits for visitors</legend>
+      <div class="grid3">
+        <label class="field-label">Questions per visitor per hour<input id="share-per-hour" class="text-input" type="number" min="1" max="1000"></label>
+        <label class="field-label">Longest answer (tokens)<input id="share-max-tokens" class="text-input" type="number" min="32" max="2000"></label>
+        <label class="field-label">People allowed to wait<input id="share-queue" class="text-input" type="number" min="1" max="100"></label>
+      </div>
+      <details class="adv"><summary>More settings</summary>
+        <label class="field-label">Local port<input id="share-port" class="text-input" type="number" min="1024" max="65535"></label>
+        <label class="field-label">"Download the app" link on the visitor page<input id="share-link" class="text-input" placeholder="https://yourwebsite.com/#download"></label>
+      </details>
+    </fieldset>
+
+    <p class="m-sub">Visitors' questions pass through this computer. Their page asks them not to share private information, and nothing they type is saved.</p>
+    <div class="row">
+      <span id="share-err" class="m-warn"></span>
+      <span class="grow"></span>
+      <button id="share-stop" type="button" class="btn-outline" hidden>Stop sharing</button>
+      <button id="share-start" type="button" class="btn-primary">Start sharing</button>
+    </div>
+  </div>
+</div>
+
+<script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+node_modules/
+.engine/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*-server-*
+src-tauri/binaries/*-LICENSE.txt
+src-tauri/binaries/BITNET-LICENSE.txt
+src-tauri/resources/models/*.gguf
+src-tauri/resources/models/*.part
+app-icon.png
