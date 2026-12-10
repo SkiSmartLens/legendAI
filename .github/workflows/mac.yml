@@ -83,6 +83,32 @@ jobs:
           node-version: 22
           cache: npm
 
+      # On the owner's own Mac, curl couldn't verify sh.rustup.rs (dtolnay's installer), so put
+      # rustup there ourselves: rustup-init from static.rust-lang.org, checked against its SHA-256.
+      # --no-modify-path leaves the owner's shell settings alone.
+      - name: Rust on the owner's Mac
+        if: runner.os == 'macOS' && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          if [ -x "$HOME/.cargo/bin/rustup" ]; then echo "rustup already installed"; exit 0; fi
+          for u in https://sh.rustup.rs https://static.rust-lang.org https://github.com; do
+            printf '%s: ' "$u"; curl -sS -o /dev/null -w '%{http_code}\n' "$u" 2>&1 || true
+          done
+          python -m pip install --quiet certifi
+          python - <<'PY'
+          import hashlib, os, ssl, urllib.request, certifi
+          base = "https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init"
+          ctx = ssl.create_default_context(cafile=certifi.where())
+          get = lambda u: urllib.request.urlopen(u, context=ctx, timeout=120).read()
+          data, want = get(base), get(base + ".sha256").split()[0].decode()
+          assert hashlib.sha256(data).hexdigest() == want, "rustup-init checksum mismatch"
+          path = os.path.join(os.environ["RUNNER_TEMP"], "rustup-init")
+          open(path, "wb").write(data); os.chmod(path, 0o755)
+          print("rustup-init downloaded and verified")
+          PY
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --profile minimal --default-toolchain stable
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: swatinem/rust-cache@v2
