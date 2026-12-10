@@ -57,18 +57,30 @@ jobs:
       - name: Install app tooling
         run: npm ci
 
-      - name: Build installer and attach it to the release
-        uses: tauri-apps/tauri-action@v0
+      # Optional Apple code signing: add these repository secrets when you have an Apple
+      # Developer certificate. They are only passed on when set, because empty values
+      # make the Mac build try (and fail) to sign. Windows: https://v2.tauri.app/distribute/sign/windows/
+      - name: Use Apple signing secrets if they are set
+        if: runner.os == 'macOS'
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional code signing: add these as repository secrets when you have certificates.
-          # Windows: see https://v2.tauri.app/distribute/sign/windows/
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!v}" ]; then
+              { echo "$v<<__END__"; echo "${!v}"; echo "__END__"; } >> "$GITHUB_ENV"
+            fi
+          done
+
+      - name: Build installer and attach it to the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: Legend AI v__VERSION__
