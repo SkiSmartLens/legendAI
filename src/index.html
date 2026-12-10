@@ -32,6 +32,14 @@
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v4M15 3v4M7 7h10v5a5 5 0 0 1-10 0zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Plugins
       </button>
+      <button id="open-api" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M18 12v4M21 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        API keys <span id="api-dot" class="share-dot" hidden></span>
+      </button>
+    </div>
+    <div id="update-box" class="update-box" hidden>
+      <p><strong>Update available</strong><br><span id="update-text"></span></p>
+      <button id="update-btn" type="button" class="btn-primary small">Download</button>
     </div>
     <div id="dl-box" class="dl-box" hidden>
       <p id="dl-text" class="dl-text">Downloading…</p>
@@ -50,19 +58,6 @@
           <button id="mode-chat" type="button" class="mode on" aria-pressed="true">Chat</button>
           <button id="mode-work" type="button" class="mode" aria-pressed="false">Workspace</button>
         </div>
-        <div class="picker">
-          <button id="model-button" class="model-button" type="button" aria-haspopup="menu" aria-expanded="false">
-            <span id="model-name">Legend AI</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="#CFC5B9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <div id="model-menu" class="menu" role="menu" aria-label="Choose a model" hidden>
-            <div id="menu-items"></div>
-            <div class="menu-foot">
-              <button id="menu-download-all" type="button" class="btn-primary small">Download all</button>
-              <button id="menu-manage" type="button" class="btn-outline small">Manage models</button>
-            </div>
-          </div>
-        </div>
       </div>
     </header>
 
@@ -77,24 +72,55 @@
       <div id="empty" class="empty">
         <h1 id="empty-title">What can I help with?</h1>
         <p id="empty-text">Everything runs on this computer. Nothing is sent to the internet.</p>
+        <div id="ideas" class="ideas">
+          <button type="button" data-idea="Explain how the internet works, simply, in a few short paragraphs.">Explain something simply</button>
+          <button type="button" data-idea="Write a short, friendly email asking my teacher for an extension on my project.">Write an email</button>
+          <button type="button" data-idea="Make a one-week study plan for a math test, 30 minutes a day.">Make a plan</button>
+          <button type="button" data-idea="Give me 10 fun ideas for a weekend with friends that don't cost much.">Brainstorm ideas</button>
+        </div>
         <div id="get-more" class="get-more" hidden>
-          <p><strong>Want smarter answers?</strong> Download Legend AI Plus and Legend AI Pro (<span id="get-more-size"></span>), then switch between models from the menu at the top.</p>
+          <p><strong>Want smarter answers?</strong> Download Legend AI Plus and Legend AI Pro (<span id="get-more-size"></span>), then switch between them from the menu under the message box.</p>
           <button id="get-more-btn" type="button" class="btn-primary small">Download all models</button>
         </div>
       </div>
     </section>
 
     <form id="composer" class="composer">
-      <div id="attachment" class="attachment" hidden></div>
-      <div class="input-row">
-        <label class="icon-btn" id="attach-label" title="Attach a text file" aria-label="Attach a text file">
-          <input id="file" type="file" accept=".txt,.md,.csv,.json,.html,.log" hidden>
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7" fill="none" stroke="#CFC5B9" stroke-width="2" stroke-linecap="round"/></svg>
-        </label>
+      <div class="box">
+        <div id="attachment" class="attachment" hidden></div>
         <label for="prompt" class="sr-only">Message</label>
         <textarea id="prompt" rows="1" placeholder="Ask Legend AI anything…"></textarea>
-        <button id="stop" class="btn-outline small" type="button" hidden>Stop</button>
-        <button id="send" class="btn-primary" type="submit" disabled>Send</button>
+        <div class="box-bar">
+          <label class="icon-btn" id="attach-label" title="Attach a text file" aria-label="Attach a text file">
+            <input id="file" type="file" accept=".txt,.md,.csv,.json,.html,.log" hidden>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </label>
+          <span class="grow"></span>
+          <div class="picker">
+            <button id="model-button" class="model-button" type="button" aria-haspopup="menu" aria-expanded="false" title="Choose the model and how hard it tries">
+              <span id="model-name">Legend AI</span>
+              <span id="effort-name" class="effort-name">Balanced</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="model-menu" class="menu" role="menu" aria-label="Model and effort" hidden>
+              <p class="menu-label">Model</p>
+              <div id="menu-items"></div>
+              <div class="menu-sep"></div>
+              <p class="menu-label">Effort <span>how hard Legend AI tries</span></p>
+              <div id="effort-items"></div>
+              <div class="menu-foot">
+                <button id="menu-download-all" type="button" class="btn-primary small">Download all</button>
+                <button id="menu-manage" type="button" class="btn-outline small">Manage models</button>
+              </div>
+            </div>
+          </div>
+          <button id="stop" class="round-btn stop" type="button" title="Stop" aria-label="Stop" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>
+          </button>
+          <button id="send" class="round-btn" type="submit" title="Send (Enter)" aria-label="Send" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
       </div>
       <p class="hint">Legend AI can make mistakes. Check important information.</p>
     </form>
@@ -194,6 +220,56 @@
       <span class="grow"></span>
       <button id="share-stop" type="button" class="btn-outline" hidden>Stop sharing</button>
       <button id="share-start" type="button" class="btn-primary">Start sharing</button>
+    </div>
+  </div>
+</div>
+
+<!-- API panel -->
+<div id="api-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="api-title">
+    <div class="panel-head">
+      <h2 id="api-title">API keys</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Use the AI running here from your own programs, scripts and apps. The API works like OpenAI's, so most tools that let you set a "base URL" and an "API key" can use it. It answers with whichever model is active.</p>
+
+    <div id="api-state" class="share-state off">
+      <div class="share-line"><span class="dot"></span><strong id="api-state-text">API is off</strong></div>
+      <p id="api-msg" class="m-sub"></p>
+    </div>
+
+    <label class="switch-row"><input id="api-enabled" type="checkbox"> <span><strong>Turn on the API</strong> (starts with the app)</span></label>
+
+    <label class="field-label" for="api-url">Base URL</label>
+    <div class="row">
+      <input id="api-url" class="text-input mono" readonly>
+      <button type="button" class="btn-outline small" data-copy="api-url">Copy</button>
+    </div>
+    <label class="field-label" for="api-key">API key</label>
+    <div class="row">
+      <input id="api-key" class="text-input mono" type="password" readonly>
+      <button id="api-show" type="button" class="btn-outline small">Show</button>
+      <button type="button" class="btn-outline small" data-copy="api-key">Copy</button>
+      <button id="api-new" type="button" class="btn-outline small">New key</button>
+    </div>
+    <p class="m-sub">Keep the key private, like a password. Making a new key stops the old one working straight away.</p>
+
+    <label class="switch-row"><input id="api-online" type="checkbox"> <span><strong>Also allow it online</strong>: while <a href="#" id="api-open-share">Share online</a> is on, programs anywhere can use <code id="api-online-url">your public address/v1</code> with this key.</span></label>
+
+    <details class="adv"><summary>Example code</summary>
+      <label class="field-label">Python (pip install openai)</label>
+      <pre class="code small-code" id="api-py"></pre>
+      <label class="field-label">Command line (curl)</label>
+      <pre class="code small-code" id="api-curl"></pre>
+    </details>
+    <details class="adv"><summary>More settings</summary>
+      <label class="field-label">Local port<input id="api-port" class="text-input" type="number" min="1024" max="65535"></label>
+    </details>
+
+    <div class="row">
+      <span id="api-err" class="m-warn"></span>
+      <span class="grow"></span>
+      <button id="api-save" type="button" class="btn-primary">Save</button>
     </div>
   </div>
 </div>

@@ -7,6 +7,7 @@
 //!   user picked, plus local MCP servers (plugins).
 //! - Stops everything when the app closes, and cleans up after a crash.
 
+mod api;
 mod mcp;
 mod models;
 mod share;
@@ -120,6 +121,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         m.context.to_string(),
         "-t".into(),
         thread_count().to_string(),
+        // The name programs see through the API (instead of the file's path).
+        "--alias".into(),
+        api::model_id(id),
     ];
     let sidecar = match m.engine {
         models::Engine::Bitnet => "bitnet-server",
@@ -170,6 +174,21 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn engine_port_fn(app: &AppHandle) -> Arc<dyn Fn() -> Option<u16> + Send + Sync> {
+    let h = app.clone();
+    Arc::new(move || *h.state::<AppState>().port.lock().unwrap())
+}
+
+fn api_ctx(app: &AppHandle) -> api::Ctx {
+    let h = app.clone();
+    let model: Arc<dyn Fn() -> Option<String> + Send + Sync> = Arc::new(move || {
+        let state = h.state::<AppState>();
+        let running = state.port.lock().unwrap().is_some();
+        running.then(|| state.model.lock().unwrap().clone()).flatten()
+    });
+    api::ctx(app, engine_port_fn(app), model)
+}
+
 fn workspace(state: &State<'_, AppState>) -> Result<PathBuf, String> {
     state.workspace.lock().unwrap().clone().ok_or_else(|| "Pick a workspace folder first.".into())
 }
@@ -202,6 +221,20 @@ fn free_bytes(app: &AppHandle) -> u64 {
         .max_by_key(|d| d.mount_point().as_os_str().len())
         .map(|d| d.available_space())
         .unwrap_or(0)
+}
+
+/// Memory the running engine uses right now (bytes), measured from its process.
+#[tauri::command]
+fn engine_memory(state: State<'_, AppState>) -> Value {
+    let pid = state.child.lock().unwrap().as_ref().map(|c| c.pid());
+    let model = state.model.lock().unwrap().clone();
+    let bytes = pid.and_then(|pid| {
+        let mut sys = sysinfo::System::new();
+        let pid = sysinfo::Pid::from_u32(pid);
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        sys.process(pid).map(|p| p.memory())
+    });
+    json!({ "model": model, "bytes": bytes })
 }
 
 #[tauri::command]
@@ -242,10 +275,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
         return Err("Switch to another model before removing this one.".into());
     }
     let path = models::model_path(&app, m)?;
-    let _ = std::fs::remove_file(path.with_extension("gguf.part"));
-    for i in 0..8 {
-        let _ = std::fs::remove_file(path.with_extension(format!("gguf.part{i}")));
-    }
+    models::remove_partial(&path, m.size);
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
     }
@@ -350,10 +380,9 @@ fn share_save_settings(app: AppHandle, settings: share::Settings) -> Result<(), 
 
 #[tauri::command]
 async fn share_start(app: AppHandle) -> Result<(), String> {
-    let h = app.clone();
-    let engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync> =
-        Arc::new(move || *h.state::<AppState>().port.lock().unwrap());
-    tauri::async_runtime::spawn_blocking(move || share::start(app, engine_port))
+    let engine_port = engine_port_fn(&app);
+    let api = Arc::new(api_ctx(&app));
+    tauri::async_runtime::spawn_blocking(move || share::start(app, engine_port, Some(api)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -368,6 +397,86 @@ fn share_status(app: AppHandle) -> share::Status {
     share::status(&app)
 }
 
+// ---------------- commands: API ----------------
+
+#[tauri::command]
+fn api_get(app: AppHandle) -> Value {
+    json!({ "settings": api::load_settings(&app), "status": api::status(&app), "share": share::status(&app) })
+}
+
+/// Save the API settings and start or stop the local API to match.
+#[tauri::command]
+fn api_save(app: AppHandle, settings: api::Settings) -> Result<api::Status, String> {
+    api::save_settings(&app, &settings)?;
+    if settings.enabled {
+        let running_on = api::status(&app).url;
+        let wanted = format!("http://127.0.0.1:{}/v1", settings.port);
+        if running_on.as_deref() != Some(wanted.as_str()) {
+            api::start(&app, api_ctx(&app))?;
+        }
+    } else {
+        api::stop(&app);
+    }
+    Ok(api::status(&app))
+}
+
+#[tauri::command]
+fn api_new_key(app: AppHandle) -> Result<String, String> {
+    let s = api::Settings { key: api::new_key(), ..api::load_settings(&app) };
+    api::save_settings(&app, &s)?;
+    Ok(s.key)
+}
+
+// ---------------- updates ----------------
+
+const DOWNLOADS: &str = "https://github.com/SkiSmartLens/legendAI/releases/download/downloads/";
+
+fn installer_name() -> &'static str {
+    if cfg!(windows) {
+        "LegendAI-Windows-Setup.exe"
+    } else if cfg!(target_os = "macos") {
+        "LegendAI-Mac-AppleSilicon.dmg"
+    } else {
+        "LegendAI-Linux.AppImage"
+    }
+}
+
+fn version_parts(v: &str) -> Vec<u64> {
+    v.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect()
+}
+
+/// Asks GitHub whether a newer installer for this computer has been published.
+#[tauri::command]
+async fn check_update() -> Value {
+    let current = env!("CARGO_PKG_VERSION");
+    let latest = tauri::async_runtime::spawn_blocking(|| -> Option<String> {
+        let release: Value = ureq::get("https://api.github.com/repos/SkiSmartLens/legendAI/releases/tags/downloads")
+            .set("User-Agent", concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(15))
+            .call()
+            .ok()?
+            .into_json()
+            .ok()?;
+        let asset = release["assets"].as_array()?.iter().find(|a| a["name"] == installer_name())?;
+        // The label looks like "LegendAI-Windows-Setup.exe (v0.4.0)".
+        let label = asset["label"].as_str()?;
+        let v = label.rsplit("(v").next()?.trim_end_matches(')');
+        Some(v.to_string())
+    })
+    .await
+    .ok()
+    .flatten();
+    let newer = latest.as_deref().is_some_and(|l| version_parts(l) > version_parts(current));
+    json!({ "current": current, "latest": latest, "newer": newer })
+}
+
+/// Opens the installer download for this computer in the web browser.
+#[tauri::command]
+fn open_update(app: AppHandle) -> Result<(), String> {
+    #[allow(deprecated)]
+    app.shell().open(format!("{DOWNLOADS}{}", installer_name()), None).map_err(|e| e.to_string())
+}
+
 // ---------------- app ----------------
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -377,8 +486,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .manage(share::Share::default())
+        .manage(api::Api::default())
         .invoke_handler(tauri::generate_handler![
             engine_info,
+            engine_memory,
+            check_update,
+            open_update,
             list_models,
             switch_model,
             download_model,
@@ -394,7 +507,10 @@ pub fn run() {
             share_save_settings,
             share_start,
             share_stop,
-            share_status
+            share_status,
+            api_get,
+            api_save,
+            api_new_key
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -406,6 +522,9 @@ pub fn run() {
             if let Err(message) = start_engine(&handle, &id) {
                 *handle.state::<AppState>().error.lock().unwrap() = Some(message);
             }
+            if api::load_settings(&handle).enabled {
+                let _ = api::start(&handle, api_ctx(&handle));
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -414,6 +533,7 @@ pub fn run() {
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             share::stop(handle);
+            api::stop(handle);
             stop_engine(handle);
             handle.state::<AppState>().mcp.lock().unwrap().clear();
         }

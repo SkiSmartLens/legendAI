@@ -73,6 +73,28 @@ def patch_sources(src: Path):
                 cpp.write_text("#include <chrono>\n" + code, encoding="utf-8", errors="surrogateescape")
                 print(f"Patched {cpp.relative_to(src)} (#include <chrono>)")
 
+    # The I2_S matrix multiply keeps a scratch buffer on the stack whose size grows with
+    # the prompt length (rows per thread x tokens x 4 bytes). Longer prompts overflow the
+    # stack and the engine crashes (8 MB on Linux, 1 MB on Windows, 512 KB for macOS
+    # worker threads). Keep those buffers on the heap instead.
+    ggml_c = llama / "ggml" / "src" / "ggml.c"
+    code = ggml_c.read_text(encoding="utf-8")
+    big = "                float tmp[(src0_end - src0_start)*(ne11 - ne11 % 4)];\n"
+    big_end = ("                    memcpy((float *)((char *) dst->data + (col * nb1)) + src0_start, tmp + col * (src0_end - src0_start), (src0_end - src0_start) * sizeof(float));\n"
+               "                }\n")
+    small = "                float tmp[src0_end - src0_start];\n"
+    small_end = "                memcpy((float *)((char *) dst->data + (iter * nb1)) + src0_start, tmp, (src0_end - src0_start) * sizeof(float));\n"
+    if big in code:
+        assert code.count(big) == 1 and code.count(big_end) == 1 and code.count(small) == 1 and code.count(small_end) == 1
+        code = code.replace(big, "                float * tmp = (float *) malloc(sizeof(float) * (src0_end - src0_start) * (ne11 - ne11 % 4));\n"
+                                 "                GGML_ASSERT(tmp != NULL);\n")
+        code = code.replace(big_end, big_end + "                free(tmp);\n")
+        code = code.replace(small, "                float * tmp = (float *) malloc(sizeof(float) * (src0_end - src0_start));\n"
+                                   "                GGML_ASSERT(tmp != NULL);\n")
+        code = code.replace(small_end, small_end + "                free(tmp);\n")
+        ggml_c.write_text(code, encoding="utf-8")
+        print("Patched ggml.c (I2_S scratch buffers on the heap: no crash on long prompts)")
+
 
 def codegen(src: Path):
     """Generate the kernel header bitnet.cpp compiles against (same settings

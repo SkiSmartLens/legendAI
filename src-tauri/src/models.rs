@@ -31,7 +31,10 @@ pub struct ModelSpec {
     pub sha256: &'static str,
     pub context: u32,
     pub tools: bool,
+    /// Memory the computer should have in total.
     pub min_ram_gb: u64,
+    /// Memory the model itself uses while running (measured on a test PC).
+    pub uses_gb: f32,
 }
 
 pub const CATALOG: &[ModelSpec] = &[
@@ -47,6 +50,7 @@ pub const CATALOG: &[ModelSpec] = &[
         context: 4096,
         tools: false,
         min_ram_gb: 4,
+        uses_gb: 1.5,
     },
     ModelSpec {
         id: "plus",
@@ -60,6 +64,7 @@ pub const CATALOG: &[ModelSpec] = &[
         context: 4096,
         tools: false,
         min_ram_gb: 8,
+        uses_gb: 4.7,
     },
     ModelSpec {
         id: "pro",
@@ -72,7 +77,8 @@ pub const CATALOG: &[ModelSpec] = &[
         sha256: "90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
         context: 8192,
         tools: true,
-        min_ram_gb: 16,
+        min_ram_gb: 12,
+        uses_gb: 8.5,
     },
 ];
 
@@ -118,6 +124,7 @@ pub struct ModelInfo {
     downloadable: bool,
     tools: bool,
     min_ram_gb: u64,
+    uses_gb: f32,
     /// Bytes already downloaded of an unfinished download.
     partial: u64,
 }
@@ -134,7 +141,8 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             downloadable: m.url.is_some(),
             tools: m.tools,
             min_ram_gb: m.min_ram_gb,
-            partial: model_path(app, m).map(|p| partial_bytes(&p)).unwrap_or(0),
+            uses_gb: m.uses_gb,
+            partial: model_path(app, m).map(|p| partial_bytes(&p, m.size)).unwrap_or(0),
         })
         .collect()
 }
@@ -148,15 +156,34 @@ struct Progress {
     message: Option<String>,
 }
 
-const SEGMENTS: u64 = 6; // parallel connections per download (Hugging Face slows single streams)
+/// Downloads are split into 64 MB pieces fetched by 8 connections at once. Small pieces
+/// mean one slow connection (Hugging Face sometimes slows a single stream) can't hold up
+/// the end of the download, and a paused download resumes piece by piece.
+const PIECE: u64 = 64 * 1024 * 1024;
+const WORKERS: u64 = 8;
 
-fn segment_path(dest: &std::path::Path, i: u64) -> PathBuf {
-    dest.with_extension(format!("gguf.part{i}"))
+fn piece_count(size: u64) -> u64 {
+    size.div_ceil(PIECE)
+}
+
+fn piece_path(dest: &std::path::Path, i: u64) -> PathBuf {
+    dest.with_extension(format!("gguf.p{i}"))
 }
 
 /// Bytes already downloaded for a model (for showing "Resume").
-pub fn partial_bytes(dest: &std::path::Path) -> u64 {
-    (0..SEGMENTS).map(|i| std::fs::metadata(segment_path(dest, i)).map(|m| m.len()).unwrap_or(0)).sum()
+pub fn partial_bytes(dest: &std::path::Path, size: u64) -> u64 {
+    (0..piece_count(size)).map(|i| std::fs::metadata(piece_path(dest, i)).map(|m| m.len()).unwrap_or(0)).sum()
+}
+
+/// Removes unfinished download pieces (also the older .part files of v0.2 and v0.3).
+pub fn remove_partial(dest: &std::path::Path, size: u64) {
+    for i in 0..piece_count(size) {
+        let _ = std::fs::remove_file(piece_path(dest, i));
+    }
+    let _ = std::fs::remove_file(dest.with_extension("gguf.part"));
+    for i in 0..8 {
+        let _ = std::fs::remove_file(dest.with_extension(format!("gguf.part{i}")));
+    }
 }
 
 async fn fetch_segment(
@@ -240,34 +267,38 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     let m = spec(&id).ok_or("Unknown model")?;
     let url = m.url.ok_or("This model is already part of the app")?;
     let dest = models_dir(&app)?.join(m.file);
-    let _ = tokio::fs::remove_file(dest.with_extension("gguf.part")).await; // from v0.2's single-stream downloads
+    // Pieces from older versions used a different layout: start those over.
+    let _ = tokio::fs::remove_file(dest.with_extension("gguf.part")).await;
+    for i in 0..8 {
+        let _ = tokio::fs::remove_file(dest.with_extension(format!("gguf.part{i}"))).await;
+    }
     let emit = |received: u64, stage: &'static str, message: Option<String>| {
         let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: m.size, stage, message });
     };
 
-    let received = Arc::new(AtomicU64::new(partial_bytes(&dest)));
+    let received = Arc::new(AtomicU64::new(partial_bytes(&dest, m.size)));
     let client = reqwest::Client::builder()
         .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
-    let chunk = m.size.div_ceil(SEGMENTS);
+    let pieces = piece_count(m.size);
+    let next = Arc::new(AtomicU64::new(0));
     let mut tasks = Vec::new();
-    for i in 0..SEGMENTS {
-        let start = i * chunk;
-        if start >= m.size {
-            break;
-        }
-        let end = ((i + 1) * chunk).min(m.size) - 1;
-        tasks.push(tokio::spawn(fetch_segment(
-            client.clone(),
-            url,
-            segment_path(&dest, i),
-            start,
-            end,
-            received.clone(),
-            cancel.clone(),
-        )));
+    for _ in 0..WORKERS.min(pieces) {
+        let (client, dest, received, cancel, next, size) =
+            (client.clone(), dest.clone(), received.clone(), cancel.clone(), next.clone(), m.size);
+        tasks.push(tokio::spawn(async move {
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= pieces || cancel.load(Ordering::Relaxed) {
+                    return Ok::<(), String>(());
+                }
+                let start = i * PIECE;
+                let end = ((i + 1) * PIECE).min(size) - 1;
+                fetch_segment(client.clone(), url, piece_path(&dest, i), start, end, received.clone(), cancel.clone()).await?;
+            }
+        }));
     }
     // Report progress twice a second while the pieces download.
     let done = Arc::new(AtomicBool::new(false));
@@ -302,9 +333,11 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     let mut out = tokio::fs::File::create(&joined).await.map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
-    for i in 0..SEGMENTS {
-        let p = segment_path(&dest, i);
-        let Ok(mut f) = tokio::fs::File::open(&p).await else { continue };
+    for i in 0..pieces {
+        let p = piece_path(&dest, i);
+        let Ok(mut f) = tokio::fs::File::open(&p).await else {
+            return Err("A piece of the download is missing. Press Download to continue.".into());
+        };
         loop {
             let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
             if n == 0 {
@@ -316,8 +349,8 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     }
     out.flush().await.map_err(|e| e.to_string())?;
     drop(out);
-    for i in 0..SEGMENTS {
-        let _ = tokio::fs::remove_file(segment_path(&dest, i)).await;
+    for i in 0..pieces {
+        let _ = tokio::fs::remove_file(piece_path(&dest, i)).await;
     }
     if hex::encode(h.finalize()) != m.sha256 {
         let _ = tokio::fs::remove_file(&joined).await;
@@ -357,7 +390,7 @@ mod tests {
             let first = download(handle.clone(), id.clone(), cancel).await;
             assert_eq!(first.unwrap_err(), "Download paused");
             let dest = models_dir(&handle).unwrap().join(spec(&id).unwrap().file);
-            let partial = partial_bytes(&dest);
+            let partial = partial_bytes(&dest, spec(&id).unwrap().size);
             println!("paused at {partial} bytes after 10 s, resuming");
             assert!(partial > 0);
             download(handle.clone(), id.clone(), Arc::new(AtomicBool::new(false))).await.unwrap();

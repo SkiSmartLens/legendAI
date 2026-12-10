@@ -124,6 +124,7 @@ fn start_server(
     stop: Arc<AtomicBool>,
     served: Arc<AtomicU64>,
     waiting: Arc<AtomicU64>,
+    api: Option<Arc<crate::api::Ctx>>,
 ) -> Result<Arc<tiny_http::Server>, String> {
     let server = tiny_http::Server::http(("127.0.0.1", settings.port))
         .map_err(|e| format!("Port {} is busy ({e}). Choose another port in the settings.", settings.port))?;
@@ -146,6 +147,7 @@ fn start_server(
         let page = page.clone();
         let (limits, hits, gate) = (limits.clone(), hits.clone(), gate.clone());
         let (engine_port, stop, served, waiting) = (engine_port.clone(), stop.clone(), served.clone(), waiting.clone());
+        let api = api.clone();
         std::thread::spawn(move || loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -153,6 +155,13 @@ fn start_server(
             let Ok(Some(mut req)) = server.recv_timeout(Duration::from_millis(500)) else { continue };
             let url = req.url().to_string();
             let method = req.method().clone();
+            // The API (key required), when the owner allowed it online.
+            if let Some(ctx) = api.as_ref().filter(|c| c.online.load(Ordering::Relaxed)) {
+                if url.starts_with("/v1/") || url == "/v1" {
+                    crate::api::handle(req, ctx);
+                    continue;
+                }
+            }
             let resp = if method == tiny_http::Method::Get && (url == "/" || url == "/index.html") {
                 let r = tiny_http::Response::from_string(page.clone())
                     .with_header(tiny_http::Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap());
@@ -283,7 +292,10 @@ fn ensure_cloudflared<R: Runtime>(app: &AppHandle<R>, status: &dyn Fn(&str, Opti
     let asset = release_asset()?;
     status("preparing", Some("Downloading Cloudflare's connector (about 40 MB, one time only)…".into()));
     let url = format!("https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}");
-    let resp = ureq::get(&url)
+    let resp = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(20))
+        .build()
+        .get(&url)
         .timeout(Duration::from_secs(600))
         .call()
         .map_err(|e| format!("Couldn't download Cloudflare's connector: {e}"))?;
@@ -330,7 +342,11 @@ fn find_quick_url(line: &str) -> Option<String> {
 
 // ---------------- start / stop ----------------
 
-pub fn start<R: Runtime>(app: AppHandle<R>, engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync>) -> Result<(), String> {
+pub fn start<R: Runtime>(
+    app: AppHandle<R>,
+    engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync>,
+    api: Option<Arc<crate::api::Ctx>>,
+) -> Result<(), String> {
     let share = app.state::<Share>();
     stop(&app);
     let settings = load_settings(&app);
@@ -346,7 +362,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, engine_port: Arc<dyn Fn() -> Option<
 
     share.stop.store(false, Ordering::Relaxed);
     share.served.store(0, Ordering::Relaxed);
-    let server = start_server(&settings, engine_port, share.stop.clone(), share.served.clone(), share.waiting.clone())
+    let server = start_server(&settings, engine_port, share.stop.clone(), share.served.clone(), share.waiting.clone(), api)
         .inspect_err(|e| set("error", Some(e.clone())))?;
     *share.server.lock().unwrap() = Some(server);
 
@@ -423,6 +439,7 @@ pub fn start<R: Runtime>(app: AppHandle<R>, engine_port: Arc<dyn Fn() -> Option<
         let mut st = share.status.lock().unwrap();
         if st.state != "off" && st.state != "error" {
             st.state = "error".into();
+            st.url = None;
             st.message = Some("The connection to Cloudflare closed. Press Start sharing to try again.".into());
             let _ = handle.emit("share-status", st.clone());
         }
@@ -469,7 +486,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let served = Arc::new(AtomicU64::new(0));
         let waiting = Arc::new(AtomicU64::new(0));
-        let server = start_server(&settings, Arc::new(move || Some(port)), stop.clone(), served.clone(), waiting).unwrap();
+        let server = start_server(&settings, Arc::new(move || Some(port)), stop.clone(), served.clone(), waiting, None).unwrap();
         let page = ureq::get("http://127.0.0.1:18787/").call().unwrap().into_string().unwrap();
         assert!(page.contains("Legend AI"));
         let ask = || ureq::post("http://127.0.0.1:18787/api/chat")

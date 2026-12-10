@@ -1,6 +1,6 @@
 # Legend AI: notes for Claude
 
-Private, offline AI desktop app (v0.3). Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.4). Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Facts learned the hard way (don't undo these)
@@ -11,6 +11,9 @@ models. See README.md for features and build steps.
   `/arch:AVX2`, `-mcpu=apple-m1`). With `GGML_NATIVE=OFF` and no flags, its kernels
   compile without their fast paths and the model answers with nonsense.
 - The pinned BitNet needs a one-line `const` patch for current clang (`patch_sources()`).
+- The pinned BitNet's I2_S matmul kept a scratch array on the stack sized rows x prompt tokens;
+  prompts over ~150-400 tokens crashed the engine (segfault = stack overflow; far sooner on
+  macOS/Windows threads). `patch_sources()` moves those buffers to the heap. Keep it.
 - The BitNet engine version does not accept `--no-webui`.
 - The BitNet model's chat template ignores system messages.
 - `gguf-server` is llama.cpp tag v1.1.1. It needs `--jinja` for Gemma 4 tool calling.
@@ -32,11 +35,24 @@ models. See README.md for features and build steps.
 - Web demo / in-app sharing server: answers, per-visitor limit, engine not exposed.
 - Falcon3 10B 1.58-bit: correct answers, ~3.5 tokens/s on 2 vCPUs, ~4.6 GB RAM.
 - Gemma 4 12B: real download with pause/resume/checksum passed; inference OOM on the 8 GB VM (expected).
-- Not yet run: a live Cloudflare tunnel (test VM was rate-limited by trycloudflare).
-- Not yet run: Windows and macOS builds (GitHub Actions).
+- 2026-12-10 full UI run (tests/e2e): chat, Plus download from the menu, switching x3, 3 MCP plugins,
+  Workspace + plugin tool call, API keys, API via share server. Tunnel got an address but the VM's
+  network closed it, so a live public tunnel is still untested.
+- Windows and macOS installers are built by GitHub Actions; not yet launched on real Windows/Mac machines by Claude.
 
-- Model downloads: 6 parallel ranged connections per file, per-piece resume, joined + SHA-256
-  checked at the end (models.rs). Measured 4 GB in 93 s on the test VM.
+- Model downloads: 64 MB pieces (`<file>.gguf.p<i>`) fetched by 8 connections, per-piece resume,
+  joined + SHA-256 checked at the end (models.rs). With 6 big pieces one throttled stream held up
+  the end; now 4 GB takes ~45 s on the test VM. Old `.part<i>` files are deleted, not reused.
+- API keys (api.rs): OpenAI-compatible API on 127.0.0.1:8788/v1, key in app data api.json
+  (`lgd-` + 40 hex), streaming passed through, also served by the share server on /v1 when
+  "Also allow it online" is on. Engines start with `--alias legend-ai[-plus|-pro]`.
+- Effort (Quick/Balanced/Thorough) in main.js: Gemma gets `chat_template_kwargs.enable_thinking`
+  (reasoning streams as `reasoning_content`, shown folded); BitNet models get a note on the last
+  user message (their template ignores system messages). Legend AI uses stop ["User:", "<|eot_id|>"].
+- Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB); the app measures the engine's
+  real RSS (`engine_memory`) and shows estimate struck through + the real figure.
+- Update notice: `check_update` reads the `downloads` release asset label "(vX.Y.Z)" for this OS.
+- UI test: tests/e2e (tauri-driver + WebKitWebDriver + Xvfb + xdotool for the GTK folder dialog).
 
 - Windows signing: release.yml signs with Azure Artifact Signing (trusted-signing-cli via a
   generated `--config src-tauri/tauri.windows-sign.json`) only when the AZURE_* secrets exist;
@@ -44,7 +60,8 @@ models. See README.md for features and build steps.
   can't use Artifact Signing.
 
 ## Known gaps
-- Intel Macs not built. Installers unsigned. No payments/license keys. No auto-update.
+- Intel Macs not built. Installers unsigned. No payments/license keys. Updates are a notice +
+  download (no silent auto-install). A live Cloudflare tunnel is still untested (test VM).
 
 ## Related work (outside this repo)
 - Website and app screen designs: https://claude.ai/artifact/UgHgQpBqT61BdaJLGNsboV

@@ -8,6 +8,16 @@ const WORK_SYSTEM = (folder) =>
   "Before changing a file, read it first. Keep answers short and say what you did. " +
   "Never invent file contents.";
 const MAX_FILE_CHARS = 8000;
+// "Effort": how hard Legend AI tries. Thorough lets Legend AI Pro think before answering.
+const EFFORTS = {
+  quick: { label: "Quick", sub: "Short answers, fastest", max: 800, temp: 0.5, think: false,
+    note: "Answer briefly, in a few sentences at most." },
+  balanced: { label: "Balanced", sub: "Clear answers at normal speed", max: 2000, temp: 0.6, think: false, note: "" },
+  thorough: { label: "Thorough", sub: "Thinks it through first. Slower, best for hard questions", max: 8000, temp: 0.6, think: true,
+    note: "Think through the problem step by step, check your work, then give a clear final answer." },
+};
+const EFFORT_KEY = "legend-ai-effort";
+const MEM_KEY = "legend-ai-memory";
 const MAX_STEPS = 15;
 const STORE_KEY = "legend-ai-chats";
 
@@ -21,6 +31,7 @@ const els = {
   file: $("file"), attachLabel: $("attach-label"), attachment: $("attachment"),
   history: $("history"), title: $("chat-title"), status: $("status"), statusText: $("status-text"),
   newChat: $("new-chat"), modelButton: $("model-button"), modelName: $("model-name"), modelMenu: $("model-menu"),
+  effortName: $("effort-name"),
   modeChat: $("mode-chat"), modeWork: $("mode-work"), workbar: $("workbar"), workFolder: $("work-folder"),
   chooseFolder: $("choose-folder"), workNote: $("work-note"),
   modelsPanel: $("models-panel"), modelList: $("model-list"), ram: $("ram"),
@@ -41,6 +52,8 @@ let models = [];
 let ramGb = 0;
 const downloads = {};               // id -> {received,total,stage,message}
 let chats = loadChats();
+let effort = (() => { try { return EFFORTS[localStorage.getItem(EFFORT_KEY)] ? localStorage.getItem(EFFORT_KEY) : "balanced"; } catch { return "balanced"; } })();
+let measured = (() => { try { return JSON.parse(localStorage.getItem(MEM_KEY)) || {}; } catch { return {}; } })();
 let current = null;
 
 // ---------------- engine ----------------
@@ -107,18 +120,67 @@ function render() {
   els.empty.hidden = current.items.length > 0;
   for (const it of current.items) {
     if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied);
-    else addBubble(it.role, it.content, it.file);
+    else {
+      const b = addBubble(it.role, it.content, it.file);
+      if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
+    }
   }
   els.history.innerHTML = "";
   for (const c of chats) {
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = (c.mode === "work" ? "▸ " : "") + c.title;
-    if (c.id === current.id) b.className = "active";
+    b.textContent = c.title;
+    if (c.mode === "work") b.classList.add("work");
+    if (c.id === current.id) b.classList.add("active");
     b.onclick = () => openChat(c.id);
     els.history.appendChild(b);
   }
   scrollDown();
+}
+
+// Small, safe Markdown: everything is escaped first, then a few patterns become tags.
+function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+const MATH = { times: "×", cdot: "·", div: "÷", le: "≤", ge: "≥", neq: "≠", approx: "≈", pm: "±" };
+function inline(t) {
+  return t
+    // Models sometimes write math the LaTeX way: $4 \times 3$, \$12.
+    .replace(/\\\$/g, "$")
+    .replace(/\$\s*\\(times|cdot|div|le|ge|neq|approx|pm)\s*\$/g, (_, k) => MATH[k])
+    .replace(/\\(times|cdot|div|le|ge|neq|approx|pm)\b/g, (_, k) => MATH[k])
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+}
+function markdown(src) {
+  const out = [];
+  const parts = src.split(/```/);
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      const nl = part.indexOf("\n");
+      const body = nl >= 0 && /^[\w+-]*$/.test(part.slice(0, nl).trim()) ? part.slice(nl + 1) : part;
+      out.push(`<pre class="code-block"><code>${esc(body.replace(/\n$/, ""))}</code></pre>`);
+      return;
+    }
+    let list = null;
+    const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    let para = [];
+    const flush = () => { if (para.length) { out.push(`<p>${para.map((l) => inline(esc(l))).join("<br>")}</p>`); para = []; } };
+    for (const line of part.split("\n")) {
+      let m;
+      if (!line.trim()) { flush(); close(); continue; }
+      if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flush(); close(); out.push(`<h${m[1].length + 2}>${inline(esc(m[2]))}</h${m[1].length + 2}>`); continue; }
+      if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { flush(); if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(esc(m[1]))}</li>`); continue; }
+      if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { flush(); if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(esc(m[1]))}</li>`); continue; }
+      close();
+      para.push(line);
+    }
+    flush(); close();
+  });
+  return out.join("");
+}
+function setAnswer(bubble, text) {
+  bubble.dataset.raw = text;
+  bubble.innerHTML = markdown(text);
 }
 
 function addBubble(role, text, file) {
@@ -126,7 +188,8 @@ function addBubble(role, text, file) {
   row.className = "msg " + (role === "user" ? "user" : "ai");
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  bubble.textContent = text;
+  if (role === "user") bubble.textContent = text;
+  else setAnswer(bubble, text);
   if (file) {
     const chip = document.createElement("span");
     chip.className = "file-chip";
@@ -134,9 +197,34 @@ function addBubble(role, text, file) {
     bubble.appendChild(chip);
   }
   row.appendChild(bubble);
+  if (role !== "user") {
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Copy";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(bubble.dataset.raw || bubble.textContent); copy.textContent = "Copied"; }
+      catch { copy.textContent = "Couldn't copy"; }
+      setTimeout(() => (copy.textContent = "Copy"), 1500);
+    };
+    actions.appendChild(copy);
+    row.appendChild(actions);
+  }
   els.messages.appendChild(row);
   els.empty.hidden = true;
   return bubble;
+}
+
+/** A folded "Thinking" box above an answer (Thorough effort with Legend AI Pro). */
+function addThinking(bubble, text, open) {
+  const box = document.createElement("details");
+  box.className = "think";
+  if (open) box.open = true;
+  box.innerHTML = "<summary>Thinking</summary><div></div>";
+  box.lastChild.textContent = text || "";
+  bubble.parentElement.insertBefore(box, bubble);
+  return box;
 }
 
 function addToolCard(label, detail, result, denied) {
@@ -171,6 +259,26 @@ function startTurn(text, file) {
 }
 
 // ---------------- chat mode (streaming) ----------------
+function currentModel() { return models.find((m) => m.id === engine.model); }
+
+/** Request settings for the chosen effort and the running model. */
+function effortOptions() {
+  const e = EFFORTS[effort];
+  const opts = { temperature: e.temp, max_tokens: e.max };
+  if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // Legend AI Pro (Gemma 4)
+  if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
+  return opts;
+}
+
+/** BitNet models ignore system messages, so the effort note rides on the last question. */
+function withEffortNote(msgs) {
+  const note = EFFORTS[effort].note;
+  if (!note || engine.tools) return msgs;
+  const last = msgs[msgs.length - 1];
+  if (last?.role === "user") msgs[msgs.length - 1] = { ...last, content: `${last.content}\n\n(${note})` };
+  return msgs;
+}
+
 function chatMessages() {
   const msgs = [{ role: "system", content: CHAT_SYSTEM }];
   for (const it of current.items) {
@@ -180,7 +288,7 @@ function chatMessages() {
     msgs.push({ role: it.role, content });
   }
   while (msgs.length > 13) msgs.splice(1, 1);
-  return msgs;
+  return withEffortNote(msgs);
 }
 
 async function sendChat(text) {
@@ -190,11 +298,13 @@ async function sendChat(text) {
   const bubble = addBubble("assistant", "");
   bubble.classList.add("cursor");
   let reply = "";
+  let thought = "";
+  let thinkBox = null;
   try {
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: chatMessages(), stream: true, temperature: 0.6, max_tokens: 1500 }),
+      body: JSON.stringify({ messages: chatMessages(), stream: true, ...effortOptions() }),
       signal: abort.signal,
     });
     if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
@@ -212,8 +322,19 @@ async function sendChat(text) {
         const data = line.slice(5).trim();
         if (!data || data === "[DONE]") continue;
         try {
-          const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-          if (delta) { reply += delta; bubble.textContent = reply; scrollDown(); }
+          const d = JSON.parse(data).choices?.[0]?.delta || {};
+          if (d.reasoning_content) {
+            thought += d.reasoning_content;
+            if (!thinkBox) thinkBox = addThinking(bubble, "", true);
+            thinkBox.lastChild.textContent = thought;
+            scrollDown();
+          }
+          if (d.content) {
+            reply += d.content;
+            if (thinkBox?.open) { thinkBox.open = false; thinkBox.querySelector("summary").textContent = "Thought it through"; }
+            setAnswer(bubble, reply);
+            scrollDown();
+          }
         } catch { /* partial line */ }
       }
     }
@@ -221,11 +342,11 @@ async function sendChat(text) {
     if (err.name !== "AbortError") {
       bubble.classList.add("error");
       reply = reply || "Something went wrong: " + err.message;
-      bubble.textContent = reply;
+      setAnswer(bubble, reply);
     }
   }
   bubble.classList.remove("cursor");
-  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)" });
+  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined });
 }
 
 // ---------------- workspace mode (tools + plugins) ----------------
@@ -330,7 +451,7 @@ async function sendWork(text) {
       const res = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: current.context, tools: toolDefs(), temperature: 0.3, max_tokens: 2000 }),
+        body: JSON.stringify({ messages: current.context, tools: toolDefs(), ...effortOptions(), temperature: 0.3 }),
         signal: abort.signal,
       });
       if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -369,6 +490,7 @@ function updateSend() {
   const needFolder = mode === "work" && !folder;
   els.send.disabled = busy || !baseUrl || !els.prompt.value.trim() || needFolder;
   els.stop.hidden = !busy;
+  els.send.hidden = busy;
 }
 
 async function send(text) {
@@ -485,12 +607,13 @@ function renderMenu() {
     } else if (!m.installed) {
       tag = `Download · ${fmtGB(m.size)}`;
     } else if (ramGb && m.min_ram_gb > ramGb) {
-      tag = `needs ${m.min_ram_gb} GB`;
+      tag = `best with ${m.min_ram_gb} GB`;
     }
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span><span class="mi-tag"></span>`;
     if (current) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = m.name;
     b.querySelector(".mi-sub").textContent = m.detail;
+    b.querySelector(".mi-text").appendChild(memoryLine(m));
     b.querySelector(".mi-tag").textContent = tag;
     if (current || isDownloading(m.id)) b.disabled = current;
     b.onclick = () => {
@@ -501,10 +624,71 @@ function renderMenu() {
     };
     box.appendChild(b);
   }
+  renderEffortMenu();
   const all = $("menu-download-all");
   const left = missing().filter((m) => !isDownloading(m.id));
   all.hidden = left.length === 0;
   all.textContent = `Download all (${fmtGB(left.reduce((t, m) => t + m.size, 0))})`;
+}
+
+/** "Uses about 1.5 GB", or, once measured here: "Uses ~~1.5 GB~~ 1.3 GB on this computer". */
+function memoryLine(m) {
+  const p = document.createElement("p");
+  p.className = "mi-mem";
+  const est = `${Number(m.uses_gb).toFixed(1)} GB`;
+  const real = measured[m.id];
+  if (real) {
+    p.append("Uses ");
+    const s = document.createElement("s");
+    s.className = "est";
+    s.textContent = est;
+    s.title = "Our estimate";
+    const b = document.createElement("strong");
+    b.textContent = `${(real / 1073741824).toFixed(1)} GB on this computer`;
+    p.append(s, " ", b);
+  } else {
+    p.textContent = `Uses about ${est} of memory`;
+  }
+  return p;
+}
+
+function renderEffortMenu() {
+  const box = $("effort-items");
+  box.innerHTML = "";
+  for (const [id, e] of Object.entries(EFFORTS)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-item" + (id === effort ? " current" : "");
+    b.setAttribute("role", "menuitemradio");
+    b.setAttribute("aria-checked", String(id === effort));
+    b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
+    if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    b.querySelector(".mi-name").textContent = e.label;
+    b.querySelector(".mi-sub").textContent = e.sub + (id === "thorough" && !engine.tools ? " (thinks out loud only with Legend AI Pro)" : "");
+    b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
+    box.appendChild(b);
+  }
+}
+
+function setEffort(id) {
+  effort = id;
+  try { localStorage.setItem(EFFORT_KEY, id); } catch {}
+  els.effortName.textContent = EFFORTS[id].label;
+}
+
+/** Remember how much memory each model really used on this computer (the highest seen). */
+async function measureMemory() {
+  if (!invoke || !baseUrl) return;
+  try {
+    const r = await invoke("engine_memory");
+    if (!r.model || !r.bytes) return;
+    if (!measured[r.model] || r.bytes > measured[r.model]) {
+      measured[r.model] = r.bytes;
+      try { localStorage.setItem(MEM_KEY, JSON.stringify(measured)); } catch {}
+      if (!els.modelMenu.hidden) renderMenu();
+      if (!els.modelsPanel.hidden) renderModels();
+    }
+  } catch {}
 }
 
 function openMenu() {
@@ -534,7 +718,8 @@ function renderModels() {
     const info = document.createElement("div");
     info.innerHTML = `<p class="m-name"></p><p class="m-sub"></p>`;
     info.querySelector(".m-name").textContent = m.name + (active ? " · in use" : m.installed ? " · downloaded" : "");
-    info.querySelector(".m-sub").textContent = `${m.detail} · ${fmtGB(m.size)}${m.min_ram_gb ? ` · needs ${m.min_ram_gb} GB memory` : ""}`;
+    info.querySelector(".m-sub").textContent = `${m.detail} · ${fmtGB(m.size)} download · for computers with ${m.min_ram_gb} GB or more`;
+    info.appendChild(memoryLine(m));
     if (ramGb && m.min_ram_gb > ramGb) {
       const w = document.createElement("p");
       w.className = "m-warn";
@@ -814,6 +999,100 @@ sh.stop.onclick = async () => { await invoke("share_stop"); renderShareStatus(aw
 if (listen) listen("share-status", (e) => { if (!sh.panel.hidden) renderShareStatus(e.payload); else sh.dot.hidden = e.payload.state !== "online"; });
 $("open-share").onclick = openShare;
 
+// ---------------- API keys panel ----------------
+const ap = {
+  panel: $("api-panel"), state: $("api-state"), stateText: $("api-state-text"), msg: $("api-msg"),
+  enabled: $("api-enabled"), url: $("api-url"), key: $("api-key"), show: $("api-show"), newKey: $("api-new"),
+  online: $("api-online"), onlineUrl: $("api-online-url"), py: $("api-py"), curl: $("api-curl"),
+  port: $("api-port"), err: $("api-err"), save: $("api-save"), dot: $("api-dot"),
+};
+let apiData = null;
+
+function apiBase() { return `http://127.0.0.1:${parseInt(ap.port.value, 10) || 8788}/v1`; }
+
+function renderApi() {
+  const st = apiData.status, s = apiData.settings, share = apiData.share || {};
+  const running = !!st.running;
+  ap.state.className = "share-state " + (running ? "online" : st.error ? "error" : "off");
+  ap.stateText.textContent = running ? "API is on" : st.error ? "Problem" : "API is off";
+  const n = st.requests || 0;
+  ap.msg.textContent = st.error || (running ? `${n} request${n === 1 ? "" : "s"} answered since the app started.` : "Turn it on below, then press Save.");
+  ap.dot.hidden = !running;
+  ap.url.value = apiBase();
+  const pub = share.state === "online" && share.url ? share.url.replace(/\/$/, "") + "/v1" : null;
+  ap.onlineUrl.textContent = pub || "your public address/v1";
+  const key = s.key;
+  ap.py.textContent =
+`from openai import OpenAI
+
+client = OpenAI(base_url="${apiBase()}", api_key="${key}")
+reply = client.chat.completions.create(
+    model="legend-ai",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(reply.choices[0].message.content)`;
+  ap.curl.textContent =
+`curl ${apiBase()}/chat/completions \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"messages":[{"role":"user","content":"Hello!"}]}'`;
+}
+
+function readApiForm() {
+  return {
+    enabled: ap.enabled.checked, online: ap.online.checked, key: apiData.settings.key,
+    port: Math.max(1024, parseInt(ap.port.value, 10) || 8788),
+  };
+}
+
+async function openApi() {
+  if (!invoke) return;
+  apiData = await invoke("api_get");
+  const s = apiData.settings;
+  ap.enabled.checked = s.enabled; ap.online.checked = s.online;
+  ap.port.value = s.port; ap.key.value = s.key; ap.key.type = "password"; ap.show.textContent = "Show";
+  ap.err.textContent = "";
+  renderApi();
+  ap.panel.hidden = false;
+}
+
+ap.port.addEventListener("input", () => apiData && renderApi());
+ap.show.onclick = () => {
+  const hidden = ap.key.type === "password";
+  ap.key.type = hidden ? "text" : "password";
+  ap.show.textContent = hidden ? "Hide" : "Show";
+};
+ap.newKey.onclick = async () => {
+  if (!confirm("Make a new key? Programs using the current key will stop working until you give them the new one.")) return;
+  try {
+    apiData.settings.key = await invoke("api_new_key");
+    ap.key.value = apiData.settings.key;
+    renderApi();
+  } catch (err) { ap.err.textContent = String(err); }
+};
+ap.save.onclick = async () => {
+  ap.err.textContent = "";
+  try {
+    const settings = readApiForm();
+    apiData.status = await invoke("api_save", { settings });
+    apiData.settings = settings;
+  } catch (err) {
+    ap.err.textContent = String(err);
+    apiData = await invoke("api_get");
+  }
+  renderApi();
+};
+$("api-open-share").onclick = (e) => { e.preventDefault(); ap.panel.hidden = true; openShare(); };
+document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {
+  const el = $(b.dataset.copy);
+  try { await navigator.clipboard.writeText(el.value); }
+  catch { const t = el.type; el.type = "text"; el.select(); document.execCommand("copy"); el.type = t; }
+  b.textContent = "Copied";
+  setTimeout(() => (b.textContent = "Copy"), 1500);
+}));
+$("open-api").onclick = openApi;
+if (invoke) invoke("api_get").then((d) => { ap.dot.hidden = !d.status.running; }).catch(() => {});
+
 // ---------------- attachments ----------------
 function clearAttachment() {
   attached = null;
@@ -836,6 +1115,24 @@ els.file.addEventListener("change", async () => {
   remove.onclick = clearAttachment;
   els.attachment.appendChild(remove);
 });
+
+// ---------------- ideas and updates ----------------
+document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => {
+  els.prompt.value = b.dataset.idea;
+  els.prompt.dispatchEvent(new Event("input"));
+  els.prompt.focus();
+}));
+
+async function checkUpdate() {
+  if (!invoke) return;
+  try {
+    const u = await invoke("check_update");
+    if (!u.newer) return;
+    $("update-text").textContent = `Legend AI ${u.latest} is out. You have ${u.current}. Your chats and models stay when you install it.`;
+    $("update-box").hidden = false;
+  } catch {}
+}
+$("update-btn").onclick = () => invoke("open_update").catch((e) => alert(e));
 
 // ---------------- events ----------------
 els.form.addEventListener("submit", (e) => {
@@ -882,7 +1179,11 @@ document.addEventListener("keydown", (e) => {
   newChat();
   await loadModels();
   refreshModelViews();
+  setEffort(effort);
+  checkUpdate();
   await waitForEngine();
   refreshModelViews();
   startPlugins();
+  setInterval(measureMemory, 10000);
+  setTimeout(measureMemory, 3000);
 })();

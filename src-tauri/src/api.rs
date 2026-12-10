@@ -1,0 +1,385 @@
+//! "API": lets other programs use the AI running in this app through an
+//! OpenAI-compatible API, protected by an API key.
+//!
+//!   program → http://127.0.0.1:8788/v1 (key checked here) → engine
+//!
+//! Optionally the same API is reachable through the "Share online" address
+//! (https://<address>/v1), still protected by the key. The engine itself never
+//! listens anywhere but 127.0.0.1 on a random port.
+
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, Runtime};
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Settings {
+    /// Start the API when the app starts.
+    pub enabled: bool,
+    pub port: u16,
+    pub key: String,
+    /// Also answer on the Share online address (…/v1).
+    pub online: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { enabled: false, port: 8788, key: new_key(), online: false }
+    }
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct Status {
+    pub running: bool,
+    pub url: Option<String>,
+    pub error: Option<String>,
+    pub requests: u64,
+}
+
+/// Everything a request needs to be answered.
+pub struct Ctx {
+    pub key: Arc<Mutex<String>>,
+    pub engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync>,
+    pub model: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    pub requests: Arc<AtomicU64>,
+    /// Whether the Share online address may answer API requests too.
+    pub online: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+pub struct Api {
+    server: Mutex<Option<Arc<tiny_http::Server>>>,
+    stop: Arc<AtomicBool>,
+    pub requests: Arc<AtomicU64>,
+    /// The current key, shared with running servers so a new key takes effect at once.
+    pub key: Arc<Mutex<String>>,
+    pub online: Arc<AtomicBool>,
+    status: Mutex<Status>,
+}
+
+/// A new random key like `lgd-3f9a…` (40 hex characters).
+pub fn new_key() -> String {
+    let mut bytes = [0u8; 20];
+    getrandom::getrandom(&mut bytes).expect("random numbers unavailable");
+    format!("lgd-{}", hex::encode(bytes))
+}
+
+// ---------------- settings ----------------
+
+fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("api.json"))
+}
+
+pub fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    let loaded: Option<Settings> = settings_path(app)
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok());
+    match loaded {
+        Some(s) if s.key.len() >= 20 => s,
+        other => {
+            // First use (or a damaged file): make a key and keep it.
+            let s = Settings { key: new_key(), ..other.unwrap_or_default() };
+            let _ = save_settings(app, &s);
+            s
+        }
+    }
+}
+
+pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(), String> {
+    if !(1024..=65535).contains(&s.port) {
+        return Err("Use a port between 1024 and 65535.".into());
+    }
+    if s.key.trim().len() < 20 {
+        return Err("The API key is too short. Press New key to make one.".into());
+    }
+    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    let path = settings_path(app)?;
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    if let Some(api) = app.try_state::<Api>() {
+        *api.key.lock().unwrap() = s.key.clone();
+        api.online.store(s.enabled && s.online, Ordering::Relaxed);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+// ---------------- request handling ----------------
+
+type Resp = tiny_http::Response<Box<dyn Read + Send>>;
+
+fn header(name: &str, value: &str) -> tiny_http::Header {
+    tiny_http::Header::from_bytes(name, value).unwrap()
+}
+
+fn with_cors(r: Resp) -> Resp {
+    r.with_header(header("Access-Control-Allow-Origin", "*"))
+        .with_header(header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Key"))
+        .with_header(header("Access-Control-Allow-Methods", "GET, POST, OPTIONS"))
+}
+
+fn json_resp(code: u16, v: Value) -> Resp {
+    let body: Box<dyn Read + Send> = Box::new(std::io::Cursor::new(v.to_string().into_bytes()));
+    with_cors(tiny_http::Response::new(
+        tiny_http::StatusCode(code),
+        vec![header("Content-Type", "application/json")],
+        body,
+        None,
+        None,
+    ))
+}
+
+fn error(code: u16, kind: &str, message: &str) -> Resp {
+    json_resp(code, json!({ "error": { "message": message, "type": kind, "code": kind } }))
+}
+
+/// Same length and same bytes, without stopping at the first difference.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn key_from(req: &tiny_http::Request) -> Option<String> {
+    for h in req.headers() {
+        if h.field.equiv("Authorization") {
+            let v = h.value.as_str().trim();
+            let v = v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")).unwrap_or(v);
+            return Some(v.trim().to_string());
+        }
+        if h.field.equiv("X-Api-Key") {
+            return Some(h.value.as_str().trim().to_string());
+        }
+    }
+    None
+}
+
+/// The public id of a model, e.g. "legend-ai-plus".
+pub fn model_id(internal: &str) -> String {
+    match internal {
+        "legend" => "legend-ai".into(),
+        other => format!("legend-ai-{other}"),
+    }
+}
+
+/// Answers one API request (path starts with /v1). Responds on `req` itself so that
+/// streamed answers (stream: true) are passed on as they are written.
+pub fn handle(mut req: tiny_http::Request, ctx: &Ctx) {
+    let method = req.method().clone();
+    let path = req.url().split('?').next().unwrap_or("").trim_end_matches('/').to_string();
+
+    if method == tiny_http::Method::Options {
+        let empty: Box<dyn Read + Send> = Box::new(std::io::empty());
+        let _ = req.respond(with_cors(tiny_http::Response::new(tiny_http::StatusCode(204), vec![], empty, Some(0), None)));
+        return;
+    }
+    match key_from(&req) {
+        Some(k) if same(&k, &ctx.key.lock().unwrap()) => {}
+        Some(_) => {
+            let _ = req.respond(error(401, "invalid_api_key", "Incorrect API key. Copy it again from Legend AI → API keys."));
+            return;
+        }
+        None => {
+            let _ = req.respond(error(401, "missing_api_key", "Send your Legend AI API key as: Authorization: Bearer <key>"));
+            return;
+        }
+    }
+    ctx.requests.fetch_add(1, Ordering::Relaxed);
+
+    let current = (ctx.model)().map(|m| model_id(&m));
+    let resp = match (method, path.as_str()) {
+        (tiny_http::Method::Get, "/v1/models") => {
+            let data: Vec<Value> = current
+                .iter()
+                .map(|id| json!({ "id": id, "object": "model", "created": 0, "owned_by": "legend-ai" }))
+                .collect();
+            json_resp(200, json!({ "object": "list", "data": data }))
+        }
+        (tiny_http::Method::Post, p @ ("/v1/chat/completions" | "/v1/completions")) => forward(&mut req, p, ctx, current),
+        _ => error(404, "not_found", "Not found. Use /v1/chat/completions, /v1/completions or /v1/models."),
+    };
+    let _ = req.respond(resp);
+}
+
+fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<String>) -> Resp {
+    let mut body = String::new();
+    if req.as_reader().take(20_000_000).read_to_string(&mut body).is_err() {
+        return error(400, "invalid_request_error", "The request body must be UTF-8 JSON.");
+    }
+    let mut data: Value = match serde_json::from_str(&body) {
+        Ok(v @ Value::Object(_)) => v,
+        _ => return error(400, "invalid_request_error", "The request body must be a JSON object."),
+    };
+    let Some(port) = (ctx.engine_port)() else {
+        return error(503, "engine_unavailable", "The AI is starting, switching models or stopped. Try again in a moment.");
+    };
+    // Answer with whichever model is active, and say so in the reply.
+    if let Some(m) = &model {
+        data["model"] = json!(m);
+    }
+    let call = ureq::post(&format!("http://127.0.0.1:{port}{path}"))
+        .timeout(Duration::from_secs(900))
+        .set("Content-Type", "application/json")
+        .send_string(&data.to_string());
+    let upstream = match call {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(_) => return error(503, "engine_unavailable", "The AI engine isn't answering. It may be out of memory."),
+    };
+    let code = upstream.status();
+    let content_type = upstream.header("Content-Type").unwrap_or("application/json").to_string();
+    let stream = content_type.starts_with("text/event-stream");
+    let mut headers = vec![header("Content-Type", &content_type)];
+    if stream {
+        headers.push(header("Cache-Control", "no-cache"));
+    }
+    let reader: Box<dyn Read + Send> = Box::new(upstream.into_reader());
+    // No length: sent in chunks, so streamed words arrive as they are written.
+    with_cors(tiny_http::Response::new(tiny_http::StatusCode(code), headers, reader, None, None))
+}
+
+// ---------------- start / stop ----------------
+
+pub fn ctx<R: Runtime>(
+    app: &AppHandle<R>,
+    engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync>,
+    model: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+) -> Ctx {
+    let api = app.state::<Api>();
+    let s = load_settings(app);
+    *api.key.lock().unwrap() = s.key;
+    api.online.store(s.enabled && s.online, Ordering::Relaxed);
+    Ctx { key: api.key.clone(), engine_port, model, requests: api.requests.clone(), online: api.online.clone() }
+}
+
+pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
+    stop(app);
+    let api = app.state::<Api>();
+    let settings = load_settings(app);
+    let server = match tiny_http::Server::http(("127.0.0.1", settings.port)) {
+        Ok(s) => Arc::new(s),
+        Err(e) => {
+            let msg = format!("Port {} is busy ({e}). Choose another port.", settings.port);
+            *api.status.lock().unwrap() = Status { error: Some(msg.clone()), ..Default::default() };
+            return Err(msg);
+        }
+    };
+    api.stop.store(false, Ordering::Relaxed);
+    let ctx = Arc::new(ctx);
+    for _ in 0..8 {
+        let (server, stop, ctx) = (server.clone(), api.stop.clone(), ctx.clone());
+        std::thread::spawn(move || loop {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let Ok(Some(req)) = server.recv_timeout(Duration::from_millis(500)) else { continue };
+            if req.url().starts_with("/v1") {
+                handle(req, &ctx);
+            } else {
+                let _ = req.respond(json_resp(
+                    200,
+                    json!({ "name": "Legend AI API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),
+                ));
+            }
+        });
+    }
+    *api.server.lock().unwrap() = Some(server);
+    *api.status.lock().unwrap() =
+        Status { running: true, url: Some(format!("http://127.0.0.1:{}/v1", settings.port)), ..Default::default() };
+    Ok(())
+}
+
+pub fn stop<R: Runtime>(app: &AppHandle<R>) {
+    let api = app.state::<Api>();
+    api.stop.store(true, Ordering::Relaxed);
+    if let Some(server) = api.server.lock().unwrap().take() {
+        server.unblock();
+    }
+    *api.status.lock().unwrap() = Status::default();
+}
+
+pub fn status<R: Runtime>(app: &AppHandle<R>) -> Status {
+    let api = app.state::<Api>();
+    let mut st = api.status.lock().unwrap().clone();
+    st.requests = api.requests.load(Ordering::Relaxed);
+    st
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_random_and_compared_exactly() {
+        let (a, b) = (new_key(), new_key());
+        assert!(a.starts_with("lgd-") && a.len() == 44);
+        assert_ne!(a, b);
+        assert!(same(&a, &a.clone()));
+        assert!(!same(&a, &b));
+        assert!(!same(&a, &a[..43]));
+        assert_eq!(model_id("legend"), "legend-ai");
+        assert_eq!(model_id("plus"), "legend-ai-plus");
+    }
+
+    /// Needs a running engine: LEGEND_SHARE_TEST_ENGINE=<port>.
+    #[test]
+    fn api_checks_key_and_answers() {
+        let Ok(port) = std::env::var("LEGEND_SHARE_TEST_ENGINE") else { return };
+        let port: u16 = port.parse().unwrap();
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:18788").unwrap());
+        let ctx = Arc::new(Ctx {
+            key: Arc::new(Mutex::new("lgd-testkeytestkeytestkey".into())),
+            engine_port: Arc::new(move || Some(port)),
+            model: Arc::new(|| Some("legend".into())),
+            requests: Arc::default(),
+            online: Arc::default(),
+        });
+        for _ in 0..2 {
+            let (server, ctx) = (server.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                while let Ok(req) = server.recv() {
+                    handle(req, &ctx);
+                }
+            });
+        }
+        let base = "http://127.0.0.1:18788/v1";
+        assert!(matches!(ureq::get(&format!("{base}/models")).call(), Err(ureq::Error::Status(401, _))));
+        assert!(matches!(
+            ureq::get(&format!("{base}/models")).set("Authorization", "Bearer lgd-wrong").call(),
+            Err(ureq::Error::Status(401, _))
+        ));
+        let models: Value = ureq::get(&format!("{base}/models"))
+            .set("Authorization", "Bearer lgd-testkeytestkeytestkey")
+            .call()
+            .unwrap()
+            .into_json()
+            .unwrap();
+        assert_eq!(models["data"][0]["id"], "legend-ai");
+        let answer: Value = ureq::post(&format!("{base}/chat/completions"))
+            .set("Authorization", "Bearer lgd-testkeytestkeytestkey")
+            .send_json(json!({ "messages": [{ "role": "user", "content": "What is 2+2? Answer with one number." }], "max_tokens": 20 }))
+            .unwrap()
+            .into_json()
+            .unwrap();
+        let text = answer["choices"][0]["message"]["content"].as_str().unwrap();
+        println!("answer: {text}");
+        assert!(text.contains('4'));
+        let streamed = ureq::post(&format!("{base}/chat/completions"))
+            .set("X-Api-Key", "lgd-testkeytestkeytestkey")
+            .send_json(json!({ "messages": [{ "role": "user", "content": "Say hello." }], "max_tokens": 16, "stream": true }))
+            .unwrap();
+        assert!(streamed.header("Content-Type").unwrap().starts_with("text/event-stream"));
+        let body = streamed.into_string().unwrap();
+        assert!(body.contains("data: ") && body.contains("[DONE]"));
+        assert_eq!(ctx.requests.load(Ordering::Relaxed), 3);
+    }
+}

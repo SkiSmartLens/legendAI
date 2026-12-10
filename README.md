@@ -19,6 +19,15 @@ file (~40 MB/s measured), with pause/resume and a SHA-256 check.
 - **Plugins:** local MCP servers (the standard Cline and Claude use) add tools in Workspace mode.
   Set them up in **Plugins** in the sidebar. Many plugins need Node.js installed.
 
+**Model and effort picker** (under the message box, like Claude): switch models in one click and
+choose how hard the AI tries: Quick, Balanced or Thorough (Legend AI Pro thinks before answering).
+Each model shows the memory it uses, and the real figure measured on this computer.
+
+**API keys** (sidebar): an OpenAI-compatible API for your own programs at
+`http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
+
+**Updates:** the app tells you when a new version is out and opens its download.
+
 **Share online** (sidebar): one button puts the AI on the internet through Cloudflare, with no
 terminal. The app runs a small chat page with limits (questions per visitor per hour, answer
 length, a waiting line), downloads Cloudflare's connector the first time, and shows the public
@@ -68,8 +77,9 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
   Google Gemma on your website (already in the footer). Falcon (Legend AI Plus) requires the line
   "Legend AI Plus is built using artificial intelligence technology from the Technology Innovation
   Institute" in public statements, and your terms of use must pass on TII's Acceptable Use Policy.
-- **Privacy wording.** The app sends nothing anywhere except: downloading Legend AI Pro from
-  Hugging Face when the user presses Download, and whatever plugins the user adds.
+- **Privacy wording.** The app sends nothing anywhere except: downloading models from
+  Hugging Face when the user presses Download, a version check with GitHub at startup, and
+  whatever plugins, sharing or API access the user turns on.
 - **Payments and license keys** are not built in yet. Sell through a merchant of record
   (Paddle, Lemon Squeezy, Gumroad) and gate the download, or add key checks later.
 
@@ -94,5 +104,7 @@ web-demo/                    online demo page + Cloudflare Tunnel guide
 cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
-LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib share -- --nocapture    # sharing server
+LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys
 ```
+
+The whole app, clicked through like a person: see `tests/e2e/README.md`.
