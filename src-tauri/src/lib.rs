@@ -8,6 +8,7 @@
 //! - Stops everything when the app closes, and cleans up after a crash.
 
 mod api;
+mod browser;
 mod mcp;
 mod models;
 mod share;
@@ -456,6 +457,36 @@ fn api_new_key(app: AppHandle) -> Result<String, String> {
     Ok(s.key)
 }
 
+// ---------------- use in browser ----------------
+
+/// Turns the local API on (the browser page lives on it) and opens New Horizon's chat page
+/// in the default browser with a one-time pairing code.
+#[tauri::command]
+fn browser_open(app: AppHandle) -> Result<String, String> {
+    let mut s = api::load_settings(&app);
+    if !s.enabled {
+        s.enabled = true;
+        api::save_settings(&app, &s)?;
+    }
+    let wanted = format!("http://127.0.0.1:{}/v1", s.port);
+    if api::status(&app).url.as_deref() != Some(wanted.as_str()) {
+        api::start(&app, api_ctx(&app))?;
+    }
+    let code = app.state::<api::Api>().pairing.new_code();
+    #[allow(deprecated)]
+    app.shell().open(format!("http://127.0.0.1:{}/#pair={code}", s.port), None).map_err(|e| e.to_string())?;
+    Ok(format!("http://127.0.0.1:{}/", s.port))
+}
+
+/// Writes the browser extension to the Downloads folder and shows it.
+#[tauri::command]
+fn browser_extension(app: AppHandle) -> Result<String, String> {
+    let dir = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
+    let root = browser::write_extension(&dir)?;
+    let _ = browser::reveal(&root);
+    Ok(root.display().to_string())
+}
+
 // ---------------- updates ----------------
 
 const DOWNLOADS: &str = "https://github.com/SkiSmartLens/legendAI/releases/download/downloads/";
@@ -568,6 +599,8 @@ pub fn run() {
             share_stop,
             share_status,
             api_get,
+            browser_open,
+            browser_extension,
             api_save,
             api_new_key
         ])

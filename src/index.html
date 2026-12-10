@@ -64,6 +64,10 @@
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M18 12v4M21 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         API keys <span id="api-dot" class="share-dot" hidden></span>
       </button>
+      <button id="open-browser" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Use in browser
+      </button>
       <button id="theme-btn" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span id="theme-label">Theme: light</span>
@@ -327,6 +331,37 @@
       <span class="grow"></span>
       <button id="api-save" type="button" class="btn-primary">Save</button>
     </div>
+  </div>
+</div>
+
+<!-- Use in browser panel -->
+<div id="browser-panel" class="overlay" hidden>
+  <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="browser-title">
+    <div class="panel-head">
+      <h2 id="browser-title">Use New Horizon in your browser</h2>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <p class="panel-sub">Chat with the AI running here from any web browser on this computer, and ask it about the pages you read. Everything still stays on this computer. Keep New Horizon open while you use it.</p>
+
+    <h3 class="browser-h">In any browser (Chrome, Safari, Edge, Firefox)</h3>
+    <p class="m-sub">Opens New Horizon's chat as a web page. This also turns on the API (see API keys), because the page uses it.</p>
+    <div class="row">
+      <button id="browser-open" type="button" class="btn-primary">Open in my browser</button>
+      <span id="browser-open-msg" class="m-sub"></span>
+    </div>
+
+    <h3 class="browser-h">Side panel extension (Chrome, Edge, Brave, Arc)</h3>
+    <p class="m-sub">Adds a New Horizon side panel to your browser: summarize or ask about the page you're on, or right-click selected text and choose "Ask New Horizon".</p>
+    <div class="row">
+      <button id="browser-ext" type="button" class="btn-outline">Get the extension</button>
+      <span id="browser-ext-msg" class="m-sub"></span>
+    </div>
+    <ol class="browser-steps">
+      <li>Press <strong>Get the extension</strong>. A folder called "New Horizon browser extension" appears in your Downloads.</li>
+      <li>In Chrome, open <code id="browser-ext-url">chrome://extensions</code> <button type="button" class="btn-outline small" data-copy="browser-ext-url">Copy</button> and turn on <strong>Developer mode</strong>.</li>
+      <li>Press <strong>Load unpacked</strong> and choose that folder.</li>
+      <li>Press <strong>Open in my browser</strong> above, then <strong>Connect the extension</strong> on that page.</li>
+    </ol>
   </div>
 </div>
 

@@ -85,6 +85,26 @@ models. See README.md for features and build steps.
   setup steps for the owner are in docs/WINDOWS-SIGNING.md. Azure free/trial subscriptions
   can't use Artifact Signing.
 
+## Use in browser (browser.rs, browser/)
+- The local API server (127.0.0.1:<api port>, default 8788) also serves the chat page on `/`
+  (browser/page.html with browser/extension/chat.js + chat.css put inline). The app opens
+  `/#pair=<code>`: one-time code (128 bits, 2 minutes), swapped for the API key by POST /pair
+  (JSON only, no CORS headers, Origin must be this server). Non-/v1 requests need Host
+  127.0.0.1/localhost/[::1] (DNS rebinding). "Open in my browser" also turns the API on.
+- Extension (browser/extension, Manifest V3, Chromium only): side panel, "Use this page",
+  right-click selection / summarize. Gets the key from the page's "Connect the extension"
+  button (connect.js on loopback pages only, background.js checks the sender). The app writes it
+  to Downloads/"New Horizon browser extension" for Load unpacked; files are built into the app
+  (browser.rs EXTENSION_FILES: add new files there). Chrome Web Store publishing = owner's account.
+- Keep browser/extension/manifest.json "version" with the app version.
+- Page text sent to the model is cut to fit: ~5,600 characters for the 4K-context models.
+- Fully in-browser models (WebGPU) were ruled out: no browser runtime runs BitNet i2_s, and each
+  browser would download 1.5-6.7 GB.
+- Tests: `cargo test --lib` (pairing, host check, page) and tests/browser/run.sh (WebKitGTK +
+  WebKitWebDriver, fake engine, side panel with a stand-in chrome API). Run cargo tests with
+  the HTTP(S)_PROXY variables unset in proxied sandboxes, or ureq sends 127.0.0.1 to the proxy.
+  Not yet tried in real Chrome (no Chrome in the test VM).
+
 ## Known gaps
 - Intel Macs not built. Installers unsigned. No payments/license keys. Automatic updates need the
   TAURI_SIGNING_PRIVATE_KEY secret (owner adds it; see docs/UPDATES.md). A live Cloudflare tunnel is still untested (test VM).
@@ -112,4 +132,5 @@ models. See README.md for features and build steps.
   only owner pushes/manual runs may use it. Engine test stays on GitHub's Mac. Owner setup: docs/MAC-RUNNER.md.
 - Installers: changing `version` in package.json on main runs release.yml, which tags vX.Y.Z and
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
-  Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same.
+  Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same
+  (and browser/extension/manifest.json).

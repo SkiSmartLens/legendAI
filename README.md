@@ -26,6 +26,12 @@ Each model shows the memory it uses, and the real figure measured on this comput
 **API keys** (sidebar): an OpenAI-compatible API for your own programs at
 `http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
 
+**Use in browser** (sidebar): chat with the AI from any browser on the same computer.
+*Open in my browser* opens New Horizon's chat page (served by the app at `http://127.0.0.1:8788/`).
+*Get the extension* saves a Chrome/Edge/Brave extension to Downloads: a side panel that can
+summarize or answer questions about the page you're on, plus right-click "Ask New Horizon".
+Details: docs/BROWSER.md.
+
 **Updates:** from 0.4.0 the app downloads new versions by itself and installs them when it closes
 (or press Restart now). Setup for the owner: docs/UPDATES.md.
 
@@ -93,6 +99,9 @@ src-tauri/src/models.rs      model catalog, resumable download with SHA-256 chec
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
+src-tauri/src/api.rs         API keys: OpenAI-compatible local API (+ the browser page on /)
+src-tauri/src/browser.rs     Use in browser: page, one-time pairing codes, extension files
+browser/                     the browser page (page.html) and extension (extension/, chat.js shared)
 scripts/build_engine.py      builds bitnet-server and gguf-server
 scripts/fetch_model.py       downloads the bundled BitNet model
 web-demo/                    online demo page + Cloudflare Tunnel guide
@@ -109,3 +118,4 @@ LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          
 ```
 
 The whole app, clicked through like a person: see `tests/e2e/README.md`.
+The browser page and the extension's side panel in a real browser (WebKitGTK): `tests/browser/run.sh`.

@@ -1319,6 +1319,22 @@ $("open-api").onclick = openApi;
 window.__TAURI__?.app?.getVersion?.().then((v) => { $("app-version").textContent = "New Horizon " + v; }).catch(() => {});
 if (invoke) invoke("api_get").then((d) => { ap.dot.hidden = !d.status.running; }).catch(() => {});
 
+// ---------------- use in browser ----------------
+$("open-browser").onclick = () => { if (invoke) $("browser-panel").hidden = false; };
+$("browser-open").onclick = async () => {
+  const msg = $("browser-open-msg");
+  msg.textContent = "Opening…";
+  try {
+    const url = await invoke("browser_open");
+    msg.textContent = `Opened ${url} in your browser.`;
+    ap.dot.hidden = false;
+  } catch (err) { msg.textContent = String(err); }
+};
+$("browser-ext").onclick = async () => {
+  const msg = $("browser-ext-msg");
+  try { msg.textContent = "Saved to " + (await invoke("browser_extension")); } catch (err) { msg.textContent = String(err); }
+};
+
 // ---------------- attachments ----------------
 function clearAttachment() {
   attached = null;
