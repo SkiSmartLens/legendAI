@@ -136,6 +136,7 @@ pub fn search(root: &Path, query: &str) -> Result<String, String> {
     }
 }
 
+#[allow(dead_code)] // commands now run in the terminal (terminal.rs)
 pub fn run_command(root: &Path, command: &str) -> Result<String, String> {
     let mut cmd = if cfg!(windows) {
         let mut c = Command::new("cmd");

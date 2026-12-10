@@ -25,6 +25,7 @@ hex = "0.4"
 sysinfo = "0.33"
 tiny_http = "0.12"
 ureq = { version = "2", features = ["json", "proxy-from-env"] }
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 flate2 = "1"
 tar = "0.4"
 getrandom = "0.2"

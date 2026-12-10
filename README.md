@@ -16,8 +16,13 @@ file (~40 MB/s measured), with pause/resume and a SHA-256 check.
 - **Chat:** ask anything, attach a text file. Works with both models.
 - **Workspace** (New Horizon Pro): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
-- **Plugins:** local MCP servers (the standard Cline and Claude use) add tools in Workspace mode.
-  Set them up in **Plugins** in the sidebar. Many plugins need Node.js installed.
+- **Plugins:** local MCP servers (an open standard many AI apps share) add tools in Workspace mode,
+  and in chats when switched on in the **Tools** menu. Set them up in **Plugins** in the sidebar.
+  Many plugins need Node.js installed.
+- **Tools in chat (New Horizon Pro):** the Tools menu next to the + button lets the AI use its own
+  **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (a separate
+  window without your logins, for reading and using web pages; needs Chrome or Edge and the internet)
+  and your plugins. It asks before running a command, opening a page, clicking, typing or using a plugin.
 
 **Model and effort picker** (under the message box, like Claude): switch models in one click and
 choose how hard the AI tries, with Claude's effort levels: Low, Medium, High, Extra high or Max
