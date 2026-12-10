@@ -41,5 +41,9 @@ models. See README.md for features and build steps.
 ## Related work (outside this repo)
 - Website and app screen designs: https://claude.ai/artifact/UgHgQpBqT61BdaJLGNsboV
 - Business roadmap doc: https://claude.ai/artifact/VUUjycfyRRp5SLUiEQcZWZ
-- Website placeholders still to fill: [WINDOWS INSTALLER LINK], [MAC INSTALLER LINK],
-  [LINUX INSTALLER LINK], [DEMO LINK], [YOUR PRICE], [YOUR EMAIL].
+- Public website: `website/` (static), deployed by Cloudflare (Workers & Pages project "legendai",
+  `npx wrangler deploy`, config in wrangler.jsonc) on every push to main. It is a hand export of
+  the design canvas: prices say "Free", contact goes to GitHub issues, download buttons use the
+  permanent release names uploaded by release.yml (LegendAI-Windows-Setup.exe,
+  LegendAI-Mac-AppleSilicon.dmg, LegendAI-Linux.AppImage).
+- Installers: pushing a tag `vX.Y.Z` (matching package.json) runs release.yml and publishes them.

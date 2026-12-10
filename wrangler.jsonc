@@ -1,0 +1,9 @@
+// Cloudflare deploys the website/ folder as static files on every push to main.
+// (Workers & Pages → legendai, deploy command: npx wrangler deploy)
+{
+  "name": "legendai",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./website"
+  }
+}
