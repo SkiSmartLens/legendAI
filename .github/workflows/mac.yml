@@ -1,0 +1,133 @@
+name: Build Mac installer only
+
+# Rebuilds only the Mac installer for the current version, e.g. after GitHub had no Mac
+# machine free. Start it by changing .github/build-mac (any edit), or from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/build-mac"]
+
+permissions:
+  contents: write
+
+jobs:
+  # Create the release once, before the three builds start, so they don't race to create it.
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the release for this version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          gh release view "v$VERSION" >/dev/null 2>&1 || \
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Legend AI v$VERSION" \
+              --notes "Download Legend AI for your computer below, or from the website."
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15         # Apple Silicon .dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"   # the BitNet scripts read and write UTF-8 files (Windows defaults to cp1252)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      - name: Build the BitNet engine
+        run: python scripts/build_engine.py
+
+      - name: Download the model
+        run: python scripts/fetch_model.py
+
+      - name: Install app tooling
+        run: npm ci
+
+      # Optional Apple code signing: add these repository secrets when you have an Apple
+      # Developer certificate. They are only passed on when set, because empty values
+      # make the Mac build try (and fail) to sign. Windows: https://v2.tauri.app/distribute/sign/windows/
+      - name: Use Apple signing secrets if they are set
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!v}" ]; then
+              { echo "$v<<__END__"; echo "${!v}"; echo "__END__"; } >> "$GITHUB_ENV"
+            fi
+          done
+
+      - name: Build installer and attach it to the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Legend AI v__VERSION__
+          releaseBody: Download Legend AI for your computer below, or from the website.
+          releaseDraft: false
+          prerelease: false
+
+      # The website links to the permanent "downloads" release. A file there is only replaced
+      # after its new version has fully uploaded, so download links never break during builds.
+      - name: Publish to the permanent download links
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          B=src-tauri/target/release/bundle
+          case "${{ runner.os }}" in
+            Windows) F=LegendAI-Windows-Setup.exe;    SRC=$(ls $B/nsis/*.exe | head -1) ;;
+            macOS)   F=LegendAI-Mac-AppleSilicon.dmg; SRC=$(ls $B/dmg/*.dmg | head -1) ;;
+            Linux)   F=LegendAI-Linux.AppImage;       SRC=$(ls $B/appimage/*.AppImage | head -1) ;;
+          esac
+          cp "$SRC" "$F"
+          gh release upload "v$VERSION" "$F" --clobber
+
+          gh release view downloads >/dev/null 2>&1 || \
+            gh release create downloads --title "Legend AI downloads" --latest=false \
+              --notes "The newest working installer for each system. The website's download buttons link here." || true
+          NEW="new-$F"
+          cp "$F" "$NEW"
+          gh release upload downloads "$NEW" --clobber
+          API="repos/$GITHUB_REPOSITORY/releases/tags/downloads"
+          OLD_ID=$(gh api "$API" --jq ".assets[] | select(.name==\"$F\") | .id")
+          if [ -n "$OLD_ID" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD_ID"; fi
+          NEW_ID=$(gh api "$API" --jq ".assets[] | select(.name==\"$NEW\") | .id")
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$NEW_ID" -f name="$F" -f label="$F (v$VERSION)" > /dev/null
+          echo "Published $F (v$VERSION) to the downloads release"

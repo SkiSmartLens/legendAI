@@ -57,7 +57,8 @@ models. See README.md for features and build steps.
 - Never point the website at `releases/latest/download/...`: a new release becomes "latest" before
   its files finish uploading, and the links 404 (this happened with v0.2.5).
 - GitHub's macOS arm64 runners often have no capacity ("job was not acquired by Runner"); the Mac
-  job then gets cancelled. Retrying later works; it isn't a build error.
+  job then gets cancelled. Retrying later works; it isn't a build error. To retry only the Mac
+  build for the current version, edit `.github/build-mac` and push (runs .github/workflows/mac.yml).
 - Installers: changing `version` in package.json on main runs release.yml, which tags vX.Y.Z and
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
   Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same.
