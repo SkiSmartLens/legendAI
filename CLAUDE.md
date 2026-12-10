@@ -46,6 +46,9 @@ models. See README.md for features and build steps.
   the design canvas: prices say "Free", contact goes to GitHub issues, download buttons use the
   permanent release names uploaded by release.yml (LegendAI-Windows-Setup.exe,
   LegendAI-Mac-AppleSilicon.dmg, LegendAI-Linux.AppImage).
+- website/index.html shows "Mac: coming soon" (marked `<!-- MAC_BUTTON -->`) until
+  LegendAI-Mac-AppleSilicon.dmg is on the latest release; then restore the Mac download link
+  (same style as the Linux button, href .../releases/latest/download/LegendAI-Mac-AppleSilicon.dmg).
 - Installers: changing `version` in package.json on main runs release.yml, which tags vX.Y.Z and
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
   Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same.
