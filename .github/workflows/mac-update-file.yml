@@ -1,0 +1,88 @@
+name: Add the Mac update file to a release
+
+# Adds the Mac automatic-update file to a version whose Mac installer is already published,
+# without rebuilding: takes the .app out of that version's LegendAI-Mac-AppleSilicon.dmg,
+# packs and signs it (scripts/mac_update_file.sh), attaches it to the release and rewrites
+# latest.json so installed Mac copies update themselves. Start it by writing the version
+# (for example 0.5.1) into .github/mac-update-file and pushing to main.
+# From the first release built with the "app" bundle target, normal builds make this file
+# themselves and this workflow isn't needed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/mac-update-file"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-update-file
+  cancel-in-progress: false
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      mac_runner: ${{ steps.pick.outputs.mac_runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose the Mac machine
+        id: pick
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          CHOICE=$(cat .github/mac-runner 2>/dev/null | tr -d '[:space:]')
+          if [ "$CHOICE" = "mine" ] && { [ "$EVENT" = push ] || [ "$EVENT" = workflow_dispatch ]; } && [ "$ACTOR" = "$OWNER" ]; then
+            echo 'mac_runner=["self-hosted","macOS","ARM64","legendai-mac"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mac_runner="macos-15"' >> "$GITHUB_OUTPUT"
+          fi
+
+  mac:
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.mac_runner) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install app tooling
+        run: npm ci
+
+      - name: Make, sign and attach the Mac update file
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          VERSION=$(tr -d '[:space:]' < .github/mac-update-file)
+          echo "Version: $VERSION"
+          W="$RUNNER_TEMP/mac-update"
+          rm -rf "$W"; mkdir -p "$W"
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p LegendAI-Mac-AppleSilicon.dmg -D "$W"
+          scripts/mac_update_file.sh "$W/LegendAI-Mac-AppleSilicon.dmg" "$W/out" "$VERSION"
+          gh release upload "v$VERSION" -R "$GITHUB_REPOSITORY" --clobber \
+            "$W/out/New.Horizon_aarch64.app.tar.gz" "$W/out/New.Horizon_aarch64.app.tar.gz.sig"
+
+      - name: Update the automatic-update list
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          VERSION=$(tr -d '[:space:]' < .github/mac-update-file)
+          CURRENT=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
+          if [ "$VERSION" != "$CURRENT" ]; then
+            echo "$VERSION is not the newest version ($CURRENT): latest.json left as it is."
+            exit 0
+          fi
+          python3 scripts/updater_json.py "$VERSION"
