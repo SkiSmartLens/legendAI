@@ -167,10 +167,10 @@ function markdown(src) {
     const flush = () => { if (para.length) { out.push(`<p>${para.map((l) => inline(esc(l))).join("<br>")}</p>`); para = []; } };
     for (const line of part.split("\n")) {
       let m;
-      if (!line.trim()) { flush(); close(); continue; }
+      if (!line.trim()) { flush(); continue; } // a blank line between list items keeps the list going
       if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flush(); close(); out.push(`<h${m[1].length + 2}>${inline(esc(m[2]))}</h${m[1].length + 2}>`); continue; }
       if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { flush(); if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(esc(m[1]))}</li>`); continue; }
-      if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { flush(); if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(esc(m[1]))}</li>`); continue; }
+      if ((m = line.match(/^\s*(\d+)[.)]\s+(.*)/))) { flush(); if (list !== "ol") { close(); out.push(`<ol start="${m[1]}">`); list = "ol"; } out.push(`<li>${inline(esc(m[2]))}</li>`); continue; }
       close();
       para.push(line);
     }
