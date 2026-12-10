@@ -1,10 +1,10 @@
-# Legend AI web demo (share it through Cloudflare Tunnel)
+# New Horizon web demo (share it through Cloudflare Tunnel)
 
-> **Easiest way:** open the Legend AI app and use **Share online** in the sidebar. It does all of
+> **Easiest way:** open the New Horizon app and use **Share online** in the sidebar. It does all of
 > this for you with buttons. This folder holds the visitor page the app uses, plus a stand-alone
 > Python version for running the demo without the app.
 
-Lets anyone on the internet try Legend AI on your website, while the AI runs on
+Lets anyone on the internet try New Horizon on your website, while the AI runs on
 **your** computer. Like your friend's setup, but with limits so strangers can't
 overload your PC. The desktop app stays the private, unlimited product.
 
@@ -16,7 +16,7 @@ The engine itself is never exposed, only the demo page with its limits.
 
 ## 1. Start the engine
 
-Either open the Legend AI app (it already runs an engine), or start one yourself:
+Either open the New Horizon app (it already runs an engine), or start one yourself:
 
 ```bash
 # BitNet model (fast, light)

@@ -1,24 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Legend AI</title>
+<title>New Horizon</title>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<!-- New Horizon mark: a white sun rising over a still blue horizon, its light reflected below -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="nh-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B2A7A"/><stop offset=".6" stop-color="#1D4ED8"/><stop offset="1" stop-color="#3B82F6"/></linearGradient>
+    <linearGradient id="nh-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#BFDBFE"/></linearGradient>
+    <radialGradient id="nh-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#E0F2FE" stop-opacity=".75"/><stop offset="1" stop-color="#E0F2FE" stop-opacity="0"/></radialGradient>
+    <linearGradient id="nh-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E40AF"/><stop offset="1" stop-color="#0B2A7A"/></linearGradient>
+    <clipPath id="nh-tile"><rect width="34" height="34" rx="9"/></clipPath>
+    <symbol id="nh-logo" viewBox="0 0 34 34">
+      <g clip-path="url(#nh-tile)">
+        <rect width="34" height="34" fill="url(#nh-sky)"/>
+        <ellipse cx="17" cy="21" rx="14" ry="10" fill="url(#nh-glow)"/>
+        <circle cx="25.5" cy="7.5" r="1" fill="#fff" opacity=".95"/>
+        <circle cx="8.5" cy="10" r=".7" fill="#fff" opacity=".6"/>
+        <path d="M9.5 21a7.5 7.5 0 0 1 15 0z" fill="url(#nh-sun)"/>
+        <rect y="21" width="34" height="13" fill="url(#nh-sea)"/>
+        <path d="M3.5 21h27" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M11.5 24.7h11" stroke="#BFDBFE" stroke-width="1.5" stroke-linecap="round" opacity=".9"/>
+        <path d="M14 27.9h6" stroke="#BFDBFE" stroke-width="1.5" stroke-linecap="round" opacity=".55"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
 <div class="app">
-  <aside class="sidebar">
+  <aside class="sidebar" aria-label="Your chats">
     <div class="brand">
-      <svg width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2L14 19.5l-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z" fill="none" stroke="#FF8A3D" stroke-width="2" stroke-linejoin="round"/></svg>
-      Legend AI
+      <svg class="logo" width="34" height="34" aria-hidden="true"><use href="#nh-logo"/></svg>
+      <span>New Horizon</span>
     </div>
-    <button id="new-chat" class="btn-outline" type="button">
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="#FFB27A" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <button id="new-chat" class="new-chat" type="button" title="New chat (Ctrl+N)">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       New chat
     </button>
-    <p class="label">Recent</p>
-    <nav id="history" class="history" aria-label="Recent chats"></nav>
+    <div class="find">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <label for="find" class="sr-only">Search chats</label>
+      <input id="find" type="search" placeholder="Search chats" autocomplete="off" title="Search chats (Ctrl+K)">
+    </div>
+    <nav id="history" class="history" aria-label="Chats"></nav>
     <div class="side-links">
       <button id="open-models" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -36,6 +64,10 @@
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M18 12v4M21 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         API keys <span id="api-dot" class="share-dot" hidden></span>
       </button>
+      <button id="theme-btn" class="side-link" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span id="theme-label">Theme: light</span>
+      </button>
     </div>
     <div id="update-box" class="update-box" hidden>
       <p><strong id="update-title">Update available</strong><br><span id="update-text"></span></p>
@@ -50,9 +82,13 @@
       <p id="app-version" class="app-version"></p>
     </div>
   </aside>
+  <div id="backdrop" class="backdrop"></div>
 
   <main class="main">
     <header class="topbar">
+      <button id="menu-btn" class="menu-btn" type="button" aria-label="Open chats">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      </button>
       <p id="chat-title" class="chat-title">New chat</p>
       <div class="top-right">
         <div class="modes" role="group" aria-label="Mode">
@@ -63,7 +99,7 @@
     </header>
 
     <div id="workbar" class="workbar" hidden>
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="#FFB27A" stroke-width="2"/></svg>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
       <span id="work-folder">No folder chosen</span>
       <button id="choose-folder" type="button" class="link-btn">Choose folder</button>
       <span id="work-note" class="work-note"></span>
@@ -71,16 +107,35 @@
 
     <section id="messages" class="messages" aria-live="polite">
       <div id="empty" class="empty">
-        <h1 id="empty-title">What can I help with?</h1>
+        <svg class="hero" viewBox="0 0 740 132" aria-hidden="true" focusable="false">
+          <defs>
+            <clipPath id="hero-sky"><rect width="740" height="96"/></clipPath>
+            <linearGradient id="hero-line" x1="0" x2="1"><stop offset="0" stop-color="#38BDF8"/><stop offset=".4" style="stop-color:var(--brand)"/><stop offset="1" style="stop-color:var(--brand);stop-opacity:0"/></linearGradient>
+            <radialGradient id="hero-glow"><stop offset="0" stop-color="#93C5FD" stop-opacity=".6"/><stop offset="1" stop-color="#93C5FD" stop-opacity="0"/></radialGradient>
+            <linearGradient id="hero-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".55" stop-color="#BFDBFE"/><stop offset="1" stop-color="#3B82F6"/></linearGradient>
+          </defs>
+          <circle class="star" cx="220" cy="22" r="1.6"/><circle class="star" cx="318" cy="48" r="1.2"/><circle class="star" cx="430" cy="16" r="1.8"/><circle class="star" cx="560" cy="40" r="1.2"/><circle class="star" cx="660" cy="20" r="1.5"/>
+          <g clip-path="url(#hero-sky)"><g class="rise">
+            <circle class="glow" cx="84" cy="96" r="84" fill="url(#hero-glow)"/>
+            <circle class="sun" cx="84" cy="96" r="46" fill="url(#hero-sun)"/>
+          </g></g>
+          <rect x="0" y="95" width="740" height="2" rx="1" fill="url(#hero-line)"/>
+          <g class="reflect">
+            <rect x="48" y="106" width="72" height="3" rx="1.5" opacity=".55"/>
+            <rect x="62" y="116" width="44" height="3" rx="1.5" opacity=".35"/>
+            <rect x="76" y="126" width="16" height="3" rx="1.5" opacity=".2"/>
+          </g>
+        </svg>
+        <h1 id="empty-title">What are you working on?</h1>
         <p id="empty-text">Everything runs on this computer. Nothing is sent to the internet.</p>
-        <div id="ideas" class="ideas">
-          <button type="button" data-idea="Explain how the internet works, simply, in a few short paragraphs.">Explain something simply</button>
-          <button type="button" data-idea="Write a short, friendly email asking my teacher for an extension on my project.">Write an email</button>
-          <button type="button" data-idea="Make a one-week study plan for a math test, 30 minutes a day.">Make a plan</button>
-          <button type="button" data-idea="Give me 10 fun ideas for a weekend with friends that don't cost much.">Brainstorm ideas</button>
+        <div id="ideas" class="starters">
+          <button type="button" class="starter" data-idea="Explain how the internet works, simply, in a few short paragraphs."><b>Explain something</b><span>How does the internet work, simply?</span></button>
+          <button type="button" class="starter" data-idea="Write a short, friendly email asking my teacher for an extension on my project."><b>Write an email</b><span>Ask my teacher for an extension</span></button>
+          <button type="button" class="starter" data-idea="Make a one-week study plan for a math test, 30 minutes a day."><b>Make a plan</b><span>A one-week study plan for a math test</span></button>
+          <button type="button" class="starter" data-idea="Give me 10 fun ideas for a weekend with friends that don't cost much."><b>Brainstorm ideas</b><span>Fun weekend plans that don't cost much</span></button>
         </div>
         <div id="get-more" class="get-more" hidden>
-          <p><strong>Want smarter answers?</strong> Download Legend AI Plus and Legend AI Pro (<span id="get-more-size"></span>), then switch between them from the menu under the message box.</p>
+          <p><strong>Want smarter answers?</strong> Download New Horizon Plus and New Horizon Pro (<span id="get-more-size"></span>), then switch between them from the menu under the message box.</p>
           <button id="get-more-btn" type="button" class="btn-primary small">Download all models</button>
         </div>
       </div>
@@ -90,7 +145,7 @@
       <div class="box">
         <div id="attachment" class="attachment" hidden></div>
         <label for="prompt" class="sr-only">Message</label>
-        <textarea id="prompt" rows="1" placeholder="Ask Legend AI anything…"></textarea>
+        <textarea id="prompt" rows="1" placeholder="Ask New Horizon anything…"></textarea>
         <div class="box-bar">
           <label class="icon-btn" id="attach-label" title="Attach a text file" aria-label="Attach a text file">
             <input id="file" type="file" accept=".txt,.md,.csv,.json,.html,.log" hidden>
@@ -99,7 +154,7 @@
           <span class="grow"></span>
           <div class="picker">
             <button id="model-button" class="model-button" type="button" aria-haspopup="menu" aria-expanded="false" title="Choose the model and how hard it tries">
-              <span id="model-name">Legend AI</span>
+              <span id="model-name">New Horizon</span>
               <span id="effort-name" class="effort-name">Balanced</span>
               <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -107,7 +162,7 @@
               <p class="menu-label">Model</p>
               <div id="menu-items"></div>
               <div class="menu-sep"></div>
-              <p class="menu-label">Effort <span>how hard Legend AI tries</span></p>
+              <p class="menu-label">Effort <span>how hard New Horizon tries</span></p>
               <div id="effort-items"></div>
               <div class="menu-foot">
                 <button id="menu-download-all" type="button" class="btn-primary small">Download all</button>
@@ -123,7 +178,7 @@
           </button>
         </div>
       </div>
-      <p class="hint">Legend AI can make mistakes. Check important information.</p>
+      <p class="hint">New Horizon can make mistakes. Check important information.</p>
     </form>
   </main>
 </div>
@@ -153,7 +208,7 @@
       <h2 id="plugins-title">Plugins (local MCP servers)</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <p class="panel-sub">Plugins give Legend AI Pro extra tools in Workspace mode, such as browsing a notes folder, reading a database or using GitHub. They use MCP, the same standard Cline and Claude use, and run on this computer. Only add plugins you trust.</p>
+    <p class="panel-sub">Plugins give New Horizon Pro extra tools in Workspace mode, such as browsing a notes folder, reading a database or using GitHub. They use MCP, the same standard Cline and Claude use, and run on this computer. Only add plugins you trust.</p>
     <label for="mcp-text" class="field-label">Plugin settings (<span id="mcp-path"></span>)</label>
     <textarea id="mcp-text" class="code" spellcheck="false" rows="10"></textarea>
     <div class="row">

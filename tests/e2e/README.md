@@ -1,6 +1,6 @@
 # End-to-end test of the real app (Linux)
 
-Drives the release build through WebDriver like a person: chat, download Legend AI Plus,
+Drives the release build through WebDriver like a person: chat, download New Horizon Plus,
 switch models, start three MCP plugins, Workspace mode with the real folder dialog, API keys
 and Share online.
 

@@ -44,8 +44,8 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           gh release view "v$VERSION" >/dev/null 2>&1 || \
-            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Legend AI v$VERSION" \
-              --notes "Download Legend AI for your computer below, or from the website."
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "New Horizon v$VERSION" \
+              --notes "Download New Horizon for your computer below, or from the website."
 
   build:
     needs: release
@@ -160,8 +160,8 @@ jobs:
           args: ${{ steps.ciconf.outputs.args }}
           includeUpdaterJson: false
           tagName: v__VERSION__
-          releaseName: Legend AI v__VERSION__
-          releaseBody: Download Legend AI for your computer below, or from the website.
+          releaseName: New Horizon v__VERSION__
+          releaseBody: Download New Horizon for your computer below, or from the website.
           releaseDraft: false
           prerelease: false
 
@@ -184,7 +184,7 @@ jobs:
           gh release upload "v$VERSION" "$F" --clobber
 
           gh release view downloads >/dev/null 2>&1 || \
-            gh release create downloads --title "Legend AI downloads" --latest=false \
+            gh release create downloads --title "New Horizon downloads" --latest=false \
               --notes "The newest working installer for each system. The website's download buttons link here." || true
           NEW="new-$F"
           cp "$F" "$NEW"

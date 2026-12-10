@@ -1,12 +1,12 @@
-# Legend AI
+# New Horizon (formerly Legend AI)
 
 A private, offline AI desktop app for Windows, Mac and Linux.
 
 | Model | What it is | Size | Memory | How users get it |
 | --- | --- | --- | --- | --- |
-| **Legend AI** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Inside the installer |
-| **Legend AI Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
-| **Legend AI Pro** | Google Gemma 4 12B, 4-bit QAT (Apache 2.0) | 6.7 GB | 16 GB | Download in the app |
+| **New Horizon** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Inside the installer |
+| **New Horizon Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
+| **New Horizon Pro** | Google Gemma 4 12B, 4-bit QAT (Apache 2.0) | 6.7 GB | 16 GB | Download in the app |
 
 Switch models from the menu at the top of the app (one click for downloaded models). **Download all**
 gets every model in one go, one after another in the background, over 6 parallel connections per
@@ -14,13 +14,13 @@ file (~40 MB/s measured), with pause/resume and a SHA-256 check.
 
 **Modes**
 - **Chat:** ask anything, attach a text file. Works with both models.
-- **Workspace** (Legend AI Pro): pick a folder; the AI lists, reads and searches files, writes files and
+- **Workspace** (New Horizon Pro): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
 - **Plugins:** local MCP servers (the standard Cline and Claude use) add tools in Workspace mode.
   Set them up in **Plugins** in the sidebar. Many plugins need Node.js installed.
 
 **Model and effort picker** (under the message box, like Claude): switch models in one click and
-choose how hard the AI tries: Quick, Balanced or Thorough (Legend AI Pro thinks before answering).
+choose how hard the AI tries: Quick, Balanced or Thorough (New Horizon Pro thinks before answering).
 Each model shows the memory it uses, and the real figure measured on this computer.
 
 **API keys** (sidebar): an OpenAI-compatible API for your own programs at
@@ -75,8 +75,8 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
 - **Processors.** Built for x86-64 with AVX2 (most PCs since about 2013) and Apple Silicon.
   Intel Macs are not built.
 - **Licenses.** `resources/THIRD-PARTY-NOTICES.txt` ships in the app. Credit Microsoft BitNet and
-  Google Gemma on your website (already in the footer). Falcon (Legend AI Plus) requires the line
-  "Legend AI Plus is built using artificial intelligence technology from the Technology Innovation
+  Google Gemma on your website (already in the footer). Falcon (New Horizon Plus) requires the line
+  "New Horizon Plus is built using artificial intelligence technology from the Technology Innovation
   Institute" in public statements, and your terms of use must pass on TII's Acceptable Use Policy.
 - **Privacy wording.** The app sends nothing anywhere except: downloading models from
   Hugging Face when the user presses Download, a version check with GitHub at startup, and

@@ -1,14 +1,14 @@
-// Legend AI front end: chat, workspace (tools + plugins), models and plugins panels.
+// New Horizon front end: chat, workspace (tools + plugins), models and plugins panels.
 const CHAT_SYSTEM =
-  "You are Legend AI, a helpful assistant running fully offline on the user's computer. " +
+  "You are New Horizon, a helpful assistant running fully offline on the user's computer. " +
   "Answer clearly and concisely. If you are not sure, say so.";
 const WORK_SYSTEM = (folder) =>
-  "You are Legend AI, an assistant working on the user's computer inside the folder \"" + folder + "\". " +
+  "You are New Horizon, an assistant working on the user's computer inside the folder \"" + folder + "\". " +
   "Use the tools to look at files before answering questions about them. Paths are relative to that folder. " +
   "Before changing a file, read it first. Keep answers short and say what you did. " +
   "Never invent file contents.";
 const MAX_FILE_CHARS = 8000;
-// "Effort": how hard Legend AI tries. Thorough lets Legend AI Pro think before answering.
+// "Effort": how hard New Horizon tries. Thorough lets New Horizon Pro think before answering.
 const EFFORTS = {
   quick: { label: "Quick", sub: "Short answers, fastest", max: 800, temp: 0.5, think: false,
     note: "Answer briefly, in a few sentences at most." },
@@ -41,7 +41,8 @@ async function copyText(text) {
 }
 function flash(btn, ok, label = "Copy") {
   btn.textContent = ok ? "Copied" : "Couldn't copy";
-  setTimeout(() => (btn.textContent = label), 1500);
+  btn.classList.toggle("done", ok);
+  setTimeout(() => { btn.textContent = label; btn.classList.remove("done"); }, 1500);
 }
 
 const els = {
@@ -56,7 +57,9 @@ const els = {
   modelsPanel: $("models-panel"), modelList: $("model-list"), ram: $("ram"),
   pluginsPanel: $("plugins-panel"), mcpText: $("mcp-text"), mcpPath: $("mcp-path"), mcpMsg: $("mcp-msg"),
   mcpList: $("mcp-list"), mcpSave: $("mcp-save"), mcpExample: $("mcp-example"),
+  app: document.querySelector(".app"), find: $("find"), ideas: $("ideas"),
 };
+let query = "";                     // the chat search box
 
 let engine = { model: null, port: null, error: null, tools: false };
 let baseUrl = null;
@@ -85,7 +88,7 @@ async function refreshEngine() {
   if (invoke) engine = await invoke("engine_info");
   else engine = { model: "legend", port: Number(new URLSearchParams(location.search).get("port")) || 8080, error: null, tools: new URLSearchParams(location.search).has("tools") };
   const m = models.find((x) => x.id === engine.model);
-  els.modelName.textContent = m ? m.name : "Legend AI";
+  els.modelName.textContent = m ? m.name : "New Horizon";
 }
 
 async function waitForEngine() {
@@ -138,7 +141,7 @@ function addRestart(bubble, text) {
     await waitForEngine();
     b.textContent = "Restarted";
     if (text && baseUrl && !busy) {
-      bubble.parentElement.remove();
+      bubble.closest(".msg").remove();
       current.items = current.items.filter((it, i, all) => !(i === all.length - 1 && it.role === "assistant"));
       const last = current.items[current.items.length - 1];
       if (last?.role === "user" && last.content === text) current.items.pop();
@@ -160,21 +163,32 @@ function loadChats() {
 }
 function saveChats() {
   try {
-    const slim = chats.slice(0, 50).map((c) => ({ id: c.id, title: c.title, mode: c.mode, items: c.items }));
+    const keep = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)].slice(0, 50);
+    const slim = chats.filter((c) => keep.includes(c)).map((c) => ({ id: c.id, title: c.title, mode: c.mode, items: c.items, pinned: c.pinned || undefined }));
     localStorage.setItem(STORE_KEY, JSON.stringify(slim));
   } catch { /* storage full */ }
 }
 function newChat() {
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [] };
+  closeDrawer();
   render();
+  playHero();
 }
 function openChat(id) {
   const c = chats.find((x) => x.id === id);
   if (!c) return;
   current = c;
   current.context = current.context || [];
+  closeDrawer();
   render();
 }
+/** The sunrise on the start screen plays once each time a new chat opens. */
+function playHero() {
+  els.empty.classList.remove("play");
+  void els.empty.offsetWidth;
+  els.empty.classList.add("play");
+}
+function closeDrawer() { els.app.classList.remove("drawer"); }
 
 function deleteChat(id) {
   const c = chats.find((x) => x.id === id);
@@ -188,31 +202,135 @@ function render() {
   els.title.textContent = current.title;
   els.messages.querySelectorAll(".msg, .tool").forEach((n) => n.remove());
   els.empty.hidden = current.items.length > 0;
+  let lastAi = null;
   for (const it of current.items) {
     if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied);
     else {
-      const b = addBubble(it.role, it.content, it.file);
+      const b = addBubble(it.role, it.content, it.file, { model: it.model });
       if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
+      lastAi = it.role === "assistant" ? b : null;
     }
   }
-  els.history.innerHTML = "";
-  for (const c of chats) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = c.title;
-    if (c.mode === "work") b.classList.add("work");
-    if (c.id === current.id) b.classList.add("active");
-    b.onclick = () => openChat(c.id);
-    const del = document.createElement("span");
-    del.className = "chat-del";
-    del.title = "Delete chat";
-    del.setAttribute("role", "button");
-    del.textContent = "×";
-    del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
-    b.appendChild(del);
-    els.history.appendChild(b);
+  // The newest answer keeps its buttons in view, and a chat answer can be asked again.
+  if (lastAi) {
+    const row = lastAi.closest(".msg");
+    row.classList.add("last");
+    if (current.mode !== "work" && !busy && !lastAi.classList.contains("error")) {
+      const again = document.createElement("button");
+      again.type = "button";
+      again.textContent = "Try again";
+      again.onclick = retryLast;
+      row.querySelector(".msg-actions")?.appendChild(again);
+    }
   }
+  renderList();
   scrollDown();
+}
+
+/** Ask the last question again and replace its answer. */
+function retryLast() {
+  if (busy || !baseUrl) return;
+  const items = current.items;
+  if (items[items.length - 1]?.role !== "assistant") return;
+  items.pop();
+  const u = items.pop();
+  if (u?.role !== "user") { if (u) items.push(u); return; }
+  if (u.fileText) attached = { name: u.file, text: u.fileText };
+  render();
+  send(u.content);
+}
+
+// ---------------- chat list: search, pins, renaming ----------------
+const ICONS = {
+  pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z"/></svg>',
+  pinned: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5" fill="none"/><path d="M9 3h6l-1 6 4 4H6l4-4z"/></svg>',
+  rename: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  del: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+};
+function chatMatches(c, q) {
+  if (!q) return true;
+  if (c.title.toLowerCase().includes(q)) return true;
+  return c.items.some((it) => typeof it.content === "string" && it.content.toLowerCase().includes(q));
+}
+function toolButton(kind, label, onclick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "tool-btn";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.innerHTML = ICONS[kind];
+  b.onclick = (e) => { e.stopPropagation(); onclick(); };
+  return b;
+}
+function chatItem(c) {
+  const row = document.createElement("div");
+  row.className = "chat-item" + (c.mode === "work" ? " work" : "") + (c.id === current.id ? " active" : "");
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "open";
+  open.textContent = c.title;
+  open.title = c.title;
+  if (c.id === current.id) open.setAttribute("aria-current", "true");
+  open.onclick = () => openChat(c.id);
+  const pin = toolButton(c.pinned ? "pinned" : "pin", c.pinned ? "Unpin" : "Pin to top", () => {
+    c.pinned = !c.pinned;
+    saveChats();
+    renderList();
+  });
+  if (c.pinned) pin.classList.add("pinned");
+  const rename = toolButton("rename", "Rename", () => startRename(row, c));
+  const del = toolButton("del", "Delete chat", () => deleteChat(c.id));
+  del.classList.add("chat-del");
+  row.append(open, pin, rename, del);
+  return row;
+}
+function startRename(row, c) {
+  const input = document.createElement("input");
+  input.className = "rename";
+  input.value = c.title;
+  input.maxLength = 80;
+  input.setAttribute("aria-label", "Chat name");
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    if (keep && v && v !== c.title) {
+      c.title = v;
+      if (c === current) els.title.textContent = v;
+      saveChats();
+    }
+    renderList();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+  };
+  input.onblur = () => finish(true);
+  row.replaceChildren(input);
+  input.focus();
+  input.select();
+}
+function renderList() {
+  const q = query.trim().toLowerCase();
+  const list = chats.filter((c) => chatMatches(c, q));
+  els.history.innerHTML = "";
+  const group = (name, arr) => {
+    if (!arr.length) return;
+    const head = document.createElement("div");
+    head.className = "list-head";
+    head.textContent = name;
+    els.history.appendChild(head);
+    for (const c of arr) els.history.appendChild(chatItem(c));
+  };
+  group("Pinned", list.filter((c) => c.pinned));
+  group(q ? "Matches" : "Recent", list.filter((c) => !c.pinned));
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "list-empty";
+    p.textContent = q ? "No chats match that." : "Your chats will show up here.";
+    els.history.appendChild(p);
+  }
 }
 
 // Small, safe Markdown: everything is escaped first, then a few patterns become tags.
@@ -256,6 +374,7 @@ function markdown(src) {
   return out.join("");
 }
 function setAnswer(bubble, text) {
+  bubble.classList.remove("waiting");
   bubble.dataset.raw = text;
   bubble.innerHTML = markdown(text);
   bubble.querySelectorAll("pre.code-block").forEach((pre) => {
@@ -268,9 +387,16 @@ function setAnswer(bubble, text) {
   });
 }
 
-function addBubble(role, text, file) {
+/** While waiting for the first words: a small sun bobbing on the horizon. */
+function setWaiting(bubble, text) {
+  bubble.classList.add("cursor", "waiting");
+  bubble.innerHTML = '<span class="waiting-line"><span class="sunload" aria-hidden="true"></span><span></span></span>';
+  bubble.querySelector(".waiting-line > span:last-child").textContent = text;
+}
+
+function addBubble(role, text, file, opts = {}) {
   const row = document.createElement("div");
-  row.className = "msg " + (role === "user" ? "user" : "ai");
+  row.className = "msg " + (role === "user" ? "user" : "ai") + (opts.enter ? " enter" : "");
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   if (role === "user") bubble.textContent = text;
@@ -281,8 +407,14 @@ function addBubble(role, text, file) {
     chip.textContent = "Attached: " + file;
     bubble.appendChild(chip);
   }
-  row.appendChild(bubble);
-  if (role !== "user") {
+  if (role === "user") row.appendChild(bubble);
+  else {
+    row.insertAdjacentHTML("beforeend", '<svg class="avatar" viewBox="0 0 34 34" aria-hidden="true"><use href="#nh-logo"/></svg>');
+    const col = document.createElement("div");
+    col.className = "bot-col";
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = opts.model || "New Horizon";
     const actions = document.createElement("div");
     actions.className = "msg-actions";
     const copy = document.createElement("button");
@@ -292,14 +424,15 @@ function addBubble(role, text, file) {
       flash(copy, await copyText(bubble.dataset.raw || bubble.textContent));
     };
     actions.appendChild(copy);
-    row.appendChild(actions);
+    col.append(who, bubble, actions);
+    row.appendChild(col);
   }
   els.messages.appendChild(row);
   els.empty.hidden = true;
   return bubble;
 }
 
-/** A folded "Thinking" box above an answer (Thorough effort with Legend AI Pro). */
+/** A folded "Thinking" box above an answer (Thorough effort with New Horizon Pro). */
 function addThinking(bubble, text, open) {
   const box = document.createElement("details");
   box.className = "think";
@@ -333,11 +466,11 @@ function addToolCard(label, detail, result, denied) {
 function scrollDown() { els.messages.scrollTop = els.messages.scrollHeight; }
 
 function startTurn(text, file) {
-  if (current.title === "New chat") current.title = text.slice(0, 40) || "New chat";
+  if (current.title === "New chat") current.title = text.slice(0, 48).trim() || "New chat";
   current.mode = mode;
   if (!chats.includes(current)) chats.unshift(current);
   current.items.push({ role: "user", content: text, file });
-  addBubble("user", text, file);
+  addBubble("user", text, file, { enter: true });
   els.title.textContent = current.title;
 }
 
@@ -348,7 +481,7 @@ function currentModel() { return models.find((m) => m.id === engine.model); }
 function effortOptions() {
   const e = EFFORTS[effort];
   const opts = { temperature: e.temp, max_tokens: e.max };
-  if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // Legend AI Pro (Gemma 4)
+  if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro (Gemma 4)
   if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
   return opts;
 }
@@ -378,8 +511,11 @@ async function sendChat(text) {
   startTurn(text, attached?.name);
   if (attached) current.items[current.items.length - 1].fileText = attached.text;
   clearAttachment();
-  const bubble = addBubble("assistant", "");
-  bubble.classList.add("cursor");
+  const who = currentModel()?.name || "New Horizon";
+  const bubble = addBubble("assistant", "", null, { enter: true, model: who });
+  const row = bubble.closest(".msg");
+  row.classList.add("live");
+  setWaiting(bubble, EFFORTS[effort].think && engine.tools ? "Thinking it through…" : "Thinking…");
   let reply = "";
   let thought = "";
   let thinkBox = null;
@@ -429,8 +565,10 @@ async function sendChat(text) {
       addRestart(bubble, text);
     }
   }
-  bubble.classList.remove("cursor");
-  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined });
+  bubble.classList.remove("cursor", "waiting");
+  row.classList.remove("live");
+  if (!reply.trim()) setAnswer(bubble, "(stopped)");
+  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who });
 }
 
 // ---------------- workspace mode (tools + plugins) ----------------
@@ -528,8 +666,11 @@ async function sendWork(text) {
   startTurn(text);
   if (!current.context.length) current.context.push({ role: "system", content: WORK_SYSTEM(folder) });
   current.context.push({ role: "user", content: text });
-  const thinking = addBubble("assistant", "Working…");
-  thinking.classList.add("cursor");
+  const who = currentModel()?.name || "New Horizon";
+  const thinking = addBubble("assistant", "", null, { enter: true, model: who });
+  const thinkingRow = thinking.closest(".msg");
+  thinkingRow.classList.add("live");
+  setWaiting(thinking, "Working…");
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
       const res = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -543,25 +684,25 @@ async function sendWork(text) {
       const calls = msg.tool_calls || [];
       current.context.push({ role: "assistant", content: msg.content || "", tool_calls: calls.length ? calls : undefined });
       if (!calls.length) {
-        thinking.parentElement.remove();
+        thinkingRow.remove();
         const answer = (msg.content || "").trim() || "(no answer)";
-        addBubble("assistant", answer);
-        current.items.push({ role: "assistant", content: answer });
+        addBubble("assistant", answer, null, { enter: true, model: who });
+        current.items.push({ role: "assistant", content: answer, model: who });
         return;
       }
       for (const call of calls) {
         let args = {};
         try { args = JSON.parse(call.function.arguments || "{}"); } catch { /* bad JSON from model */ }
-        thinking.parentElement.remove();
+        thinkingRow.remove();
         const result = await runToolCall(call.function.name, args);
-        els.messages.appendChild(thinking.parentElement);
+        els.messages.appendChild(thinkingRow);
         current.context.push({ role: "tool", tool_call_id: call.id, content: result.slice(0, 12000) });
       }
     }
-    thinking.parentElement.remove();
+    thinkingRow.remove();
     addBubble("assistant", "I stopped after " + MAX_STEPS + " steps. Tell me how to continue.");
   } catch (err) {
-    thinking.parentElement?.remove();
+    thinkingRow.remove();
     if (err.name !== "AbortError") {
       const b = addBubble("assistant", await explainFailure(err));
       b.classList.add("error");
@@ -585,8 +726,8 @@ async function send(text) {
   if (mode === "work") await sendWork(text);
   else await sendChat(text);
   saveChats();
-  render();
   busy = false;
+  render();
   updateSend();
   els.prompt.focus();
 }
@@ -600,11 +741,12 @@ function updateMode() {
   els.modeWork.setAttribute("aria-pressed", String(work));
   els.workbar.hidden = !work;
   els.attachLabel.hidden = work;
-  els.prompt.placeholder = work ? "Ask Legend AI to do something in this folder…" : "Ask Legend AI anything…";
-  els.emptyTitle.textContent = work ? "Work with your files" : "What can I help with?";
+  els.ideas.hidden = work;
+  els.prompt.placeholder = work ? "Ask New Horizon to do something in this folder…" : "Ask New Horizon anything…";
+  els.emptyTitle.textContent = work ? "Work with your files" : "What are you working on?";
   els.emptyText.textContent = work
-    ? "Legend AI Pro can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything."
-    : "Everything runs on this computer. Nothing is sent to the internet.";
+    ? "New Horizon Pro can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything."
+    : "Everything runs on this computer, and nothing you type leaves it. Start with an idea below, or ask anything.";
   els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready` : "";
   renderGetMore();
   updateSend();
@@ -621,7 +763,7 @@ async function setMode(next) {
       updateMode();
       return;
     }
-    openModels("Workspace mode needs Legend AI Pro. Download it here, then switch to it.");
+    openModels("Workspace mode needs New Horizon Pro. Download it here, then switch to it.");
     return;
   }
   if (next === mode) return;
@@ -637,7 +779,7 @@ const queue = [];          // model ids waiting to download
 let activeDownload = null; // id downloading now
 
 async function loadModels() {
-  if (!invoke) { models = [{ id: "legend", name: "Legend AI", detail: "BitNet 2B", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4, partial: 0 }]; return; }
+  if (!invoke) { models = [{ id: "legend", name: "New Horizon", detail: "BitNet 2B", installed: true, downloadable: false, size: 1.19e9, min_ram_gb: 4, partial: 0 }]; return; }
   const data = await invoke("list_models");
   models = data.models;
   ramGb = data.ram_gb;
@@ -650,7 +792,7 @@ const missingBytes = () => missing().reduce((t, m) => t + m.size - (m.partial ||
 
 function refreshModelViews() {
   const m = models.find((x) => x.id === engine.model);
-  els.modelName.textContent = m ? m.name : "Legend AI";
+  els.modelName.textContent = m ? m.name : "New Horizon";
   if (!els.modelsPanel.hidden) renderModels();
   if (!els.modelMenu.hidden) renderMenu();
   renderDownloadBox();
@@ -695,7 +837,7 @@ function renderMenu() {
       tag = `best with ${m.min_ram_gb} GB`;
     }
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span><span class="mi-tag"></span>`;
-    if (current) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    if (current) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = m.name;
     b.querySelector(".mi-sub").textContent = m.detail;
     b.querySelector(".mi-text").appendChild(memoryLine(m));
@@ -747,9 +889,9 @@ function renderEffortMenu() {
     b.setAttribute("role", "menuitemradio");
     b.setAttribute("aria-checked", String(id === effort));
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
-    if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="#FF8A3D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = e.label;
-    b.querySelector(".mi-sub").textContent = e.sub + (id === "thorough" && !engine.tools ? " (thinks out loud only with Legend AI Pro)" : "");
+    b.querySelector(".mi-sub").textContent = e.sub + (id === "thorough" && !engine.tools ? " (thinks out loud only with New Horizon Pro)" : "");
     b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
     box.appendChild(b);
   }
@@ -1174,7 +1316,7 @@ document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () =>
 }));
 $("open-api").onclick = openApi;
 // Show which version is running, so it's easy to tell an update worked.
-window.__TAURI__?.app?.getVersion?.().then((v) => { $("app-version").textContent = "Legend AI " + v; }).catch(() => {});
+window.__TAURI__?.app?.getVersion?.().then((v) => { $("app-version").textContent = "New Horizon " + v; }).catch(() => {});
 if (invoke) invoke("api_get").then((d) => { ap.dot.hidden = !d.status.running; }).catch(() => {});
 
 // ---------------- attachments ----------------
@@ -1204,8 +1346,33 @@ els.file.addEventListener("change", async () => {
 document.querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => {
   els.prompt.value = b.dataset.idea;
   els.prompt.dispatchEvent(new Event("input"));
-  els.prompt.focus();
+  if (!els.send.disabled) els.form.requestSubmit();
+  else els.prompt.focus();
 }));
+
+// ---------------- theme: light, dark, or match the computer ----------------
+const THEMES = ["light", "dark", "system"];
+const THEME_NAMES = { light: "Light", dark: "Dark", system: "Match computer" };
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("nh-theme", t); } catch {}
+  $("theme-label").textContent = "Theme: " + THEME_NAMES[t];
+}
+applyTheme(THEMES.includes(document.documentElement.dataset.theme) ? document.documentElement.dataset.theme : "light");
+/** The new theme spreads out in a circle from the button, like New Horizon's. */
+$("theme-btn").onclick = (e) => {
+  const now = document.documentElement.dataset.theme;
+  const next = THEMES[(THEMES.indexOf(now) + 1) % THEMES.length];
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) { applyTheme(next); return; }
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const t = document.startViewTransition(() => applyTheme(next));
+  t.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+    { duration: 600, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" },
+  )).catch(() => {});
+};
 
 // Updates download by themselves and install when the app closes (updates.rs).
 let manualUpdate = false;
@@ -1214,12 +1381,12 @@ function renderUpdate(u) {
   if (u.state === "downloading") {
     const pct = u.total ? ` · ${Math.round((u.received / u.total) * 100)}%` : "";
     $("update-title").textContent = "Updating";
-    text.textContent = `Downloading Legend AI ${u.version}${pct}`;
+    text.textContent = `Downloading New Horizon ${u.version}${pct}`;
     btn.hidden = true;
     box.hidden = false;
   } else if (u.state === "ready") {
     $("update-title").textContent = "Update ready";
-    text.textContent = `Legend AI ${u.version} installs when you close the app. Your chats and models stay.`;
+    text.textContent = `New Horizon ${u.version} installs when you close the app. Your chats and models stay.`;
     btn.textContent = "Restart now";
     btn.hidden = false;
     manualUpdate = false;
@@ -1239,7 +1406,7 @@ async function checkUpdate() {
     if (!u.newer) return;
     manualUpdate = true;
     $("update-title").textContent = "Update available";
-    $("update-text").textContent = `Legend AI ${u.latest} is out. You have ${u.current}. Your chats and models stay when you install it.`;
+    $("update-text").textContent = `New Horizon ${u.latest} is out. You have ${u.current}. Your chats and models stay when you install it.`;
     $("update-btn").textContent = "Download";
     $("update-btn").hidden = false;
     $("update-box").hidden = false;
@@ -1276,6 +1443,12 @@ els.prompt.addEventListener("keydown", (e) => {
 });
 els.stop.onclick = () => abort?.abort();
 els.newChat.onclick = newChat;
+els.find.addEventListener("input", () => { query = els.find.value; renderList(); });
+els.find.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && els.find.value) { e.stopPropagation(); els.find.value = ""; query = ""; renderList(); }
+});
+$("menu-btn").onclick = () => els.app.classList.toggle("drawer");
+$("backdrop").onclick = closeDrawer;
 els.modeChat.onclick = () => setMode("chat");
 els.modeWork.onclick = () => setMode("work");
 els.modelButton.onclick = (e) => { e.stopPropagation(); els.modelMenu.hidden ? openMenu() : closeMenu(); };
@@ -1295,7 +1468,10 @@ els.chooseFolder.onclick = async () => {
 };
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => (b.closest(".overlay").hidden = true)));
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); }
+  if (e.key === "Escape") { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); closeDrawer(); }
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "n" && !busy) { e.preventDefault(); newChat(); els.prompt.focus(); }
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
 });
 
 (async () => {

@@ -200,14 +200,14 @@ fn handle_chat(
             q.pop_front();
         }
         if q.len() as u32 >= limits.per_hour {
-            return json_response(429, json!({ "error": format!("You've reached the limit of {} questions an hour. Download Legend AI to use it without limits.", limits.per_hour) }));
+            return json_response(429, json!({ "error": format!("You've reached the limit of {} questions an hour. Download New Horizon to use it without limits.", limits.per_hour) }));
         }
         q.push_back(Instant::now());
     }
     let mut body = String::new();
     let _ = req.as_reader().take(200_000).read_to_string(&mut body);
     let data: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-    let mut msgs = vec![json!({ "role": "system", "content": "You are Legend AI, a helpful assistant. This is a public demo running on one person's computer. Keep answers short and friendly." })];
+    let mut msgs = vec![json!({ "role": "system", "content": "You are New Horizon, a helpful assistant. This is a public demo running on one person's computer. Keep answers short and friendly." })];
     for m in data["messages"].as_array().cloned().unwrap_or_default().iter().rev().take(6).rev() {
         let role = m["role"].as_str().unwrap_or("");
         if let (true, Some(c)) = (role == "user" || role == "assistant", m["content"].as_str()) {
@@ -488,7 +488,7 @@ mod tests {
         let waiting = Arc::new(AtomicU64::new(0));
         let server = start_server(&settings, Arc::new(move || Some(port)), stop.clone(), served.clone(), waiting, None).unwrap();
         let page = ureq::get("http://127.0.0.1:18787/").call().unwrap().into_string().unwrap();
-        assert!(page.contains("Legend AI"));
+        assert!(page.contains("New Horizon"));
         let ask = || ureq::post("http://127.0.0.1:18787/api/chat")
             .set("CF-Connecting-IP", "9.9.9.9")
             .send_json(json!({ "messages": [{ "role": "user", "content": "Say hi in three words." }] }));

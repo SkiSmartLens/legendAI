@@ -1,7 +1,15 @@
-# Legend AI: notes for Claude
+# New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.4.2). Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.5.0), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
+
+## Name (since 0.5.0)
+- Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).
+  Internal names stay Legend so nobody loses data or updates: identifier `ai.legend.desktop`
+  (chats, models, settings live under it), localStorage keys `legend-ai-*`, Cargo/npm name
+  `legend-ai`, API model ids `legend-ai[-plus|-pro]`, release files `LegendAI-*`, updater URL.
+- Windows: the installer folder follows productName, so 0.5.0 installs beside an old "Legend AI"
+  install. Uninstalling the old one is fine, but NOT with "delete app data" (same identifier).
 
 ## Facts learned the hard way (don't undo these)
 - microsoft/BitNet is pinned to commit 01eb415 (March 2026) in `scripts/build_engine.py`.
@@ -17,14 +25,14 @@ models. See README.md for features and build steps.
 - The published `ggml-model-i2_s.gguf` is packed for x86 (128-weight blocks). The pinned engine's ARM
   kernels read 64-weight blocks (QK_I2_S = 64), so on Apple Silicon it answered random words. CI runs
   `scripts/repack_i2s_arm.py` on the bundled model for Mac builds (not token_embd). Models downloaded in
-  the app (Legend AI Plus) are NOT repacked yet, so they will answer nonsense on Mac until that's added.
+  the app (New Horizon Plus) are NOT repacked yet, so they will answer nonsense on Mac until that's added.
 - The BitNet engine version does not accept `--no-webui`.
 - The BitNet model's chat template ignores system messages.
 - `gguf-server` is llama.cpp tag v1.1.1. It needs `--jinja` for Gemma 4 tool calling.
-- Legend AI Pro file: unsloth/gemma-4-12B-it-qat-GGUF, `gemma-4-12B-it-qat-UD-Q4_K_XL.gguf`,
+- New Horizon Pro file: unsloth/gemma-4-12B-it-qat-GGUF, `gemma-4-12B-it-qat-UD-Q4_K_XL.gguf`,
   6,716,356,800 bytes, SHA-256 90fd44e2…c370 (full value in models.rs).
 
-- Legend AI Plus file: tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF `ggml-model-i2_s.gguf`,
+- New Horizon Plus file: tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF `ggml-model-i2_s.gguf`,
   3,991,393,696 bytes, SHA-256 e37945ee…139c1f. Runs on the pinned BitNet engine.
   Hugging Face throttled a single download stream to ~1–2 MB/s once; 8 parallel ranges were fast.
 - Share online: share.rs serves web-demo/index.html on 127.0.0.1:<port> (default 8787) and runs
@@ -52,7 +60,7 @@ models. See README.md for features and build steps.
   "Also allow it online" is on. Engines start with `--alias legend-ai[-plus|-pro]`.
 - Effort (Quick/Balanced/Thorough) in main.js: Gemma gets `chat_template_kwargs.enable_thinking`
   (reasoning streams as `reasoning_content`, shown folded); BitNet models get a note on the last
-  user message (their template ignores system messages). Legend AI uses stop ["User:", "<|eot_id|>"].
+  user message (their template ignores system messages). New Horizon uses stop ["User:", "<|eot_id|>"].
 - Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB); the app measures the engine's
   real RSS (`engine_memory`) and shows estimate struck through + the real figure.
 - Automatic updates (updates.rs, tauri-plugin-updater): check 8 s after start + every 6 h, download,

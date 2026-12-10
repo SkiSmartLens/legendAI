@@ -85,7 +85,7 @@ impl Server {
             json!({
                 "protocolVersion": "2025-06-18",
                 "capabilities": {},
-                "clientInfo": { "name": "Legend AI", "version": "0.2.0" }
+                "clientInfo": { "name": "New Horizon", "version": "0.2.0" }
             }),
         )?;
         server.notify("notifications/initialized", json!({}))?;

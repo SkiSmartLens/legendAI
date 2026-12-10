@@ -185,11 +185,11 @@ pub fn handle(mut req: tiny_http::Request, ctx: &Ctx) {
     match key_from(&req) {
         Some(k) if same(&k, &ctx.key.lock().unwrap()) => {}
         Some(_) => {
-            let _ = req.respond(error(401, "invalid_api_key", "Incorrect API key. Copy it again from Legend AI → API keys."));
+            let _ = req.respond(error(401, "invalid_api_key", "Incorrect API key. Copy it again from New Horizon → API keys."));
             return;
         }
         None => {
-            let _ = req.respond(error(401, "missing_api_key", "Send your Legend AI API key as: Authorization: Bearer <key>"));
+            let _ = req.respond(error(401, "missing_api_key", "Send your New Horizon API key as: Authorization: Bearer <key>"));
             return;
         }
     }
@@ -287,7 +287,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
             } else {
                 let _ = req.respond(json_resp(
                     200,
-                    json!({ "name": "Legend AI API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),
+                    json!({ "name": "New Horizon API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),
                 ));
             }
         });

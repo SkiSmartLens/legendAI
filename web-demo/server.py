@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Legend AI web demo: lets visitors to your website chat with the AI running on
+"""New Horizon web demo: lets visitors to your website chat with the AI running on
 YOUR computer, through a Cloudflare Tunnel. Standard library only.
 
     python web-demo/server.py --engine-port 8080
@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PAGE = (Path(__file__).parent / "index.html").read_bytes()
-SYSTEM = ("You are Legend AI, a helpful assistant. This is a public demo running on one person's "
+SYSTEM = ("You are New Horizon, a helpful assistant. This is a public demo running on one person's "
           "computer. Keep answers short and friendly.")
 
 
@@ -75,7 +75,7 @@ def make_handler(args):
                 return self.send_json(404, {"error": "Not found"})
             ip = self.headers.get("CF-Connecting-IP") or self.client_address[0]
             if not allowed(ip):
-                return self.send_json(429, {"error": f"You've reached the demo limit of {args.per_hour} questions an hour. Download Legend AI to use it without limits."})
+                return self.send_json(429, {"error": f"You've reached the demo limit of {args.per_hour} questions an hour. Download New Horizon to use it without limits."})
             try:
                 length = min(int(self.headers.get("Content-Length", 0)), 200_000)
                 data = json.loads(self.rfile.read(length) or b"{}")
@@ -123,7 +123,7 @@ def main():
     p.add_argument("--max-tokens", type=int, default=400, help="longest answer")
     args = p.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args))
-    print(f"Legend AI demo on http://127.0.0.1:{args.port}  (engine port {args.engine_port})")
+    print(f"New Horizon demo on http://127.0.0.1:{args.port}  (engine port {args.engine_port})")
     print(f"Share it: cloudflared tunnel --url http://localhost:{args.port}")
     server.serve_forever()
 

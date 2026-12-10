@@ -44,8 +44,8 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           gh release view "v$VERSION" >/dev/null 2>&1 || \
-            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Legend AI v$VERSION" \
-              --notes "Download Legend AI for your computer below, or from the website."
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "New Horizon v$VERSION" \
+              --notes "Download New Horizon for your computer below, or from the website."
 
   build:
     needs: release
@@ -53,7 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest   # Legend AI Setup .exe (NSIS)
+          - os: windows-latest   # New Horizon Setup .exe (NSIS)
           - os: macos-15         # Apple Silicon .dmg
           - os: ubuntu-22.04     # .AppImage
     runs-on: ${{ matrix.os == 'macos-15' && fromJSON(needs.release.outputs.mac_runner) || matrix.os }}
@@ -142,7 +142,7 @@ jobs:
           fi
           cargo install trusted-signing-cli --locked
           cat > src-tauri/tauri.windows-sign.json <<JSON
-          {"bundle": {"windows": {"signCommand": "trusted-signing-cli -e $AZURE_SIGNING_ENDPOINT -a $AZURE_SIGNING_ACCOUNT -c $AZURE_SIGNING_PROFILE -d \\"Legend AI\\" %1"}}}
+          {"bundle": {"windows": {"signCommand": "trusted-signing-cli -e $AZURE_SIGNING_ENDPOINT -a $AZURE_SIGNING_ACCOUNT -c $AZURE_SIGNING_PROFILE -d \\"New Horizon\\" %1"}}}
           JSON
           echo "args=--config src-tauri/tauri.windows-sign.json" >> "$GITHUB_OUTPUT"
 
@@ -187,8 +187,8 @@ jobs:
           args: ${{ steps.ciconf.outputs.args }}
           includeUpdaterJson: false
           tagName: v__VERSION__
-          releaseName: Legend AI v__VERSION__
-          releaseBody: Download Legend AI for your computer below, or from the website.
+          releaseName: New Horizon v__VERSION__
+          releaseBody: Download New Horizon for your computer below, or from the website.
           releaseDraft: false
           prerelease: false
 
@@ -211,7 +211,7 @@ jobs:
           gh release upload "v$VERSION" "$F" --clobber
 
           gh release view downloads >/dev/null 2>&1 || \
-            gh release create downloads --title "Legend AI downloads" --latest=false \
+            gh release create downloads --title "New Horizon downloads" --latest=false \
               --notes "The newest working installer for each system. The website's download buttons link here." || true
           NEW="new-$F"
           cp "$F" "$NEW"

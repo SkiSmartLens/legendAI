@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Legend AI",
-  "version": "0.4.2",
+  "productName": "New Horizon",
+  "version": "0.5.0",
   "identifier": "ai.legend.desktop",
   "build": {
     "frontendDist": "../src"
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Legend AI",
+        "title": "New Horizon",
         "width": 1180,
         "height": 760,
         "minWidth": 720,
@@ -45,7 +45,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Private, offline AI on your own computer",
-    "copyright": "© 2026 Legend AI. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads Google Gemma 4 (Apache 2.0).",
+    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads Google Gemma 4 (Apache 2.0).",
     "windows": {
       "nsis": {
         "installMode": "currentUser"

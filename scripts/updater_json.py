@@ -39,7 +39,7 @@ if not platforms:
 
 manifest = {
     "version": version,
-    "notes": f"Legend AI {version}",
+    "notes": f"New Horizon {version}",
     "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "platforms": platforms,
 }

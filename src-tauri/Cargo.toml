@@ -1,7 +1,7 @@
 [package]
 name = "legend-ai"
-version = "0.4.2"
-description = "Legend AI: a private, offline AI desktop app"
+version = "0.5.0"
+description = "New Horizon: a private, offline AI desktop app"
 edition = "2021"
 
 [lib]

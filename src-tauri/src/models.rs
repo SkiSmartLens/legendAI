@@ -40,7 +40,7 @@ pub struct ModelSpec {
 pub const CATALOG: &[ModelSpec] = &[
     ModelSpec {
         id: "legend",
-        name: "Legend AI",
+        name: "New Horizon",
         detail: "BitNet 2B · 1.58-bit · fast and light",
         engine: Engine::Bitnet,
         file: "ggml-model-i2_s.gguf",
@@ -54,7 +54,7 @@ pub const CATALOG: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "plus",
-        name: "Legend AI Plus",
+        name: "New Horizon Plus",
         detail: "Falcon3 10B · 1.58-bit · smarter, still light",
         engine: Engine::Bitnet,
         file: "falcon3-10b-instruct-1.58bit-i2_s.gguf",
@@ -68,7 +68,7 @@ pub const CATALOG: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "pro",
-        name: "Legend AI Pro",
+        name: "New Horizon Pro",
         detail: "Gemma 4 12B · 4-bit · smarter, works with files and tools",
         engine: Engine::Gguf,
         file: "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
@@ -367,7 +367,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
 mod tests {
     use super::*;
 
-    /// Real download of Legend AI Plus (4 GB). Runs only when LEGEND_DOWNLOAD_TEST is set.
+    /// Real download of New Horizon Plus (4 GB). Runs only when LEGEND_DOWNLOAD_TEST is set.
     /// Pauses part-way, resumes, and checks the SHA-256.
     #[test]
     fn download_with_pause_and_resume() {

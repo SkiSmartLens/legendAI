@@ -1,7 +1,7 @@
-//! Legend AI desktop shell.
+//! New Horizon desktop shell.
 //!
 //! - Starts the right local engine for the chosen model as a hidden sidecar on a
-//!   free 127.0.0.1 port (BitNet engine for Legend AI, llama.cpp for Legend AI Pro).
+//!   free 127.0.0.1 port (BitNet engine for New Horizon, llama.cpp for New Horizon Pro).
 //! - Downloads bigger models on demand, with resume and checksum.
 //! - Gives the UI workspace tools (files, search, commands) inside a folder the
 //!   user picked, plus local MCP servers (plugins).
@@ -588,7 +588,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building Legend AI");
+        .expect("error while building New Horizon");
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {

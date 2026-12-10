@@ -1,12 +1,12 @@
 # Automatic updates
 
-From version 0.4.0, Legend AI checks for a new version when it starts (and every 6 hours),
+From version 0.4.0, New Horizon checks for a new version when it starts (and every 6 hours),
 downloads it in the background, and installs it when the app closes. People can also press
 **Restart now** in the sidebar box.
 
 How it works:
 - The app reads `latest.json` from the permanent `downloads` release.
-- Every update file is signed with the Legend AI update key. The public half is in
+- Every update file is signed with the New Horizon update key. The public half is in
   `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); the app refuses anything not signed
   with the matching private key.
 - `release.yml` makes the signed update files only when the repository secret

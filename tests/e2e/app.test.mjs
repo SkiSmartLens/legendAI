@@ -1,4 +1,4 @@
-// Drives the real Legend AI desktop app (release build) through WebDriver, like a person would.
+// Drives the real New Horizon desktop app (release build) through WebDriver, like a person would.
 import { remote } from "webdriverio";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
@@ -52,29 +52,29 @@ try {
 
   if (only.includes("chat")) {
     const a = await ask("What is the capital of France? Answer in one word.");
-    a.includes("Paris") ? pass("chat answers (Legend AI)", JSON.stringify(a.slice(0, 80))) : fail("chat answers", a);
+    a.includes("Paris") ? pass("chat answers (New Horizon)", JSON.stringify(a.slice(0, 80))) : fail("chat answers", a);
     await shot("02-chat");
   }
 
   if (only.includes("download")) {
     const before = (await invoke("list_models")).ok.models.find((m) => m.id === "plus");
     if (!before.installed) {
-      await pickModel("Legend AI Plus"); // not installed → starts downloading
+      await pickModel("New Horizon Plus"); // not installed → starts downloading
       await b.pause(8000);
       await shot("03-downloading");
       log("download box:", await (await $("#dl-text")).getText());
       await b.waitUntil(async () => (await invoke("list_models")).ok.models.find((m) => m.id === "plus").installed,
         { timeout: 1200000, interval: 5000, timeoutMsg: "Plus download did not finish" });
       await b.waitUntil(async () => !(await (await $("#dl-box")).isDisplayed()), { timeout: 60000 });
-      pass("download Legend AI Plus from the model menu");
-    } else pass("Legend AI Plus already downloaded");
+      pass("download New Horizon Plus from the model menu");
+    } else pass("New Horizon Plus already downloaded");
   }
 
   if (only.includes("switch")) {
     for (const [name, id, q, want] of [
-      ["Legend AI Plus", "plus", "What is 12 times 3? Reply with just the number.", "36"],
-      ["Legend AI", "legend", "Name the largest planet in our solar system in one word.", "Jupiter"],
-      ["Legend AI Plus", "plus", "What color is the sky on a clear day? One word.", "lue"],
+      ["New Horizon Plus", "plus", "What is 12 times 3? Reply with just the number.", "36"],
+      ["New Horizon", "legend", "Name the largest planet in our solar system in one word.", "Jupiter"],
+      ["New Horizon Plus", "plus", "What color is the sky on a clear day? One word.", "lue"],
     ]) {
       const t0 = Date.now();
       await pickModel(name);
@@ -110,8 +110,8 @@ try {
     (r1.ok || "").includes("eggs") ? pass("files plugin reads a file") : fail("files plugin reads a file", JSON.stringify(r1).slice(0, 200));
     const r2 = await invoke("mcp_call", { server: "everything", tool: "echo", args: { message: "hello plugins" } });
     (r2.ok || "").includes("hello plugins") ? pass("everything plugin echo") : fail("everything plugin echo", JSON.stringify(r2).slice(0, 200));
-    const r3 = await invoke("mcp_call", { server: "memory", tool: "create_entities", args: { entities: [{ name: "Legend AI", entityType: "app", observations: ["runs offline"] }] } });
-    (r3.ok || "").includes("Legend AI") ? pass("memory plugin stores a fact") : fail("memory plugin stores a fact", JSON.stringify(r3).slice(0, 200));
+    const r3 = await invoke("mcp_call", { server: "memory", tool: "create_entities", args: { entities: [{ name: "New Horizon", entityType: "app", observations: ["runs offline"] }] } });
+    (r3.ok || "").includes("New Horizon") ? pass("memory plugin stores a fact") : fail("memory plugin stores a fact", JSON.stringify(r3).slice(0, 200));
     await (await $("#plugins-panel .close")).click();
   }
 
@@ -121,7 +121,7 @@ try {
     await acceptConfirm();
     await waitReady();
     const e = await engine();
-    e.model === "pro" ? pass("Workspace mode switches to Legend AI Pro") : fail("Workspace switch", e.model);
+    e.model === "pro" ? pass("Workspace mode switches to New Horizon Pro") : fail("Workspace switch", e.model);
     // Pick the folder in the real folder dialog by typing its path.
     for (let attempt = 0; attempt < 3 && !(await (await $("#work-folder")).getText()).includes("e2e-ws"); attempt++) {
       await (await $("#choose-folder")).click();
@@ -202,7 +202,7 @@ try {
     const nokey = await fetch("http://127.0.0.1:8787/v1/models");
     nokey.status === 401 ? pass("sharing server still needs the key") : fail("sharing server key", nokey.status);
     const page = await fetch("http://127.0.0.1:8787/").then((r) => r.text());
-    page.includes("Legend AI") ? pass("visitor chat page still served") : fail("visitor page");
+    page.includes("New Horizon") ? pass("visitor chat page still served") : fail("visitor page");
     if (state === "Online") {
       const url = await (await $("#share-url")).getValue();
       const pub = await fetch(url + "/v1/models", { headers: { Authorization: `Bearer ${key}` } }).catch((e) => ({ status: String(e) }));

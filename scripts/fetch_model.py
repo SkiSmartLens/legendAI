@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download the Legend AI model (Microsoft BitNet b1.58 2B4T, MIT license) into
+"""Download the New Horizon model (Microsoft BitNet b1.58 2B4T, MIT license) into
 src-tauri/resources/models/ and check it is the exact file we tested.
 
 Usage:  python scripts/fetch_model.py

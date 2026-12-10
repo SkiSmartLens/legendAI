@@ -3,38 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Try Legend AI</title>
+<title>Try New Horizon</title>
 <style>
-  :root { --bg:#14110E; --card:#1E1A16; --line:#3A322A; --text:#F4EFE8; --soft:#CFC5B9; --muted:#A89E92; --accent:#FF8A3D; --warm:#2A1C12; --warm-line:#5A3418; }
+  :root { --bg:#F3F6FC; --card:#FFFFFF; --line:#DCE4F2; --text:#0F1B3D; --muted:#5A6A8C; --brand:#2563EB; --soft:#E8EFFF; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   .wrap { max-width: 760px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding: 20px; }
-  header { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-  header a { margin-left: auto; font-size: 14px; font-weight: 600; color: #1A0F06; background: var(--accent); padding: 10px 16px; border-radius: 10px; text-decoration: none; }
+  header { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.3px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  header svg { border-radius: 8px; flex-shrink: 0; }
+  header a { margin-left: auto; font-size: 14px; font-weight: 600; color: #fff; background: var(--brand); padding: 10px 16px; border-radius: 10px; text-decoration: none; }
   .note { color: var(--muted); font-size: 14px; margin: 14px 0; }
   #log { flex-grow: 1; display: flex; flex-direction: column; gap: 14px; padding: 8px 0 20px; }
-  .u { align-self: flex-end; max-width: 80%; background: var(--warm); border: 1px solid var(--warm-line); border-radius: 16px 16px 4px 16px; padding: 10px 14px; white-space: pre-wrap; }
-  .a { color: #E4DBD0; white-space: pre-wrap; }
-  .err { color: #FF8F7A; }
+  .u { align-self: flex-end; max-width: 80%; background: var(--brand); color: #fff; border-radius: 18px 18px 6px 18px; padding: 10px 14px; white-space: pre-wrap; animation: in .3s ease-out both; }
+  .a { color: var(--text); white-space: pre-wrap; animation: in .3s ease-out both; }
+  .err { color: #DC2626; }
+  @keyframes in { from { opacity: 0; transform: translateY(8px); } }
   form { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 6px; display: flex; gap: 10px; }
-  textarea { flex-grow: 1; resize: none; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font: inherit; min-height: 48px; }
-  button { background: var(--accent); color: #1A0F06; border: 0; border-radius: 12px; padding: 0 20px; font: 600 15px inherit; cursor: pointer; min-height: 48px; }
+  textarea { flex-grow: 1; resize: none; background: var(--card); color: var(--text); border: 1px solid #C8D4EA; border-radius: 16px; padding: 12px 14px; font: inherit; min-height: 48px; outline: none; transition: border-color .2s, box-shadow .2s; }
+  textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 4px rgba(37,99,235,.15); }
+  button { background: var(--brand); color: #fff; border: 0; border-radius: 12px; padding: 0 20px; font: 600 15px inherit; cursor: pointer; min-height: 48px; }
   button:disabled { opacity: .45; cursor: default; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (prefers-reduced-motion: reduce) { .u, .a { animation: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <svg width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2L14 19.5l-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z" fill="none" stroke="#FF8A3D" stroke-width="2" stroke-linejoin="round"/></svg>
-    Legend AI · online demo
+    <svg width="30" height="30" viewBox="0 0 34 34" aria-hidden="true"><defs><linearGradient id="k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B2A7A"/><stop offset="1" stop-color="#3B82F6"/></linearGradient></defs><rect width="34" height="34" rx="8" fill="url(#k)"/><path d="M9.5 21a7.5 7.5 0 0 1 15 0z" fill="#fff"/><rect y="21" width="34" height="13" fill="#1E40AF"/><path d="M3.5 21h27" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path d="M11.5 24.7h11M14 27.9h6" stroke="#BFDBFE" stroke-width="1.5" stroke-linecap="round"/></svg>
+    New Horizon · online demo
     <a href="[YOUR WEBSITE]/#download">Download the app</a>
   </header>
   <p class="note">This demo runs on a single home computer, so answers can take a moment and there is a limit per hour. Don't share private information here. The desktop app runs entirely on your own computer.</p>
   <div id="log" aria-live="polite"></div>
   <form id="f">
     <label for="q" class="sr">Your question</label>
-    <textarea id="q" rows="1" maxlength="2000" placeholder="Ask Legend AI something…"></textarea>
+    <textarea id="q" rows="1" maxlength="2000" placeholder="Ask New Horizon something…"></textarea>
     <button id="b" type="submit">Send</button>
   </form>
 </div>

@@ -2,7 +2,7 @@
 //! installs it when the app closes (or right away if the user presses Restart now).
 //!
 //! The update list is `latest.json` on the permanent `downloads` release. Each update is
-//! signed with the Legend AI update key; the public half is in tauri.conf.json, so the app
+//! signed with the New Horizon update key; the public half is in tauri.conf.json, so the app
 //! only installs files signed by the owner.
 
 use std::sync::Mutex;

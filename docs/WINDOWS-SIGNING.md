@@ -1,6 +1,6 @@
 # Removing the "Windows protected your PC" warning
 
-Legend AI's Windows build signs the installer automatically once these six GitHub secrets exist.
+New Horizon's Windows build signs the installer automatically once these six GitHub secrets exist.
 Signing uses Microsoft's **Azure Artifact Signing** (formerly Trusted Signing).
 
 **Before you start**
