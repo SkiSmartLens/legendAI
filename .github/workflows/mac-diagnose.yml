@@ -1,0 +1,63 @@
+name: Diagnose the engine on the owner's Mac
+
+# Runs on the owner's own Mac (self-hosted runner, label legendai-mac). Uses the New Horizon
+# app installed in /Applications: prints the chip and macOS version, the newest engine crash
+# report, then starts the installed engine like the app does and asks it a few questions.
+# Prints only engine crash details. Rerun by editing .github/diagnose-mac.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/diagnose-mac"]
+
+jobs:
+  diagnose:
+    if: github.actor == github.repository_owner
+    runs-on: [self-hosted, macOS, ARM64, legendai-mac]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Diagnose the installed engine
+        run: /usr/bin/python3 -u tests/mac_diagnose.py
+
+  # Build the BitNet engine from this commit on the owner's Mac and ask it many questions of
+  # different lengths (with the app's system message) using the installed app's model.
+  # Run before publishing a Mac engine fix.
+  test-built-engine:
+    needs: diagnose
+    if: github.actor == github.repository_owner
+    runs-on: [self-hosted, macOS, ARM64, legendai-mac]
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python and cmake on the owner's Mac
+        shell: bash
+        run: |
+          VENV="$RUNNER_TOOL_CACHE/legendai-venv"
+          [ -x "$VENV/bin/python" ] || /usr/bin/python3 -m venv "$VENV"
+          "$VENV/bin/python" -m pip install --quiet cmake numpy
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"   # rustc (installed by mac.yml) names the build target
+      - name: Build the BitNet engine
+        shell: bash
+        run: |
+          ls "$HOME/.cargo/bin" 2>/dev/null | head -5 || true
+          # rustc only names the copied file; the engine itself is .engine/BitNet/build/bin/llama-server
+          python scripts/build_engine.py --engine bitnet || ls -la .engine/BitNet/build/bin/llama-server
+      - name: Ask it many questions like the app does
+        shell: bash
+        run: |
+          BIN=.engine/BitNet/build/bin/llama-server
+          MODEL=$(find "/Applications/New Horizon.app/Contents/Resources" -name ggml-model-i2_s.gguf | head -1)
+          T=$(( $(sysctl -n hw.ncpu) - 1 )); [ $T -gt 8 ] && T=8
+          "$BIN" -m "$MODEL" --host 127.0.0.1 --port 8096 -c 4096 -t $T --alias legend-ai > engine.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8096/health >/dev/null && break; sleep 2; done
+          set +e
+          python -u tests/engine_prompts.py 8096 $PID
+          RESULT=$?
+          if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; kill $PID; else wait $PID; echo "ENGINE EXITED: $?"; fi
+          tail -15 engine.log
+          exit $RESULT

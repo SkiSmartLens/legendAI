@@ -26,7 +26,7 @@ const EFFORTS = {
   max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
     note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
 };
-// Names from before 0.5.2, so a saved choice carries over.
+// Names from before 0.5.3, so a saved choice carries over.
 const OLD_EFFORTS = { quick: "low", balanced: "medium", thorough: "high" };
 const EFFORT_KEY = "legend-ai-effort";
 const MEM_KEY = "legend-ai-memory";

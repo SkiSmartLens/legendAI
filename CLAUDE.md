@@ -1,9 +1,9 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.5.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.5.3), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
-## Theme (since the next release after 0.5.1)
+## Theme (since 0.5.3)
 The app opens in dark mode (deep dark blues). The theme button cycles Dark → Light → Match computer and the choice is saved in localStorage key `nh-theme-v2` (src/theme.js, main.js). The old `nh-theme` key from 0.5.0/0.5.1 is ignored on purpose, so everyone starts in dark once.
 
 ## Features added on branch nh-features (built on nh-dark-default)
@@ -70,6 +70,11 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   PARALLEL_SIZE 8) sends a leftover block of 4 prompt tokens to the 1x1 kernel, which reads them as weight
   rows (out of bounds, half the result unwritten). `patch_sources()` sets the ARM dotprod PARALLEL_SIZE to 4.
   tests/engine_prompts.py + mac-engine-test.yml ask 17 prompt lengths with the app's system message, -t 7.
+- The real Mac crash (0.4.x-0.5.1, found on the owner's M5, macOS 26.6.2): BitNet built with Apple's Accelerate
+  BLAS backend sends prompts of 32+ tokens (any question with the system message) to dequantize_row_i2_s
+  row by row -> SIGSEGV. The Mac build uses -DGGML_BLAS=OFF (0.5.2). `.github/workflows/mac-diagnose.yml`
+  (edit `.github/diagnose-mac`) runs on the owner's Mac: reads the installed app's crash reports, then builds
+  the engine from main and asks it 21 questions. It passed before 0.5.2 was released.
 - The BitNet model's chat template ignores system messages.
 - `gguf-server` is llama.cpp tag v1.1.1. It needs `--jinja` for Gemma 4 tool calling.
 - New Horizon Pro file: unsloth/gemma-4-12B-it-qat-GGUF, `gemma-4-12B-it-qat-UD-Q4_K_XL.gguf`,
