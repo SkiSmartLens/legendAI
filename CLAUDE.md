@@ -1,6 +1,6 @@
 # Legend AI: notes for Claude
 
-Private, offline AI desktop app (v0.4.1). Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.4.2). Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Facts learned the hard way (don't undo these)
@@ -14,6 +14,10 @@ models. See README.md for features and build steps.
 - The pinned BitNet's I2_S matmul kept a scratch array on the stack sized rows x prompt tokens;
   prompts over ~150-400 tokens crashed the engine (segfault = stack overflow; far sooner on
   macOS/Windows threads). `patch_sources()` moves those buffers to the heap. Keep it.
+- The published `ggml-model-i2_s.gguf` is packed for x86 (128-weight blocks). The pinned engine's ARM
+  kernels read 64-weight blocks (QK_I2_S = 64), so on Apple Silicon it answered random words. CI runs
+  `scripts/repack_i2s_arm.py` on the bundled model for Mac builds (not token_embd). Models downloaded in
+  the app (Legend AI Plus) are NOT repacked yet, so they will answer nonsense on Mac until that's added.
 - The BitNet engine version does not accept `--no-webui`.
 - The BitNet model's chat template ignores system messages.
 - `gguf-server` is llama.cpp tag v1.1.1. It needs `--jinja` for Gemma 4 tool calling.

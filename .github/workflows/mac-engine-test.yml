@@ -24,6 +24,12 @@ jobs:
         run: python scripts/build_engine.py --engine bitnet
       - name: Download the model
         run: python scripts/fetch_model.py
+
+      - name: Rearrange the model for Apple Silicon
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install --quiet numpy
+          python scripts/repack_i2s_arm.py src-tauri/resources/models/ggml-model-i2_s.gguf
       - name: Ask it a question like the app does
         shell: bash
         run: |
@@ -41,7 +47,7 @@ jobs:
           echo
           curl -si -N http://127.0.0.1:8099/v1/chat/completions -H 'Origin: tauri://localhost' \
             -H 'Content-Type: application/json' \
-            -d '{"messages":[{"role":"user","content":"hello"}],"stream":true,"max_tokens":40,"stop":["User:","<|eot_id|>"]}' || echo "CHAT REQUEST FAILED: $?"
+            -d '{"messages":[{"role":"user","content":"What is the capital of France? Answer in one sentence."}],"stream":true,"max_tokens":40,"stop":["User:","<|eot_id|>"]}' || echo "CHAT REQUEST FAILED: $?"
           echo
           if kill -0 $PID 2>/dev/null; then echo "ENGINE STILL RUNNING"; else wait $PID; echo "ENGINE EXITED: $?"; fi
           echo "----- engine log -----"; tail -60 engine.log
