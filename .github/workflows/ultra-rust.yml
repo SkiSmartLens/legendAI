@@ -18,6 +18,8 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: |
-          mkdir -p ../dist
+          # Stand-ins for the engine binaries the bundle config lists (the real ones are built by release.yml).
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T
           cargo test --locked 2>&1 | tail -60
           exit ${PIPESTATUS[0]}
