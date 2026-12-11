@@ -112,6 +112,35 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: jsdom harness (outside the repo) drives Study, Memory, Canvas and the sources list;
   `cargo test --lib websearch` for the parser, page text and address checks.
 
+## New Horizon Coder, Ask a folder, tools out of the box (branch f-agent)
+- Rust: coder.rs (pure, unit tested): `locate` resolves a path against the project root following symlinks on
+  the existing part (dangling symlinks refused) and says Inside/Outside; `check_command` splits a shell line
+  (; && || | & newlines $( ) backticks), tracks cd, and blocks deleting/moving/overwriting outside the root,
+  the root itself, drives, sudo, format/mkfs/dd/diskpart, curl|sh. `change` previews (apply=false) or writes a
+  whole-file write or search/replace edits (exact, then trailing-space, then re-indented match; CRLF kept;
+  "rest of code here" placeholders refused); outside the root only when `allow_outside` equals the full path.
+  `overview` = tree + README + package files + scored symbol map within a character budget; `check_plan` =
+  the check to run after changes (npm test/build, cargo, go, pytest, else a syntax check or running a small
+  script). folders.rs: walk (skips coder::SKIP_DIRS, hidden, binaries, >2 MB text, >20 MB documents), text
+  via docs::read for PDF/Word, ~1000-char chunks with line numbers, BM25 (k1 1.2, b 0.75, camelCase split,
+  light stemming, filename boost, max 3 hits per file), stored as JSON in app data `folders/<sha256 prefix>.json`,
+  re-reads only files whose mtime/size changed; registry `folders/list.json`. agent.rs: the Tauri commands
+  (coder_*, folder_*, mcp_presets/mcp_add_preset/mcp_set_enabled), one dev server at a time (killed on exit).
+  `terminal_run` takes `ai: true` from main.js's termRun for AI commands, which runs `check_command` first.
+  mcp.rs: `disabled` flag per server (skipped by mcp_start), PRESETS (npx/uvx), PATH widened for GUI apps.
+- Front end: coder.js (Coder mode = Workspace mode + `coder.on`; menu entry `#coder-items` after
+  `#menu-items`; its own non-streaming tool loop with plan step, context trimming, tool calls written as text
+  parsed too, approval cards, self-check rounds), folders.js (panel `#folders-panel`, chip `#folder-chip`,
+  sender in nhSenders, `search_folder` tool, project folder map `legend-ai-project-folders`, chat map
+  `legend-ai-folder-chats`), plugins.js (one-time defaults `legend-ai-tools-defaults`, Files tool
+  `legend-ai-tools-files`, new plugin servers switched on in chats, plugins panel sections). Hooks added to
+  main.js: nhWorkSender (send in work mode), nhAfterMode (end of updateMode), nhToolCard (addToolCard).
+  Auto-approve per folder: `legend-ai-coder-auto`. Window.NHPreview has no "open a URL" call yet, so dev
+  server pages open in the default browser (`coder_open_url`, localhost only) unless NHPreview.openUrl exists.
+- Never run against a real model (owner's rule). Tests: `cargo test --lib coder folders mcp`; jsdom harness
+  (outside the repo) drives Coder mode with a scripted engine (approval cards, blocked command, outside path,
+  three failed fix rounds, server), Ask a folder and the plugins panel.
+
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).
   Internal names stay Legend so nobody loses data or updates: identifier `ai.legend.desktop`
