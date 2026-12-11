@@ -5,7 +5,8 @@
 // useModel, setStatus, fmtGB, invoke, WEB, $. main.js waitForEngine calls window.NHFirstRun.handle.
 (() => {
   if (!invoke || WEB) return;
-  const STARTER = "legend";
+  // New Horizon, or Mini on a processor without AVX2 (engine_info's starter, cpu.rs).
+  let STARTER = "legend";
   let timer = null;
   let saved = null; // the start screen's own words, put back when the model is ready
 
@@ -59,6 +60,7 @@
     /** Called with engine_info when the engine reports an error: true if this is a new install. */
     handle(info) {
       if (!info?.needs_model) return false;
+      if (info.starter && !isDownloading(STARTER)) STARTER = info.starter;
       if (timer) return true;
       if (saved == null) saved = $("empty-text")?.textContent ?? "";
       if (!ready() && !isDownloading(STARTER)) queueDownloads([STARTER]);

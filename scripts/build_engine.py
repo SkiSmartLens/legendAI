@@ -3,6 +3,7 @@
 
     src-tauri/binaries/bitnet-server-<rust-target-triple>[.exe]   (microsoft/BitNet)
     src-tauri/binaries/gguf-server-<rust-target-triple>[.exe]     (llama.cpp)
+    src-tauri/binaries/gguf-server-{avx,x64}-<triple>[.exe]       (llama.cpp for older PC processors)
     src-tauri/binaries/sd-cli-<rust-target-triple>[.exe]          (stable-diffusion.cpp, pictures;
                                                                    only with --engine image)
 
@@ -180,20 +181,32 @@ LLAMACPP_REPO = "https://github.com/ggml-org/llama.cpp.git"
 LLAMACPP_TAG = "v1.1.1"  # tested 2026-12-10 with Gemma 4
 
 
-def build_standard(src: Path) -> Path:
+# x86-64 PCs also get two builds for older processors (src-tauri/src/cpu.rs picks one at runtime):
+# "avx" for 2011-2013 processors with AVX but not AVX2, and "x64" for any 64-bit PC. Each sets every
+# instruction option explicitly, because with GGML_NATIVE=OFF ggml turns AVX/AVX2/FMA/F16C/BMI2 on.
+X86_LEVELS = {
+    "full": {"AVX": "ON", "AVX2": "ON", "FMA": "ON", "F16C": "ON", "BMI2": "ON"},
+    "avx": {"AVX": "ON", "AVX2": "OFF", "FMA": "OFF", "F16C": "OFF", "BMI2": "OFF"},
+    "x64": {"AVX": "OFF", "AVX2": "OFF", "FMA": "OFF", "F16C": "OFF", "BMI2": "OFF", "SSE42": "OFF"},
+}
+X86_ALWAYS_OFF = ["AVX_VNNI", "AVX512", "AVX512_VBMI", "AVX512_VNNI", "AVX512_BF16", "AMX_TILE", "AMX_INT8", "AMX_BF16"]
+
+
+def build_standard(src: Path, level: str = "full") -> Path:
     """Upstream llama.cpp server, used for regular GGUF models such as Gemma 4."""
     if not src.exists():
         run(["git", "clone", "--depth", "1", "--branch", LLAMACPP_TAG, LLAMACPP_REPO, src])
     system = platform.system()
-    build_dir = src / "build"
+    build_dir = src / ("build" if level == "full" else f"build-{level}")
     flags = [
         "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DLLAMA_CURL=OFF",
         "-DLLAMA_OPENSSL=OFF", "-DLLAMA_BUILD_TESTS=OFF", "-DLLAMA_BUILD_EXAMPLES=OFF",
         "-DLLAMA_BUILD_SERVER=ON", "-DGGML_NATIVE=OFF",
     ]
     if arch() == "x86_64":
-        # AVX2 baseline, same as the BitNet engine (~2013+ PCs).
-        flags += ["-DGGML_AVX=ON", "-DGGML_AVX2=ON", "-DGGML_FMA=ON", "-DGGML_F16C=ON", "-DGGML_BMI2=ON"]
+        # "full": AVX2 baseline, same as the BitNet engine (~2013+ PCs). Older processors: see X86_LEVELS.
+        flags += [f"-DGGML_{k}={v}" for k, v in X86_LEVELS[level].items()]
+        flags += [f"-DGGML_{k}=OFF" for k in X86_ALWAYS_OFF]
     if system == "Darwin":
         # Apple Silicon GPU: much faster for 12B models.
         flags += ["-DGGML_METAL=ON", "-DGGML_METAL_EMBED_LIBRARY=ON", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"]
@@ -280,6 +293,9 @@ def main():
         src = args.llamacpp_src.resolve()
         src.parent.mkdir(parents=True, exist_ok=True)
         install(build_standard(src), "gguf-server")
+        if arch() == "x86_64" and platform.system() in ("Windows", "Linux"):
+            install(build_standard(src, "avx"), "gguf-server-avx")
+            install(build_standard(src, "x64"), "gguf-server-x64")
         shutil.copy2(src / "LICENSE", BIN_DIR / "LLAMACPP-LICENSE.txt")
 
     if args.engine == "image":

@@ -19,6 +19,7 @@ mod chrome;
 mod codedocs;
 mod codeindex;
 mod coder;
+mod cpu;
 mod docs;
 mod enginekey;
 mod folders;
@@ -95,20 +96,29 @@ fn saved_model(app: &AppHandle) -> String {
 }
 
 /// Shown until the first model is downloaded (the window replaces it with its own download screen).
-const NEEDS_MODEL: &str = "New Horizon needs to download its AI once (1.2 GB). After that it works offline.";
+fn needs_model_text() -> String {
+    let size = models::spec(cpu::starter()).map(|m| m.size as f64 / 1e9).unwrap_or(1.2);
+    format!("New Horizon needs to download its AI once ({size:.1} GB). After that it works offline.")
+}
 
 /// The model to start: the one picked last, else the starter model, else any model that is here.
 /// None on a new install, before the starter model is downloaded.
+/// Models this processor can't run (BitNet without AVX2, cpu.rs) are passed over while another is here.
 fn first_model(app: &AppHandle) -> Option<String> {
-    let here = |id: &str| models::spec(id).map(|m| models::installed(app, m)).unwrap_or(false);
+    let runs = |m: &models::ModelSpec| m.engine != models::Engine::Bitnet || cpu::avx2();
+    let here = |id: &str| models::spec(id).map(|m| models::installed(app, m) && runs(m)).unwrap_or(false);
     let saved = saved_model(app);
     if here(&saved) {
         return Some(saved);
     }
-    if here("legend") {
-        return Some("legend".into());
+    if here(cpu::starter()) {
+        return Some(cpu::starter().into());
     }
-    models::CATALOG.iter().find(|m| models::installed(app, m)).map(|m| m.id.to_string())
+    models::CATALOG
+        .iter()
+        .find(|m| models::installed(app, m) && runs(m))
+        .or_else(|| models::CATALOG.iter().find(|m| models::installed(app, m)))
+        .map(|m| m.id.to_string())
 }
 
 fn save_model(app: &AppHandle, id: &str) {
@@ -209,6 +219,14 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     if !path.exists() {
         return Err(format!("{} is not downloaded yet. Open Models to download it.", m.name));
     }
+    // cpu.rs: the BitNet engine needs AVX2 on a PC; say so instead of crashing.
+    if m.engine == models::Engine::Bitnet && !cpu::avx2() {
+        return Err(format!(
+            "{} {}. Pick New Horizon Mini or Lite in Models: they run on this computer.",
+            m.name,
+            cpu::BITNET_NEEDS_AVX2
+        ));
+    }
     let _one = ENGINE_START.lock().unwrap_or_else(|e| e.into_inner());
     stop_engine(app);
     // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
@@ -266,7 +284,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             args.extend(engine_memory_args(models::total_ram_gb()));
             // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
             args.extend(speed::engine_args(app, id, kv.is_some()));
-            "gguf-server"
+            cpu::gguf_sidecar() // the build this processor can run (cpu.rs)
         }
     };
     // Pictures: the model's vision projector, once downloaded (see vision.rs).
@@ -299,6 +317,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     save_model(app, id);
 
     let kv_used = kv.map(String::from);
+    let gguf = m.engine == models::Engine::Gguf;
     let drafting = speed::active(Some(id));
     let model_id = id.to_string();
     let handle = app.clone();
@@ -374,6 +393,23 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     }
                     break;
                 }
+                // cpu.rs: the build used an instruction this processor doesn't have. Start the next
+                // lower build (AVX2 -> AVX -> basic x86-64) instead of reporting a crash.
+                if gguf
+                    && cpu::illegal_instruction(status.code, status.signal)
+                    && *state.port.lock().unwrap() == Some(port)
+                    && cpu::step_down()
+                {
+                    log.lock().unwrap().push_back(format!(
+                        "New Horizon: this processor can't run that engine build; using {} instead.",
+                        cpu::gguf_sidecar()
+                    ));
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
                 // Only report it if this engine is still the current one.
                 let mut current = state.port.lock().unwrap();
                 if *current == Some(port) {
@@ -419,6 +455,12 @@ fn engine_missing(detail: &str) -> String {
 
 /// The status line when the engine stopped by itself, in plain words with what to do next.
 fn engine_stopped(code: Option<i32>, signal: Option<i32>) -> String {
+    // Windows 0xC000001D / signal 4: not memory, the processor (cpu.rs).
+    if cpu::illegal_instruction(code, signal) {
+        return "The AI engine stopped because this computer's processor doesn't support an instruction it needs. \
+                Update New Horizon to the newest version, or pick New Horizon Mini or Lite in Models."
+            .into();
+    }
     match (code, signal) {
         // 9 = killed, which on Linux almost always means the system ran out of memory.
         (_, Some(9)) => "The AI stopped because the computer ran out of memory. Close other apps or pick a smaller model in Models, then press Restart the AI.".into(),
@@ -465,6 +507,8 @@ struct EngineInfo {
     faster: bool,
     /// No model is on this computer yet (a new install): the window downloads the starter model.
     needs_model: bool,
+    /// The starter model for this processor: New Horizon, or Mini without AVX2 (cpu.rs).
+    starter: &'static str,
 }
 
 #[tauri::command]
@@ -492,7 +536,7 @@ fn engine_info(app: AppHandle, state: State<'_, AppState>) -> EngineInfo {
     let coder = spec.map(|m| m.coder).unwrap_or(false);
     let faster = port.is_some() && speed::active(model.as_deref());
     let needs_model = port.is_none() && models::none_installed(&app);
-    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model }
+    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model, starter: cpu::starter() }
 }
 
 /// Free space on the drive that holds downloaded models (None when the app can't tell).
@@ -1143,7 +1187,7 @@ pub fn run() {
                 models::adopt_old_starter(&h);
                 let Some(id) = first_model(&h) else {
                     // A new install: the window downloads the starter model first (firstrun.js), then starts it.
-                    *h.state::<AppState>().error.lock().unwrap() = Some(NEEDS_MODEL.into());
+                    *h.state::<AppState>().error.lock().unwrap() = Some(needs_model_text());
                     return;
                 };
                 if let Err(message) = start_engine(&h, &id) {
@@ -1205,6 +1249,10 @@ mod setup_tests {
         assert!(!engine_stopped(Some(1), None).contains("Some("));
         assert!(engine_stopped(None, Some(9)).contains("ran out of memory"));
         assert!(engine_stopped(None, Some(11)).contains("Restart the AI"));
+        // Windows 0xC000001D (an instruction the processor lacks) is not blamed on memory.
+        assert!(engine_stopped(Some(-1073741795), None).contains("processor"));
+        assert!(!engine_stopped(Some(-1073741795), None).contains("memory"));
+        assert!(engine_stopped(None, Some(4)).contains("processor"));
         assert!(engine_missing("x").contains("Reinstalling"));
     }
 

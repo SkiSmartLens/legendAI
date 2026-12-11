@@ -370,6 +370,10 @@ pub async fn image_generate(
         ram_budget_gib().to_string(),
     ];
 
+    // The picture engine is built for AVX2 on PCs (cpu.rs): say so instead of crashing.
+    if !crate::cpu::avx2() {
+        return Err(format!("New Horizon Imagine {}.", crate::cpu::BITNET_NEEDS_AVX2));
+    }
     let mut rx = {
         let mut running = RUNNING.lock().unwrap();
         if running.is_some() {

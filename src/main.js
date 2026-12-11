@@ -1863,6 +1863,8 @@ function renderMenu() {
     let tag = "";
     if (isDownloading(m.id)) {
       tag = activeDownload === m.id && d ? `${Math.round((d.received / d.total) * 100)}%` : "waiting";
+    } else if (m.cpu_note) {
+      tag = "needs a newer processor";
     } else if (!m.installed) {
       tag = `Download · ${fmtGB(m.size)}`;
     } else if (ramGb && m.min_ram_gb > ramGb) {
@@ -2010,7 +2012,12 @@ function renderModels() {
     info.appendChild(memoryLine(m));
     window.NHFaster?.cardLine(info, m); // Faster answers (faster.js)
     window.NHRecommend?.badge(info.querySelector(".m-name"), m.id);
-    if (ramGb && m.min_ram_gb > ramGb) {
+    if (m.cpu_note) {
+      const w = document.createElement("p");
+      w.className = "m-warn";
+      w.textContent = `This model ${m.cpu_note}. New Horizon Mini and Lite run here.`;
+      info.appendChild(w);
+    } else if (ramGb && m.min_ram_gb > ramGb) {
       const w = document.createElement("p");
       w.className = "m-warn";
       w.textContent = `This computer has ${ramGb} GB. It may be very slow or fail to start.`;
