@@ -291,51 +291,91 @@ fn cloudflared_on_path() -> Option<PathBuf> {
     })
 }
 
-fn release_asset() -> Result<&'static str, String> {
-    Ok(match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => "cloudflared-windows-amd64.exe",
-        ("windows", "aarch64") => "cloudflared-windows-arm64.exe",
-        ("macos", "aarch64") => "cloudflared-darwin-arm64.tgz",
-        ("macos", "x86_64") => "cloudflared-darwin-amd64.tgz",
-        ("linux", "x86_64") => "cloudflared-linux-amd64",
-        ("linux", "aarch64") => "cloudflared-linux-arm64",
+/// Cloudflare's connector, pinned (n-verify) to one release instead of "latest", with the size and
+/// SHA-256 of each file we fetch, so a damaged or swapped download is never run.
+pub const CLOUDFLARED_VERSION: &str = "2026.12.0";
+
+pub struct Connector {
+    /// The release file for this computer.
+    pub asset: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+    /// The program itself (inside the .tgz on a Mac; the same file elsewhere): checked again before
+    /// each use (remembered after the first check, verify.rs).
+    pub bin_size: u64,
+    pub bin_sha256: &'static str,
+}
+
+// cloudflared 2026.12.0 (built 2026-12-03), files from github.com/cloudflare/cloudflared/releases/download/2026.12.0/.
+// Sizes and SHA-256 measured on the release files (Dec 11, 2026). The release has no Windows ARM file, so
+// Windows on ARM uses the x64 program (Windows 11 runs it under its built-in x64 emulation).
+const WIN_X64: Connector = Connector {
+    asset: "cloudflared-windows-amd64.exe",
+    size: 55_584_112,
+    sha256: "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba",
+    bin_size: 55_584_112,
+    bin_sha256: "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba",
+};
+const MAC_ARM: Connector = Connector {
+    asset: "cloudflared-darwin-arm64.tgz",
+    size: 19_979_778,
+    sha256: "898c3fbb9660b56c1badc03e9cb978e9c503c206dc9ce611126da681de726d60",
+    bin_size: 39_678_976,
+    bin_sha256: "95b34a85e06aa1d11e3b62fc305fa41078f33db0774f9c6ef5a298f52b1ba9dc",
+};
+const MAC_X64: Connector = Connector {
+    asset: "cloudflared-darwin-amd64.tgz",
+    size: 21_901_409,
+    sha256: "09d1bf18ac1659e14d008e4111be2e312b0227173ace39f96219c8e1fa3bf5a7",
+    bin_size: 42_676_272,
+    bin_sha256: "0a36e20797f48bf8db09baa95a99a5f1293ebdc027b46ad9bc82b3166e0d791b",
+};
+const LINUX_X64: Connector = Connector {
+    asset: "cloudflared-linux-amd64",
+    size: 40_420_102,
+    sha256: "55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef",
+    bin_size: 40_420_102,
+    bin_sha256: "55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef",
+};
+const LINUX_ARM: Connector = Connector {
+    asset: "cloudflared-linux-arm64",
+    size: 37_846_263,
+    sha256: "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373",
+    bin_size: 37_846_263,
+    bin_sha256: "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373",
+};
+
+fn connector_for(os: &str, arch: &str) -> Result<&'static Connector, String> {
+    Ok(match (os, arch) {
+        ("windows", "x86_64" | "aarch64") => &WIN_X64,
+        ("macos", "aarch64") => &MAC_ARM,
+        ("macos", "x86_64") => &MAC_X64,
+        ("linux", "x86_64") => &LINUX_X64,
+        ("linux", "aarch64") => &LINUX_ARM,
         (os, arch) => return Err(format!("Sharing isn't available on {os}/{arch} yet.")),
     })
 }
 
-/// Use an installed cloudflared, or download Cloudflare's official one once.
-fn ensure_cloudflared<R: Runtime>(app: &AppHandle<R>, status: &dyn Fn(&str, Option<String>)) -> Result<PathBuf, String> {
-    if let Some(p) = cloudflared_on_path() {
-        return Ok(p);
+fn connector_url(c: &Connector) -> String {
+    format!("https://github.com/cloudflare/cloudflared/releases/download/{CLOUDFLARED_VERSION}/{}", c.asset)
+}
+
+/// Checks the downloaded release file, then saves the program to `tmp` and checks it too.
+/// Err(verify::DAMAGED) when either doesn't match.
+fn save_connector(c: &Connector, bytes: &[u8], tmp: &std::path::Path) -> Result<(), String> {
+    let mut sum = crate::verify::Running::default();
+    sum.update(bytes);
+    if !sum.matches(c.size, c.sha256) {
+        return Err(crate::verify::DAMAGED.into());
     }
-    let dest = cloudflared_path(app)?;
-    if dest.exists() {
-        return Ok(dest);
-    }
-    let asset = release_asset()?;
-    status("preparing", Some("Downloading Cloudflare's connector (about 40 MB, one time only)…".into()));
-    let url = format!("https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}");
-    let resp = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(20))
-        .build()
-        .get(&url)
-        .timeout(Duration::from_secs(600))
-        .call()
-        .map_err(|e| format!("Couldn't download Cloudflare's connector: {e}"))?;
-    let mut bytes = Vec::new();
-    resp.into_reader()
-        .take(200_000_000)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Download interrupted: {e}"))?;
-    let tmp = dest.with_extension("part");
-    if asset.ends_with(".tgz") {
-        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&bytes[..]));
+    if c.asset.ends_with(".tgz") {
+        let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
         let mut found = false;
         for entry in archive.entries().map_err(|e| e.to_string())? {
             let mut entry = entry.map_err(|e| e.to_string())?;
             let is_bin = entry.path().map(|p| p.file_name().is_some_and(|n| n == "cloudflared")).unwrap_or(false);
             if is_bin {
-                entry.unpack(&tmp).map_err(|e| e.to_string())?;
+                entry.unpack(tmp).map_err(|e| e.to_string())?;
                 found = true;
                 break;
             }
@@ -344,7 +384,56 @@ fn ensure_cloudflared<R: Runtime>(app: &AppHandle<R>, status: &dyn Fn(&str, Opti
             return Err("The connector download was not in the expected format.".into());
         }
     } else {
-        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        std::fs::write(tmp, bytes).map_err(|e| e.to_string())?;
+    }
+    if !crate::verify::check(tmp, c.bin_size, c.bin_sha256).unwrap_or(false) {
+        let _ = std::fs::remove_file(tmp);
+        crate::verify::forget(tmp);
+        return Err(crate::verify::DAMAGED.into());
+    }
+    Ok(())
+}
+
+/// Use an installed cloudflared, or download Cloudflare's official one (the pinned release) once.
+fn ensure_cloudflared<R: Runtime>(app: &AppHandle<R>, status: &dyn Fn(&str, Option<String>)) -> Result<PathBuf, String> {
+    if let Some(p) = cloudflared_on_path() {
+        return Ok(p);
+    }
+    let dest = cloudflared_path(app)?;
+    let c = connector_for(std::env::consts::OS, std::env::consts::ARCH)?;
+    if dest.exists() {
+        // Checked once, then remembered. A copy that isn't the pinned release (earlier versions fetched
+        // "latest") or was changed is replaced.
+        if crate::verify::check(&dest, c.bin_size, c.bin_sha256).unwrap_or(false) {
+            return Ok(dest);
+        }
+        let _ = std::fs::remove_file(&dest);
+        crate::verify::forget(&dest);
+    }
+    status("preparing", Some("Downloading Cloudflare's connector (about 40 MB, one time only)…".into()));
+    let url = connector_url(c);
+    let tmp = dest.with_extension("part");
+    // A damaged download is fetched once more before giving up.
+    let mut tries = 0;
+    loop {
+        let resp = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(20))
+            .build()
+            .get(&url)
+            .timeout(Duration::from_secs(600))
+            .call()
+            .map_err(|e| format!("Couldn't download Cloudflare's connector: {e}"))?;
+        let mut bytes = Vec::new();
+        // Never more than the pinned size (plus one byte, so a bigger file shows as damaged).
+        resp.into_reader()
+            .take(c.size + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("Download interrupted: {e}"))?;
+        match save_connector(c, &bytes, &tmp) {
+            Ok(()) => break,
+            Err(e) if e == crate::verify::DAMAGED && tries == 0 => tries += 1,
+            Err(e) => return Err(e),
+        }
     }
     #[cfg(unix)]
     {
@@ -352,6 +441,8 @@ fn ensure_cloudflared<R: Runtime>(app: &AppHandle<R>, status: &dyn Fn(&str, Opti
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
     std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    crate::verify::forget(&tmp);
+    crate::verify::remember(&dest, c.bin_sha256);
     Ok(dest)
 }
 
@@ -539,6 +630,70 @@ mod tests {
         assert!(matches!(ureq::get("http://127.0.0.1:18787/v1/models").call(), Err(ureq::Error::Status(404, _))));
         stop.store(true, Ordering::Relaxed);
         server.unblock();
+    }
+
+    /// Every platform gets a pinned release file (never "latest") with its size and SHA-256.
+    #[test]
+    fn connector_is_pinned() {
+        for (os, arch) in [("windows", "x86_64"), ("windows", "aarch64"), ("macos", "aarch64"), ("macos", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64")] {
+            let c = connector_for(os, arch).unwrap();
+            let url = connector_url(c);
+            assert!(url.starts_with("https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/"), "{url}");
+            assert!(!url.contains("latest"));
+            for sha in [c.sha256, c.bin_sha256] {
+                assert_eq!(sha.len(), 64);
+                assert!(sha.chars().all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase()));
+            }
+            assert!(c.size > 10_000_000 && c.bin_size >= c.size);
+            if !c.asset.ends_with(".tgz") {
+                assert_eq!((c.size, c.sha256), (c.bin_size, c.bin_sha256));
+            }
+        }
+        assert!(connector_for("freebsd", "x86_64").is_err());
+    }
+
+    /// A release file that doesn't match its SHA-256 or size is refused and nothing is saved; a matching
+    /// one is saved (and its program checked) for both a plain file and a Mac .tgz.
+    #[test]
+    fn connector_download_is_checked() {
+        use sha2::{Digest, Sha256};
+        let dir = std::env::temp_dir().join(format!("nh-cf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = dir.join("cloudflared.part");
+        let body = b"#!/bin/sh\necho pretend connector\n".to_vec();
+        let sha: &'static str = Box::leak(hex::encode(Sha256::digest(&body)).into_boxed_str());
+        let plain = Connector { asset: "cloudflared-linux-amd64", size: body.len() as u64, sha256: sha, bin_size: body.len() as u64, bin_sha256: sha };
+        assert_eq!(save_connector(&plain, &body, &tmp), Ok(()));
+        assert_eq!(std::fs::read(&tmp).unwrap(), body);
+        std::fs::remove_file(&tmp).unwrap();
+        let mut bad = body.clone();
+        bad[3] ^= 1;
+        assert_eq!(save_connector(&plain, &bad, &tmp).unwrap_err(), crate::verify::DAMAGED);
+        assert_eq!(save_connector(&plain, &body[..10], &tmp).unwrap_err(), crate::verify::DAMAGED);
+        assert!(!tmp.exists());
+
+        // A .tgz holding the program: the archive and the program inside are both checked.
+        let mut tgz = Vec::new();
+        {
+            let gz = flate2::write::GzEncoder::new(&mut tgz, flate2::Compression::fast());
+            let mut t = tar::Builder::new(gz);
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_mode(0o755);
+            h.set_cksum();
+            t.append_data(&mut h, "cloudflared", &body[..]).unwrap();
+            t.into_inner().unwrap().finish().unwrap();
+        }
+        let tsha: &'static str = Box::leak(hex::encode(Sha256::digest(&tgz)).into_boxed_str());
+        let mac = Connector { asset: "cloudflared-darwin-arm64.tgz", size: tgz.len() as u64, sha256: tsha, bin_size: body.len() as u64, bin_sha256: sha };
+        assert_eq!(save_connector(&mac, &tgz, &tmp), Ok(()));
+        assert_eq!(std::fs::read(&tmp).unwrap(), body);
+        std::fs::remove_file(&tmp).unwrap();
+        let wrong_bin = Connector { bin_sha256: tsha, ..mac };
+        assert_eq!(save_connector(&wrong_bin, &tgz, &tmp).unwrap_err(), crate::verify::DAMAGED);
+        assert!(!tmp.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

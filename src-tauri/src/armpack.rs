@@ -50,7 +50,9 @@ pub fn ensure(path: &Path, m: &ModelSpec) -> Result<(), String> {
         return Err(format!("{} needs to be downloaded again. Open Models to download it.", m.name));
     }
     repack_file(path)?;
-    std::fs::write(marker(path), b"arm64 I2_S layout\n").map_err(|e| e.to_string())
+    std::fs::write(marker(path), b"arm64 I2_S layout\n").map_err(|e| e.to_string())?;
+    crate::verify::remember(path, m.sha256);
+    Ok(())
 }
 
 /// x86 128-layout bytes -> ARM 64-layout bytes, in place (length must be a multiple of 32).

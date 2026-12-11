@@ -69,7 +69,10 @@ pub fn engine_args<R: Runtime>(app: &AppHandle<R>, id: &str, kv8: bool) -> Vec<S
         .and_then(|m| m.draft)
         .filter(|_| !DISABLED.load(Ordering::Relaxed))
         .filter(|d| installed(app, d) && switched_on(app, id))
-        .and_then(|d| path(app, d).ok().map(|p| (d, p)));
+        .and_then(|d| path(app, d).ok().map(|p| (d, p)))
+        // n-verify: a draft that doesn't match its pinned SHA-256 (checked once, then remembered) is
+        // deleted and left out, so the model starts without it.
+        .filter(|(d, p)| crate::verify::usable(p, d.size, d.sha256));
     *ACTIVE.lock().unwrap() = draft.as_ref().map(|_| id.to_string());
     let Some((d, file)) = draft else { return vec![] };
     args_for(d, &file.to_string_lossy(), kv8)
@@ -174,6 +177,7 @@ pub async fn faster_download(app: AppHandle, state: State<'_, crate::AppState>, 
         state.downloads.lock().unwrap().remove(&event_id);
         let joined = result?;
         tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+        crate::verify::remember(&dest, d.sha256); // checked while joining
     }
     let _ = app.emit("download-progress", json!({ "id": event_id, "received": d.size, "total": d.size, "stage": "done" }));
     let mut s = settings(&app);

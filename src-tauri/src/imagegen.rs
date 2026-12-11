@@ -267,7 +267,17 @@ async fn download_all(app: &AppHandle, cancel: Arc<AtomicBool>) -> Result<(), St
         let event_id = format!("{ID}-{}", f.role);
         let joined = crate::models::fetch_checked(app, &event_id, f.url, &dest, f.size, f.sha256, cancel.clone()).await?;
         tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+        crate::verify::remember(&dest, f.sha256); // checked while joining
+
         let _ = app.emit("download-progress", json!({ "id": event_id, "received": f.size, "total": f.size, "stage": "done" }));
+    }
+    Ok(())
+}
+
+/// Checks the three files before a picture is made (verify.rs).
+fn check_files<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    for f in FILES {
+        crate::verify::ensure(&path(app, f)?, f.size, f.sha256, NAME)?;
     }
     Ok(())
 }
@@ -305,6 +315,12 @@ pub async fn image_generate(
 ) -> Result<Value, String> {
     if !installed(&app) {
         return Err("New Horizon Imagine isn't downloaded yet.".into());
+    }
+    // n-verify: every part must match its pinned size and SHA-256 before it is loaded (hashed the first
+    // time, then remembered); a damaged part is deleted so it can be downloaded again.
+    {
+        let a = app.clone();
+        tauri::async_runtime::spawn_blocking(move || check_files(&a)).await.map_err(|e| e.to_string())??;
     }
     let prompt: String = prompt.trim().chars().take(2000).collect();
     if prompt.is_empty() {

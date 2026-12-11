@@ -77,7 +77,13 @@ fn path<R: Runtime>(app: &AppHandle<R>, p: &Projector) -> Result<PathBuf, String
 /// Extra engine arguments for this model (`--mmproj <file>` when its projector is downloaded),
 /// and remembers whether the engine being started can see pictures.
 pub fn engine_args<R: Runtime>(app: &AppHandle<R>, model: &str) -> Vec<String> {
-    let file = projector(model).filter(|_| !DISABLED.load(Ordering::Relaxed)).and_then(|p| path(app, p).ok()).filter(|p| p.exists());
+    // n-verify: only a projector that matches its pinned size and SHA-256 (checked once, then remembered);
+    // a damaged one is deleted, so pictures ask for it to be downloaded again.
+    let file = projector(model)
+        .filter(|_| !DISABLED.load(Ordering::Relaxed))
+        .and_then(|p| path(app, p).ok().map(|f| (p, f)))
+        .filter(|(p, f)| f.exists() && crate::verify::usable(f, p.size, p.sha256))
+        .map(|(_, f)| f);
     *ACTIVE.lock().unwrap() = file.as_ref().map(|_| model.to_string());
     match file {
         Some(f) => vec!["--mmproj".into(), f.to_string_lossy().into()],
@@ -157,6 +163,7 @@ pub async fn vision_download(app: AppHandle, state: State<'_, crate::AppState>, 
     state.downloads.lock().unwrap().remove(&event_id);
     let joined = result?;
     tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+    crate::verify::remember(&dest, p.sha256); // checked while joining
     let _ = app.emit("download-progress", json!({ "id": event_id, "received": p.size, "total": p.size, "stage": "done" }));
     let running = app.state::<crate::AppState>().model.lock().unwrap().clone();
     // Restart whichever running model uses this file (Ultra and Coder share one).

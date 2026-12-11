@@ -10,10 +10,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, Runtime};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 /// whisper.cpp's English-only base model, pinned to a fixed revision of ggerganov/whisper.cpp.
 /// Chosen from published numbers: LibriSpeech test-clean WER 4.3% (test-other 12.8%) at 148 MB,
@@ -132,11 +131,30 @@ pub fn voice_delete<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     }
 }
 
+/// Downloads and checks the speech model; a copy that doesn't match its size and SHA-256 is deleted and
+/// downloaded once more, then the error is `verify::DAMAGED`.
 async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let dest = model_path(app)?;
     if dest.exists() {
         return Ok(());
     }
+    let mut tries = 0;
+    loop {
+        match fetch(app, &dest, &cancel).await {
+            Err(e) if e == crate::verify::DAMAGED => {
+                let _ = tokio::fs::remove_file(part_path(&dest)).await;
+                tries += 1;
+                if tries >= 2 || cancel.load(Ordering::Relaxed) {
+                    return Err(e);
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
+async fn fetch<R: Runtime>(app: &AppHandle<R>, dest: &std::path::Path, cancel: &AtomicBool) -> Result<(), String> {
+    let dest = dest.to_path_buf();
     let part = part_path(&dest);
     let mut have = tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
     if have > MODEL_SIZE {
@@ -144,6 +162,16 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         have = 0;
     }
     RECEIVED.store(have, Ordering::Relaxed);
+    // Hashed as it is saved (n-verify); a resumed download hashes the part already here first.
+    let mut sum = if have > 0 {
+        let p = part.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::verify::Running::resume(&p))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?
+    } else {
+        crate::verify::Running::default()
+    };
     let client = reqwest::Client::builder()
         .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
@@ -178,6 +206,7 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         }
         if !append {
             have = 0; // the server sent the whole file: start over
+            sum = crate::verify::Running::default();
         }
         let mut file = tokio::fs::OpenOptions::new()
             .create(true)
@@ -193,7 +222,7 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         let mut broke = false;
         loop {
             // At most 30 seconds without data, then reconnect (a stalled Wi-Fi would hang here for good).
-            let chunk = match crate::models::next_chunk(&mut stream, &cancel).await {
+            let chunk = match crate::models::next_chunk(&mut stream, cancel).await {
                 Ok(Some(c)) => Ok(c),
                 Ok(None) => break,
                 Err(true) => {
@@ -205,6 +234,7 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
             match chunk {
                 Ok(chunk) => {
                     file.write_all(&chunk).await.map_err(|e| crate::models::io_error(&e).replace("press Resume", "try again"))?;
+                    sum.update(&chunk);
                     have += chunk.len() as u64;
                     RECEIVED.store(have, Ordering::Relaxed);
                     if last.elapsed().as_millis() > 300 {
@@ -230,22 +260,12 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         }
     }
     emit("checking");
-    let mut f = tokio::fs::File::open(&part).await.map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    drop(f);
-    if hex::encode(h.finalize()) != MODEL_SHA256 {
+    if !sum.matches(MODEL_SIZE, MODEL_SHA256) {
         let _ = tokio::fs::remove_file(&part).await;
-        return Err("The download was damaged. Please try again.".into());
+        return Err(crate::verify::DAMAGED.into());
     }
     tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())?;
+    crate::verify::remember(&dest, MODEL_SHA256);
     Ok(())
 }
 
@@ -287,7 +307,13 @@ pub async fn voice_transcribe<R: Runtime>(app: AppHandle<R>, request: Request<'_
     if !path.exists() {
         return Err("The speech model isn't downloaded yet.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || transcribe(&path, audio)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        // n-verify: never load a damaged speech model (hashed the first time, then remembered).
+        crate::verify::ensure(&path, MODEL_SIZE, MODEL_SHA256, "The speech model")?;
+        transcribe(&path, audio)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(feature = "listen")]

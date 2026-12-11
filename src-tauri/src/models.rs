@@ -304,6 +304,29 @@ pub fn installed<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> bool {
     model_path(app, m).map(|p| p.exists()).unwrap_or(false)
 }
 
+/// Before the engine loads a model: a downloaded file must match its pinned size and SHA-256. Checked
+/// once (a file from an earlier version is hashed the first time it is loaded) and remembered by size
+/// and modified time, so later starts are instant (verify.rs). A file that fails is deleted, and the
+/// message says to download it again. Models inside the installer are covered by its signature.
+pub fn check_on_disk(path: &std::path::Path, m: &ModelSpec) -> Result<(), String> {
+    if m.url.is_none() {
+        return Ok(());
+    }
+    if crate::armpack::needed(m) && crate::armpack::marker(path).exists() {
+        // Rearranged for the Mac engine, so no longer the published bytes: armpack checked the SHA-256
+        // before rearranging it. Here only the size can be checked.
+        let len = std::fs::metadata(path).map(|f| f.len()).map_err(|e| e.to_string())?;
+        if len != m.size {
+            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(crate::armpack::marker(path));
+            crate::verify::forget(path);
+            return Err(format!("{} didn't pass its safety check (the file on this computer was damaged), so it was removed. Download it again to use it.", m.name));
+        }
+        return Ok(());
+    }
+    crate::verify::ensure(path, m.size, m.sha256, m.name)
+}
+
 pub fn total_ram_gb() -> u64 {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
@@ -704,7 +727,7 @@ async fn fetch_whole(
         let mut rest = &chunk[..];
         while !rest.is_empty() {
             if offset >= size {
-                return Err("The download was damaged. Please download it again.".into());
+                return Err(crate::verify::DAMAGED.into()); // more bytes than the pinned size: not the right file
             }
             let i = offset / PIECE;
             if i != piece {
@@ -761,15 +784,44 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     if crate::armpack::needed(m) {
         let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
     }
+    // Checked while joining: remembered, so loading it doesn't read it all again (verify.rs).
+    crate::verify::remember(&dest, m.sha256);
     emit(m.size, "done", None);
     Ok(())
 }
 
-/// Downloads `url` in pieces (8 connections, resume), joins them while checking the SHA-256 and
-/// returns the joined file (`<dest>.joining`), which the caller moves to `dest`. Progress goes out
-/// as "download-progress" events under `event_id` (while joining, stage "checking" counts the bytes
-/// checked so far).
+/// Downloads `url` in pieces (8 connections, resume), joins them while checking the size and SHA-256
+/// and returns the joined file (`<dest>.joining`), which the caller moves to `dest` (then
+/// `verify::remember`s it). Progress goes out as "download-progress" events under `event_id` (while
+/// joining, stage "checking" counts the bytes checked so far). A file that doesn't match is deleted and
+/// downloaded once more; if that copy is damaged too, the error is `verify::DAMAGED`.
 pub async fn fetch_checked<R: Runtime>(
+    app: &AppHandle<R>,
+    event_id: &str,
+    url: &'static str,
+    dest: &std::path::Path,
+    size: u64,
+    sha256: &str,
+    cancel: Arc<AtomicBool>,
+) -> Result<PathBuf, String> {
+    let mut tries = 0;
+    loop {
+        match fetch_once(app, event_id, url, dest, size, sha256, cancel.clone()).await {
+            Err(e) if e == crate::verify::DAMAGED => {
+                // Nothing of the bad copy is kept: the next try starts from nothing.
+                remove_partial(dest, size);
+                tries += 1;
+                if tries >= 2 || cancel.load(Ordering::Relaxed) {
+                    let _ = app.emit("download-progress", Progress { id: event_id.to_string(), received: 0, total: size, stage: "error", message: Some(e.clone()) });
+                    return Err(e);
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
+async fn fetch_once<R: Runtime>(
     app: &AppHandle<R>,
     event_id: &str,
     url: &'static str,
@@ -886,7 +938,9 @@ pub async fn fetch_checked<R: Runtime>(
     finished.store(true, Ordering::Relaxed);
     let err = first_err.lock().unwrap().take();
     if let Some(e) = err {
-        emit(received.load(Ordering::Relaxed), "error", Some(e.clone()));
+        if e != crate::verify::DAMAGED {
+            emit(received.load(Ordering::Relaxed), "error", Some(e.clone()));
+        }
         return Err(e);
     }
     if cancel.load(Ordering::Relaxed) {
@@ -956,9 +1010,9 @@ pub async fn fetch_checked<R: Runtime>(
     }
     out.flush().await.map_err(|e| io_error(&e))?;
     drop(out);
-    if hex::encode(h.finalize()) != sha256 {
+    if checked != size || hex::encode(h.finalize()) != sha256 {
         let _ = tokio::fs::remove_file(&joined_path).await;
-        return fail("The download was damaged. Please download it again.".into());
+        return Err(crate::verify::DAMAGED.into()); // fetch_checked deletes the rest and tries once more
     }
     Ok(joined_path)
 }
@@ -1058,6 +1112,94 @@ mod tests {
         assert_eq!(std::fs::read(&joined).unwrap(), body);
         std::fs::rename(&joined, &dest).unwrap(); // as download() does
         assert_eq!(partial_bytes(&dest, body.len() as u64), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A server without Range support whose first copy is damaged (one byte changed): the copy is thrown
+    /// away and the file downloaded once more. One that always sends a damaged copy ends with
+    /// verify::DAMAGED after two tries, and nothing of it is left on the drive.
+    fn serve_damaged(body: Vec<u8>, damaged_copies: usize) -> (&'static str, Arc<AtomicU64>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let whole = Arc::new(AtomicU64::new(0));
+        let count = whole.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(12) {
+                let Ok(mut s) = stream else { continue };
+                let mut buf = [0u8; 4096];
+                let len = s.read(&mut buf).unwrap_or(0);
+                let probe = String::from_utf8_lossy(&buf[..len]).to_lowercase().contains("range: bytes=0-0");
+                let mut out = body.clone();
+                if !probe {
+                    // A real download (not the Range probe): damage the first copies.
+                    if (count.fetch_add(1, Ordering::SeqCst) as usize) < damaged_copies {
+                        out[1234] ^= 0xff;
+                    }
+                }
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", out.len());
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(&out);
+            }
+        });
+        (Box::leak(format!("http://127.0.0.1:{port}/file.gguf").into_boxed_str()), whole)
+    }
+
+    #[test]
+    fn a_damaged_download_is_fetched_once_more() {
+        let body: Vec<u8> = (0..2_000_000u32).map(|i| (i % 249) as u8).collect();
+        let sha = hex::encode(Sha256::digest(&body));
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let app = tauri::test::mock_app();
+        let dir = std::env::temp_dir().join(format!("nh-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("file.gguf");
+        let size = body.len() as u64;
+
+        let (url, copies) = serve_damaged(body.clone(), 1);
+        let joined = rt.block_on(fetch_checked(app.handle(), "t", url, &dest, size, &sha, Arc::new(AtomicBool::new(false)))).unwrap();
+        assert_eq!(std::fs::read(&joined).unwrap(), body);
+        assert_eq!(copies.load(Ordering::SeqCst), 2, "one damaged copy, then a good one");
+        std::fs::rename(&joined, &dest).unwrap();
+        crate::verify::remember(&dest, &sha);
+        assert!(crate::verify::remembered(&dest, size, &sha));
+        std::fs::remove_file(&dest).unwrap();
+
+        let (url, copies) = serve_damaged(body.clone(), usize::MAX);
+        let err = rt.block_on(fetch_checked(app.handle(), "t", url, &dest, size, &sha, Arc::new(AtomicBool::new(false)))).unwrap_err();
+        assert_eq!(err, crate::verify::DAMAGED);
+        assert_eq!(copies.load(Ordering::SeqCst), 2, "tried once more, then gave up");
+        assert_eq!(partial_bytes(&dest, size), 0, "nothing of the damaged copy is kept");
+        assert!(!joining_path(&dest).exists() && !dest.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Before loading: a downloaded model that matches is fine (and remembered); one that doesn't is
+    /// removed with a plain message. Bundled models are not read.
+    #[test]
+    fn a_damaged_model_on_disk_is_never_loaded() {
+        let dir = std::env::temp_dir().join(format!("nh-ondisk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = b"pretend model".to_vec();
+        let sha: &'static str = Box::leak(hex::encode(Sha256::digest(&body)).into_boxed_str());
+        let base = spec("plus").unwrap();
+        let m = ModelSpec { size: body.len() as u64, sha256: sha, draft: None, ..*base };
+        let f = dir.join(m.file);
+        std::fs::write(&f, &body).unwrap();
+        if !crate::armpack::needed(&m) {
+            assert_eq!(check_on_disk(&f, &m), Ok(()));
+            assert!(crate::verify::remembered(&f, m.size, sha));
+            std::fs::write(&f, b"pretend modeL").unwrap(); // same size, new contents and time
+            let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+            std::fs::File::options().write(true).open(&f).unwrap().set_modified(later).unwrap();
+            let e = check_on_disk(&f, &m).unwrap_err();
+            assert!(e.starts_with("New Horizon Plus didn't pass its safety check"), "{e}");
+            assert!(!f.exists());
+        }
+        let bundled = spec("legend").unwrap();
+        assert_eq!(check_on_disk(&dir.join("not-there.gguf"), bundled), Ok(()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

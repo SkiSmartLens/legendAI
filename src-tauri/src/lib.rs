@@ -34,6 +34,7 @@ mod tools;
 mod updates;
 mod voice;
 mod vision;
+mod verify;
 mod websearch;
 
 use std::collections::HashMap;
@@ -191,6 +192,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     stop_engine(app);
     // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
     armpack::ensure(&path, m)?;
+    // n-verify: never load a damaged or changed download (hashed once, then remembered).
+    models::check_on_disk(&path, m)?;
     let port = free_port().map_err(|e| format!("No free local port: {e}"))?;
     let threads = thread_count();
     let mut args: Vec<String> = vec![

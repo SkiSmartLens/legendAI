@@ -57,13 +57,17 @@ pub struct Preset {
     pub internet: bool,
 }
 
+// Pinned versions (n-verify), so a one-click plugin always starts the same, known release instead of
+// whatever was published last. Latest releases on Dec 11, 2026, from registry.npmjs.org (dist-tags
+// latest, all published 2026-12-05) and pypi.org (info.version, uploaded 2026-12-05). `npx -y pkg@x.y.z`
+// and `uvx pkg@x.y.z` both run exactly that version. Plugins added before this keep their saved settings.
 pub const PRESETS: &[Preset] = &[
-    Preset { id: "fetch", name: "Fetch web pages", about: "Reads a web page you name and turns it into text.", runner: "uvx", args: &["mcp-server-fetch"], internet: true },
-    Preset { id: "filesystem", name: "Files in another folder", about: "Reads and changes files in one more folder you choose.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-filesystem", "{folder}"], internet: false },
-    Preset { id: "memory", name: "Memory notes", about: "Keeps notes about people and things across chats, on this computer.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-memory"], internet: false },
-    Preset { id: "time", name: "Time and time zones", about: "Tells the current time and converts between time zones.", runner: "uvx", args: &["mcp-server-time"], internet: false },
-    Preset { id: "git", name: "Git", about: "Reads the history and changes of a git project you choose.", runner: "uvx", args: &["mcp-server-git", "--repository", "{folder}"], internet: false },
-    Preset { id: "thinking", name: "Step-by-step thinking", about: "Helps the AI plan hard problems in steps.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-sequential-thinking"], internet: false },
+    Preset { id: "fetch", name: "Fetch web pages", about: "Reads a web page you name and turns it into text.", runner: "uvx", args: &["mcp-server-fetch@2026.12.5"], internet: true },
+    Preset { id: "filesystem", name: "Files in another folder", about: "Reads and changes files in one more folder you choose.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-filesystem@2.4.2", "{folder}"], internet: false },
+    Preset { id: "memory", name: "Memory notes", about: "Keeps notes about people and things across chats, on this computer.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-memory@2.2.3"], internet: false },
+    Preset { id: "time", name: "Time and time zones", about: "Tells the current time and converts between time zones.", runner: "uvx", args: &["mcp-server-time@2026.12.5"], internet: false },
+    Preset { id: "git", name: "Git", about: "Reads the history and changes of a git project you choose.", runner: "uvx", args: &["mcp-server-git@2026.12.5", "--repository", "{folder}"], internet: false },
+    Preset { id: "thinking", name: "Step-by-step thinking", about: "Helps the AI plan hard problems in steps.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-sequential-thinking@2.2.1"], internet: false },
 ];
 
 /// Folders where Node.js, uv and friends usually live, added to PATH when they're missing.
@@ -404,6 +408,19 @@ pub async fn mcp_call(app: tauri::AppHandle, state: tauri::State<'_, crate::AppS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every one-click plugin names an exact version (n-verify), never "whatever is newest".
+    #[test]
+    fn presets_are_pinned() {
+        for p in PRESETS {
+            let pkg = p.args.iter().find(|a| !a.starts_with('-') && !a.starts_with('{')).unwrap();
+            let version = pkg.rsplit_once('@').filter(|(name, _)| !name.is_empty()).map(|(_, v)| v);
+            let v = version.unwrap_or_else(|| panic!("{} is not pinned: {pkg}", p.id));
+            assert!(v.split('.').count() == 3 && v.split('.').all(|n| n.parse::<u32>().is_ok()), "{pkg}");
+        }
+        let t = add_preset("", "memory", None).unwrap();
+        assert!(t.contains("@modelcontextprotocol/server-memory@2.2.3"), "{t}");
+    }
 
     #[test]
     fn presets_add_and_switch_off() {
