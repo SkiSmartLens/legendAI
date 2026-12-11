@@ -10,7 +10,10 @@
 //!   the app delegate `applicationShouldTerminate:`, which tao doesn't answer (it goes straight to
 //!   `RunEvent::Exit`, too late to ask the page). `mac::install` adds that answer to tao's delegate.
 //!   It holds the quit only while the page has changes not written yet (`store_dirty`), so logging
-//!   out is never held up by an app that has nothing to save.
+//!   out is never held up by an app that has nothing to save. Held means "later" (NSTerminateLater):
+//!   macOS waits, and once the page has written (or after WAIT) the app says yes
+//!   (`replyToApplicationShouldTerminate: YES`), so a log out or shut down goes on instead of being
+//!   cancelled (n-quitmac). The decision is `mac_answer`, plain Rust, tested on every system.
 //! - installing an update: the page writes everything before it asks for the restart (main.js), and
 //!   `restart()` can't be held anyway.
 //!
@@ -18,6 +21,7 @@
 //! saves on losing focus or being hidden (store.js) keep what they can.
 
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -37,6 +41,9 @@ pub struct Quit {
     saved: AtomicBool,
     /// The page has written: the close or quit that follows goes straight through.
     pass: AtomicBool,
+    /// Quits that came while the page was already asked and must hear back too (macOS waits for its
+    /// "later" answer to be followed by a yes): run when the wait ends.
+    joined: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The page read its saved chats: from now on a quit asks it first.
@@ -50,6 +57,17 @@ pub fn page_ready<R: Runtime>(app: &AppHandle<R>) {
 /// waiting and `then` runs once it has (or after WAIT). `false`: nothing to wait for, go ahead now.
 /// `only_if_dirty`: hold only when the page said it has unwritten changes (macOS quit, see above).
 pub fn hold<R: Runtime>(app: &AppHandle<R>, only_if_dirty: bool, then: impl FnOnce(&AppHandle<R>) + Send + 'static) -> bool {
+    hold_with(app, only_if_dirty, then, false)
+}
+
+/// `hold`, and with `join` a quit that comes while the page is being asked already gets its `then`
+/// run too when that wait ends (without `join` the first quit finishes the job alone).
+fn hold_with<R: Runtime>(
+    app: &AppHandle<R>,
+    only_if_dirty: bool,
+    then: impl FnOnce(&AppHandle<R>) + Send + 'static,
+    join: bool,
+) -> bool {
     let Some(q) = app.try_state::<Quit>() else { return false };
     if q.pass.load(SeqCst) || !q.page.load(SeqCst) || app.get_webview_window("main").is_none() {
         return false;
@@ -57,8 +75,16 @@ pub fn hold<R: Runtime>(app: &AppHandle<R>, only_if_dirty: bool, then: impl FnOn
     if only_if_dirty && !q.dirty.load(SeqCst) {
         return false;
     }
-    if q.waiting.swap(true, SeqCst) {
-        return true; // asked already: the first quit finishes the job
+    {
+        // Under the lock, so a joined quit can't slip in just after the wait ended.
+        let mut joined = q.joined.lock().unwrap_or_else(|e| e.into_inner());
+        if q.waiting.swap(true, SeqCst) {
+            if join {
+                let app = app.clone();
+                joined.push(Box::new(move || then(&app)));
+            }
+            return true; // asked already: the first quit finishes the job
+        }
     }
     q.saved.store(false, SeqCst);
     if app.emit_to("main", "nh-store-flush", ()).is_err() {
@@ -72,10 +98,38 @@ pub fn hold<R: Runtime>(app: &AppHandle<R>, only_if_dirty: bool, then: impl FnOn
             std::thread::sleep(Duration::from_millis(15));
         }
         q.pass.store(true, SeqCst);
-        q.waiting.store(false, SeqCst);
+        let joined = {
+            let mut j = q.joined.lock().unwrap_or_else(|e| e.into_inner());
+            q.waiting.store(false, SeqCst);
+            std::mem::take(&mut *j)
+        };
         then(&app);
+        for f in joined {
+            f();
+        }
     });
     true
+}
+
+/// macOS's answer to "may the app quit?" (`applicationShouldTerminate:`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MacAnswer {
+    /// NSTerminateNow: nothing waits to be written.
+    Now,
+    /// NSTerminateLater: the page is writing; `reply` (yes) runs once it has, or after WAIT.
+    Later,
+}
+
+/// Cmd+Q, Quit in the Dock, logging out or shutting down. With no change waiting: quit now, so a log
+/// out is never held up. With one waiting: "later", the page writes it, then `reply` says yes and
+/// macOS goes on (a log out or shut down is never cancelled). Also when a close is already waiting
+/// for the page: `reply` runs when that wait ends.
+pub fn mac_answer<R: Runtime>(app: &AppHandle<R>, reply: impl FnOnce() + Send + 'static) -> MacAnswer {
+    if hold_with(app, true, move |_| reply(), true) {
+        MacAnswer::Later
+    } else {
+        MacAnswer::Now
+    }
 }
 
 /// The close button, Alt+F4, Cmd+W, the taskbar's Close window.
@@ -125,22 +179,50 @@ pub fn store_dirty(app: AppHandle, dirty: bool) {
 pub mod mac {
     use std::sync::OnceLock;
 
-    use objc2::runtime::{AnyObject, Imp, Sel};
+    use std::ffi::c_void;
+
+    use objc2::runtime::{AnyObject, Bool, Imp, Sel};
     use objc2::{class, msg_send, sel};
     use tauri::AppHandle;
 
+    use super::MacAnswer;
+
     static APP: OnceLock<AppHandle> = OnceLock::new();
-    const TERMINATE_CANCEL: usize = 0;
     const TERMINATE_NOW: usize = 1;
+    const TERMINATE_LATER: usize = 2;
+
+    /// The main dispatch queue (libdispatch, part of libSystem). While macOS waits for the answer it
+    /// runs the main run loop in its modal panel mode, which still serves this queue.
+    #[repr(C)]
+    struct DispatchQueue {
+        _private: [u8; 0],
+    }
+    extern "C" {
+        static _dispatch_main_q: DispatchQueue;
+        fn dispatch_async_f(queue: *const DispatchQueue, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    }
+
+    /// On the main thread: "yes, quit now" to the "later" answer.
+    extern "C" fn reply_yes(_context: *mut c_void) {
+        unsafe {
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            if !ns_app.is_null() {
+                let _: () = msg_send![ns_app, replyToApplicationShouldTerminate: Bool::YES];
+            }
+        }
+    }
+
+    fn reply_yes_on_main_thread() {
+        unsafe { dispatch_async_f(std::ptr::addr_of!(_dispatch_main_q), std::ptr::null_mut(), reply_yes) };
+    }
 
     extern "C-unwind" fn should_terminate(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
         let Some(app) = APP.get() else { return TERMINATE_NOW };
-        // Changes waiting: cancel this quit, let the page write them, then quit ourselves (tao's
-        // exit stops the run loop; it doesn't ask applicationShouldTerminate: again).
-        if super::hold(app, true, |app| app.exit(0)) {
-            TERMINATE_CANCEL
-        } else {
-            TERMINATE_NOW
+        // Changes waiting: "later", the page writes them, then yes (macOS then quits as usual, so a
+        // log out or shut down goes on).
+        match super::mac_answer(app, reply_yes_on_main_thread) {
+            MacAnswer::Now => TERMINATE_NOW,
+            MacAnswer::Later => TERMINATE_LATER,
         }
     }
 
@@ -299,6 +381,75 @@ mod tests {
         assert!(hold(h, false, move |_| f.store(true, SeqCst)));
         assert!(wait_until(&done, 1500));
         assert_eq!(asked.load(SeqCst), 2);
+    }
+
+    #[test]
+    fn mac_quit_says_later_then_yes_once_written() {
+        // macOS: "later" (never "cancel", which stopped a log out or shut down), then yes once the
+        // page has written; with nothing waiting, "now" and no reply.
+        let (app, asked) = app_with_page(Some(120));
+        let h = app.handle();
+        page_ready(h);
+        let replies = Arc::new(AtomicUsize::new(0));
+        let r = replies.clone();
+        assert_eq!(mac_answer(h, move || { r.fetch_add(1, SeqCst); }), MacAnswer::Now);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!((asked.load(SeqCst), replies.load(SeqCst)), (0, 0), "nothing waiting: quit now, no reply");
+        h.state::<Quit>().dirty.store(true, SeqCst); // store_dirty(true)
+        let r = replies.clone();
+        let start = Instant::now();
+        assert_eq!(mac_answer(h, move || { r.fetch_add(1, SeqCst); }), MacAnswer::Later);
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(replies.load(SeqCst), 0, "not before the page has written");
+        assert!(wait_until(|| replies.load(SeqCst) == 1, 1500), "yes once written");
+        assert!(start.elapsed() >= Duration::from_millis(110) && start.elapsed() < Duration::from_millis(1500));
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!((asked.load(SeqCst), replies.load(SeqCst)), (1, 1), "asked once, one yes");
+    }
+
+    #[test]
+    fn mac_quit_says_yes_after_the_time_limit_if_the_page_never_answers() {
+        let (app, _) = app_with_page(None);
+        let h = app.handle();
+        page_ready(h);
+        h.state::<Quit>().dirty.store(true, SeqCst);
+        let replies = Arc::new(AtomicUsize::new(0));
+        let r = replies.clone();
+        let start = Instant::now();
+        assert_eq!(mac_answer(h, move || { r.fetch_add(1, SeqCst); }), MacAnswer::Later);
+        assert!(wait_until(|| replies.load(SeqCst) == 1, 3000));
+        let took = start.elapsed();
+        assert!(took >= WAIT && took < WAIT + Duration::from_millis(800), "yes after the time limit: {took:?}");
+    }
+
+    #[test]
+    fn mac_quit_during_a_close_gets_its_yes_too() {
+        // The close button first, then log out while the page writes: macOS was told "later", so it
+        // must hear yes when that same wait ends (else the log out would hang).
+        let (app, asked) = app_with_page(Some(150));
+        let h = app.handle();
+        page_ready(h);
+        h.state::<Quit>().dirty.store(true, SeqCst);
+        let closed = Arc::new(AtomicUsize::new(0));
+        let c = closed.clone();
+        assert!(hold(h, false, move |_| { c.fetch_add(1, SeqCst); }));
+        let replies = Arc::new(AtomicUsize::new(0));
+        let r = replies.clone();
+        assert_eq!(mac_answer(h, move || { r.fetch_add(1, SeqCst); }), MacAnswer::Later);
+        assert!(wait_until(|| replies.load(SeqCst) == 1 && closed.load(SeqCst) == 1, 1500));
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!((asked.load(SeqCst), closed.load(SeqCst), replies.load(SeqCst)), (1, 1, 1));
+        // A plain second close while waiting still adds nothing (one finish).
+        let (app, _) = app_with_page(Some(80));
+        let h = app.handle();
+        page_ready(h);
+        let n = Arc::new(AtomicUsize::new(0));
+        let (a, b) = (n.clone(), n.clone());
+        assert!(hold(h, false, move |_| { a.fetch_add(1, SeqCst); }));
+        assert!(hold(h, false, move |_| { b.fetch_add(1, SeqCst); }));
+        assert!(wait_until(|| n.load(SeqCst) == 1, 1500));
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(n.load(SeqCst), 1);
     }
 
     #[test]

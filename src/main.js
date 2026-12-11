@@ -2141,7 +2141,7 @@ async function openPlugins() {
   const cfg = await invoke("mcp_get_config");
   els.mcpPath.textContent = cfg.path;
   els.mcpText.value = cfg.text;
-  els.mcpMsg.textContent = "";
+  els.mcpMsg.textContent = cfg.note || ""; // the settings file couldn't be read: the last good copy is in use
   els.pluginsPanel.hidden = false;
 }
 
