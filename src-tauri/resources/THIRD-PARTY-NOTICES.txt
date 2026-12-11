@@ -93,3 +93,22 @@ data-encoding (licence key letters)
 Bricolage Grotesque and Figtree fonts (used in the app's design)
   https://fonts.google.com/specimen/Bricolage+Grotesque  https://fonts.google.com/specimen/Figtree
   License: SIL Open Font License 1.1 (full text in the app files, fonts/OFL.txt).
+
+React and ReactDOM 18.3.1 (bundled, for the live preview of React code)
+  https://github.com/facebook/react  License: MIT. Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Babel standalone 7.29.18 (bundled, turns React/JSX code into JavaScript for the live preview)
+  https://github.com/babel/babel  License: MIT. Copyright (c) 2014-present Sebastian McKenzie and other contributors.
+
+Mermaid 11.17.2 (bundled, draws diagrams in the live preview)
+  https://github.com/mermaid-js/mermaid  License: MIT. Copyright (c) 2014-2022 Knut Sveidqvist.
+  Mermaid includes other open-source libraries (such as d3, dagre, cytoscape, DOMPurify, KaTeX and marked);
+  their names and licences are listed in the app files, vendor/LICENSES.txt.
+  Full licence texts for React, Babel and Mermaid are in vendor/LICENSES.txt.
+
+Pyodide 314.0.8 (downloaded on request, "Download Python", for running Python code)
+  https://github.com/pyodide/pyodide  License: Mozilla Public License 2.0. Includes CPython
+  (Python Software Foundation License). The Python packages it downloads with it keep their own
+  licences: numpy (BSD 3-Clause), matplotlib (matplotlib License, PSF-based), contourpy (BSD 3-Clause),
+  cycler (BSD 3-Clause), fonttools (MIT), kiwisolver (BSD 3-Clause), packaging (Apache 2.0 or BSD),
+  pillow (MIT-CMU), pyparsing (MIT), python-dateutil (Apache 2.0 or BSD), pytz (MIT), six (MIT).

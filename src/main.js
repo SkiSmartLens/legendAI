@@ -1,7 +1,10 @@
 // New Horizon front end: chat, workspace (tools + plugins), models and plugins panels.
 const CHAT_SYSTEM =
   "You are New Horizon, a helpful assistant running fully offline on the user's computer. " +
-  "Answer clearly and concisely. If you are not sure, say so.";
+  "Answer clearly and concisely. If you are not sure, say so. " +
+  // The preview panel (preview.js) shows such a block as soon as the answer ends.
+  "When asked to make, draw or build something visual (a picture, animal, logo, chart, game or web page), " +
+  "answer with one complete, self-contained ```svg or ```html code block (inline CSS and JavaScript, no outside files), not just an explanation.";
 const WORK_SYSTEM = (folder) =>
   "You are New Horizon, an assistant working on the user's computer inside the folder \"" + folder + "\". " +
   "Use the tools to look at files before answering questions about them. Paths are relative to that folder. " +
@@ -618,7 +621,7 @@ function addBubble(role, text, file, opts = {}) {
     };
     actions.appendChild(copy);
     // Long answers can be read and saved in the side panel.
-    if ((text || "").length > 1200) {
+    if ((text || "").length > 1200 && !window.nhAnswerActions) { // canvas.js offers "Open in canvas" instead
       const open = document.createElement("button");
       open.type = "button";
       open.textContent = "Open in panel";
@@ -729,6 +732,8 @@ function guidance() {
   const p = projectOf(current);
   if (p?.instructions?.trim()) parts.push(`Instructions for my project "${p.name}": ${p.instructions.trim()}`);
   if (STYLES[style].note) parts.push(STYLES[style].note);
+  const visual = window.nhPreviewNote?.(); // preview.js: "draw me a horse" for the small models, which skip the system message
+  if (visual) parts.push(visual);
   return parts;
 }
 function projectFiles() {
@@ -1042,7 +1047,7 @@ async function sendToolChat(text, opts) {
     clearAttachment();
   }
   const msgs = chatMessages();
-  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", window.nhExtraTools?.().length && "web search"].filter(Boolean);
+  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", ...(window.nhExtraTools?.() || []).map((t) => t.name.replace(/_/g, " "))].filter(Boolean);
   msgs[0] = { ...msgs[0], content: msgs[0].content + "\n\nYou can use tools (" + names.join(", ") + ") when they help answer. " +
     "Answer directly when no tool is needed. " + TOOL_RULES };
   await toolLoop(msgs, chatToolDefs(), 3000, text);
@@ -2384,6 +2389,7 @@ function renderDoc() {
   }
 }
 function openDoc(d) {
+  if (window.nhOpenPanel?.(d)) return; // preview.js: one side panel (canvas with Preview and Code)
   const lang = (d.lang || "").toLowerCase();
   if (!$("term-panel").hidden) closeTerm();
   window.closeCanvas?.();
@@ -2561,6 +2567,7 @@ document.addEventListener("keydown", (e) => {
     if (open) { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); closeToolsMenu(); closeChatMenu(); closeDrawer(); return; }
     if (busy) { abort?.abort(); return; }
     if (!$("doc-panel").hidden) closeDoc();
+    else if (!$("canvas-panel").hidden && !document.activeElement?.closest?.("#canvas-panel")) window.closeCanvas?.();
     else if (!$("term-panel").hidden && document.activeElement !== $("term-input")) closeTerm();
     return;
   }

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="assist.css">
 <link rel="stylesheet" href="speed.css">
+<link rel="stylesheet" href="preview.css">
 </head>
 <body>
 <!-- New Horizon mark: a white sun rising over a still blue horizon, its light reflected below -->
@@ -276,16 +277,29 @@
     </form>
   </aside>
 
-  <!-- Writing canvas: an answer opened beside the chat to edit, copy, save or have New Horizon change -->
+  <!-- The side panel for answers: Preview (web pages, pictures, diagrams, Python, in a locked frame: preview.js)
+       and Code, the writing canvas (edit, copy, save or have New Horizon change it: canvas.js) -->
   <aside id="canvas-panel" class="doc-panel canvas-panel" aria-label="Canvas" hidden>
     <div class="doc-head">
       <button id="canvas-back" type="button" class="btn-outline small canvas-back">‹ Chat</button>
       <p id="canvas-title" class="doc-title">Canvas</p>
+      <div class="doc-tabs" id="canvas-tabs" role="group" aria-label="View" hidden>
+        <button id="canvas-tab-preview" type="button" class="mode" aria-pressed="false">Preview</button>
+        <button id="canvas-tab-code" type="button" class="mode on" aria-pressed="true">Code</button>
+      </div>
       <button id="canvas-undo" type="button" class="btn-outline small" disabled>Undo</button>
       <button id="canvas-copy" type="button" class="btn-outline small">Copy</button>
       <button id="canvas-save" type="button" class="btn-outline small">Download</button>
       <button id="canvas-close" type="button" class="close" aria-label="Close canvas">×</button>
     </div>
+    <div id="pv-bar" class="pv-bar" hidden>
+      <label for="pv-pick" class="sr-only">Which one to show</label>
+      <select id="pv-pick" class="pv-pick" hidden></select>
+      <span id="pv-status" class="pv-status" role="status"></span>
+      <button id="pv-refresh" type="button" class="btn-outline small">Refresh</button>
+      <button id="pv-open" type="button" class="btn-outline small">Open in browser</button>
+    </div>
+    <div id="pv-view" class="pv-view" hidden></div>
     <label for="canvas-text" class="sr-only">Canvas text</label>
     <textarea id="canvas-text" class="canvas-text" spellcheck="true"></textarea>
     <form id="canvas-form" class="canvas-form">
@@ -571,5 +585,6 @@
 <script src="repeat.js"></script>
 <script src="faster.js"></script>
 <script src="licence.js"></script>
+<script src="preview.js"></script>
 </body>
 </html>

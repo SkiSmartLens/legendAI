@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Preview</title>
+<!-- New Horizon preview frame (served as nhframe://localhost/frame.html by src-tauri/src/preview.rs,
+     always inside <iframe sandbox="allow-scripts">). The app sends one document to show; this
+     shell writes it in and is gone. Its address's own policy allows inline scripts but no network. -->
+<script>
+(function () {
+  var done = false;
+  addEventListener("message", function (e) {
+    if (e.source !== parent || done) return;
+    var d = e.data;
+    if (!d || d.nh !== "show" || typeof d.html !== "string") return;
+    done = true;
+    document.open();
+    document.write(d.html);
+    document.close();
+  });
+  parent.postMessage({ nh: "ready" }, "*");
+})();
+</script>

@@ -1,0 +1,20 @@
+/* New Horizon: live preview in the canvas side panel (src/preview.js) */
+.canvas-panel { position: relative; }
+.canvas-panel .doc-tabs { flex-shrink: 0; }
+.pv-bar { flex-shrink: 0; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.pv-pick { max-width: 46%; min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--ink); font-size: 13px; }
+.pv-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.pv-status.bad { color: var(--bad); }
+.pv-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.pv-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+.pv-hidden { position: absolute; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; left: -9999px; top: 0; }
+.pv-image { display: block; max-width: 100%; max-height: 100%; margin: auto; padding: 16px; object-fit: contain; }
+.pv-offer { margin: auto; max-width: 360px; padding: 22px; text-align: center; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.pv-offer-line { margin: 0; font-weight: 600; }
+.pv-progress { width: 100%; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.pv-progress > div { height: 100%; width: 0; background: var(--brand); transition: width .3s; }
+.pv-menu { top: 56px; right: 12px; bottom: auto; width: 280px; z-index: 40; }
+@media (max-width: 860px) {
+  .pv-pick { max-width: 40%; }
+  .canvas-panel .doc-tabs .mode { padding: 4px 9px; }
+}

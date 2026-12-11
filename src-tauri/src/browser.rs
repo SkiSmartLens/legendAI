@@ -49,6 +49,8 @@ fn asset(path: &str) -> Option<(&'static str, Vec<u8>)> {
         "/speed.css" => ("text/css; charset=utf-8", include_bytes!("../../src/speed.css").to_vec()),
         "/repeat.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/repeat.js").to_vec()),
         "/faster.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/faster.js").to_vec()),
+        "/preview.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/preview.js").to_vec()),
+        "/preview.css" => ("text/css; charset=utf-8", include_bytes!("../../src/preview.css").to_vec()),
         "/fonts/figtree.woff2" => ("font/woff2", include_bytes!("../../src/fonts/figtree.woff2").to_vec()),
         "/fonts/bricolage.woff2" => ("font/woff2", include_bytes!("../../src/fonts/bricolage.woff2").to_vec()),
         "/favicon.ico" => ("image/png", include_bytes!("../icons/32x32.png").to_vec()),
@@ -139,6 +141,8 @@ pub struct Info {
     pub engine_port: Arc<dyn Fn() -> Option<u16> + Send + Sync>,
     pub model: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub error: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    /// The preview frame's files (preview::file): the shell, the built-in libraries, Python.
+    pub frame: Arc<dyn Fn(&str) -> Option<(&'static str, Vec<u8>)> + Send + Sync>,
 }
 
 fn header(name: &str, value: &str) -> tiny_http::Header {
@@ -213,6 +217,28 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                 let _ = req.respond(json_resp(404, json!({ "error": "Not found" })));
                 continue;
             }
+            // The preview frame (src/preview.js): always shown sandboxed, with its own policy that
+            // keeps it to /frame/ on this server (no internet, no API, no other pages).
+            if let Some(rest) = path.strip_prefix("/frame/") {
+                let host = req.headers().iter().find(|h| h.field.equiv("Host")).map(|h| h.value.as_str().to_string()).unwrap_or_default();
+                match (info.frame)(&format!("/{rest}")) {
+                    Some((kind, bytes)) => {
+                        let mut r = tiny_http::Response::from_data(bytes)
+                            .with_header(header("Content-Type", kind))
+                            .with_header(header("Cache-Control", "no-cache"))
+                            .with_header(header("X-Content-Type-Options", "nosniff"))
+                            .with_header(header("Access-Control-Allow-Origin", "*"));
+                        if kind.starts_with("text/html") {
+                            r = r.with_header(header("Content-Security-Policy", &crate::preview::frame_csp(&format!("http://{host}/frame/"))));
+                        }
+                        let _ = req.respond(r);
+                    }
+                    None => {
+                        let _ = req.respond(json_resp(404, json!({ "error": "Not found" })));
+                    }
+                }
+                continue;
+            }
             match asset(&path) {
                 Some((kind, bytes)) => {
                     let r = tiny_http::Response::from_data(bytes)
@@ -222,7 +248,7 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                         .with_header(header("Referrer-Policy", "no-referrer"))
                         .with_header(header(
                             "Content-Security-Policy",
-                            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src blob:; frame-ancestors 'none'",
+                            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src blob: 'self'; frame-ancestors 'none'",
                         ));
                     let _ = req.respond(r);
                 }
@@ -319,6 +345,7 @@ mod tests {
             engine_port: Arc::new(move || Some(engine)),
             model: Arc::new(|| Some("legend".into())),
             error: Arc::new(|| None),
+            frame: Arc::new(|p: &str| if p == "/frame.html" { Some(("text/html; charset=utf-8", b"<p>frame</p>".to_vec())) } else { None }),
         };
         let stop = Arc::new(AtomicBool::new(false));
         let server = Arc::new(tiny_http::Server::http(("127.0.0.1", port)).unwrap());
@@ -329,10 +356,16 @@ mod tests {
         assert!(page.contains("web.js") && page.contains("New Horizon"));
         assert!(ureq::get(&format!("{base}/main.js")).call().unwrap().into_string().unwrap().contains("NH_WEB"));
         // Every script and style sheet the page loads is served.
-        for file in ["theme.js", "styles.css", "assist.css", "assist.js", "study.js", "memory.js", "canvas.js", "search.js", "speed.css", "repeat.js", "faster.js"] {
+        for file in ["theme.js", "styles.css", "assist.css", "assist.js", "study.js", "memory.js", "canvas.js", "search.js", "speed.css", "repeat.js", "faster.js", "preview.js", "preview.css"] {
             assert!(page.contains(file), "{file} not in the page");
             assert!(ureq::get(&format!("{base}/{file}")).call().is_ok(), "{file} not served");
         }
+
+        // The preview frame has its own policy, kept to /frame/ on this server.
+        let f = ureq::get(&format!("{base}/frame/frame.html")).call().unwrap();
+        let csp = f.header("Content-Security-Policy").unwrap().to_string();
+        assert!(csp.contains(&format!("connect-src http://127.0.0.1:{port}/frame/ ")) && csp.contains("default-src 'none'"), "{csp}");
+        assert!(matches!(ureq::get(&format!("{base}/frame/other.js")).call(), Err(ureq::Error::Status(404, _))));
 
         // No key: no answers, no model info.
         assert!(matches!(ureq::get(&format!("{base}/nh/info")).call(), Err(ureq::Error::Status(401, _))));

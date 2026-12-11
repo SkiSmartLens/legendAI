@@ -59,6 +59,16 @@ files and send. New Horizon makes a multiple-choice quiz (right answers and shor
 (monospace for code) with Copy, Download, Undo and "Ask New Horizon to change it". On narrow windows it covers
 the chat, with a back button.
 
+**Live preview:** when an answer has a web page (HTML with CSS and JavaScript), a picture (SVG), React, a Mermaid
+diagram or Python, the side panel opens by itself with Preview and Code tabs (turn this off in Settings, under
+"Preview and running code"). Edit the code and the preview updates. Download saves the right file type (React and
+diagrams can also be saved as a web page), Open in browser shows it full size, and a menu picks between several
+previews in one chat. Previews run in a locked frame with no access to your files, the app or the internet.
+React, Babel and Mermaid are built in (about 6.9 MB, 1.7 MB compressed). Python runs on this computer too, with
+numpy and matplotlib charts, after a one-time "Download Python" (Pyodide, about 28 MB, checked file by file).
+Ask "make me a horse" and New Horizon answers with a drawing you can see. New Horizon Pro and Ultra also get a
+"Run code" tool (Tools menu) to work out exact math and data answers in the same locked box.
+
 **Web search** (optional, off by default; Settings → "Let New Horizon search the web"): the Tools menu gets
 "Search the web" for the next question. The app asks DuckDuckGo, reads the top 5 results and the first 2 or 3
 pages (https only), and the answer lists its numbered sources as links. New Horizon Pro and Ultra can also search by
@@ -68,8 +78,8 @@ themselves when it's on (untick Web search in the Tools menu to stop that).
 **Edit and versions:** edit any message you sent and New Horizon answers again. Try again and edits keep
 the earlier versions; flip between them with ‹ 1 / 2 ›.
 
-**Side panel:** code blocks get Open, which shows the code in a side panel to copy or save as a file.
-HTML, SVG and Markdown show a preview there (scripts never run). Long answers get Open in panel.
+**Side panel:** code blocks get Open, which shows the code in the same side panel as the canvas and the live
+preview, to copy, change or save as a file.
 
 **Attachments:** up to 5 files per message (8,000 characters in all), by the + button or by
 dropping them on the chat: text and code, plus PDF, Word (.docx), OpenDocument (.odt) and RTF, which
@@ -218,6 +228,7 @@ src/files.js, src/voice.js   attachments of PDF/Word files; microphone, Read alo
 src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
 src-tauri/src/websearch.rs   optional web search: DuckDuckGo's HTML results, page text, the on/off switch
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
+src/preview.js (+ preview.css, preview-frame.html, vendor/), src-tauri/src/preview.rs  Live preview, Python, run_code
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
 src-tauri/src/licence.rs     Licence keys (offline Ed25519 check) and the 14-day trial; ENFORCE switch (off)
 scripts/licence_keys.py      owner's tool: make the key pair once, then a key for each buyer
