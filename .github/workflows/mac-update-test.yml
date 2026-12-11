@@ -33,11 +33,11 @@ jobs:
       - name: Install app tooling
         run: npm ci
 
-      # Tiny stand-ins for the two AI engines, so the app builds and opens without the model.
+      # Tiny stand-ins for the AI engines (two chat engines and the picture engine), so the app builds and opens without the model.
       - name: Stub engines and model
         run: |
           printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' > "$RUNNER_TEMP/stub.c"
-          for b in bitnet-server gguf-server; do
+          for b in bitnet-server gguf-server sd-cli; do
             cc -O2 -o "src-tauri/binaries/$b-aarch64-apple-darwin" "$RUNNER_TEMP/stub.c"
           done
           echo "test" > src-tauri/resources/models/placeholder.txt

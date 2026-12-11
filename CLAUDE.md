@@ -82,6 +82,27 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Left out on purpose: images (small models can't see them; Pro needs an untested vision file),
   voice typing (no offline speech engine). Web search and memory were added later (branch f-assist, below).
 
+## Making pictures: New Horizon Imagine (branch f-imagegen)
+- Engine: stable-diffusion.cpp `sd-cli` sidecar (MIT), pinned tag master-1218-1f84309 (commit 1f843098) in
+  build_engine.py `--engine image` (only the ggml submodule; no web UI, OpenSSL, WebP/WebM; Metal embedded on
+  Mac, AVX2 baseline on x86). release.yml and mac.yml have one extra step for it; CI checks need
+  `touch binaries/sd-cli-$T` (check-nh-055.yml doesn't have it yet).
+- Model (imagegen.rs FILES, pinned HF revisions, sizes and SHA-256 from HF's LFS API, never downloaded or run
+  by Claude): leejet/Z-Image-Turbo-GGUF c61c0e42 `z_image_turbo-Q4_K.gguf` 3,864,250,304 (14b375ab…6fbd);
+  unsloth/Qwen3-4B-Instruct-2507-GGUF a06e946b `Q4_K_M` 2,497,281,120 (3605803b…e597); Comfy-Org/z_image_turbo
+  6fc90a3b `split_files/vae/ae.safetensors` 335,304,388 (afc8e282…9e38). Total 6.7 GB. Picked from published
+  results only: Artificial Analysis open-weights text-to-image Elo 935 (FLUX.2 klein 4B 836, FLUX.1 schnell 743),
+  Z-Image paper (arXiv 2511.22699) GenEval 0.82, DPG 84.86, CVTG-2K 0.86. uses_gb 7.3 and CPU times from
+  ai-suka.pages.dev (sd.cpp, Ryzen 5 4650U: 512x512 ~6 min, 1024x576 ~12 min, 3 steps); full_gb 21.3 = BF16
+  files + working memory. Better-ranked open models were too big or not permissive (FLUX 3 Klein licence).
+- Runs: 8 steps, cfg 1.0, `--mmap --max-ram <free GiB - 1.5>`, 1024 px on macOS, 512 px elsewhere; progress
+  from sd-cli's `| 3/8 - …s/it` lines (raw output, they end in \r) as `image-progress` events. Output PNG
+  in app_data/pictures (newest 300 kept); the chat saves {file,prompt,seed,width,height,thumb} and reads
+  the file back with image_read. Download events use ids imagine-dit/te/vae; cancel_download id `imagine`.
+- Frontend src/imagine.js: keyword rules (`imgRequest`, refuses questions like "how do I draw…?"),
+  Tools menu "Make an image", model card after the chat models (never switch_model), make_image tool for
+  Pro/Ultra behind a switch that is off by default (tool chats don't stream), NHPreview.showImage when present.
+
 ## Study, Memory, Canvas, Web search (branch f-assist)
 - Own files, loaded after main.js as plain scripts (they share main.js's globals): src/assist.js (shared:
   `nhAsk` streaming helper with optional `response_format` JSON schema and a retry without it on a 4xx,

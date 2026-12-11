@@ -1,0 +1,34 @@
+name: Check f-imagegen (no model)
+on: { push: { branches: [f-imagegen] } }
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - working-directory: src-tauri
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
+          cargo test --locked 2>&1 | tail -80
+          exit ${PIPESTATUS[0]}
+  picture-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y cmake
+      - name: Build sd-cli the way release.yml does (no model is downloaded or run)
+        run: python3 scripts/build_engine.py --engine image
+      - name: The program starts and knows the options the app uses
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          B=src-tauri/binaries/sd-cli-$T
+          ls -la "$B" src-tauri/binaries/SDCPP-LICENSE.txt
+          "$B" --help > help.txt 2>&1 || true
+          head -5 help.txt
+          for o in --diffusion-model --llm --vae --cfg-scale --steps --mmap --max-ram --seed --output; do
+            grep -q -- "$o" help.txt || { echo "missing option $o"; exit 1; }
+          done
+          echo "sd-cli OK"

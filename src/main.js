@@ -1026,7 +1026,7 @@ async function sendToolChat(text, opts) {
     clearAttachment();
   }
   const msgs = chatMessages();
-  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", window.nhExtraTools?.().length && "web search"].filter(Boolean);
+  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", ...(window.nhExtraTools?.() || []).map((t) => t.name.replace(/_/g, " "))].filter(Boolean);
   msgs[0] = { ...msgs[0], content: msgs[0].content + "\n\nYou can use tools (" + names.join(", ") + ") when they help answer. " +
     "Answer directly when no tool is needed. " + TOOL_RULES };
   await toolLoop(msgs, chatToolDefs(), 3000, text);
@@ -1372,6 +1372,7 @@ function renderMenu() {
     };
     box.appendChild(b);
   }
+  window.NHImagine?.cards(box, "menu"); // imagine.js: the picture model (doesn't replace the chat model)
   if (WEB) {
     const b = document.createElement("div");
     b.className = "menu-item current";
@@ -1538,6 +1539,7 @@ function renderModels() {
     card.append(info, actions);
     els.modelList.appendChild(card);
   }
+  window.NHImagine?.cards(els.modelList, "panel"); // imagine.js: the picture model, after the chat models
 }
 
 async function openModels(message) {
