@@ -236,7 +236,8 @@ fn handle_chat(
         let port = engine_port().ok_or("The AI is starting or switched off. Please try again shortly.")?;
         let resp: Value = ureq::post(&format!("http://127.0.0.1:{port}/v1/chat/completions"))
             .timeout(Duration::from_secs(300))
-            .send_json(json!({ "messages": msgs, "max_tokens": limits.max_tokens, "temperature": 0.6 }))
+            // cache_prompt: the BitNet engine's llama.cpp re-reads the whole conversation without it (off by default there).
+            .send_json(json!({ "messages": msgs, "max_tokens": limits.max_tokens, "temperature": 0.6, "cache_prompt": true }))
             .map_err(|_| "The AI is offline at the moment. Please try again later.".to_string())?
             .into_json()
             .map_err(|e| e.to_string())?;

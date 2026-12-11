@@ -569,7 +569,8 @@ function chatItem(c) {
   row.append(open, pin, rename, del);
   return row;
 }
-function startRename(row, c) {
+/** Rename a chat in place: `row` holds the box while it's open; `after` runs once it's done (Chat options → Rename, tidy.js). */
+function startRename(row, c, after) {
   const input = document.createElement("input");
   input.className = "rename";
   input.value = c.title;
@@ -587,6 +588,7 @@ function startRename(row, c) {
       saveChats();
     }
     renderList();
+    after?.(keep);
   };
   input.onkeydown = (e) => {
     if (e.key === "Enter") { e.preventDefault(); finish(true); }

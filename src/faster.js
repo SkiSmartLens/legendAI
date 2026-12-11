@@ -66,49 +66,58 @@
     refreshModelViews();
   }
 
-  /** The Faster answers line on a downloaded model's card (nothing for models without a helper). */
+  /** The Faster answers line on a downloaded model's card (nothing for models without a helper).
+   *  Laid out like a Settings row: "Faster answers" and one line about it, with its one button on the right;
+   *  once downloaded it is a switch, like the switches in Settings. */
   function cardLine(info, m) {
     const f = m.faster;
     if (!f || !m.installed) return; // only the app lists models with a helper
-    const box = document.createElement("div");
-    box.className = "m-faster";
     const job = draftJob(m);
-    const button = (label, cls, fn) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = cls + " small"; b.textContent = label; b.onclick = fn;
-      box.appendChild(b);
-    };
-    const text = document.createElement("p");
-    text.className = "m-sub";
-    box.appendChild(text);
-    if (job) {
-      const pct = Math.min(100, Math.round((job.received / (job.total || 1)) * 100));
-      text.textContent = job.stage === "checking" ? "Faster answers: checking the download…" : `Faster answers: downloading · ${pct}%${rateText(job.id)}`;
-      if (job.stage === "downloading" && job.id) button("Cancel", "btn-outline", () => invoke("cancel_download", { id: job.id }));
-    } else if (!f.installed) {
-      text.textContent = `Faster answers: a small helper that lets ${m.name} write sooner, with the same answers. ` +
-        `One-time ${mb(f.size - (f.partial || 0))} download.`;
-      button(f.partial ? "Resume" : "Get it", "btn-outline", () => getDraft(m));
-      if (failed[m.id]) {
-        const w = document.createElement("p");
-        w.className = "m-warn";
-        w.textContent = failed[m.id];
-        box.appendChild(w);
-      }
-    } else {
-      text.remove();
+    if (f.installed && !job) {
       const label = document.createElement("label");
-      label.className = "switch-row m-faster-switch";
+      label.className = "switch-row m-faster m-faster-switch";
       const input = document.createElement("input");
       input.type = "checkbox";
       input.checked = !!f.on;
       input.onchange = () => setOn(m, input.checked);
       const words = document.createElement("span");
-      words.textContent = f.disabled
-        ? "Faster answers couldn't start this time, so it's off until New Horizon restarts."
-        : "Faster answers: write sooner, with the same answers";
+      const name = document.createElement("strong");
+      name.textContent = "Faster answers";
+      words.append(name, f.disabled
+        ? ": couldn't start this time, so it's off until New Horizon restarts."
+        : ": write sooner, with the same answers.");
       label.append(input, words);
-      box.appendChild(label);
+      info.appendChild(label);
+      return;
+    }
+    const box = document.createElement("div");
+    box.className = "m-faster set-row";
+    const text = document.createElement("span");
+    text.className = "set-row-text";
+    const name = document.createElement("strong");
+    name.textContent = "Faster answers";
+    const say = document.createElement("span");
+    text.append(name, say);
+    box.appendChild(text);
+    const button = (label, cls, fn) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = cls + " small"; b.textContent = label; b.onclick = fn;
+      box.appendChild(b);
+    };
+    if (job) {
+      const pct = Math.min(100, Math.round((job.received / (job.total || 1)) * 100));
+      say.textContent = job.stage === "checking" ? "Checking the download…" : `Downloading · ${pct}%${rateText(job.id)}`;
+      if (job.stage === "downloading" && job.id) button("Cancel", "btn-outline", () => invoke("cancel_download", { id: job.id }));
+    } else {
+      say.textContent = `A small helper that lets ${m.name} write sooner, with the same answers. ` +
+        `One-time ${mb(f.size - (f.partial || 0))} download.`;
+      button(f.partial ? "Resume" : "Get it", "btn-outline", () => getDraft(m));
+      if (failed[m.id]) {
+        const w = document.createElement("span");
+        w.className = "m-warn";
+        w.textContent = failed[m.id];
+        text.appendChild(w);
+      }
     }
     info.appendChild(box);
   }

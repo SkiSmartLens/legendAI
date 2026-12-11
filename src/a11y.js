@@ -2,6 +2,10 @@
    - The "+" attach button works from the keyboard (Enter or Space opens the file picker).
    - Menus (role="menu"): focus moves to the first item when one opens, Up/Down/Home/End move between
      items, and focus goes back to the menu's button when it closes (Escape, a click, leaving with Tab).
+     A menu's button opens it with Enter or Space (it is a button), and with Down (first item) or Up (last item).
+     A menu main.js doesn't know closes with Escape too.
+   - The sidebar's "More" list: Down/Up/Home/End move between the button and its links, Escape closes it and
+     goes back to the button.
    - Panels (.overlay): focus moves into the panel when it opens, Tab stays inside it, and focus goes
      back to what opened it when it closes.
    - Answers: the message list is not "live" (a streaming answer would be read out again and again);
@@ -16,6 +20,14 @@
   const isOverlay = (el) => el?.classList?.contains("overlay");
   // Each menu's own close function in main.js, so leaving a menu with Tab closes it the normal way.
   const CLOSERS = { "model-menu": "closeMenu", "tools-menu": "closeToolsMenu", "chat-menu": "closeChatMenu" };
+  // Menus that start on their first item even when an item further down is checked (Chat options: the project).
+  const FIRST_ITEM = new Set(["chat-menu"]);
+  // A menu's button: aria-controls, else the button with aria-haspopup next to it.
+  const buttonOf = (menu) => (menu.id && document.querySelector(`[aria-controls="${menu.id}"]`))
+    || menu.parentElement?.querySelector(':scope > [aria-haspopup="menu"]');
+  const menuOf = (btn) => (btn.getAttribute("aria-controls") && document.getElementById(btn.getAttribute("aria-controls")))
+    || btn.parentElement?.querySelector(':scope > [role="menu"]');
+  const startAtEnd = new WeakSet(); // opened with Up: start on the last item
 
   // ---------- the "+" attach button (a label around a hidden file input) ----------
   const attach = document.getElementById("attach-label");
@@ -55,9 +67,34 @@
     setTimeout(() => {
       if (menu.hidden || menu.contains(document.activeElement)) return;
       const items = focusables(menu);
-      (items.find((b) => b.getAttribute("aria-checked") === "true") || items[0])?.focus();
+      if (startAtEnd.has(menu)) { startAtEnd.delete(menu); items[items.length - 1]?.focus(); return; }
+      ((!FIRST_ITEM.has(menu.id) && items.find((b) => b.getAttribute("aria-checked") === "true")) || items[0])?.focus();
     }, 0);
   }
+  // On a menu's button: Down opens it on its first item, Up on its last (or moves into it when it is open).
+  document.addEventListener("keydown", (e) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+    const btn = e.target.closest?.('[aria-haspopup="menu"]');
+    const menu = btn && menuOf(btn);
+    if (!menu) return;
+    e.preventDefault();
+    if (menu.hidden) {
+      if (e.key === "ArrowUp") startAtEnd.add(menu);
+      btn.click();
+      return;
+    }
+    const items = focusables(menu);
+    (e.key === "ArrowUp" ? items[items.length - 1] : items[0])?.focus();
+  });
+  // Escape in a menu main.js doesn't close itself (its own Escape runs first): close it here.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const menu = e.target.closest?.('[role="menu"]');
+    if (!menu || menu.hidden || CLOSERS[menu.id]) return;
+    e.preventDefault();
+    menu.hidden = true;
+    buttonOf(menu)?.setAttribute("aria-expanded", "false");
+  });
   document.addEventListener("keydown", (e) => {
     const menu = e.target.closest?.('[role="menu"]');
     if (!menu || menu.hidden) return;
@@ -92,6 +129,34 @@
     if (i === undefined || i < 0) return;
     const items = focusables(menu);
     items[Math.min(i, items.length - 1)]?.focus();
+  }
+
+  // ---------- the sidebar's "More" list (a button that shows four links; polish.js opens and closes it) ----------
+  const moreBtn = document.getElementById("side-more-btn"), more = document.getElementById("side-more");
+  if (moreBtn && more) {
+    moreBtn.parentElement.addEventListener("keydown", (e) => {
+      if (e.target !== moreBtn && !more.contains(e.target)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "Escape") {
+        if (more.hidden) return; // closed: Escape does what it does elsewhere (closes the drawer)
+        e.preventDefault();
+        e.stopPropagation();
+        moreBtn.click();
+        moreBtn.focus();
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      if (more.hidden) {
+        if (e.target === moreBtn && e.key === "ArrowDown") { moreBtn.click(); focusables(more)[0]?.focus(); }
+        return;
+      }
+      const stops = [moreBtn, ...focusables(more)];
+      const i = stops.indexOf(document.activeElement);
+      const next = e.key === "Home" ? 0 : e.key === "End" ? stops.length - 1
+        : e.key === "ArrowDown" ? (i + 1) % stops.length : (i - 1 + stops.length) % stops.length;
+      stops[next].focus();
+    });
   }
 
   // ---------- panels ----------

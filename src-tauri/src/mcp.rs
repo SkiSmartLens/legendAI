@@ -220,7 +220,7 @@ impl Server {
     fn send(&mut self, msg: &Value) -> Result<(), String> {
         let mut line = serde_json::to_string(msg).map_err(|e| e.to_string())?;
         line.push('\n');
-        self.stdin.write_all(line.as_bytes()).map_err(|e| format!("Server stopped: {e}"))?;
+        self.stdin.write_all(line.as_bytes()).map_err(|e| format!("The plugin stopped: {e}"))?;
         self.stdin.flush().map_err(|e| e.to_string())
     }
 
@@ -236,13 +236,13 @@ impl Server {
             let line = self
                 .lines
                 .recv_timeout(TIMEOUT)
-                .map_err(|_| format!("No answer to {method} within {} seconds", TIMEOUT.as_secs()))?;
+                .map_err(|_| format!("The plugin didn't answer within {} seconds ({method}).", TIMEOUT.as_secs()))?;
             let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
             if msg.get("id").and_then(Value::as_u64) != Some(id) {
                 continue; // a notification or log line
             }
             if let Some(err) = msg.get("error") {
-                return Err(err["message"].as_str().unwrap_or("Server error").to_string());
+                return Err(err["message"].as_str().unwrap_or("The plugin reported an error.").to_string());
             }
             return Ok(msg["result"].clone());
         }

@@ -598,3 +598,18 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   main.js `applyTheme`. MutationObservers here must only write values that differ (same value = endless loop).
 - Tests: /home/claude/jsd-n-polish/polish/test.mjs (every way in still opens its page, groups, web mode, no em
   dashes); all harnesses there load polish.js too. Audit: /home/claude/audit/polish.md.
+## Leftovers after the polish pass (branch n-rest)
+- src/tidy.js + tidy.css, loaded after polish.js (served by browser.rs without listing). Chat options (…) gets
+  "Rename" (`#cm-rename`, first item): the top bar's title is swapped for main.js `startRename(box, chat, after)`
+  (same box as the chat list; `after` puts the title back; focus returns to Chat options after Enter/Escape only).
+  Models panel: tidy.js wraps `.all-row`, `#model-list` and the "More models" card in `#models-chat.set-group`
+  ("Chat models") and adds `.models-grouped` to the panel; rows, the active row and imagine.js's "For pictures"
+  label (role heading) are styled in tidy.css. faster.js `cardLine`: a `.m-faster.set-row` (strong + one line + one
+  button) or, once downloaded, a `label.m-faster.switch-row` checkbox; handlers unchanged.
+- a11y.js: Down/Up on a menu's button (`aria-haspopup="menu"`, menu = aria-controls or the role=menu next to it)
+  opens it on its first/last item; Chat options starts on its first item (`FIRST_ITEM`), not the checked project;
+  Escape closes a role=menu that main.js doesn't know; the sidebar More: Down/Up/Home/End over the button and its
+  links, Escape closes it (and doesn't close the drawer). The "+" is still a file picker, not a menu.
+- Plugins: the panel says "Plugins"; "MCP" only in the Advanced editor. mcp.rs errors in plain words ("The plugin
+  stopped", "The plugin didn't answer within 60 seconds"). share.rs sends `cache_prompt: true` (chat audit 19).
+- Tests: /home/claude/jsd-n-rest/polish/test.mjs (n-rest block; lib.mjs loads tidy.js).

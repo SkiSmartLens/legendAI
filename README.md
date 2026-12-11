@@ -28,7 +28,7 @@ Titan's own multi-token-prediction head) that lets the model write sooner with t
 **Steady and easy to use:** only one copy of the app runs (opening it again shows the open window),
 downloads check free space first and say so plainly when the disk is full, a crash of the app leaves a short
 note in `crash-log.txt` in its data folder, and the whole app works from the keyboard (menus, panels, the +
-button), reads finished answers to screen readers once, meets WCAG AA contrast in both themes and zooms with
+button; every menu opens with Enter, Space or ↓, moves with the arrow keys and closes with Esc), reads finished answers to screen readers once, meets WCAG AA contrast in both themes and zooms with
 Ctrl/⌘ + and -.
 
 **Repeat protection:** every request carries settings against loops (llama.cpp's DRY sampling, or the
@@ -45,7 +45,7 @@ fits (and says so once), and an answer that hits its length limit says so.
 - **Chat:** ask anything, attach a text file. Works with both models.
 - **Workspace** (New Horizon Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
-- **Plugins:** local MCP servers (an open standard many AI apps share) add tools in Workspace mode,
+- **Plugins:** small programs on this computer that add tools (they use MCP, an open standard many AI apps share) in Workspace mode,
   and in chats when switched on in the **Tools** menu. Set them up in **Plugins** (sidebar → More, or Settings → Tools and plugins).
   Many plugins need Node.js installed.
 - **Tools in chat (New Horizon Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
@@ -292,6 +292,7 @@ src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, be
 src-tauri/src/websearch.rs   optional web search: DuckDuckGo's HTML results, page text, the on/off switch
 src/chat.js, chat.css        how answers look (Markdown, code colours, links, math as text) and stream in
 src/polish.js, polish.css    tidy window: sidebar More, theme button, Settings groups, small layout fixes
+src/tidy.js, tidy.css        Chat options → Rename, the Models panel in groups like Settings
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
 src/preview.js (+ preview.css, preview-frame.html, vendor/), src-tauri/src/preview.rs  Live preview, Python, run_code
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files

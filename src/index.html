@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="imagine.css">
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="polish.css">
+<link rel="stylesheet" href="tidy.css">
 </head>
 <body>
 <!-- New Horizon mark: a white sun rising over a still blue horizon, its light reflected below -->
@@ -347,10 +348,10 @@
 <div id="plugins-panel" class="overlay" hidden>
   <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="plugins-title">
     <div class="panel-head">
-      <h2 id="plugins-title">Plugins (local MCP servers)</h2>
+      <h2 id="plugins-title">Plugins</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <p class="panel-sub">Plugins give New Horizon Pro and the bigger models extra tools, such as browsing a notes folder, reading a database or using GitHub. Turn them on in the Tools menu under the message box to use them in chats too. They use MCP, an open standard many AI apps share, and run on this computer. Only add plugins you trust.</p>
+    <p class="panel-sub">Plugins give New Horizon Pro and the bigger models extra tools, such as browsing a notes folder, reading a database or using GitHub. Turn them on in the Tools menu under the message box to use them in chats too. They run on this computer. Only add plugins you trust.</p>
     <label for="mcp-text" class="field-label">Plugin settings (<span id="mcp-path"></span>)</label>
     <textarea id="mcp-text" class="code" spellcheck="false" rows="10"></textarea>
     <div class="row">
@@ -659,5 +660,6 @@
 <script src="a11y.js"></script>
 <script src="setup.js"></script>
 <script src="polish.js"></script>
+<script src="tidy.js"></script>
 </body>
 </html>

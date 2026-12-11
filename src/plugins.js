@@ -92,7 +92,7 @@ function plSetup() {
   const panel = els.pluginsPanel.querySelector(".panel");
   if ($("pl-ready")) return;
   const sub = panel.querySelector(".panel-sub");
-  sub.textContent = "Tools give New Horizon Pro, Ultra and Coder more to work with. The ones below are ready to use: switch them on or off in the Tools menu under the message box. Anything that changes something asks you first.";
+  sub.textContent = "Plugins give New Horizon Pro and the bigger models more tools to work with. The ones below are ready to use: switch them on or off in the Tools menu under the message box. Anything that changes something asks you first. Only add plugins you trust.";
   const ready = document.createElement("div");
   ready.id = "pl-ready";
   const quick = document.createElement("div");

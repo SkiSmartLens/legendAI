@@ -1,0 +1,41 @@
+/* New Horizon: the last tidy-ups after the polish pass (tidy.js). Same colors and parts as styles.css
+   and polish.css; loaded last. */
+
+/* ---------- Chat options → Rename: the rename box sits where the chat's title was ---------- */
+.title-rename { flex: 1; min-width: 0; display: flex; }
+.title-rename .rename { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--brand);
+  background: var(--surface-2); color: var(--ink); font-family: var(--display); font-weight: 500; font-size: 17px; letter-spacing: -.2px; outline: none; }
+.title-rename .rename:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+
+/* ---------- the Models panel: groups and rows like Settings ---------- */
+.models-grouped .panel-sub { margin-bottom: 0; }
+.models-grouped .all-row { margin: 12px 0 0; gap: 12px; flex-wrap: wrap; }
+.models-grouped .all-row #all-text { flex: 1 1 200px; color: var(--muted); font-size: 13px; }
+.models-grouped .all-row .grow { display: none; }
+.models-grouped .model-list { gap: 0; margin: 8px 0 0; }
+/* each model is a row: name and facts on the left, its buttons on the right */
+.models-grouped .model-card { margin: 0; padding: 14px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none;
+  box-shadow: none; align-items: center; gap: 8px 16px; }
+.models-grouped .model-list > .model-card:first-child { border-top: 0; }
+.models-grouped .model-card.active { margin: 4px -12px; padding: 12px; border-top-color: transparent; border-radius: 12px;
+  background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.models-grouped .model-card.active + .model-card { border-top-color: transparent; }
+.models-grouped .m-name { font-size: 14.5px; }
+.models-grouped .m-sub, .models-grouped .mi-mem { margin-top: 2px; font-size: 13px; line-height: 1.45; }
+.models-grouped .m-actions { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.models-grouped .bar { margin-top: 8px; }
+/* "For pictures" (imagine.js) starts a group of its own */
+.models-grouped .model-list .img-label { margin: 22px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line);
+  font-family: var(--display); font-size: 17px; font-weight: 700; letter-spacing: -.2px; text-transform: none; color: var(--ink); }
+.models-grouped .model-list .img-label + .model-card { border-top: 0; }
+/* "More models" is a quiet line, not a card */
+.models-grouped .model-card.soon { margin-top: 8px; padding: 12px 0 0; border-top: 1px solid var(--line); border-style: solid none none; }
+.models-grouped .model-card.soon .m-name { font-size: 13px; font-weight: 600; color: var(--muted); }
+.models-grouped .model-card.soon .m-sub { margin: 0; }
+
+/* ---------- Faster answers on a model's row (faster.js): a Settings row or a Settings switch ---------- */
+.m-faster.set-row { margin-top: 10px; }
+.m-faster.set-row .set-row-text strong { font-size: 13.5px; }
+.m-faster.set-row .m-warn { margin-top: 2px; }
+.m-faster.switch-row { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.m-faster.switch-row strong { color: var(--ink); font-weight: 600; }
