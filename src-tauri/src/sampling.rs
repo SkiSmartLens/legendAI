@@ -40,14 +40,14 @@ const fn qwen(temperature: f32, top_p: f32, presence_penalty: f32) -> Sampling {
 /// The models that think before answering unless a request says `enable_thinking: false` (Qwen3.5 and
 /// Qwen3.8 templates: thinking is the default).
 pub fn thinks_by_default(id: &str) -> bool {
-    matches!(id, "pro" | "ultra" | "titan" | "coder")
+    matches!(id, "mini" | "lite" | "pro" | "ultra" | "titan" | "coder")
 }
 
 /// The publisher's settings for model `id`, thinking or not.
 /// - legend (BitNet b1.58 2B4T): generation_config.json: do_sample, temperature 0.6, top_p 0.9.
 /// - plus (Falcon3 10B 1.58-bit): TII publishes no sampling (generation_config.json has only the token
 ///   ids), so nothing is set here.
-/// - pro (Ternary Bonsai 2 9B): PrismML's card, thinking temp 1.0 / top_p 0.95 / top_k 20 / min_p 0 /
+/// - mini, lite and pro (Ternary Bonsai 2 2B, 4B and 9B): PrismML's cards (the same numbers on all three), thinking temp 1.0 / top_p 0.95 / top_k 20 / min_p 0 /
 ///   presence 1.0; not thinking 0.7 / 0.8 / 20 / 0 / presence 1.5; repetition penalty 1.0.
 /// - ultra, coder (Ternary Bonsai 2.5 27B) and titan (Qwen3.8-27B): PrismML's, Qwen's and Unsloth's cards,
 ///   thinking 1.0 / 0.95 / 20 / 0 / presence 0; not thinking 0.7 / 0.8 / 20 / 0 / presence 1.5. The cards
@@ -57,10 +57,10 @@ pub fn thinks_by_default(id: &str) -> bool {
 pub fn for_model(id: &str, thinking: bool) -> Sampling {
     match id {
         "legend" => Sampling { temperature: Some(0.6), top_p: Some(0.9), ..NONE },
-        "pro" if thinking => qwen(1.0, 0.95, 1.0),
+        "mini" | "lite" | "pro" if thinking => qwen(1.0, 0.95, 1.0),
         "ultra" | "titan" | "coder" if thinking => qwen(1.0, 0.95, 0.0),
         "coder" => qwen(0.7, 0.8, 0.0),
-        "pro" | "ultra" | "titan" => qwen(0.7, 0.8, 1.5),
+        "mini" | "lite" | "pro" | "ultra" | "titan" => qwen(0.7, 0.8, 1.5),
         _ => NONE,
     }
 }
@@ -126,14 +126,14 @@ const LONG: u32 = 32_768;
 
 /// Tokens model `m` gets on a computer with `ram_gb` of memory. The catalog's `context` is what the
 /// picker's memory number (`uses_gb`) was worked out for, so a computer at the model's minimum gets
-/// exactly that. With 8 GB more than the minimum, Pro, Ultra and Coder get 32K: their conversation memory
+/// exactly that. With 8 GB more than the minimum, Mini, Lite, Pro, Ultra and Coder get 32K: their conversation memory
 /// is small (only every 4th layer keeps one; 4 KV heads of 256), so the extra 16K tokens cost about
 /// 0.29 GB for Pro (8 layers, 8-bit) and 0.30 GB for Ultra/Coder (16 layers, 4-bit), well inside the
 /// spare 8 GB. Titan keeps 32K (its 32 GB tier is planned for it); the BitNet models keep 4,096 (BitNet
 /// b1.58 2B4T's whole window; Falcon3 takes 32K, but its 16-bit memory is 160 KB a token on the BitNet
 /// engine, whose long prompts crashed before, so it stays where it was measured).
 pub fn context_for(m: &crate::models::ModelSpec, ram_gb: u64) -> u32 {
-    let long = matches!(m.id, "pro" | "ultra" | "coder");
+    let long = matches!(m.id, "mini" | "lite" | "pro" | "ultra" | "coder");
     if long && ram_gb >= m.min_ram_gb + 8 {
         LONG.max(m.context)
     } else {
@@ -208,7 +208,7 @@ mod tests {
         assert_eq!(for_model("plus", false), NONE);
         // Every catalog model is covered on purpose.
         for m in CATALOG {
-            assert!(matches!(m.id, "legend" | "plus" | "pro" | "ultra" | "titan" | "coder"), "{}: add its settings", m.id);
+            assert!(matches!(m.id, "mini" | "legend" | "lite" | "plus" | "pro" | "ultra" | "titan" | "coder"), "{}: add its settings", m.id);
             assert_eq!(thinks_by_default(m.id), m.tools, "{}", m.id);
         }
     }

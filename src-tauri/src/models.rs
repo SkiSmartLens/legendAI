@@ -90,6 +90,35 @@ pub const DRAFT_TITAN_MTP: Draft = Draft {
 };
 
 pub const CATALOG: &[ModelSpec] = &[
+    // Smaller models (0.5.7): PrismML's ternary Qwen3.5 2B and 4B, Apache 2.0, the same family as Pro and
+    // run the same way (Q2_0 on stock llama.cpp b11556+, thinking by default). Picked from PrismML's
+    // published scores, not test runs (Oct 2026 announcement): the 2B has MMLU-Redux 67.6, GSM8K 80.7,
+    // IFEval 85.8, HumanEval+ 50.0; the 4B 82.0, 94.5, 88.9, 85.4. Microsoft's card for the starter
+    // (BitNet b1.58 2B4T) lists MMLU 53.2, GSM8K 58.4, IFEval 53.5, HumanEval+ 38.4. Both read pictures
+    // with their own 0.36 GB projector (vision.rs). `recommended` skips them, so the app's suggestions
+    // stay as they were: the starter is still quicker on an old processor.
+    ModelSpec {
+        id: "mini",
+        name: "New Horizon Mini",
+        base: "Ternary Bonsai 2 (Qwen3.5)",
+        params: "2B",
+        detail: "1.58-bit ternary · smallest download, thinks before answering, works with files, tools and pictures",
+        engine: Engine::Gguf,
+        // Not the Faster-answers file's name, though it is the same bytes (DRAFT_BONSAI_2B): turning
+        // Faster answers off deletes that file, and deleting Mini mustn't take Ultra's helper with it.
+        file: "ternary-bonsai-2-2b-mini-q2_0.gguf",
+        url: Some(MINI_URL),
+        size: 546_689_504,
+        sha256: "c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650",
+        context: 16384,
+        tools: true,
+        min_ram_gb: 4,
+        uses_gb: MINI_USES_GB,
+        full_gb: FULL_MINI,
+        coder: false,
+        kv4: false,
+        draft: None,
+    },
     ModelSpec {
         id: "legend",
         name: "New Horizon",
@@ -109,6 +138,26 @@ pub const CATALOG: &[ModelSpec] = &[
         min_ram_gb: 4,
         uses_gb: 1.5,
         full_gb: FULL_LEGEND,
+        coder: false,
+        kv4: false,
+        draft: None,
+    },
+    ModelSpec {
+        id: "lite",
+        name: "New Horizon Lite",
+        base: "Ternary Bonsai 2 (Qwen3.5)",
+        params: "4B",
+        detail: "1.58-bit ternary · small and smart, thinks before answering, works with files, tools and pictures",
+        engine: Engine::Gguf,
+        file: "ternary-bonsai-2-4b-q2_0.gguf",
+        url: Some(LITE_URL),
+        size: 1_212_103_520,
+        sha256: "64a5183b44921bdb5ac4a6f5f92007821d6ebe5c66997d3c147fd214ab9433d4",
+        context: 16384,
+        tools: true,
+        min_ram_gb: 4,
+        uses_gb: LITE_USES_GB,
+        full_gb: FULL_LITE,
         coder: false,
         kv4: false,
         draft: None,
@@ -236,6 +285,17 @@ pub const CATALOG: &[ModelSpec] = &[
     },
 ];
 
+// Pinned to the repo revisions whose file facts we read (Hugging Face API, Dec 11 2026): sizes and
+// SHA-256 from the LFS listing, checked against a download.
+const MINI_URL: &str = "https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf/resolve/a6032a5089ac27e96be3a80c7b42d1ad0bd89887/Ternary-Bonsai-2-2B-Q2_0.gguf";
+const LITE_URL: &str = "https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/50ebba61be85e5be07e8083db468ace0fc1bac43/Ternary-Bonsai-2-4B-Q2_0.gguf";
+// Estimates, worked out like Pro's (never measured: no model runs). Conversation memory: only every 4th
+// layer keeps one (full_attention_interval 4). Mini: 6 of 24 layers x 2 KV heads of 256 x 2 (K and V) =
+// 6,144 numbers a token, 6.5 KB at 8 bits = 0.11 GB for 16K tokens. Lite: 8 of 32 x 4 x 256 x 2 = 16,384,
+// 17.4 KB = 0.29 GB, as for Pro. Plus about 0.7 GB of working buffers (mostly the 248K-word output layer,
+// the same for every Qwen3.5 size; Pro's estimate has 0.75 GB).
+const MINI_USES_GB: f32 = 1.4; // 0.55 + 0.11 + 0.7
+const LITE_USES_GB: f32 = 2.3; // 1.21 + 0.29 + 0.75
 // Pinned to the repo revision whose file facts we read (Hugging Face, Dec 2026).
 const PRO_URL: &str = "https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/5b2abb02362efbed46bbe204014b02837778b2c2/Ternary-Bonsai-2-9B-Q2_0.gguf";
 // Estimate: 2.56 GB file + 8-bit conversation memory for 16K tokens + working buffers.
@@ -270,6 +330,10 @@ const TITAN_USES_GB: f32 = 18.5;
 // BitNet 2,412,820,480 · Falcon3 10,305,653,760 · Bonsai 2.5 26,895,998,464 (Bonsai 2 9B: ~8.95B,
 // from PrismML's model card; the 4-bit Gemma 4 12B it replaced had 11,907,350,576).
 const FULL_LEGEND: f32 = 5.1; // 4.83 GB of weights + 0.31
+// Ternary Bonsai 2 2B and 4B: 1,881,825,088 and 4,205,751,296 language-model parameters (gguf_info.py,
+// Dec 11 2026; the vision tower is a separate file, as for Pro).
+const FULL_MINI: f32 = 4.6; // 3.76 + (MINI_USES_GB - 0.55)
+const FULL_LITE: f32 = 9.5; // 8.41 + (LITE_USES_GB - 1.21)
 const FULL_PLUS: f32 = 21.3; // 20.61 + 0.71
 const FULL_PRO: f32 = 18.9; // 8.95B language-model parameters = 17.9 GB + (PRO_USES_GB - 2.56)
 const FULL_ULTRA: f32 = 54.8; // 53.79 + (ULTRA_USES_GB - 7.67)
@@ -378,12 +442,14 @@ pub fn total_ram_gb() -> u64 {
 /// The strongest model that runs comfortably on this computer: it needs no more memory than the
 /// computer has (`min_ram_gb`), uses at most 60% of it while running (`uses_gb`, leaving room for
 /// the system and other apps), and, if it still has to be downloaded, fits on the drive with 2 GB to
-/// spare. The catalog is ordered weakest to strongest. With unknown memory it plays safe. The Coder is
+/// spare. Apart from Mini and Lite (skipped), the catalog is ordered weakest to strongest. With unknown memory it plays safe. The Coder is
 /// a specialist, never the general recommendation.
 pub fn recommended(ram_gb: u64, free_bytes: u64, installed: impl Fn(&ModelSpec) -> bool) -> &'static str {
     CATALOG
         .iter()
         .filter(|m| !m.coder)
+        // Mini and Lite are there for people who want a small download; the suggestions stay as before.
+        .filter(|m| !matches!(m.id, "mini" | "lite"))
         .filter(|m| {
             let memory = ram_gb >= m.min_ram_gb && f64::from(m.uses_gb) <= ram_gb as f64 * 0.6;
             let disk = installed(m) || m.size + 2_000_000_000 <= free_bytes;
@@ -1108,7 +1174,7 @@ mod tests {
             assert!(!(m.kv4 && matches!(m.engine, Engine::Bitnet)));
         }
         let ids: Vec<_> = CATALOG.iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["legend", "plus", "pro", "ultra", "titan", "coder"]);
+        assert_eq!(ids, ["mini", "legend", "lite", "plus", "pro", "ultra", "titan", "coder"]);
     }
 
     #[test]

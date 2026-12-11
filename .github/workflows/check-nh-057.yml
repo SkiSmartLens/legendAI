@@ -1,25 +1,42 @@
 name: Check nh-057
+# Branch checks for 0.5.7 (small installers): Rust tests on all three systems, the starter model's pinned
+# download, the Mac repack of that download against the old build-time script, and a Windows installer's size.
 on: { push: { branches: [nh-057] } }
 jobs:
-  small-models:
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: File facts from Hugging Face for Ternary Bonsai 2 2B and 4B
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - working-directory: src-tauri
         run: |
-          for r in prism-ml/Ternary-Bonsai-2-2B-gguf prism-ml/Ternary-Bonsai-2-4B-gguf; do
-            REV=$(curl -sf "https://huggingface.co/api/models/$r" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
-            echo "== $r revision $REV"
-            curl -sf "https://huggingface.co/api/models/$r/tree/$REV" | python -c '
-          import json,sys
-          for f in json.load(sys.stdin):
-              l = f.get("lfs") or {}
-              print("  ", f["path"], f.get("size"), l.get("oid", ""))'
-            N=$(echo "$r" | sed 's#prism-ml/##; s#-gguf##')
-            URL="https://huggingface.co/$r/resolve/$REV/$N-Q2_0.gguf"
-            echo "URL $URL"
-            curl -sfL --retry 5 -o "$RUNNER_TEMP/m.gguf" "$URL"
-            ls -l "$RUNNER_TEMP/m.gguf"; sha256sum "$RUNNER_TEMP/m.gguf"
-            python scripts/gguf_info.py "$RUNNER_TEMP/m.gguf"; python scripts/gguf_info.py "https://huggingface.co/$r/resolve/$REV/$N-mmproj-Q8_0.gguf" | head -6
-            rm "$RUNNER_TEMP/m.gguf"
-          done
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
+          cargo test --locked 2>&1 | tail -80
+          exit ${PIPESTATUS[0]}
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - working-directory: src-tauri
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p binaries
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
+          cargo test --locked --lib 2>&1 | tail -60
+          exit ${PIPESTATUS[0]}
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - working-directory: src-tauri
+        shell: bash
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p binaries
+          touch binaries/bitnet-server-$T.exe binaries/gguf-server-$T.exe binaries/sd-cli-$T.exe
+          cargo test --locked --lib 2>&1 | tail -60
+          exit ${PIPESTATUS[0]}

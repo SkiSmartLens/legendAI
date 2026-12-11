@@ -235,7 +235,7 @@ async function plAdd(p, btn) {
   try { await invoke("mcp_add_preset", { id: p.id, folder: dir }); } catch (e) { els.mcpMsg.textContent = String(e); btn.disabled = false; btn.textContent = "Add"; return; }
   toolPrefs.plugins[p.id] = true;
   saveToolPrefs();
-  await plRestart(`Added ${p.name}. It works in Workspace mode and in chats with New Horizon Pro, Ultra or Coder, and asks before each use.`, p.id);
+  await plRestart(`Added ${p.name}. It works in Workspace mode and in chats with New Horizon Mini, Lite, Pro, Ultra or Coder, and asks before each use.`, p.id);
 }
 async function plSwitch(name, on) {
   try { await invoke("mcp_set_enabled", { server: name, enabled: on }); } catch (e) { els.mcpMsg.textContent = String(e); return; }

@@ -19,6 +19,19 @@ models. See README.md for features and build steps.
 - delete_model refuses to remove the only installed model.
 - Website: sizes under 1 GB show in MB (site.js bytes()); copy says the model downloads the first time.
 
+## Smaller models: Mini and Lite (0.5.7)
+- `mini` (New Horizon Mini, Ternary Bonsai 2 2B Q2_0, 0.55 GB) and `lite` (New Horizon Lite, Ternary Bonsai 2 4B
+  Q2_0, 1.21 GB): PrismML, Apache 2.0, the same family and settings as Pro (llama.cpp engine, thinks by default,
+  tools, 16K context, 32K with 8 GB spare, Q8_0 picture readers of 0.36 GB in vision.rs). Picked from PrismML's
+  published scores (they beat the BitNet starter on MMLU, GSM8K, IFEval and HumanEval+); never run.
+- Catalog order: mini, legend, lite, plus, pro, ultra, titan, coder. `recommended` skips mini and lite, so the
+  suggestions are as before. Mini's file name differs from the Faster-answers draft (same bytes) so deleting one
+  never deletes the other. Memory numbers (1.4 and 2.3 GB) are estimates worked out in models.rs.
+- Lists of model ids live in: sampling.rs (thinks_by_default, for_model, context_for, the settings test),
+  src/sampling.js THINKERS, src/main.js QWEN_MODELS, src/repeat.js (presence when thinking),
+  browser/extension/chat.js (CONTEXT, NAMES, QWEN, TOOLS, presence), vision.rs PROJECTORS, the website table,
+  cards and totals (browser.rs website_matches_the_models), README, THIRD-PARTY-NOTICES.txt, privacy.html.
+
 ## Theme (since 0.5.3)
 The app opens in dark mode (deep dark blues). The theme button cycles Dark → Light → Match computer and the choice is saved in localStorage key `nh-theme-v2` (src/theme.js, main.js). The old `nh-theme` key from 0.5.0/0.5.1 is ignored on purpose, so everyone starts in dark once.
 

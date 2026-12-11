@@ -81,7 +81,7 @@
 <div class="wrap">
 <div class="stat"><b><span data-count="1.58">0</span>-bit</b><span>BitNet model, runs on your processor</span></div>
 <div class="stat"><b><span data-count="100">0</span>%</b><span>Offline once it's set up</span></div>
-<div class="stat"><b><span data-count="6" id="chat-model-count">0</span> AI models</b><span>From light and fast to most capable, plus one that makes pictures</span></div>
+<div class="stat"><b><span data-count="8" id="chat-model-count">0</span> AI models</b><span>From light and fast to most capable, plus one that makes pictures</span></div>
 <div class="stat"><b><span data-count="0">0</span> accounts</b><span>Nothing to sign up for</span></div>
 </div>
 </section>
@@ -128,7 +128,7 @@
 <span class="badge now">In the app</span>
 <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div>
 <h3>Workspace: it works in your folders</h3>
-<p>With New Horizon Pro, Ultra or Titan, pick a folder and ask. It reads and writes files and runs commands, and asks before changing anything. New Horizon Coder does the same for code projects and checks its own work.</p>
+<p>With New Horizon Mini, Lite, Pro, Ultra or Titan, pick a folder and ask. It reads and writes files and runs commands, and asks before changing anything. New Horizon Coder does the same for code projects and checks its own work.</p>
 <div class="demo steps-demo" aria-hidden="true">
 <div><b>Read file</b><span>notes.txt</span></div>
 <div><b>Search</b><span>"deadline"</span></div>
@@ -141,7 +141,7 @@
 <span class="badge now">In the app</span>
 <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h3V9H4zM10.5 18h3V5h-3zM17 18h3v-6h-3z" fill="currentColor"/></svg></div>
 <h3>Choose how hard it thinks</h3>
-<p>Low, Medium, High, Extra high or Max, like Claude. From High up, Pro, Ultra and Titan think before they answer.</p>
+<p>Low, Medium, High, Extra high or Max, like Claude. From High up, Mini, Lite, Pro, Ultra and Titan think before they answer.</p>
 <div class="demo" aria-hidden="true"><div class="effort"><i></i><i></i><i></i><i></i><i></i></div><div class="effort-labels"><span>Low</span><span>Max</span></div></div>
 </article>
 
@@ -241,13 +241,25 @@
 <section class="section" id="models">
 <div class="wrap">
 <div class="section-head reveal"><span class="eyebrow">Models</span><h2>Pick the model that fits your computer</h2>
-<p>The app downloads New Horizon the first time it opens. The others download from the app itself: get one, or press Download all (about <span data-total="download-all">31 GB</span>), then switch any time from the menu. The app suggests the best one for your computer. Crossed out: the memory each model would need if it weren't compressed.</p></div>
+<p>The app downloads New Horizon the first time it opens. The others download from the app itself: get one, or press Download all (about <span data-total="download-all">33 GB</span>), then switch any time from the menu. The app suggests the best one for your computer. Crossed out: the memory each model would need if it weren't compressed.</p></div>
 <div class="models">
 <article class="model featured reveal tilt" data-card="legend">
 <span class="tag">Comes first</span><h3>New Horizon</h3><p class="base">Microsoft BitNet b1.58 · 2.4B</p><p class="spec">1.58-bit · 1.2 GB · computers with 4 GB+</p>
 <p>Fast and light. Rewriting, short summaries, quick answers and everyday drafting.</p>
 <ul><li>Older laptops</li><li>Starts in seconds</li></ul>
 <p class="mem"><s>5.1 GB</s>1.5 GB of memory</p>
+</article>
+<article class="model reveal tilt" style="--d:.03s" data-card="mini">
+<span class="tag">Smallest download</span><h3>New Horizon Mini</h3><p class="base">Ternary Bonsai 2 (Qwen3.5) · 2B</p><p class="spec">1.58-bit · 0.5 GB · computers with 4 GB+</p>
+<p>The smallest download. Thinks before it answers, works with your files and plugins, and can look at pictures.</p>
+<ul><li>Half the size of New Horizon</li><li>Pictures and screenshots</li></ul>
+<p class="mem"><s>4.6 GB</s>1.4 GB of memory</p>
+</article>
+<article class="model reveal tilt" style="--d:.05s" data-card="lite">
+<span class="tag">Small and smart</span><h3>New Horizon Lite</h3><p class="base">Ternary Bonsai 2 (Qwen3.5) · 4B</p><p class="spec">1.58-bit · 1.2 GB · computers with 4 GB+</p>
+<p>The same size as New Horizon and much smarter. Thinks before it answers, works with your files and plugins, and can look at pictures.</p>
+<ul><li>Workspace mode and plugins</li><li>Pictures and screenshots</li></ul>
+<p class="mem"><s>9.5 GB</s>2.3 GB of memory</p>
 </article>
 <article class="model reveal tilt" style="--d:.06s" data-card="plus">
 <span class="tag">BitNet 1.58-bit</span><h3>New Horizon Plus</h3><p class="base">Falcon3 Instruct · 10B</p><p class="spec">1.58-bit · 4.0 GB · computers with 8 GB+</p>
@@ -356,7 +368,9 @@
 <table>
 <thead><tr><th>Model</th><th>Memory it uses</th><th>Best on computers with</th><th>Disk space</th><th>Good for</th></tr></thead>
 <tbody>
+<tr data-model="mini"><td><strong>New Horizon Mini</strong></td><td class="mem"><s>4.6 GB</s>about 1.4 GB</td><td>4 GB+</td><td>0.5 GB</td><td>Smallest download; thinks before answering, files, plugins and pictures</td></tr>
 <tr data-model="legend"><td><strong>New Horizon</strong></td><td class="mem"><s>5.1 GB</s>about 1.5 GB</td><td>4 GB+</td><td>1.2 GB (downloads the first time)</td><td>Quick answers, rewriting, older laptops</td></tr>
+<tr data-model="lite"><td><strong>New Horizon Lite</strong></td><td class="mem"><s>9.5 GB</s>about 2.3 GB</td><td>4 GB+</td><td>1.2 GB</td><td>Small and smart; thinks before answering, files, plugins and pictures</td></tr>
 <tr data-model="plus"><td><strong>New Horizon Plus</strong></td><td class="mem"><s>21.3 GB</s>about 4.7 GB</td><td>8 GB+</td><td>4.0 GB</td><td>Better writing and reasoning</td></tr>
 <tr data-model="pro"><td><strong>New Horizon Pro</strong></td><td class="mem"><s>18.9 GB</s>about 3.6 GB</td><td>8 GB+</td><td>2.6 GB</td><td>Thinks before answering, files, plugins and pictures</td></tr>
 <tr data-model="ultra"><td><strong>New Horizon Ultra</strong></td><td class="mem"><s>54.8 GB</s>about 8.7 GB</td><td>16 GB+</td><td>7.7 GB</td><td>Thinks before answering, files, plugins and pictures</td></tr>
@@ -364,7 +378,7 @@
 <tr data-model="titan"><td><strong>New Horizon Titan</strong></td><td class="mem"><s>55.7 GB</s>about 18.5 GB</td><td>32 GB+</td><td>16.6 GB</td><td>Most capable; thinks before answering, files, plugins and pictures</td></tr>
 <tr data-model="imagine"><td><strong>New Horizon Imagine</strong></td><td class="mem"><s>21.3 GB</s>about 7.3 GB</td><td>8 GB+</td><td>6.7 GB</td><td>Making pictures (not a chat model)</td></tr>
 </tbody></table></div>
-<p class="req-note">Memory: what the model uses while it runs. Crossed out: what it would need uncompressed. All the chat models together need about <span data-total="chat">32 GB</span> of disk space, and New Horizon Imagine 6.7 GB more. Optional extras download only when you use them: a picture reader for Pro, Ultra or Titan (0.6 to 0.9 GB), Faster answers for Ultra, Coder or Titan (0.5 to 1.4 GB) and the speech model for talking (0.15 GB). Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
+<p class="req-note">Memory: what the model uses while it runs. Crossed out: what it would need uncompressed. All the chat models together need about <span data-total="chat">34 GB</span> of disk space, and New Horizon Imagine 6.7 GB more. Optional extras download only when you use them: a picture reader for Mini, Lite, Pro, Ultra or Titan (0.4 to 0.9 GB), Faster answers for Ultra, Coder or Titan (0.5 to 1.4 GB) and the speech model for talking (0.15 GB). Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
 </div>
 </section>
 
@@ -399,7 +413,7 @@
 
 <footer class="site-footer">
 <div class="wrap">
-<p>© 2026 New Horizon. Includes Microsoft BitNet b1.58 2B4T (MIT), llama.cpp (MIT) and whisper.cpp (MIT). New Horizon Pro, Ultra and Coder use PrismML Ternary Bonsai 2 and 2.5, based on Qwen3.5 and Qwen3.8 (Apache 2.0). Created using Bonsai by Prism ML. New Horizon Titan uses Qwen3.8 27B by Alibaba Cloud, in GGUF files by Unsloth (Apache 2.0). New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute. New Horizon Imagine makes pictures with stable-diffusion.cpp (MIT), Z-Image-Turbo by Alibaba Tongyi, Qwen3-4B and the FLUX.1 VAE (Apache 2.0). Talking uses OpenAI Whisper base.en (MIT). The browser demo runs Qwen2.5 (Apache 2.0) with WebLLM (Apache 2.0). Fonts: Figtree and Bricolage Grotesque (<a href="/fonts/OFL.txt">SIL Open Font License</a>).</p>
+<p>© 2026 New Horizon. Includes Microsoft BitNet b1.58 2B4T (MIT), llama.cpp (MIT) and whisper.cpp (MIT). New Horizon Mini, Lite, Pro, Ultra and Coder use PrismML Ternary Bonsai 2 and 2.5, based on Qwen3.5 and Qwen3.8 (Apache 2.0). Created using Bonsai by Prism ML. New Horizon Titan uses Qwen3.8 27B by Alibaba Cloud, in GGUF files by Unsloth (Apache 2.0). New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute. New Horizon Imagine makes pictures with stable-diffusion.cpp (MIT), Z-Image-Turbo by Alibaba Tongyi, Qwen3-4B and the FLUX.1 VAE (Apache 2.0). Talking uses OpenAI Whisper base.en (MIT). The browser demo runs Qwen2.5 (Apache 2.0) with WebLLM (Apache 2.0). Fonts: Figtree and Bricolage Grotesque (<a href="/fonts/OFL.txt">SIL Open Font License</a>).</p>
 <p><a href="/privacy.html">Privacy</a> · <a href="https://github.com/SkiSmartLens/legendAI/blob/main/src-tauri/resources/THIRD-PARTY-NOTICES.txt">Licenses</a> · <a href="https://github.com/SkiSmartLens/legendAI/issues">Contact</a></p>
 </div>
 </footer>

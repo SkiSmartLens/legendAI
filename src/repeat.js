@@ -44,13 +44,13 @@
       repeat_penalty: 1.0,
     };
     // The model cards: presence_penalty 1.5 when not thinking (the published fix for endless repeats in
-    // Qwen3.x instruct answers). When thinking: 1.0 for Pro (PrismML's Ternary Bonsai 2 9B card), 0 for the
+    // Qwen3.x instruct answers). When thinking: 1.0 for Mini, Lite and Pro (PrismML's Ternary Bonsai 2 cards), 0 for the
     // Qwen3.8 models (Ultra, Titan; Qwen3.8 and Bonsai 2.5 cards). Coder: 0, Qwen's setting for code (a
     // penalty on words already used hurts code, which reuses its names). Not for copying, which it would
     // hurt, nor for JSON answers (Study), whose keys must come back again and again.
     // Copying: 0 said out loud, because the engine's own default is now the card's thinking value (lib.rs
     // engine args from sampling.rs: 1.0 for Pro), which a copy must not get.
-    o.presence_penalty = opts.copy || opts.json || id === "coder" ? 0 : opts.think ? (id === "pro" ? 1.0 : 0) : 1.5;
+    o.presence_penalty = opts.copy || opts.json || id === "coder" ? 0 : opts.think ? (["mini", "lite", "pro"].includes(id) ? 1.0 : 0) : 1.5;
     return o;
   }
 

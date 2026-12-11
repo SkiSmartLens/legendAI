@@ -30,10 +30,10 @@ const EFFORTS = {
   max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
     note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
 };
-// New Horizon Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
+// New Horizon Mini, Lite, Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
 // answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8),
 // and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
-const QWEN_MODELS = ["pro", "ultra", "titan", "coder"];
+const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder"];
 const DEPTH_MODELS = ["ultra", "titan", "coder"];
 // Thinking needs room: PrismML's card for Pro asks for at least 8,192 tokens when it thinks (simple questions can
 // use 3,000+ just thinking). These are ceilings; an easy question still ends early.
@@ -1938,7 +1938,7 @@ function renderEffortMenu() {
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
     if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = e.label;
-    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro and the bigger models)" : "");
+    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Mini, Lite, Pro and the bigger models)" : "");
     b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
     box.appendChild(b);
   }

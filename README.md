@@ -4,7 +4,9 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 
 | Model | What it is | Size | Memory | How users get it |
 | --- | --- | --- | --- | --- |
+| **New Horizon Mini** | PrismML Ternary Bonsai 2 2B (Qwen3.5 2B), 1.58-bit ternary (Apache 2.0) | 0.55 GB | 4 GB | Download in the app |
 | **New Horizon** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Downloads the first time the app opens |
+| **New Horizon Lite** | PrismML Ternary Bonsai 2 4B (Qwen3.5 4B), 1.58-bit ternary (Apache 2.0) | 1.2 GB | 4 GB | Download in the app |
 | **New Horizon Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
 | **New Horizon Pro** | PrismML Ternary Bonsai 2 9B (Qwen3.5 9B), 1.58-bit ternary (Apache 2.0) | 2.6 GB | 8 GB | Download in the app |
 | **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
@@ -45,12 +47,12 @@ fits (and says so once), and an answer that hits its length limit says so.
 
 **Modes**
 - **Chat:** ask anything, attach a text file. Works with both models.
-- **Workspace** (New Horizon Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
+- **Workspace** (New Horizon Mini, Lite, Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
 - **Plugins:** small programs on this computer that add tools (they use MCP, an open standard many AI apps share) in Workspace mode,
   and in chats when switched on in the **Tools** menu. Set them up in **Plugins** (sidebar → More, or Settings → Tools and plugins).
   Many plugins need Node.js installed.
-- **Tools in chat (New Horizon Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
+- **Tools in chat (New Horizon Mini, Lite, Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
   **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (a separate
   window without your logins, for reading and using web pages; needs Chrome or Edge and the internet)
   and your plugins. It asks before running a command, opening a page, clicking, typing or using a plugin.

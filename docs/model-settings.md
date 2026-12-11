@@ -26,6 +26,7 @@ Where the settings live in the code:
 | Q38 | https://huggingface.co/Qwen/Qwen3.8-27B (card and `config.json`) |
 | U38 | https://huggingface.co/unsloth/Qwen3.8-27B-GGUF (Unsloth card) |
 | B2S | https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf (PrismML card) |
+| B4 | https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf (PrismML card) |
 | LC | llama.cpp tag v1.1.1 (our gguf-server): `common/arg.cpp`, `common/common.cpp`, `tools/server/server-schema.cpp` |
 | BE | microsoft/BitNet 01eb415's llama.cpp (Eddie-Wang1120/llama.cpp 1f86f058, our bitnet-server): `common/arg.cpp`, `common/common.h`, `examples/server/server.cpp` |
 
@@ -35,6 +36,8 @@ Where the settings live in the code:
 |---|---|---|---|---|---|---|---|---|
 | New Horizon (legend), BitNet b1.58 2B4T | (no thinking) | 0.6 | 0.9 | not given | not given | not given | not given | BN generation_config.json (`do_sample`, 0.6, 0.9) |
 | New Horizon Plus (plus), Falcon3 10B 1.58-bit | (no thinking) | not given | not given | not given | not given | not given | not given | F3: generation_config.json holds only token ids; the cards give no sampling |
+| New Horizon Mini (mini) and Lite (lite), Ternary Bonsai 2 2B and 4B (0.5.7) | thinking (default) | 1.0 | 0.95 | 20 | 0 | 1.0 | 1.0 | B2S, B4 (the same numbers as Pro) |
+| | not thinking | 0.7 | 0.8 | 20 | 0 | 1.5 | 1.0 | B2S, B4 |
 | New Horizon Pro (pro), Ternary Bonsai 2 9B | thinking (default) | 1.0 | 0.95 | 20 | 0 | 1.0 | 1.0 | B2 |
 | | not thinking | 0.7 | 0.8 | 20 | 0 | 1.5 | 1.0 | B2 |
 | New Horizon Ultra (ultra), Ternary Bonsai 2.5 27B | thinking (default) | 1.0 | 0.95 | 20 | 0 | 0 | 1.0 | B25, Q38 |
@@ -44,7 +47,7 @@ Where the settings live in the code:
 | New Horizon Coder (coder), Ternary Bonsai 2.5 27B | thinking | 1.0 | 0.95 | 20 | 0 | 0 | 1.0 | B25, Q38: no separate coding setting; B25's coding scores were measured with this one |
 | | not thinking | 0.7 | 0.8 | 20 | 0 | **0 (app)** | 1.0 | B25/Q38 say presence 1.5; the app keeps 0 for code (see below) |
 | Faster answers draft, Ternary Bonsai 2 2B | (draft only) | n/a | | | | | | B2S. A draft only proposes words; the answer uses the big model's sampling. B2S itself recommends plain decoding for the 2B and says nothing about using it as a draft. |
-| Picture readers (mmproj for Pro, Ultra, Titan) | | n/a | | | | | | Projectors, not chat models: the answer uses the model's sampling. B2 recommends the Q8_0 projector over BF16 (BF16 "can crash llama-server when several image requests run at once"); the app uses Q8_0 for Pro/Ultra and runs `--parallel 1` |
+| Picture readers (mmproj for Mini, Lite, Pro, Ultra, Titan) | | n/a | | | | | | Projectors, not chat models: the answer uses the model's sampling. B2 recommends the Q8_0 projector over BF16 (BF16 "can crash llama-server when several image requests run at once"); the app uses Q8_0 for Pro/Ultra and runs `--parallel 1` |
 
 Other card notes the app follows:
 - Greedy decoding (temperature 0) with thinking on can get stuck (B2, B2S). The app never sends 0 when thinking.
@@ -59,7 +62,7 @@ Other card notes the app follows:
 |---|---|---|---|---|
 | legend | none | LLaMA 3 tokenizer, `apply_chat_template`; the card's example has a system message, but the app found its GGUF template in the BitNet engine ignores them (CLAUDE.md), so notes ride on the question | EOS 128001 and 128009 (`<|eot_id|>`); the app also stops at `User:` | BN, BNG |
 | plus | none | Falcon3 chat template; system message in TII's example | EOS 11; the app stops at `<|user|>` (now also in the extension) | F3 |
-| pro | on by default; `chat_template_kwargs.enable_thinking: false` per request; no `/think` `/nothink` soft switch | History should hold only final answers, not earlier thinking (Q35); the app sends only answers | template's own | B2, Q35 |
+| mini, lite, pro | on by default; `chat_template_kwargs.enable_thinking: false` per request; no `/think` `/nothink` soft switch | History should hold only final answers, not earlier thinking (Q35); the app sends only answers | template's own | B2, Q35 |
 | ultra, coder | on by default; `reasoning_effort` xhigh (default) or medium; **`low` not supported** (acts close to xhigh) | Qwen3.8 keeps earlier thinking by default (`preserve_thinking`); the app sends only answers (saves context; left as is) | template's own | B25, Q38 |
 | titan | as ultra, but `low` exists (low, medium, xhigh) | as ultra | template's own | Q38, U38 |
 
@@ -69,6 +72,8 @@ Other card notes the app follows:
 |---|---|---|---|---|---|---|
 | legend | 4,096 | | 4,096 | 4,096 | 4 GB+, about 1.5 GB | BN ("Maximum sequence length of 4096 tokens") |
 | plus | 32,768 (`max_position_embeddings`) | | 4,096 | 4,096 (kept) | 8 GB+, about 4.7 GB | F3 config.json |
+| mini | 262,144 | `-c 32768` | (new) | 16,384; **32,768 on 12 GB+** | 4 GB+, about 1.4 GB (estimate) | B2S |
+| lite | 262,144 | `-c 32768` | (new) | 16,384; **32,768 on 12 GB+** | 4 GB+, about 2.3 GB (estimate) | B4 |
 | pro | 262,144 | `-c 32768` | 16,384 | 16,384; **32,768 on 16 GB+** | 8 GB+, about 3.6 GB | B2, Q35 |
 | ultra, coder | 262,144 | `-c 32768`, `-n 16384` | 16,384 | 16,384; **32,768 on 24 GB+** | 16 GB+, about 8.7 GB | B25, Q38 |
 | titan | 262,144 | none | 32,768 | 32,768 | 32 GB+, about 18.5 GB | Q38, U38 |

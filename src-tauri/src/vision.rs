@@ -27,6 +27,21 @@ pub struct Projector {
 // them (nearly the quality of BF16, a third smaller, and BF16 can crash llama-server when several
 // pictures arrive at once).
 pub const PROJECTORS: &[Projector] = &[
+    // Mini and Lite (0.5.7): PrismML's Q8_0 projectors from the same repo revisions as the models.
+    Projector {
+        model: "mini",
+        file: "ternary-bonsai-2-2b-mmproj-q8_0.gguf",
+        url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf/resolve/a6032a5089ac27e96be3a80c7b42d1ad0bd89887/Ternary-Bonsai-2-2B-mmproj-Q8_0.gguf",
+        size: 364_664_352,
+        sha256: "ac9934e8d7966d0d62442c202ec8fdad99a045dea79366c1a4a246a46f5c0533",
+    },
+    Projector {
+        model: "lite",
+        file: "ternary-bonsai-2-4b-mmproj-q8_0.gguf",
+        url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/50ebba61be85e5be07e8083db468ace0fc1bac43/Ternary-Bonsai-2-4B-mmproj-Q8_0.gguf",
+        size: 366_894_624,
+        sha256: "db939d5f9b7014137810205e91d05e5f54afd72b0b3af9d33bd7d82f7906a55d",
+    },
     Projector {
         model: "pro",
         file: "ternary-bonsai-2-9b-mmproj-q8_0.gguf",
