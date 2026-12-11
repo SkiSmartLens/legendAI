@@ -39,8 +39,6 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   `tungstenite`. Pages are read as text (2500-char parts) plus numbered clickable/typeable items marked
   with `data-nh-id`. It refuses non-http(s) addresses and won't type into password boxes. Only tested
   against a fake DevTools server (no Chrome in the test VM).
-- Left out on purpose: images (small models can't see them; Pro needs an untested vision file), web
-  search (offline app), memory across chats (small context). Voice typing was added later (see below).
 
 ## PDF/Word attachments and voice (branch f-files-voice)
 - docs.rs `read_document`: the page sends the file bytes as a raw IPC body (`invoke(cmd, Uint8Array,
@@ -62,6 +60,25 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   16-bit PCM from a ScriptProcessor, 2-minute cap, Esc cancels. Read aloud = speechSynthesis in short
   pieces, added to `.msg-actions` by a MutationObserver (only set text when it changes, or it loops).
   Settings → Voice is injected into the settings panel. localStorage `legend-ai-voice` = voiceURI.
+
+## Pictures and the recommended model (branch f-vision)
+- Pictures: vision.rs + src/vision.js. Pro and Ultra get PrismML's Q8_0 vision projectors from the same pinned
+  repo revisions (Pro 5b2abb02 `Ternary-Bonsai-2-9B-mmproj-Q8_0.gguf` 624,229,664 bytes SHA-256 e0cb6f69…53db;
+  Ultra 28a7093c `Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf` 629,246,976 bytes SHA-256 6807ede6…1903; facts from
+  HF's LFS listing and PrismML's SHA256SUMS, never downloaded by Claude). Downloaded only when someone attaches a
+  picture (`vision_download`, events id `<model>-vision`, cancel_download with that id), deleted with the model.
+  start_engine adds `--mmproj` when the file is there; if llama-server can't load it, the engine restarts
+  without it for the session. engine_info/nh-info `vision` = running with a projector. Chosen from published
+  benchmarks only (PrismML's Bonsai 2 post, 9B vs Qwen3.5-9B: MMMU Pro 68.73/72.43, OCR Bench v2 55.04/58.31,
+  RealWorldQA 75.2/80.0, CharXiv 76.2/80.1; Bonsai 2.5 27B card: MMMU-Pro 77.6, RealWorldQA 81.7, OmniDocBench
+  90.1). Qwen3.5 vision runs in llama-server since about b8189; we pin b12977. Never run by Claude.
+  Chats save only 160 px thumbnails (`items[].images [{id,name,thumb}]`); full pictures stay in memory.
+  Pictures go as image_url parts on the last 2 questions that have them; older ones become a text note.
+- Recommended model: models.rs `recommended(ram_gb, free_bytes, installed)` (strongest with
+  min_ram_gb <= RAM, uses_gb <= 60% of RAM, and download + 2 GB <= free disk), sent by list_models as
+  `recommended`. src/recommend.js: one first-run card (localStorage `legend-ai-recommend-seen`) and badges.
+- jsdom harness: main.js, vision.js and recommend.js must be eval'd as ONE script (page scripts share
+  top-level let/const; separate window.eval calls don't).
 
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).

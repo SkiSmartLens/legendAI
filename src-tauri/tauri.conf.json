@@ -46,7 +46,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Private, offline AI on your own computer",
-    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT), whisper.cpp (MIT); downloads PrismML Ternary Bonsai 2 and 2.5 (Apache 2.0) and OpenAI Whisper base.en (MIT).",
+    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT), whisper.cpp (MIT); downloads PrismML Ternary Bonsai 2 and 2.5 with their picture readers (Apache 2.0) and OpenAI Whisper base.en (MIT). Created using Bonsai by Prism ML.",
     "windows": {
       "nsis": {
         "installMode": "currentUser"

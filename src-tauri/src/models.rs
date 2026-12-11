@@ -85,7 +85,7 @@ pub const CATALOG: &[ModelSpec] = &[
         name: "New Horizon Pro",
         base: "Ternary Bonsai 2 (Qwen3.5)",
         params: "9B",
-        detail: "1.58-bit ternary · smarter, thinks before answering, works with files and tools",
+        detail: "1.58-bit ternary · smarter, thinks before answering, works with files, tools and pictures",
         engine: Engine::Gguf,
         file: "ternary-bonsai-2-9b-q2_0.gguf",
         // PrismML's ternary conversion of Qwen3.5-9B, Apache 2.0 (replaced the 4-bit Gemma 4 12B in
@@ -105,7 +105,7 @@ pub const CATALOG: &[ModelSpec] = &[
         name: "New Horizon Ultra",
         base: "Ternary Bonsai 2.5 (Qwen3.8)",
         params: "27B",
-        detail: "1.58-bit ternary · smartest, thinks before answering, works with files and tools",
+        detail: "1.58-bit ternary · smartest, thinks before answering, works with files, tools and pictures",
         engine: Engine::Gguf,
         file: "ternary-bonsai-2.5-27b-q2_0.gguf",
         // PrismML's ternary conversion of Qwen3.8-27B, Apache 2.0. Q2_0 (group 64) is the upstream
@@ -175,6 +175,23 @@ pub fn total_ram_gb() -> u64 {
     sys.refresh_memory();
     // Round to the nearest GB so a "16 GB" machine (15.6 usable) counts as 16.
     (sys.total_memory() as f64 / 1_073_741_824.0).round() as u64
+}
+
+/// The strongest model that runs comfortably on this computer: it needs no more memory than the
+/// computer has (`min_ram_gb`), uses at most 60% of it while running (`uses_gb`, leaving room for
+/// the system and other apps), and, if it still has to be downloaded, fits on the drive with 2 GB to
+/// spare. The catalog is ordered weakest to strongest. With unknown memory it plays safe.
+pub fn recommended(ram_gb: u64, free_bytes: u64, installed: impl Fn(&ModelSpec) -> bool) -> &'static str {
+    CATALOG
+        .iter()
+        .filter(|m| {
+            let memory = ram_gb >= m.min_ram_gb && f64::from(m.uses_gb) <= ram_gb as f64 * 0.6;
+            let disk = installed(m) || m.size + 2_000_000_000 <= free_bytes;
+            memory && disk
+        })
+        .last()
+        .map(|m| m.id)
+        .unwrap_or("legend")
 }
 
 #[derive(Serialize)]
@@ -349,27 +366,63 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     let m = spec(&id).ok_or("Unknown model")?;
     let url = m.url.ok_or("This model is already part of the app")?;
     let dest = models_dir(&app)?.join(m.file);
+    let joined = fetch_checked(&app, &id, url, &dest, m.size, m.sha256, cancel).await?;
+    let emit = |received: u64, stage: &'static str, message: Option<String>| {
+        let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: m.size, stage, message });
+    };
+    // Apple Silicon: rearrange the weights for the Mac engine (see armpack.rs) before the file
+    // gets its final name, so a half-done rearrangement is never used.
+    if crate::armpack::needed(m) {
+        let j = joined.clone();
+        let res = tauri::async_runtime::spawn_blocking(move || crate::armpack::repack_file(&j)).await.map_err(|e| e.to_string());
+        if let Err(e) = res.and_then(|r| r) {
+            let _ = tokio::fs::remove_file(&joined).await;
+            emit(0, "error", Some(e.clone()));
+            return Err(e);
+        }
+    }
+    tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+    if crate::armpack::needed(m) {
+        let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
+    }
+    emit(m.size, "done", None);
+    Ok(())
+}
+
+/// Downloads `url` in pieces (8 connections, resume), joins them while checking the SHA-256 and
+/// returns the joined file (`<dest>.joining`), which the caller moves to `dest`. Progress goes out
+/// as "download-progress" events under `event_id`.
+pub async fn fetch_checked<R: Runtime>(
+    app: &AppHandle<R>,
+    event_id: &str,
+    url: &'static str,
+    dest: &std::path::Path,
+    size: u64,
+    sha256: &str,
+    cancel: Arc<AtomicBool>,
+) -> Result<PathBuf, String> {
+    let dest = dest.to_path_buf();
     // Pieces from older versions used a different layout: start those over.
     let _ = tokio::fs::remove_file(dest.with_extension("gguf.part")).await;
     for i in 0..8 {
         let _ = tokio::fs::remove_file(dest.with_extension(format!("gguf.part{i}"))).await;
     }
+    let id = event_id.to_string();
     let emit = |received: u64, stage: &'static str, message: Option<String>| {
-        let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: m.size, stage, message });
+        let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: size, stage, message });
     };
 
-    let received = Arc::new(AtomicU64::new(partial_bytes(&dest, m.size)));
+    let received = Arc::new(AtomicU64::new(partial_bytes(&dest, size)));
     let client = reqwest::Client::builder()
         .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
-    let pieces = piece_count(m.size);
+    let pieces = piece_count(size);
     let next = Arc::new(AtomicU64::new(0));
     let mut tasks = Vec::new();
     for _ in 0..WORKERS.min(pieces) {
-        let (client, dest, received, cancel, next, size) =
-            (client.clone(), dest.clone(), received.clone(), cancel.clone(), next.clone(), m.size);
+        let (client, dest, received, cancel, next) = (client.clone(), dest.clone(), received.clone(), cancel.clone(), next.clone());
         tasks.push(tokio::spawn(async move {
             loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
@@ -385,12 +438,12 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     // Report progress twice a second while the pieces download.
     let done = Arc::new(AtomicBool::new(false));
     {
-        let (app, id, received, done, total) = (app.clone(), id.clone(), received.clone(), done.clone(), m.size);
+        let (app, id, received, done) = (app.clone(), id.clone(), received.clone(), done.clone());
         tokio::spawn(async move {
             while !done.load(Ordering::Relaxed) {
                 let _ = app.emit(
                     "download-progress",
-                    Progress { id: id.clone(), received: received.load(Ordering::Relaxed), total, stage: "downloading", message: None },
+                    Progress { id: id.clone(), received: received.load(Ordering::Relaxed), total: size, stage: "downloading", message: None },
                 );
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
@@ -410,7 +463,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     }
 
     // Join the pieces into the final file, hashing as we go.
-    emit(m.size, "checking", None);
+    emit(size, "checking", None);
     let joined = dest.with_extension("gguf.joining");
     let mut out = tokio::fs::File::create(&joined).await.map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
@@ -434,34 +487,37 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     for i in 0..pieces {
         let _ = tokio::fs::remove_file(piece_path(&dest, i)).await;
     }
-    if hex::encode(h.finalize()) != m.sha256 {
+    if hex::encode(h.finalize()) != sha256 {
         let _ = tokio::fs::remove_file(&joined).await;
         let msg = "The download was damaged. Please download it again.".to_string();
         emit(0, "error", Some(msg.clone()));
         return Err(msg);
     }
-    // Apple Silicon: rearrange the weights for the Mac engine (see armpack.rs) before the file
-    // gets its final name, so a half-done rearrangement is never used.
-    if crate::armpack::needed(m) {
-        let j = joined.clone();
-        let res = tauri::async_runtime::spawn_blocking(move || crate::armpack::repack_file(&j)).await.map_err(|e| e.to_string());
-        if let Err(e) = res.and_then(|r| r) {
-            let _ = tokio::fs::remove_file(&joined).await;
-            emit(0, "error", Some(e.clone()));
-            return Err(e);
-        }
-    }
-    tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
-    if crate::armpack::needed(m) {
-        let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
-    }
-    emit(m.size, "done", None);
-    Ok(())
+    Ok(joined)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recommends_the_strongest_model_that_fits() {
+        let none = |_: &ModelSpec| false;
+        let all = |_: &ModelSpec| true;
+        let big_disk = 500_000_000_000;
+        assert_eq!(recommended(0, big_disk, none), "legend"); // memory unknown
+        assert_eq!(recommended(4, big_disk, none), "legend");
+        assert_eq!(recommended(6, big_disk, none), "legend");
+        assert_eq!(recommended(8, big_disk, none), "pro");
+        assert_eq!(recommended(12, big_disk, none), "pro");
+        assert_eq!(recommended(16, big_disk, none), "ultra");
+        assert_eq!(recommended(32, big_disk, none), "ultra");
+        // Not enough free space for Ultra: the next one that fits.
+        assert_eq!(recommended(16, 5_000_000_000, none), "pro");
+        assert_eq!(recommended(16, 1_000_000_000, none), "legend");
+        // Already downloaded models need no space.
+        assert_eq!(recommended(16, 0, all), "ultra");
+    }
 
     /// Real download of New Horizon Plus (4 GB). Runs only when LEGEND_DOWNLOAD_TEST is set.
     /// Pauses part-way, resumes, and checks the SHA-256.
