@@ -197,6 +197,32 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   (outside the repo) drives Coder mode with a scripted engine (approval cards, blocked command, outside path,
   three failed fix rounds, server), Ask a folder and the plugins panel.
 
+## Coder shortcuts (branch f-coder2)
+- codeindex.rs (pure, unit tested): `text_files` walk (coder::SKIP_DIRS, hidden but .github, symlinks,
+  folders::BINARY_EXT/SKIP_FILES, .min., >2 MB, 20k files); `Glob`; `search` (regex crate, smart case, 8 s and
+  14,000-character caps, grouped per file); regex definition tables per language (JS/TS, Python, Rust, Go,
+  Java/C#/C/C++, Ruby, Lua, HTML ids incl. inline script/style, CSS selectors) with body ends by braces,
+  indentation or `end`; `SymIndex` cached per project in app data `coder-index/<folders::store_name>`,
+  refreshed only for files whose mtime/size changed (INDEX_VERSION); `find_symbol`, `read_symbol`,
+  `replace_symbol` (reindents, keeps decorators, CRLF), `insert_code`, `rename_plan` (word boundaries, caps).
+- coder.rs: `change_with(How::{Content, Edits, Op})`, `Op::{Symbol, Insert}`; edit search text with "12| "
+  line numbers still matches; `UndoFile`/`undo` (refuses if the file changed since); `quick_check` (JSON,
+  CSS braces, node --check incl. inline HTML scripts, python compile without .pyc, bash -n; skipped when
+  missing); `check_plan` adds tsc/eslint/prettier(soft)/ruff/mypy/black(soft)/cargo fmt(soft)/go vet, never
+  installs (`skip` says why, e.g. "pytest isn't installed"). read_lines numbers lines and returns an outline
+  for files over 220 lines when no range is given.
+- agent.rs: coder_change gains `op`, `undo` id and `check`; coder_undo, coder_search, coder_find_symbol,
+  coder_read_symbol, coder_rename (preview, then apply with `expect` = previewed count), coder_starter (refuses
+  existing files; React starter copies vendor/ React, ReactDOM, Babel and LICENSES.txt from the app assets),
+  coder_docs, coder_starters. Undo list is per session (80 changes).
+- coder.js: 15 tools (+ run_code from preview.js), aliases for names small models invent, compact system
+  prompt (find, read one definition, change one definition, check), quick-check result fed back (after 3
+  fails on one file it tells the model to stop and explain), formatting-only checks reported not fed back,
+  check output trimmed to the first errors, read-only steps folded under "Show", Undo on change cards (kept
+  on the saved item for this session; main.js passes the item to `nhToolCard`), `coderCompact` marks reads
+  of files changed since and shortens results older than the last 8 messages. Below the Coder model's
+  memory need the folder bar says so and links to the models instead of offering the download.
+
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).
   Internal names stay Legend so nobody loses data or updates: identifier `ai.legend.desktop`

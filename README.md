@@ -47,6 +47,15 @@ repeating itself is stopped, trimmed to its first copy and shown with "Try again
   path, and commands that delete or overwrite outside the folder (`rm -rf /`, `format`, `curl | sh`, ...)
   are blocked outright. Uses the New Horizon Coder model when it is downloaded, else the strongest
   downloaded model with tools.
+  Shortcuts so a small local model needs fewer, shorter steps: fast code search (text or regex, file
+  filter, context lines, grouped per file), a cached index of definitions (`find_symbol`, `read_symbol`, and
+  an outline instead of the whole text for long files), targeted edits (replace one function or class,
+  insert after a line or a definition, rename across the project with a preview), one-call starter projects
+  (web page, canvas game, React page, Python script, Node tool, Python web app), short built-in notes on
+  HTML/CSS, the DOM, canvas, React, Python and Node, a quick syntax check after every change, and Undo on
+  every change card. After a change it runs whatever checks the project has installed (prettier, eslint,
+  tsc, npm test, ruff, black, mypy, pytest, cargo, go vet); it never installs anything and says which ones it
+  skipped. Old tool output is shortened and reads of files that changed since are dropped.
 - **Ask a folder** (Tools menu, or a project's Reference folder): New Horizon reads a folder of notes, PDFs,
   Word files and code on this computer, keeps a word index (BM25) in the app's data folder and answers from
   the best passages, naming the files (click to open). Only changed files are read again.
@@ -251,6 +260,9 @@ src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/coder.rs       New Horizon Coder's checks: paths and symlinks, blocked commands, edits, diffs, project overview
 src-tauri/src/folders.rs     Ask a folder: walking, chunks with line numbers, BM25 index, incremental updates
+src-tauri/src/codeindex.rs   Coder's fast search, definitions index and outlines, symbol edits, renames
+src-tauri/src/starters.rs    Coder's starter projects (files in src-tauri/starters/)
+src-tauri/src/codedocs.rs    Coder's built-in notes (src-tauri/coder-docs/*.md)
 src-tauri/src/agent.rs       commands for coder.rs and folders.rs, the dev server, one-click plugins
 src/coder.js, folders.js, plugins.js, coder.css   New Horizon Coder, Ask a folder, tools ready out of the box
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
@@ -279,7 +291,7 @@ web-demo/                    online demo page + Cloudflare Tunnel guide
 ```bash
 cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
-cargo test --lib coder folders                                                   # path safety, blocked commands, BM25
+cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys
 ```
