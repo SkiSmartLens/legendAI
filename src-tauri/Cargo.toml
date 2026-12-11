@@ -30,6 +30,10 @@ flate2 = "1"
 tar = "0.4"
 getrandom = "0.2"
 tauri-plugin-updater = "2"
+# One copy of the app at a time: a second launch brings the open window to the front (lib.rs)
+tauri-plugin-single-instance = "2"
+# Windows: turns \\?\C:\... folder names back into C:\... for the command prompt (terminal.rs)
+dunce = "1"
 url = "2"
 # Offline licence keys (licence.rs)
 ed25519-dalek = "2"

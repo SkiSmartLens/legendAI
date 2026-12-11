@@ -21,6 +21,12 @@ Servers without ranged downloads fall back to one connection. The small download
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
 (speculative decoding). A switch on the model's card in the Models panel.
 
+**Steady and easy to use:** only one copy of the app runs (opening it again shows the open window),
+downloads check free space first and say so plainly when the disk is full, a crash of the app leaves a short
+note in `crash-log.txt` in its data folder, and the whole app works from the keyboard (menus, panels, the +
+button), reads finished answers to screen readers once, meets WCAG AA contrast in both themes and zooms with
+Ctrl/⌘ + and -.
+
 **Repeat protection:** every request carries settings against loops (llama.cpp's DRY sampling, or the
 repeat penalty for the BitNet models), the engines start with the same defaults, and an answer that starts
 repeating itself is stopped, trimmed to its first copy and shown with "Try again".
@@ -281,6 +287,8 @@ scripts/licence_keys.py      owner's tool: make the key pair once, then a key fo
 browser/                     the extension's connect page (page.html) and the extension (extension/, chat.js shared)
 src-tauri/src/imagegen.rs    New Horizon Imagine: pinned picture model files, download, sd-cli runs, Save
 src/imagine.js, imagine.css  picture requests in chat, progress, Save / Make another, model card, Tools entry
+src/a11y.js                  keyboard and screen reader help: menus, panels, the + button, answer announcer
+src-tauri/src/crashlog.rs    a short note in crash-log.txt (app data) if the app itself crashes
 scripts/build_engine.py      builds bitnet-server and gguf-server (and sd-cli with --engine image)
 scripts/fetch_model.py       downloads the bundled BitNet model
 web-demo/                    online demo page + Cloudflare Tunnel guide

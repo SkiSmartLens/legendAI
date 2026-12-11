@@ -374,7 +374,7 @@ pub async fn coder_server_start(app: AppHandle, id: u64, command: String) -> Res
     let app2 = app.clone();
     blocking(move || {
         let mut child = server_shell(&command)
-            .current_dir(&root)
+            .current_dir(dunce::simplified(&root)) // the command prompt can't start in a "\\?\C:\..." folder
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

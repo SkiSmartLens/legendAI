@@ -74,6 +74,9 @@ fn quoted(p: &Path) -> String {
 
 /// The shell line: go to the folder, run the command, then print where we ended up.
 pub fn script(dir: &Path, command: &str) -> String {
+    // Windows: a chosen folder comes back as "\\?\C:\..." (canonicalize), which `cd` in the command
+    // prompt refuses, so the command would silently not run. Back to "C:\..." where that is the same folder.
+    let dir = dunce::simplified(dir);
     if cfg!(windows) {
         // `cmd /C` runs the whole line; `&` keeps going after a failed command so the folder is still printed.
         format!("cd /d {} && ({}) & echo {MARK} & cd", quoted(dir), command)

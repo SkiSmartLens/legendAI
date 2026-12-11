@@ -482,7 +482,7 @@ async fn fetch_segment(
             .append(true)
             .open(&path)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| io_msg(&e))?;
         let mut stream = res.bytes_stream();
         let mut broke = false;
         while let Some(chunk) = stream.next().await {
@@ -492,7 +492,7 @@ async fn fetch_segment(
             }
             match chunk {
                 Ok(chunk) => {
-                    file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+                    file.write_all(&chunk).await.map_err(|e| io_msg(&e))?;
                     have += chunk.len() as u64;
                     received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
                 }
@@ -502,7 +502,7 @@ async fn fetch_segment(
                 }
             }
         }
-        file.flush().await.map_err(|e| e.to_string())?;
+        file.flush().await.map_err(|e| io_msg(&e))?;
         if broke {
             attempts += 1;
             if attempts > 5 {
@@ -557,26 +557,91 @@ async fn fetch_whole(
             let i = offset / PIECE;
             if i != piece {
                 if let Some(mut f) = file.take() {
-                    f.flush().await.map_err(|e| e.to_string())?;
+                    f.flush().await.map_err(|e| io_msg(&e))?;
                 }
-                file = Some(tokio::fs::File::create(piece_path(dest, i)).await.map_err(|e| e.to_string())?);
+                file = Some(tokio::fs::File::create(piece_path(dest, i)).await.map_err(|e| io_msg(&e))?);
                 piece = i;
             }
             let room = ((i + 1) * PIECE).min(size) - offset;
             let n = (room as usize).min(rest.len());
-            file.as_mut().unwrap().write_all(&rest[..n]).await.map_err(|e| e.to_string())?;
+            file.as_mut().unwrap().write_all(&rest[..n]).await.map_err(|e| io_msg(&e))?;
             offset += n as u64;
             received.fetch_add(n as u64, Ordering::Relaxed);
             rest = &rest[n..];
         }
     }
     if let Some(mut f) = file {
-        f.flush().await.map_err(|e| e.to_string())?;
+        f.flush().await.map_err(|e| io_msg(&e))?;
     }
     if offset != size {
         return Err("The download stopped early. Press Resume to start again.".into());
     }
     Ok(())
+}
+
+/// Room kept free on the drive besides the download itself.
+const SPARE: u64 = 200 * 1024 * 1024;
+
+/// Free space on the drive that holds `dir` (None if it can't be told).
+pub fn free_space(dir: &std::path::Path) -> Option<u64> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks
+        .list()
+        .iter()
+        .filter(|d| dir.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+        .map(|d| d.available_space())
+        .filter(|&free| free > 0) // 0 usually means the system didn't say: don't block on it
+}
+
+fn not_enough_space(more: u64) -> String {
+    let gb = (more as f64 / 1e9 * 10.0).ceil() / 10.0;
+    format!("There isn't enough free space on this drive: about {gb:.1} GB more is needed. Free up some space, then press Download to continue.")
+}
+
+/// True for "the disk is full" on every system.
+fn disk_full(e: &std::io::Error) -> bool {
+    if e.kind() == std::io::ErrorKind::StorageFull {
+        return true;
+    }
+    // ENOSPC on Linux and macOS; ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL on Windows.
+    matches!(e.raw_os_error(), Some(28) if cfg!(unix)) || matches!(e.raw_os_error(), Some(112) | Some(39) if cfg!(windows))
+}
+
+/// A file error in plain words (a full disk is the one people can fix themselves).
+pub fn io_msg(e: &std::io::Error) -> String {
+    if disk_full(e) {
+        "Your disk is full. Free up some space, then press Download to continue.".into()
+    } else if e.kind() == std::io::ErrorKind::PermissionDenied {
+        format!("New Horizon isn't allowed to write to its models folder ({e}).")
+    } else {
+        e.to_string()
+    }
+}
+
+/// Appends every piece to `joined`, deleting each piece once it is in; returns the SHA-256 (hex).
+async fn join_pieces(dest: &std::path::Path, joined: &std::path::Path, pieces: u64) -> Result<String, String> {
+    let mut out = tokio::fs::File::create(joined).await.map_err(|e| io_msg(&e))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    for i in 0..pieces {
+        let p = piece_path(dest, i);
+        let Ok(mut f) = tokio::fs::File::open(&p).await else {
+            return Err("A piece of the download is missing. Press Download to continue.".into());
+        };
+        loop {
+            let n = f.read(&mut buf).await.map_err(|e| io_msg(&e))?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+            out.write_all(&buf[..n]).await.map_err(|e| io_msg(&e))?;
+        }
+        drop(f);
+        let _ = tokio::fs::remove_file(&p).await;
+    }
+    out.flush().await.map_err(|e| io_msg(&e))?;
+    Ok(hex::encode(h.finalize()))
 }
 
 /// Download a model over several connections at once, with resume, then join the
@@ -605,7 +670,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
             return Err(e);
         }
     }
-    tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+    tokio::fs::rename(&joined, &dest).await.map_err(|e| io_msg(&e))?;
     if crate::armpack::needed(m) {
         let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
     }
@@ -636,7 +701,19 @@ pub async fn fetch_checked<R: Runtime>(
         let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: size, stage, message });
     };
 
-    let received = Arc::new(AtomicU64::new(partial_bytes(&dest, size)));
+    // A join cut off earlier (the app closed, the disk filled) leaves a half file: it only takes space.
+    let _ = tokio::fs::remove_file(dest.with_extension("gguf.joining")).await;
+    let have = partial_bytes(&dest, size);
+    // Enough free space for the rest of the download, plus a piece while joining and a little to spare.
+    if let Some(free) = dest.parent().and_then(free_space) {
+        let need = size.saturating_sub(have) + PIECE + SPARE;
+        if free < need {
+            let msg = not_enough_space(need - free);
+            emit(have, "error", Some(msg.clone()));
+            return Err(msg);
+        }
+    }
+    let received = Arc::new(AtomicU64::new(have));
     let client = reqwest::Client::builder()
         .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
@@ -693,32 +770,20 @@ pub async fn fetch_checked<R: Runtime>(
         return Err(e);
     }
 
-    // Join the pieces into the final file, hashing as we go.
+    // Join the pieces into the final file, hashing as we go. Each piece is deleted as soon as it is
+    // in, so joining needs only one piece of extra space, not a second copy of the whole model. If
+    // joining fails, the half-joined file goes and the pieces already deleted download again next time.
     emit(size, "checking", None);
     let joined = dest.with_extension("gguf.joining");
-    let mut out = tokio::fs::File::create(&joined).await.map_err(|e| e.to_string())?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    for i in 0..pieces {
-        let p = piece_path(&dest, i);
-        let Ok(mut f) = tokio::fs::File::open(&p).await else {
-            return Err("A piece of the download is missing. Press Download to continue.".into());
-        };
-        loop {
-            let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buf[..n]);
-            out.write_all(&buf[..n]).await.map_err(|e| e.to_string())?;
+    let h = match join_pieces(&dest, &joined, pieces).await {
+        Ok(h) => h,
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&joined).await;
+            emit(partial_bytes(&dest, size), "error", Some(e.clone()));
+            return Err(e);
         }
-    }
-    out.flush().await.map_err(|e| e.to_string())?;
-    drop(out);
-    for i in 0..pieces {
-        let _ = tokio::fs::remove_file(piece_path(&dest, i)).await;
-    }
-    if hex::encode(h.finalize()) != sha256 {
+    };
+    if h != sha256 {
         let _ = tokio::fs::remove_file(&joined).await;
         let msg = "The download was damaged. Please download it again.".to_string();
         emit(0, "error", Some(msg.clone()));
@@ -730,6 +795,36 @@ pub async fn fetch_checked<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_disk_is_said_plainly() {
+        let e = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        assert!(io_msg(&e).starts_with("Your disk is full"));
+        #[cfg(unix)]
+        assert!(io_msg(&std::io::Error::from_raw_os_error(28)).starts_with("Your disk is full"));
+        assert_eq!(io_msg(&std::io::Error::other("odd")), "odd");
+        assert!(not_enough_space(1_234_000_000).contains("about 1.3 GB more"));
+    }
+
+    #[test]
+    fn joining_deletes_each_piece_and_hashes() {
+        let dir = std::env::temp_dir().join(format!("nh-join-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("m.gguf");
+        std::fs::write(piece_path(&dest, 0), b"abc").unwrap();
+        std::fs::write(piece_path(&dest, 1), b"def").unwrap();
+        let joined = dest.with_extension("gguf.joining");
+        let h = tauri::async_runtime::block_on(join_pieces(&dest, &joined, 2)).unwrap();
+        assert_eq!(std::fs::read(&joined).unwrap(), b"abcdef");
+        assert_eq!(h, hex::encode(Sha256::digest(b"abcdef")));
+        assert!(!piece_path(&dest, 0).exists() && !piece_path(&dest, 1).exists(), "pieces deleted once joined");
+        // A missing piece: a plain message, and the caller removes the half file.
+        std::fs::write(piece_path(&dest, 0), b"abc").unwrap();
+        let err = tauri::async_runtime::block_on(join_pieces(&dest, &joined, 2)).unwrap_err();
+        assert!(err.contains("missing"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn recommends_the_strongest_model_that_fits() {

@@ -143,7 +143,7 @@ let effort = (() => {
 let measured = (() => { try { return JSON.parse(localStorage.getItem(MEM_KEY)) || {}; } catch { return {}; } })();
 let current = null;
 let attachments = [];               // [{name, text}] for the next message
-let projects = (() => { try { return JSON.parse(localStorage.getItem(PROJECTS_KEY)) || []; } catch { return []; } })();
+let projects = (() => { try { const v = JSON.parse(localStorage.getItem(PROJECTS_KEY)); return Array.isArray(v) ? v.filter((p) => p && typeof p === "object" && p.id) : []; } catch { return []; } })();
 let activeProject = null;           // the project whose chats the sidebar shows; new chats join it
 let prefs = (() => { try { return localStorage.getItem(PREFS_KEY) || ""; } catch { return ""; } })();
 let style = (() => { try { const s = localStorage.getItem(STYLE_KEY); return STYLES[s] ? s : "normal"; } catch { return "normal"; } })();
@@ -208,7 +208,20 @@ async function waitForEngine() {
 }
 
 /** Turn a failed request into a message that says what happened, using the engine's own state. */
+/** The engine said no: a message too long for the model gets plain words, anything else its status. */
+async function engineError(res) {
+  let body = "";
+  try { body = await res.text(); } catch { /* no body */ }
+  if (res.status === 400 && /exceed|context size|context length|too long|n_ctx|too many tokens/i.test(body)) {
+    const words = Math.round((engine.context || 4096) * 0.55).toLocaleString();
+    const e = new Error(`That is too much for ${modelName()} to read at once (it can take about ${words} words, including the chat so far). Try a shorter message, start a new chat, or use a model with a bigger memory.`);
+    e.friendly = true;
+    return e;
+  }
+  return new Error(`The engine answered ${res.status}${body ? ": " + body.slice(0, 200) : "."}`);
+}
 async function explainFailure(err) {
+  if (err?.friendly) return err.message;
   let info = null;
   try { if (invoke) info = await invoke("engine_info"); } catch { /* ignore */ }
   if (info?.error) return info.error;
@@ -253,8 +266,17 @@ function addRestart(bubble, text) {
 
 // ---------------- chats ----------------
 function loadChats() {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
+  // A damaged save must not stop the page: keep only chats that look like chats.
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (!Array.isArray(v)) return [];
+    return v.filter((c) => c && typeof c === "object" && c.id).map((c) => ({
+      ...c, title: typeof c.title === "string" ? c.title : "Chat",
+      items: Array.isArray(c.items) ? c.items.filter((it) => it && typeof it === "object") : [],
+    }));
+  } catch { return []; }
 }
+let saveWarned = false;
 function saveChats() {
   try {
     const keep = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)].slice(0, 50);
@@ -262,15 +284,29 @@ function saveChats() {
       id: c.id, title: c.title, mode: c.mode, items: c.items, pinned: c.pinned || undefined, project: c.project || undefined,
     }));
     localStorage.setItem(STORE_KEY, JSON.stringify(slim));
-  } catch { /* storage full */ }
+  } catch {
+    // Storage full: say so once, or chats would quietly be gone after a restart.
+    if (!saveWarned) { saveWarned = true; setToast("Couldn't save your chats: the storage for chats is full. Delete some old chats to make room.", 9000); }
+  }
+}
+/** Leaving the chat while an answer is being written: stop the answer (it keeps what it wrote, in its
+ *  own chat), then do `fn`. Returns true when it waits for that. */
+let afterStop = null;
+function whenIdle(fn) {
+  if (!busy) return false;
+  afterStop = fn;
+  abort?.abort();
+  return true;
 }
 function newChat() {
+  if (whenIdle(newChat)) return;
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
   closeDrawer();
   render();
   playHero();
 }
 function openChat(id) {
+  if (whenIdle(() => openChat(id))) return;
   const c = chats.find((x) => x.id === id);
   if (!c) return;
   current = c;
@@ -304,12 +340,18 @@ function render() {
     if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied, it);
     else {
       const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
+      if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
       if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
       window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
       lastAi = it.role === "assistant" ? b : null;
     }
   });
   renderProjectBits();
+  // A failed newest answer keeps its "Restart the AI" button (it used to vanish when the turn ended).
+  if (lastAi?.classList.contains("error") && !busy) {
+    const q = current.items.map((it) => it.role).lastIndexOf("user");
+    addRestart(lastAi, q >= 0 ? current.items[q].content : "");
+  }
   // The newest answer keeps its buttons in view, and a chat answer can be asked again.
   if (lastAi) {
     const row = lastAi.closest(".msg");
@@ -791,7 +833,7 @@ function chatMessages() {
   if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
   const msgs = [{ role: "system", content: system }];
   for (const it of current.items) {
-    if (it.kind === "tool") continue;
+    if (it.kind === "tool" || it.failed) continue; // an error message is not part of the conversation
     let content = it.content;
     const files = it.files || (it.fileText ? [{ name: it.file, text: it.fileText }] : []);
     if (files.length) content = `${fileBlock(files)}\n\n---\n\n${content}`;
@@ -832,7 +874,7 @@ async function sendChat(text, opts = {}) {
       signal: abort.signal,
     });
     if (res.status === 402) throw new Error("Your free trial has ended. Open the New Horizon app to enter a licence key.");
-    if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
+    if (!res.ok || !res.body) throw await engineError(res);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -885,7 +927,7 @@ async function sendChat(text, opts = {}) {
   bubble.classList.remove("cursor", "waiting");
   row.classList.remove("live");
   if (!reply.trim()) setAnswer(bubble, "(stopped)");
-  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, looped: looped || undefined });
+  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, looped: looped || undefined, failed: bubble.classList.contains("error") || undefined });
 }
 
 // ---------------- workspace mode (tools + plugins) ----------------
@@ -1070,7 +1112,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
         body: JSON.stringify({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }),
         signal: abort.signal,
       });
-      if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      if (!res.ok) throw await engineError(res);
       const msg = (await res.json()).choices[0].message;
       const calls = msg.tool_calls || [];
       context.push({ role: "assistant", content: msg.content || "", tool_calls: calls.length ? calls : undefined });
@@ -1100,9 +1142,11 @@ async function toolLoop(context, defs, maxResult, retryText) {
   } catch (err) {
     thinkingRow.remove();
     if (err.name !== "AbortError") {
-      const b = addBubble("assistant", await explainFailure(err));
+      const why = await explainFailure(err);
+      const b = addBubble("assistant", why);
       b.classList.add("error");
       addRestart(b, retryText);
+      current.items.push({ role: "assistant", content: why, model: who, failed: true }); // kept after the turn
     }
   }
 }
@@ -1259,15 +1303,27 @@ async function send(text, opts = {}) {
   busy = true;
   abort = new AbortController();
   updateSend();
-  const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
-  if (special) await special();
-  else if (mode === "work") await sendWork(text);
-  else if (chatToolDefs().length) await sendToolChat(text, opts);
-  else await sendChat(text, opts);
+  window.NHA11y?.answering(); // a11y.js: screen readers hear the answer once, when it is done
+  // Whatever goes wrong, the app must not stay stuck on Stop: always finish the turn.
+  let failed = null;
+  try {
+    const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
+    if (special) await special();
+    else if (mode === "work") await sendWork(text);
+    else if (chatToolDefs().length) await sendToolChat(text, opts);
+    else await sendChat(text, opts);
+  } catch (err) {
+    if (err?.name !== "AbortError") { failed = err; console.error(err); }
+  }
   saveChats();
   busy = false;
   render();
   updateSend();
+  window.NHA11y?.answered();
+  if (failed) setToast("Something went wrong: " + (failed.message || failed), 6000);
+  const next = afterStop;
+  afterStop = null;
+  if (next) { next(); return; } // a chat, model or mode picked while the answer was being written
   els.prompt.focus();
   window.nhAfterSend?.(text); // memory.js: offers "Save to memory"
 }
@@ -1295,6 +1351,7 @@ function updateMode() {
 }
 
 async function setMode(next) {
+  if (whenIdle(() => setMode(next))) return;
   if (next === "work" && !engine.tools) {
     const pro = models.find((m) => m.tools && m.installed);
     if (pro) {
@@ -1617,6 +1674,7 @@ function pauseDownloads() {
 }
 
 async function useModel(id) {
+  if (whenIdle(() => useModel(id))) return; // switching now would stop the engine mid-answer
   els.modelsPanel.hidden = true;
   closeMenu();
   setStatus("starting", "Switching model…");
@@ -2284,13 +2342,13 @@ $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(cu
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 
 let toastTimer = null;
-function setToast(text) {
+function setToast(text, ms = 1800) {
   let t = $("toast");
   if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.textContent = text;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 1800);
+  toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
 
 // ---------------- settings: personal preferences ----------------
@@ -2317,6 +2375,9 @@ const SHORTCUTS = [
   [`${MOD} Shift E`, "Export the chat as Markdown"],
   [`${MOD} /`, "Show these shortcuts"],
   [`${MOD} \``, "Show or hide the terminal"],
+  [`${MOD} +`, "Bigger text"],
+  [`${MOD} -`, "Smaller text"],
+  [`${MOD} 0`, "Normal text size"],
   ["Enter", "Send"],
   ["Shift Enter", "New line"],
   ["↑ in an empty box", "Edit your last message"],

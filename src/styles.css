@@ -6,11 +6,11 @@
 
 :root {
   --bg: #F3F6FC; --surface: #FFFFFF; --surface-2: #F6F9FF; --line: #DCE4F2; --line-strong: #C8D4EA;
-  --ink: #0F1B3D; --soft: #33436A; --muted: #5A6A8C; --faint: #8090B0;
+  --ink: #0F1B3D; --soft: #33436A; --muted: #5A6A8C; --faint: #5E6E93;
   --brand: #2563EB; --brand-2: #1D4ED8; --accent-soft: #E8EFFF; --accent-text: #1E40AF;
   --sky: #38BDF8; --sky-soft: #E0F2FE;
   --side-a: #0D2B7A; --side-b: #1640B0; --side-line: rgba(255,255,255,.15); --side-ink: #C9D8FF; --side-hover: rgba(255,255,255,.09); --side-on: rgba(255,255,255,.15);
-  --ok: #16A34A; --warn: #B45309; --bad: #DC2626;
+  --ok: #15803D; --warn: #B45309; --bad: #DC2626; --focus: #1D4ED8;
   --code-bg: #EAF0FB; --pre-bg: #0B1A42; --pre-ink: #E6EEFF;
   --topbar: rgba(243,246,252,.88); --shadow: rgba(15,40,110,.2); --scrim: rgba(8,20,60,.45);
   --radius: 12px; --radius-lg: 20px;
@@ -21,11 +21,11 @@
 /* dark (the default): the same horizon at night, in deep dark blues */
 :root[data-theme=dark] {
   --bg: #050B24; --surface: #0B1638; --surface-2: #0F1D47; --line: #1A2B5E; --line-strong: #24397A;
-  --ink: #E6EDFF; --soft: #C2CFF2; --muted: #8FA3D6; --faint: #6F82B6;
+  --ink: #E6EDFF; --soft: #C2CFF2; --muted: #8FA3D6; --faint: #7D90C4;
   --brand: #3B82F6; --brand-2: #2563EB; --accent-soft: #12245A; --accent-text: #BFD4FF;
   --sky: #60A5FA; --sky-soft: #0B2350; --side-a: #030A22; --side-b: #0A1A4A;
   --side-line: rgba(147,180,255,.14); --side-ink: #A9BFF2; --side-hover: rgba(96,165,250,.10); --side-on: rgba(96,165,250,.18);
-  --ok: #4ADE80; --warn: #FBBF24; --bad: #F87171;
+  --ok: #4ADE80; --warn: #FBBF24; --bad: #F87171; --focus: #60A5FA;
   --code-bg: #142659; --pre-bg: #030820; --pre-ink: #DDE7FF;
   --topbar: rgba(5,11,36,.88); --shadow: rgba(0,0,0,.55); --scrim: rgba(1,4,18,.6);
   color-scheme: dark;
@@ -33,11 +33,11 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme=system] {
     --bg: #050B24; --surface: #0B1638; --surface-2: #0F1D47; --line: #1A2B5E; --line-strong: #24397A;
-    --ink: #E6EDFF; --soft: #C2CFF2; --muted: #8FA3D6; --faint: #6F82B6;
+    --ink: #E6EDFF; --soft: #C2CFF2; --muted: #8FA3D6; --faint: #7D90C4;
     --brand: #3B82F6; --brand-2: #2563EB; --accent-soft: #12245A; --accent-text: #BFD4FF;
     --sky: #60A5FA; --sky-soft: #0B2350; --side-a: #030A22; --side-b: #0A1A4A;
     --side-line: rgba(147,180,255,.14); --side-ink: #A9BFF2; --side-hover: rgba(96,165,250,.10); --side-on: rgba(96,165,250,.18);
-    --ok: #4ADE80; --warn: #FBBF24; --bad: #F87171;
+    --ok: #4ADE80; --warn: #FBBF24; --bad: #F87171; --focus: #60A5FA;
     --code-bg: #142659; --pre-bg: #030820; --pre-ink: #DDE7FF;
     --topbar: rgba(5,11,36,.88); --shadow: rgba(0,0,0,.55); --scrim: rgba(1,4,18,.6);
     color-scheme: dark;
@@ -48,7 +48,7 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
 button, textarea, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
 .grow { flex-grow: 1; }
@@ -548,3 +548,17 @@ html.web #tools-pro { display: none; }
 .licence-line .m-sub { margin: 0; }
 .licence-row { margin-top: 8px; }
 .licence-row .text-input { margin-top: 0; flex: 1; min-width: 0; }
+
+/* ---------- accessibility: contrast and focus (WCAG AA) ---------- */
+/* On the dark-blue sidebar and code blocks the light focus ring shows best. */
+.sidebar :focus-visible, pre :focus-visible, .code-wrap :focus-visible, .update-box :focus-visible { outline-color: var(--sky); }
+/* Dark theme: white text on the bright blue was 3.7:1; the deeper brand blue is 5.2:1 (gradients stay on top). */
+:root[data-theme=dark] :is(.btn-primary, .mode.on, .msg.user .bubble, .round-btn, .tools-count) { background-color: var(--brand-2); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme=system] :is(.btn-primary, .mode.on, .msg.user .bubble, .round-btn, .tools-count) { background-color: var(--brand-2); }
+}
+/* Typing areas that hide the normal outline still show where the keyboard is. */
+.canvas-text:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.term-line:focus-within { box-shadow: inset 0 -2px 0 var(--focus); }
+#attach-label:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[role="dialog"]:focus { outline: none; }
