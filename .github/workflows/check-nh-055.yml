@@ -10,6 +10,6 @@ jobs:
       - working-directory: src-tauri
         run: |
           T=$(rustc -vV | sed -n 's/^host: //p')
-          touch binaries/bitnet-server-$T binaries/gguf-server-$T
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
           cargo test --locked 2>&1 | tail -80
           exit ${PIPESTATUS[0]}
