@@ -717,3 +717,17 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   .msg.live row is shown (the redraw when it ends runs it once), and its observer ignores its own buttons.
 - Tests: /home/claude/jsd-n-render/perf/test.mjs ("n-render:" checks: rows kept across an answer, edit, busy,
   versions, pin, rename, delete, chat switch; each compared with a full redraw).
+
+## Security review (branch n-security)
+- Findings, severities and file:line notes: `docs/security-review.md` (fixed ones and ones that need a decision).
+- browser.rs `frame_policy`: /frame/ HTML gets `sandbox allow-scripts` and `frame-ancestors` (only our page may
+  frame it). Without it any website could frame the preview, run script in 127.0.0.1:8789 and read the key and chats.
+- coder.rs `check_command` -> `check_command_at` + `inner_command`: text inside `sh/bash -c`, `eval`, `cmd /c`,
+  PowerShell `-Command` is checked too; encoded PowerShell, `xargs rm/mv` and rm/mv with `$(…)`/backticks are refused.
+  lib.rs `run_tool("run_command")` also checks. Still a heuristic: the approval card is the real boundary.
+- folders.rs `runs_as_program`: agent.rs `folder_open_file` opens the folder instead of running scripts/programs.
+- api.rs `write_private` (mode 600 from creation) for api.json, browser.json, share.json; share.rs passes the
+  tunnel token as TUNNEL_TOKEN, not on the command line; crashlog.rs `redact` leaves quoted text out of notes.
+- main.js `showHidden` writes invisible/bidi characters as ⟨U+XXXX⟩ in approval cards (coder.js too); long plugin
+  arguments and browser_type text are shown in full before Allow. background.js nh-connect needs base == sender origin.
+- Tests: /home/claude/jsd-n-security/security/test.mjs and ext.mjs, coder2/coder-test.mjs (hidden-character card).

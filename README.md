@@ -333,6 +333,7 @@ LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture 
 cargo test --lib store; cargo test --lib mcp; cargo test --lib extension   # saved chats, plugins starting, extension status
 cargo test --lib sampling; cargo test --lib api_fills                       # each model's settings and context
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
+cargo test --lib crashlog; cargo test --lib api; cargo test --lib share; cargo test --lib browser  # security fixes (docs/security-review.md)
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys
 ```
