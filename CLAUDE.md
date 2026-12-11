@@ -268,8 +268,20 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   the HTTP(S)_PROXY variables unset in proxied sandboxes, or ureq sends 127.0.0.1 to the proxy.
   Not yet tried in real Chrome (no Chrome in the test VM).
 
+## Licence keys and trial (licence.rs, licence.js, scripts/licence_keys.py): SWITCHED OFF
+- `ENFORCE = false` in src-tauri/src/licence.rs: no trial file written, Settings shows "Licence: Free version",
+  `licence_enter` refuses. PUBLIC_KEY_HEX is a placeholder; a const assert stops a build with ENFORCE on and
+  no real key. BUY_URL empty = Buy hidden. Owner's steps: README "Before you sell it". Never commit a real
+  private key; the script refuses to write one inside a git folder.
+- Key = base32 (no padding, groups of 5 with dashes) of payload [ver 1][issue day u16 BE][plan][name][email]
+  (each length-prefixed) + Ed25519 signature of "NewHorizonLicence1" + payload. Python and Rust must match
+  (test `key_made_by_the_python_script_verifies` holds a throwaway key pair's public key and one key).
+- When on: trial in app data `licence.json` + app local data `.nh-trial` (sha256 check, last_seen stops clock
+  rollback; an edited file counts as ended). Gates: main.js send/submit/edit hooks call `nhLicence.blocked()`,
+  api.rs and share.rs answer 402 via `licence::chat_allowed()`. The engine port itself is not gated.
+
 ## Known gaps
-- Intel Macs not built. Installers unsigned. No payments/license keys. A live Cloudflare tunnel is still untested (test VM).
+- Intel Macs not built. Installers unsigned. No payments; licence keys built but switched off. A live Cloudflare tunnel is still untested (test VM).
 
 ## Related work (outside this repo)
 - Website and app screen designs: https://claude.ai/artifact/UgHgQpBqT61BdaJLGNsboV

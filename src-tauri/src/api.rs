@@ -209,6 +209,9 @@ pub fn handle(mut req: tiny_http::Request, ctx: &Ctx) {
                 .collect();
             json_resp(200, json!({ "object": "list", "data": data }))
         }
+        (tiny_http::Method::Post, "/v1/chat/completions" | "/v1/completions") if !crate::licence::chat_allowed() => {
+            error(402, "trial_ended", crate::licence::ENDED_MESSAGE)
+        }
         (tiny_http::Method::Post, p @ ("/v1/chat/completions" | "/v1/completions")) => forward(&mut req, p, ctx, current),
         _ => error(404, "not_found", "Not found. Use /v1/chat/completions, /v1/completions or /v1/models."),
     };

@@ -38,6 +38,7 @@ fn asset(path: &str) -> Option<(&'static str, Vec<u8>)> {
         "/voice.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/voice.js").to_vec()),
         "/vision.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/vision.js").to_vec()),
         "/recommend.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/recommend.js").to_vec()),
+        "/licence.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/licence.js").to_vec()),
         "/styles.css" => ("text/css; charset=utf-8", include_bytes!("../../src/styles.css").to_vec()),
         "/assist.css" => ("text/css; charset=utf-8", include_bytes!("../../src/assist.css").to_vec()),
         "/assist.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/assist.js").to_vec()),

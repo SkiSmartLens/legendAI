@@ -11,6 +11,7 @@ mod api;
 mod armpack;
 mod browser;
 mod extension;
+mod licence;
 mod chrome;
 mod docs;
 mod mcp;
@@ -848,7 +849,9 @@ pub fn run() {
             websearch::web_search_set,
             websearch::web_search,
             websearch::web_open,
-            save_text_file
+            licence::licence_status,
+            licence::licence_enter,
+            licence::licence_buy
         ])
         // The microphone (for talking to New Horizon) is the only device permission the app's own
         // page uses. WebKitGTK refuses unhandled requests, so allow it here; the OS may still ask.
@@ -860,6 +863,7 @@ pub fn run() {
             let handle = app.handle().clone();
             voice::enable_microphone(&handle);
             kill_stale_engine(&handle);
+            licence::init(&handle);
             let mut id = saved_model(&handle);
             if !models::spec(&id).map(|m| models::installed(&handle, m)).unwrap_or(false) {
                 id = "legend".into();
