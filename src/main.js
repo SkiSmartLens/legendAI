@@ -983,7 +983,6 @@ function startTurn(text, files) {
   if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
   window.NHVision?.attach(item); // attached pictures go with the question (vision.js)
   current.items.push(item);
-  saveChats(); // the question is kept even if the app closes before the answer is done (n-quit)
   addBubble("user", text, item.file, { enter: true, index: current.items.length - 1 });
   els.title.textContent = current.title;
   scrollDown(true);

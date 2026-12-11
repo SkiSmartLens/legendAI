@@ -104,14 +104,14 @@ pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>, api:
 }
 
 /// The page wrote everything after "nh-store-flush"; the window may close.
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread, like the other commands called on load
 pub fn store_flushed(app: AppHandle) {
     app.state::<Quit>().saved.store(true, SeqCst);
 }
 
 /// The page has changes not written yet (`true`, sent once when the first one waits) or has
 /// written them all (`false`).
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread, like the other commands called on load
 pub fn store_dirty(app: AppHandle, dirty: bool) {
     let q = app.state::<Quit>();
     q.dirty.store(dirty, SeqCst);

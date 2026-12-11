@@ -2,6 +2,7 @@
 // - The message box: what's typed and not sent yet is kept a moment after typing stops, and written
 //   at once when the app closes (store.js flush runs keepNow first). At the next start it is back in
 //   the box (only when the box is empty).
+// - A question sent while its answer is still being written is saved when the app closes.
 // - The canvas: text changed by hand or by New Horizon is kept while the canvas is open. If the app
 //   closes with it open, it opens again at the next start with that text. Closing the canvas forgets it.
 // Kept in localStorage ("nh-draft", "nh-canvas"); in the app, store.js copies localStorage to a file,
@@ -47,6 +48,12 @@
     keepDraft();
     if (canvasKept || canvasOpen()) keepCanvas();
   }
+  /** An answer still being written: its chat (with the question just sent) is saved only when the
+   *  answer is done (n-perf: no saves while it streams), so the app closing now saves it first. */
+  function keepAnswering() {
+    try { if (typeof busy !== "undefined" && busy && typeof saveChats === "function") saveChats(); } catch (e) { console.error(e); }
+  }
+  const leaving = () => { keepNow(); keepAnswering(); };
   let canvasKept = false;
 
   box.addEventListener("input", keepSoon);
@@ -60,10 +67,10 @@
     const undo = document.getElementById("canvas-undo");
     if (undo) new MutationObserver(watch).observe(undo, { attributes: true, attributeFilter: ["disabled"] });
   }
-  window.NHStore?.beforeFlush?.push(keepNow);
+  window.NHStore?.beforeFlush?.push(leaving);
   // The browser version has no app to ask: write when the page goes away.
-  window.addEventListener("pagehide", keepNow);
-  window.addEventListener("beforeunload", keepNow);
+  window.addEventListener("pagehide", leaving);
+  window.addEventListener("beforeunload", leaving);
 
   // ---------- back at the next start ----------
   function restore() {
@@ -81,7 +88,7 @@
       } catch (e) { console.error(e); }
     }
   }
-  window.NHKeep = { keepNow, restore };
+  window.NHKeep = { keepNow, leaving, restore };
   // In the app, wait until store.js has compared localStorage with its saved copy.
   Promise.resolve(window.NHStore?.copied).then(restore, restore);
 })();

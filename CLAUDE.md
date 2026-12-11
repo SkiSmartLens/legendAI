@@ -835,8 +835,9 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   legend-ai-projects, nh-saved-rev, nh-web-key; values over 1 MB aren't copied. `NHStore.copied` is the promise.
 - keep.js (after chatcache.js): the unsent message (`nh-draft`, 400 ms after typing, at once on flush, cleared on
   send) and the open canvas (`nh-canvas` {text, code, lang}; cleared when the canvas closes) come back at the
-  next start (canvas note "Your canvas from last time is back."). main.js `startTurn` saves the chat as soon as
-  the question is added, so a question survives a quit mid-answer.
+  next start (canvas note "Your canvas from last time is back."). Its flush hook also calls saveChats() while
+  an answer is being written (`busy`), so a question survives a quit mid-answer; n-perf's "no saves while
+  the answer streams" still holds otherwise. Not kept: a crash (not a quit) mid-answer loses that question.
 - Settings files written by Rust use `store::write_file(path, bytes, private)` / `store::read_file(path)`
   (.tmp + fsync + rename, last whole copy as .bak; read = file if whole JSON, else whole .tmp, else .bak).
   `api::write_private` now calls it (api.json, browser.json, share settings keep 0600, .bak too).
