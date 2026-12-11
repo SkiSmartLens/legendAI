@@ -522,7 +522,8 @@ mod tests {
             assert!(row.contains(&format!("<td>{disk}")), "{}: disk {disk} in {row}", m.id);
             if !shared {
                 all += m.size;
-                if m.url.is_some() {
+                // Download all gets what's missing; the starter downloads the first time the app opens.
+                if m.url.is_some() && m.id != "legend" {
                     download_all += m.size;
                 }
                 // A card for each model with its own file (Coder is described on Ultra's card).

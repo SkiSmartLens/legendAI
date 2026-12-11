@@ -14,6 +14,10 @@ mod models {
     }
 }
 
+mod verify {
+    pub fn remember(_file: &std::path::Path, _sha256: &str) {}
+}
+
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/armpack.rs"]
 mod armpack;
