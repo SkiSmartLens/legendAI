@@ -72,6 +72,13 @@ pub async fn coder_read(app: AppHandle, path: String, start_line: Option<usize>,
     blocking(move || coder::read_lines(&root, &path, start_line, end_line)).await
 }
 
+/// A whole text file of the project as it is (for the page checks after a change, coderfix.js).
+#[tauri::command]
+pub async fn coder_text(app: AppHandle, path: String) -> Result<String, String> {
+    let root = project(&app)?;
+    blocking(move || coder::read_text(&root, &path)).await
+}
+
 /// Preview (apply = false) or make (apply = true) a change to one file: the whole `content`,
 /// search/replace `edits`, or a targeted `op` (one definition by name, or code inserted). Once
 /// written it can be undone, and the file gets a quick syntax check. See coder::change_with.

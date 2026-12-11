@@ -1530,6 +1530,26 @@ pub fn css_braces(text: &str) -> Option<String> {
     open.last().map(|l| format!("line {l}: this \"{{\" is never closed"))
 }
 
+/// A whole text file inside the folder, as it is (no line numbers, Windows line ends made plain), for
+/// the page checks in the app (coderfix.js: browser features that don't exist, running a page in a
+/// hidden preview). Missing file: an error the page treats as "not there yet".
+pub fn read_text(root: &Path, path: &str) -> Result<String, String> {
+    const MAX: u64 = 2_000_000;
+    let full = inside(root, path)?;
+    let meta = std::fs::metadata(&full).map_err(|e| format!("Can't read {path}: {e}"))?;
+    if meta.is_dir() {
+        return Err(format!("{path} is a folder."));
+    }
+    if meta.len() > MAX {
+        return Err(format!("{path} is too big to check ({} MB).", meta.len() / 1_000_000));
+    }
+    let bytes = std::fs::read(&full).map_err(|e| format!("Can't read {path}: {e}"))?;
+    if bytes.iter().take(8000).any(|b| *b == 0) {
+        return Err(format!("{path} looks like a binary file, not text."));
+    }
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
+}
+
 /// Long files are shown as an outline first (when no lines are asked for).
 const LONG_LINES: usize = 220;
 const LONG_CHARS: usize = 14_000;
@@ -1618,6 +1638,19 @@ mod tests {
         assert_eq!(locate(&root, &root.join("src/a.js").to_string_lossy()).unwrap(), Place::Inside(root.join("src/a.js")));
         assert!(inside(&root, "../x").is_err());
         assert_eq!(rel(&root, &root.join("src/a.js")), "src/a.js");
+    }
+
+    #[test]
+    fn whole_text_for_the_page_checks() {
+        let root = tmp("text");
+        std::fs::write(root.join("game.js"), "const a = 1;\r\nctx.fill();\r\n").unwrap();
+        assert_eq!(read_text(&root, "game.js").unwrap(), "const a = 1;\nctx.fill();\n");
+        std::fs::write(root.join("pic.png"), [0x89u8, b'P', b'N', b'G', 0, 0, 1]).unwrap();
+        assert!(read_text(&root, "pic.png").unwrap_err().contains("binary"));
+        assert!(read_text(&root, "missing.js").is_err());
+        assert!(read_text(&root, "../outside.js").unwrap_err().contains("outside the project folder"));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        assert!(read_text(&root, "src").unwrap_err().contains("folder"));
     }
 
     #[cfg(unix)]

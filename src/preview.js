@@ -126,11 +126,19 @@ function pvJs(s) {
 }
 /** Reports errors to the app (as text) and keeps links and forms from leaving the preview. */
 const PV_GUARD = "<script>(function(){function s(m){try{parent.postMessage(m,\"*\")}catch(e){}}" +
-  "addEventListener(\"error\",function(e){s({nh:\"error\",text:String(e.message||\"Error\")})});" +
+  "addEventListener(\"error\",function(e){s({nh:\"error\",text:String(e.message||\"Error\"),line:e.lineno||0})});" +
   "addEventListener(\"unhandledrejection\",function(e){var r=e.reason;s({nh:\"error\",text:String(r&&r.message||r||\"Error\")})});" +
   "document.addEventListener(\"click\",function(e){var a=e.target&&e.target.closest&&e.target.closest(\"a[href]\");if(a&&(a.getAttribute(\"href\")||\"\").charAt(0)!==\"#\")e.preventDefault()},true);" +
   "document.addEventListener(\"submit\",function(e){e.preventDefault()},true);})();<\/script>";
 
+/** " (line 12: ctx.foo();)" for an error in a web page shown as it is (the guard keeps its lines; a
+ *  doctype put in front adds one). Empty when the line can't be told. */
+function pvErrorLine(kind, code, line) {
+  if (kind !== "html" || !(line > 0)) return "";
+  const n = line - (/^\s*<!doctype/i.test(String(code)) ? 0 : 1);
+  const text = (String(code).split("\n")[n - 1] || "").trim();
+  return n > 0 ? ` (line ${n}${text ? ": " + (text.length > 80 ? text.slice(0, 79) + "…" : text) : ""})` : "";
+}
 function pvWithGuard(html) {
   let h = String(html);
   if (!/^\s*<!doctype/i.test(h)) h = "<!doctype html>\n" + h;
@@ -444,7 +452,7 @@ function pvRender() {
   pv.lastHtml = html;
   if (k === "python") pvSetStatus("Starting Python…");
   pv.frame = pvFrame(pvEl.view, html, (m) => {
-    if (m.nh === "error") pvSetStatus("The page reported an error: " + String(m.text || ""), true);
+    if (m.nh === "error") pvSetStatus("The page reported an error: " + String(m.text || "") + pvErrorLine(k, code, m.line), true);
     else if (m.nh === "running") pvSetStatus("Running…");
     else if (m.nh === "done" && (k === "python" || k === "javascript")) {
       pvSetStatus(m.timeout ? "Stopped at the time limit" : m.error ? "Stopped with an error" : `Finished in ${((m.ms || 0) / 1000).toFixed(1)} s`, !!(m.error || m.timeout));

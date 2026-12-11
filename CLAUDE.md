@@ -224,6 +224,42 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   of files changed since and shortens results older than the last 8 messages. Below the Coder model's
   memory need the folder bar says so and links to the models instead of offering the download.
 
+## Coder against made-up code and loops (branch n-coder3)
+- webapi.js (pure, no DOM; `NHWebApi.scan(text, { html, canvas2d })`): hand-written lists of real member names
+  (2D canvas incl. legacy backingStorePixelRatio reads, gradients, document, window, Math, Array statics and
+  array methods, JSON, console, Object, Number, Web Audio context/nodes/AudioParam, WebGL 1/2). A tokenizer
+  skips strings, comments, regexes and templates; a variable's kind comes from what it was assigned
+  (`getContext('2d')`, `createGain()`, `[]`...); names the page defines itself (functions, `ctx.x = function`,
+  prototype additions) are never reported; a Node `ctx` (Koa) is left alone. Each finding has near names
+  (edit distance + camel-case words) and, for the usual mix-ups (HINTS: blending, setColor, drawCircle,
+  Math.clamp, getElementByClassName, osc.play...), the right way. `say`/`message` word it for the model.
+- coderfix.js (`window.NHCoderFix`, all optional for coder.js): `changed()` after each written HTML/JS/CSS
+  change reads the whole file (`coder_text`, coder.rs `read_text`, 2 MB cap, no binaries), scans it and adds
+  the findings to the tool result (never blocks). Guard per turn (`turn.guard`): `strike()` counts a mistake
+  (key `api:kind.member`, `edit:<normalized request>`, a flagged or error line written again); a made-up API
+  seen in an earlier turn of the same chat (WeakMap by chat) starts at 1. 2nd time: firmer note with the fix;
+  3rd: `stop` is set, the remaining tool calls of that step answer "Not run: stopped." and coder.js
+  `coderStopped` replaces the Working row with the calm line ("I kept making the same mistake with X, so I
+  stopped. Here's what I tried:" + tries + what should work), saved with the chat, not an error.
+  `repeated()` runs before a change: the identical request (lines trimmed) for the same file, while that file
+  hasn't been changed since in this turn (`g.ver`), is not run (an Undo clears the list).
+- coder.js now streams Coder's tool requests (`coderRequest`) so repeat.js's watcher can cut a reply, its
+  thinking or a tool call's arguments that loops; the model is told, a thinking loop runs the next step with
+  enable_thinking false, and these count as strikes too. Engines that send nothing streamed get one plain
+  request.
+- Run and fix: after an unflagged change to a web project, `checkPage` finds the page (the HTML itself, one
+  that loads the script, or a search), `buildPage` inlines local CSS and loads each local script from a
+  blob: URL (one per file, so errors name file:line; modules, JSX and pages that need the internet are
+  skipped), adds the GUARD (errors, console.error, storage/cookie/dialog stand-ins, rAF as timers, endless-
+  loop guard `__nhLoop` put at the start of each braced loop body with lines kept, a click and a few keys
+  after load) and runs it in preview.js's hidden locked frame (`pvFrame(..., hidden)`) for 2.5 s. The first
+  real error (frame noise like SecurityError or autoplay left out) goes back once with file:line and the
+  line of code; the same error again is one short line; a clean run after an error says so; an error still
+  there at the end of the turn becomes a plain verdict. The visible preview's error line now names the line
+  and its code for HTML (`pvErrorLine`).
+- jsdom harness coder3 (outside the repo) covers all three with a scripted streaming engine, and runs the
+  GUARD for real in a jsdom page (errors with file:line, an endless loop stopped).
+
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).
   Internal names stay Legend so nobody loses data or updates: identifier `ai.legend.desktop`

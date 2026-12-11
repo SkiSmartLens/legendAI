@@ -988,6 +988,7 @@ pub fn run() {
             mcp::mcp_call,
             agent::coder_overview,
             agent::coder_read,
+            agent::coder_text,
             agent::coder_change,
             agent::coder_undo,
             agent::coder_search,

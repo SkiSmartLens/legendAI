@@ -72,6 +72,12 @@ fits (and says so once), and an answer that hits its length limit says so.
   every change card. After a change it runs whatever checks the project has installed (prettier, eslint,
   tsc, npm test, ruff, black, mypy, pytest, cargo, go vet); it never installs anything and says which ones it
   skipped. Old tool output is shortened and reads of files that changed since are dropped.
+  Against getting stuck on made-up code: after each change to a web page or script it checks the code for
+  browser features that don't exist (like `ctx.createBlendNode`) and tells the model the real names and the
+  right way (it never blocks the change); for a web page it also opens the page in a hidden locked preview
+  for a few seconds and passes the first error (message, file:line and that line of code) back to the model.
+  The same change sent again isn't run again, the same mistake a second time gets a firmer note with the
+  fix, and the third time the turn stops with a calm line in the chat saying what it tried.
 - **Ask a folder** (Tools menu, or a project's Reference folder): New Horizon reads a folder of notes, PDFs,
   Word files and code on this computer, keeps a word index (BM25) in the app's data folder and answers from
   the best passages, naming the files (click to open). Only changed files are read again.
@@ -283,6 +289,7 @@ src-tauri/src/starters.rs    Coder's starter projects (files in src-tauri/starte
 src-tauri/src/codedocs.rs    Coder's built-in notes (src-tauri/coder-docs/*.md)
 src-tauri/src/agent.rs       commands for coder.rs and folders.rs, the dev server, one-click plugins
 src/coder.js, folders.js, plugins.js, coder.css   New Horizon Coder, Ask a folder, tools ready out of the box
+src/webapi.js, coderfix.js   Coder: made-up browser features check (list of real names), loop guard, page run-and-fix
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
 src-tauri/src/api.rs         API keys: OpenAI-compatible local API (+ the extension's connect page on /)
 src-tauri/src/docs.rs        reads attached PDF, Word, OpenDocument and RTF files as text
