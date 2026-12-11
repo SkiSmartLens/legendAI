@@ -643,6 +643,8 @@ mod tests {
             // On Windows that is what ends the app's read; Linux and macOS end it at the stop already.
             let _ = s.set_read_timeout(Some(Duration::from_secs(20)));
             let _ = s.read(&mut buf);
+            drop(s);
+            std::thread::sleep(Duration::from_secs(20)); // still listening for the next request below
         });
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
