@@ -242,6 +242,13 @@ fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<St
     if data.get("cache_prompt").is_none() {
         data["cache_prompt"] = json!(true);
     }
+    // The running model's own recommended settings for what the caller didn't set, for the mode the request
+    // asks for (thinking or not): the engine's defaults can only be one of the two (sampling.rs).
+    if path == "/v1/chat/completions" {
+        if let Some(id) = (ctx.model)() {
+            crate::sampling::fill_request(&id, &mut data);
+        }
+    }
     let call = ureq::post(&format!("http://127.0.0.1:{port}{path}"))
         .timeout(Duration::from_secs(900))
         .set("Content-Type", "application/json")
@@ -355,7 +362,7 @@ pub fn info(ctx: &Ctx) -> Value {
         "model": model.as_deref().map(model_id),
         "name": spec.map(|m| m.name),
         "tools": spec.map(|m| m.tools).unwrap_or(false),
-        "context": spec.map(|m| m.context),
+        "context": spec.map(crate::sampling::context),
         "ready": (ctx.engine_port)().is_some(),
         "version": env!("CARGO_PKG_VERSION"),
         "extension": crate::extension::version_info(),
@@ -466,6 +473,52 @@ mod tests {
             });
         }
         (ctx, pairing)
+    }
+
+    /// The API fills in the running model's own settings for what a caller left out (sampling.rs), for
+    /// the mode the request asks for, and keeps what the caller set. A fake engine echoes the body it got.
+    #[test]
+    fn api_fills_the_models_settings() {
+        let engine = tiny_http::Server::http("127.0.0.1:18796").unwrap();
+        std::thread::spawn(move || {
+            while let Ok(mut req) = engine.recv() {
+                let mut body = String::new();
+                let _ = req.as_reader().read_to_string(&mut body);
+                let _ = req.respond(tiny_http::Response::from_string(body).with_header(header("Content-Type", "application/json")));
+            }
+        });
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:18797").unwrap());
+        let ctx = Arc::new(Ctx {
+            key: Arc::new(Mutex::new("lgd-testkeytestkeytestkey".into())),
+            engine_port: Arc::new(|| Some(18796)),
+            model: Arc::new(|| Some("pro".into())),
+            requests: Arc::default(),
+            online: Arc::default(),
+        });
+        std::thread::spawn(move || {
+            while let Ok(req) = server.recv() {
+                handle(req, &ctx);
+            }
+        });
+        let ask = |v: Value| -> Value {
+            ureq::post("http://127.0.0.1:18797/v1/chat/completions")
+                .set("Authorization", "Bearer lgd-testkeytestkeytestkey")
+                .send_json(v)
+                .unwrap()
+                .into_json()
+                .unwrap()
+        };
+        let got = ask(json!({ "messages": [{ "role": "user", "content": "hi" }] }));
+        assert_eq!(got["model"], "legend-ai-pro");
+        assert_eq!(got["temperature"], json!(1.0)); // thinking (the default): PrismML's card
+        assert_eq!(got["top_p"], json!(0.95));
+        assert_eq!(got["top_k"], json!(20));
+        assert_eq!(got["min_p"], json!(0.0));
+        assert_eq!(got["presence_penalty"], json!(1.0));
+        let got = ask(json!({ "messages": [], "temperature": 0.1, "chat_template_kwargs": { "enable_thinking": false } }));
+        assert_eq!(got["temperature"], json!(0.1)); // the caller's own
+        assert_eq!(got["top_p"], json!(0.8));
+        assert_eq!(got["presence_penalty"], json!(1.5));
     }
 
     #[test]

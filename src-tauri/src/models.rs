@@ -391,7 +391,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
                 Engine::Bitnet => "bitnet",
                 Engine::Gguf => "gguf",
             },
-            context: m.context,
+            context: crate::sampling::context(m),
             coder: m.coder,
             shares: sharing(m).map(|o| o.id).collect(),
             faster: crate::speed::info(app, m),

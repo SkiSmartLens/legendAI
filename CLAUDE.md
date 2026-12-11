@@ -556,7 +556,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 ## Answer quality, speed and the chat (branch f-aud-chat)
 - Audit list: /home/claude/audit/chat.md (outside the repo). Settings from the model cards only (never run):
   Pro thinking presence_penalty 1.0 (PrismML's Ternary Bonsai 2 9B card; Qwen3.5 says 1.5), not thinking 1.5;
-  Ultra/Titan thinking 0 (Qwen3.8 + Bonsai 2.5 cards); Coder 0 always and temp 0.6 when thinking (Qwen's coding
+  Ultra/Titan thinking 0 (Qwen3.8 + Bonsai 2.5 cards); Coder 0 always and temp 0.6 when thinking (n-sampling: now 1.0, see below) (Qwen's coding
   settings). Bonsai 2.5 (Ultra, Coder) has no reasoning_effort "low" (its card: it then acts like xhigh), so
   `BONSAI_DEPTH` maps High to "medium"; Titan keeps low/medium/xhigh. QWEN max tokens: High 8192 (PrismML: allow
   8,192+ when thinking), Extra high 10240, Max 12288. Plus (Falcon3) stops at "<|user|>".
@@ -677,3 +677,23 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   voice.js's MutationObserver ignores changes inside answers/thinking (no Read aloud rescans while words arrive).
 - Tests: /home/claude/jsd-n-perf/perf/test.mjs (fake 2,000 chats, a 200-message chat, a 4,000-word answer in 2,000
   pieces; `SRC=/path/src node test.mjs --measure` gives the same numbers for another branch).
+## Each model's published settings (branch n-sampling, after 0.5.5)
+- docs/model-settings.md: the table (sampling per model and mode, thinking, template quirks, stops, context) with the
+  source page for every number, and what couldn't be confirmed. Picked from the cards only, never run.
+- src-tauri/src/sampling.rs: `for_model(id, thinking)` (legend 0.6/top_p 0.9 from BitNet's generation_config; plus
+  nothing, TII publishes none; pro think 1.0/0.95/20/0/presence 1.0, not 0.7/0.8/20/0/1.5; ultra/titan/coder think
+  presence 0; coder keeps presence 0 when not thinking). `engine_args(id)`: `--temp --top-p --top-k --min-p
+  --presence-penalty` for the model's default mode (thinking for the Qwen family), added in start_engine after
+  repeat_guard; both engines take these as every request's defaults (llama.cpp v1.1.1 server-schema.cpp; BitNet's
+  server.cpp `default_sparams`), flags checked in both arg.cpp. api.rs `forward` calls `fill_request` (fills only what
+  the caller left out, by `chat_template_kwargs.enable_thinking`). share.rs uses `share_body` (no thinking, the model's
+  non-thinking settings, stop tokens, latest messages that fit the context).
+- Context: `sampling::context(m)` (RAM read once) replaces `m.context` everywhere it is sent or used (`-c`,
+  engine_info, list_models, /nh/info, browser info). `context_for`: the catalog context at the model's minimum RAM
+  (what `uses_gb` assumes); Pro, Ultra, Coder get 32,768 with 8 GB more than their minimum (+0.29/+0.30 GB).
+- src/sampling.js (`NHSampling.request(model, think)`, loaded before repeat.js): main.js `effortOptions`, assist.js
+  `nhAsk` (keeps the job's own temperature), coder.js (a no-thinking retry switches to the non-thinking settings).
+  repeat.js still owns presence_penalty; copying now sends 0 (the engine's default for Pro is now 1.0). Coder thinks at
+  temperature 1.0 (was 0.6 from Qwen3.5's coding line; the Qwen3.8/Bonsai 2.5 cards have no coding setting). The
+  extension's chat.js: Pro thinking presence 1.0, legend 0.6/0.9, Plus stop `<|user|>`, Bonsai 2.5 High = "medium".
+- Tests: `cargo test --lib sampling api_fills`; jsdom /home/claude/jsd-n-sampling/sampling/test.mjs (outside the repo).

@@ -1,0 +1,28 @@
+// New Horizon: each model's own recommended sampling, from the publishers' model cards (n-sampling).
+// The page's copy of src-tauri/src/sampling.rs (keep the two the same); docs/model-settings.md lists every
+// number with its source. Never tried on a model (the owner asked for no model runs).
+// The presence penalty lives in repeat.js (NHRepeat.options), next to the other guards against repeats,
+// with the same per-model values from the same cards.
+// Loaded before repeat.js; main.js, assist.js and coder.js reach it through window.NHSampling.
+(() => {
+  const qwen = (temperature, top_p) => ({ temperature, top_p, top_k: 20, min_p: 0 });
+
+  /** The models that think unless a request says enable_thinking: false (Qwen3.5 / Qwen3.8 templates). */
+  const THINKERS = ["pro", "ultra", "titan", "coder"];
+
+  /**
+   * Sampling for model `id`, thinking or not. An empty object when the publisher gives none (Falcon3,
+   * New Horizon Plus): the request's own temperature then stays.
+   * - legend (BitNet b1.58 2B4T): generation_config.json, temperature 0.6, top_p 0.9.
+   * - pro (Ternary Bonsai 2 9B), ultra and coder (Ternary Bonsai 2.5 27B), titan (Qwen3.8-27B): thinking
+   *   temp 1.0, top_p 0.95; not thinking 0.7, 0.8; top_k 20 and min_p 0 always (llama.cpp's own min_p is
+   *   0.05, so it is sent). Their cards give no separate coding setting, so Coder uses the same.
+   */
+  function request(id, think) {
+    if (id === "legend") return { temperature: 0.6, top_p: 0.9 };
+    if (THINKERS.includes(id)) return think ? qwen(1.0, 0.95) : qwen(0.7, 0.8);
+    return {};
+  }
+
+  window.NHSampling = { request, thinksByDefault: (id) => THINKERS.includes(id) };
+})();

@@ -20,7 +20,8 @@ async function nhAsk(messages, opts = {}) {
   else {
     body = { messages, stream: true, max_tokens: opts.max || 800, temperature: opts.temperature ?? 0.3, cache_prompt: true };
     if (engine.tools) body.chat_template_kwargs = { enable_thinking: false };
-    if (isQwen()) Object.assign(body, { top_p: 0.8, top_k: 20, min_p: 0 });
+    // The model's own non-thinking settings (sampling.js), keeping this task's own temperature.
+    Object.assign(body, window.NHSampling?.request(engine.model, false) || {}, { temperature: body.temperature });
     if (engine.model === "legend") body.stop = ["User:", "<|eot_id|>"];
     if (engine.model === "plus") body.stop = ["<|user|>"];
     body = { ...(window.NHRepeat?.options({ copy: opts.copy, json: !!opts.json }) || {}), ...body };

@@ -37,8 +37,10 @@ repeating itself is stopped, trimmed to its first copy and shown with "Try again
 
 **Answers:** tables, nested lists, quotes, links (they open in your own browser and show their real web
 address), math written as readable text, and code blocks with colours, Copy, Open and Wrap. Each model gets
-the sampling settings from its own published model card, and the engines keep what they already read of a
-chat, so the next answer starts sooner. A long chat drops its oldest messages in one step when it no longer
+the sampling settings from its own published model card (thinking and not thinking; the table with sources is
+in docs/model-settings.md), also as the engine's and the API's defaults, and the engines keep what they already
+read of a chat, so the next answer starts sooner. Pro gets a 32K context on 16 GB computers, Ultra and Coder on
+24 GB (16K at their minimum, as the model list's memory numbers assume). A long chat drops its oldest messages in one step when it no longer
 fits (and says so once), and an answer that hits its length limit says so.
 
 **Modes**
@@ -304,6 +306,7 @@ src/chat.js, chat.css        how answers look (Markdown, code colours, links, ma
 src/polish.js, polish.css    tidy window: sidebar More, theme button, Settings groups, small layout fixes
 src/tidy.js, tidy.css        Chat options → Rename, the Models panel in groups like Settings
 src/perf.js                  speed with long answers and big chats: only the part still being written is redrawn
+src-tauri/src/sampling.rs, src/sampling.js  each model's published settings (engine, API, shared links, page) and context
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
 src/preview.js (+ preview.css, preview-frame.html, vendor/), src-tauri/src/preview.rs  Live preview, Python, run_code
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
@@ -327,6 +330,7 @@ web-demo/                    online demo page + Cloudflare Tunnel guide
 cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
 cargo test --lib store; cargo test --lib mcp; cargo test --lib extension   # saved chats, plugins starting, extension status
+cargo test --lib sampling; cargo test --lib api_fills                       # each model's settings and context
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys

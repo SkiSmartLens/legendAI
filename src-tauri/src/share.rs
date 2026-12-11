@@ -168,7 +168,9 @@ fn start_server(
                 let _ = req.respond(r);
                 continue;
             } else if method == tiny_http::Method::Post && url == "/api/chat" {
-                handle_chat(&mut req, &limits, &hits, &gate, &*engine_port, &served, &waiting)
+                // The running model, for its own settings (the API context knows it).
+                let model = api.as_ref().and_then(|c| (c.model)());
+                handle_chat(&mut req, &limits, &hits, &gate, &*engine_port, &served, &waiting, model.as_deref())
             } else {
                 json_response(404, json!({ "error": "Not found" }))
             };
@@ -178,6 +180,7 @@ fn start_server(
     Ok(server)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_chat(
     req: &mut tiny_http::Request,
     limits: &Limits,
@@ -186,6 +189,7 @@ fn handle_chat(
     engine_port: &(dyn Fn() -> Option<u16> + Send + Sync),
     served: &AtomicU64,
     waiting: &AtomicU64,
+    model: Option<&str>,
 ) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
     if !crate::licence::chat_allowed() {
         return json_response(402, json!({ "error": "This New Horizon demo is paused right now." }));
@@ -234,10 +238,14 @@ fn handle_chat(
     }
     let result = (|| -> Result<String, String> {
         let port = engine_port().ok_or("The AI is starting or switched off. Please try again shortly.")?;
+        // No thinking (it would use the small answer budget up), the model's own settings, and only the latest
+        // messages that fit what it can see (sampling.rs). cache_prompt: the BitNet engine's llama.cpp re-reads
+        // the whole conversation without it (off by default there).
+        let context = model.and_then(crate::models::spec).map_or(4096, crate::sampling::context);
+        let body = crate::sampling::share_body(model, msgs.clone(), limits.max_tokens, context);
         let resp: Value = ureq::post(&format!("http://127.0.0.1:{port}/v1/chat/completions"))
             .timeout(Duration::from_secs(300))
-            // cache_prompt: the BitNet engine's llama.cpp re-reads the whole conversation without it (off by default there).
-            .send_json(json!({ "messages": msgs, "max_tokens": limits.max_tokens, "temperature": 0.6, "cache_prompt": true }))
+            .send_json(body)
             .map_err(|_| "The AI is offline at the moment. Please try again later.".to_string())?
             .into_json()
             .map_err(|e| e.to_string())?;
