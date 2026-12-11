@@ -4,7 +4,9 @@
 // - On the first start of this version, load() moves the localStorage copy into the file and removes
 //   it only after the file was written (a failed write keeps it, and the next start tries again).
 // - save() waits a moment (300 ms, at most 2 s while changes keep coming) and writes in the
-//   background; the app writes a temporary file and renames it, keeping a .bak.
+//   background; the app writes a temporary file and renames it, keeping a .bak. A list is turned into
+//   JSON a few entries at a time, giving the page back between them, so typing never waits for a save
+//   of thousands of chats (branch n-perf). Closing the window writes at once.
 // - In the browser version (window.NH_WEB) there's no app: main.js keeps using localStorage.
 (() => {
   "use strict";
@@ -24,8 +26,29 @@
     return bytes.length ? dec.decode(bytes) : null;
   }
   function write(name, text) {
-    return call("store_save", enc.encode(text), { headers: { "x-name": name } });
+    return call("store_save", typeof text === "string" ? enc.encode(text) : text, { headers: { "x-name": name } });
   }
+
+  const SLICE_MS = 8;
+  const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+  /** make()'s answer as UTF-8 bytes: a string, or { list, each } (JSON of list.map(each), exactly as
+   *  JSON.stringify writes it), built in slices of about 8 ms unless `now`. */
+  async function bytesOf(made, now) {
+    if (typeof made === "string") return enc.encode(made);
+    const parts = [enc.encode("[")];
+    let t0 = performance.now();
+    for (let i = 0; i < made.list.length; i++) {
+      if (i) parts.push(COMMA);
+      parts.push(enc.encode(JSON.stringify(made.each(made.list[i])) ?? "null"));
+      if (!now && performance.now() - t0 > SLICE_MS) { await yieldNow(); t0 = performance.now(); }
+    }
+    parts.push(enc.encode("]"));
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+  const COMMA = enc.encode(",");
 
   /** The saved list `name`, with the localStorage copy under `lsKey` moved in once. Answers
    *  { list, damaged } or null when the app can't keep files (then main.js uses localStorage). */
@@ -54,7 +77,7 @@
     return { list: list || [], damaged };
   }
 
-  function run(name) {
+  function run(name, now) {
     const s = slots[name];
     clearTimeout(s.timer);
     s.timer = null;
@@ -62,9 +85,9 @@
     const make = s.make;
     s.make = null;
     s.first = 0;
-    let text;
-    try { text = make(); } catch (e) { console.error(e); return Promise.resolve(); }
-    s.writing = write(name, text).then(
+    let made;
+    try { made = make(); } catch (e) { console.error(e); return Promise.resolve(); }
+    s.writing = bytesOf(made, now).then((bytes) => write(name, bytes)).then(
       () => { s.failed = false; },
       (e) => { if (!s.failed) api.onError?.(name, e); s.failed = true; },
     ).finally(() => {
@@ -74,8 +97,8 @@
     return s.writing;
   }
 
-  /** Saves `name` a moment from now; `make` turns the current list into JSON text then, so a burst
-   *  of changes is written once. */
+  /** Saves `name` a moment from now; `make` turns the current list into JSON text then (or answers
+   *  { list, each } to have it done in slices), so a burst of changes is written once. */
   function save(name, make) {
     const s = (slots[name] ||= { make: null, timer: null, first: 0, writing: null });
     s.make = make;
@@ -89,7 +112,7 @@
   async function flush() {
     for (const name of Object.keys(slots)) {
       const s = slots[name];
-      for (let i = 0; i < 5 && (s.make || s.writing); i++) await (s.writing || run(name));
+      for (let i = 0; i < 5 && (s.make || s.writing); i++) await (s.writing || run(name, true));
     }
   }
 

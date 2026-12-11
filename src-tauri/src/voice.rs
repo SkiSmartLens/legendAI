@@ -78,7 +78,7 @@ fn part_path(dest: &std::path::Path) -> PathBuf {
     dest.with_extension("bin.part")
 }
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 pub fn voice_info<R: Runtime>(app: AppHandle<R>) -> VoiceInfo {
     let path = model_path(&app).ok();
     let installed = path.as_ref().map(|p| p.exists()).unwrap_or(false);

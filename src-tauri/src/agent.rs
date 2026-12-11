@@ -591,7 +591,7 @@ pub fn folder_cancel(app: AppHandle, path: String) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 pub fn folder_list(app: AppHandle) -> Vec<Value> {
     registry(&app)
 }

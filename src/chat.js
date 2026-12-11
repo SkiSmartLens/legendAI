@@ -330,7 +330,21 @@
     hash: /(#[^\n]*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_][\w]*)/g,
     sql: /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|('(?:''|[^'\n])*'?|"(?:\\.|[^"\\\n])*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_][\w]*)/g,
   };
+  // Coloured code is remembered by its text, so redrawing a chat doesn't colour its code again (n-perf).
+  const hlMemo = new Map();
+  let hlChars = 0;
   function highlight(code, lang) {
+    const key = lang + "\u0000" + code;
+    if (hlMemo.has(key)) { const v = hlMemo.get(key); hlMemo.delete(key); hlMemo.set(key, v); return v; }
+    const html = highlightNow(code, lang);
+    if (html && code.length > 200) {
+      hlMemo.set(key, html);
+      hlChars += key.length + html.length;
+      for (const [k, v] of hlMemo) { if (hlChars < 3e6) break; hlMemo.delete(k); hlChars -= k.length + v.length; }
+    }
+    return html;
+  }
+  function highlightNow(code, lang) {
     const fam = famOf(String(lang || "").toLowerCase());
     if (!fam || code.length > 30000) return null;
     if (fam === "markup") {
@@ -392,23 +406,32 @@
   });
 
   // ---------------- streaming: redraw at most once per frame ----------------
-  /** paint(): call as often as you like; fn runs at most every 16 ms, or 4x its own cost for long answers. */
+  /** paint(): call as often as you like; fn runs at most once per animation frame (just before the
+   *  screen is drawn), or every 4x its own cost when a redraw is slow. A hidden window draws nothing
+   *  until it shows again; flush() draws at once (the answer finished). */
   function painter(fn) {
-    let timer = null, next = 0;
+    let pending = false, timer = null, frame = 0, next = 0;
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
     const run = () => {
-      timer = null;
+      clearTimeout(timer);
+      if (frame) cancelAnimationFrame(frame);
+      timer = null; frame = 0; pending = false;
       const t0 = performance.now();
       fn();
       const cost = performance.now() - t0;
-      next = performance.now() + Math.max(16, cost * 4);
+      next = cost > 4 ? performance.now() + cost * 4 : 0;
     };
+    const toFrame = () => { timer = null; if (raf) frame = raf(run); else run(); };
     return {
       schedule() {
-        if (timer) return;
-        timer = setTimeout(run, Math.max(0, next - performance.now()));
+        if (pending) return;
+        pending = true;
+        const wait = next - performance.now();
+        if (wait > 1 || !raf) timer = setTimeout(toFrame, Math.max(wait, raf ? 0 : 16));
+        else toFrame();
       },
       flush() {
-        if (timer) { clearTimeout(timer); run(); }
+        if (pending) run();
       },
     };
   }

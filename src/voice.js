@@ -109,8 +109,10 @@
   let queued = false;
   const messages = $("messages");
   if (messages) {
-    new MutationObserver(() => {
+    new MutationObserver((records) => {
       if (queued) return;
+      // Words arriving in an answer add no answer rows: only look again when rows come or go (n-perf).
+      if (records.every((r) => r.target.closest?.(".bubble, .think"))) return;
       queued = true;
       Promise.resolve().then(() => { queued = false; addReadButtons(); });
     }).observe(messages, { childList: true, subtree: true });

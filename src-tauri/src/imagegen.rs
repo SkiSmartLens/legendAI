@@ -210,7 +210,7 @@ fn failure_message(log: &[String], code: Option<i32>) -> String {
 }
 
 /// What the model picker shows: the same fields as a chat model's card.
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 pub fn image_model_info(app: AppHandle) -> Value {
     let files: Vec<Value> = FILES
         .iter()

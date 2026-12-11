@@ -94,7 +94,7 @@ pub fn py_installed<R: Runtime>(app: &AppHandle<R>) -> bool {
     py_dir(app).map(|d| PY_FILES.iter().all(|(f, _, _)| d.join(f).is_file())).unwrap_or(false)
 }
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 pub fn pyodide_info<R: Runtime>(app: AppHandle<R>) -> PyInfo {
     PyInfo {
         installed: py_installed(&app),

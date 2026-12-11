@@ -62,7 +62,7 @@ pub struct Hit {
 
 // ---------------- commands ----------------
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 pub fn web_search_get(app: AppHandle) -> Settings {
     load(&app)
 }

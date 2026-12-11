@@ -41,27 +41,40 @@ async function nhAsk(messages, opts = {}) {
   const decoder = new TextDecoder();
   let buffer = "", text = "", thought = "", looped = false;
   const loopA = window.NHRepeat?.watcher(), loopT = window.NHRepeat?.watcher();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (!data || data === "[DONE]") continue;
-      try {
-        const d = JSON.parse(data).choices?.[0]?.delta || {};
-        if (d.reasoning_content) { thought += d.reasoning_content; opts.onThink?.(thought); }
-        if (d.content) { text += d.content; opts.onText?.(text); }
-      } catch { /* partial line */ }
+  // onText and onThink run at most once per frame with the newest text (chat.js), not for every word.
+  const framed = (fn) => {
+    if (!fn || !window.NHChat?.painter) return { call: (v) => fn?.(v), flush() {} };
+    let last;
+    const p = NHChat.painter(() => fn(last));
+    return { call: (v) => { last = v; p.schedule(); }, flush: () => p.flush() };
+  };
+  const onText = framed(opts.onText), onThink = framed(opts.onThink);
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        try {
+          const d = JSON.parse(data).choices?.[0]?.delta || {};
+          if (d.reasoning_content) { thought += d.reasoning_content; onThink.call(thought); }
+          if (d.content) { text += d.content; onText.call(text); }
+        } catch { /* partial line */ }
+      }
+      if (loopA?.check(text) || loopT?.check(thought)) {
+        looped = true;
+        Promise.resolve().then(() => reader.cancel()).catch(() => {});
+        break;
+      }
     }
-    if (loopA?.check(text) || loopT?.check(thought)) {
-      looped = true;
-      Promise.resolve().then(() => reader.cancel()).catch(() => {});
-      break;
-    }
+  } finally {
+    onThink.flush();
+    onText.flush();
   }
   if (looped) {
     text = NHRepeat.trim(text);
