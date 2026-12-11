@@ -259,7 +259,9 @@ function addRestart(bubble, text) {
       current.items = current.items.filter((it, i, all) => !(i === all.length - 1 && it.role === "assistant"));
       const last = current.items[current.items.length - 1];
       // The same question again, as it was asked (its pictures, files, Study, web search or picture making).
-      if (current.mode !== "work" && last?.role === "user" && last.content === text) return send(text, { reuse: true });
+      // Tool steps the failed answer took stay above it, as a record of what was done.
+      const asked = [...current.items].reverse().find((it) => it.kind !== "tool");
+      if (current.mode !== "work" && asked?.role === "user" && asked.content === text) return send(text, { reuse: true });
       if (last?.role === "user" && last.content === text) current.items.pop();
       els.messages.lastElementChild?.classList.contains("user") && els.messages.lastElementChild.remove();
       send(text);
