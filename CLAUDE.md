@@ -111,8 +111,17 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   High and up turn on thinking for Gemma via `chat_template_kwargs.enable_thinking`
   (reasoning streams as `reasoning_content`, shown folded); BitNet models get a note on the last
   user message (their template ignores system messages). New Horizon uses stop ["User:", "<|eot_id|>"].
-- Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB); the app measures the engine's
-  real RSS (`engine_memory`) and shows estimate struck through + the real figure.
+- Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB; Ultra 9.5 is an estimate) and `full_gb`
+  (uncompressed: parameters x 2 bytes + the same working memory; params counted by scripts/gguf_info.py).
+  Picker shows "Memory: ~~full_gb~~ uses_gb compressed", or the real RSS (`engine_memory`) once measured.
+  Under each name, in lighter gray: `base · params` ("Google Gemma 4 · 12B").
+- New Horizon Ultra: prism-ml/Ternary-Bonsai-2.5-27B-GGUF `Ternary-Bonsai-2.5-27B-Q2_0.gguf` pinned to
+  revision 28a7093c, 7,673,194,848 bytes, SHA-256 84496171…b9fa. PrismML's ternary conversion of
+  Qwen3.8-27B (arch qwen35, Hadamard-rotated, needs llama.cpp b11556+; we pin b12977). Only Q2_0 works
+  on stock llama.cpp (PQ2_0/PTQ1_0 need PrismML's fork). Template takes enable_thinking and
+  reasoning_effort (low/medium/xhigh); main.js ULTRA maps High/Extra high/Max to those with more tokens.
+  Tested 2026-12-10 on a 16 GB GitHub Linux runner (3 threads): loads, 1.4 tok/s, 9/11 quick questions
+  and both thinking puzzles right (Gemma Pro: 10/11, 2.9 tok/s). Not run on a Mac (owner asked to stop testing).
 - Automatic updates (updates.rs, tauri-plugin-updater): check 8 s after start + every 6 h, download,
   install on app exit or "Restart now". Endpoint: downloads release `latest.json`, written by
   scripts/updater_json.py from the version's `.sig` assets (needs secret TAURI_SIGNING_PRIVATE_KEY,
