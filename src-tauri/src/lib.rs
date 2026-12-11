@@ -110,9 +110,52 @@ fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
-fn thread_count() -> usize {
-    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
-    n.saturating_sub(1).clamp(1, 8)
+/// Threads for the engine: (writing the answer, reading the question). llama.cpp runs best with one
+/// thread per physical core: on a 4-core/8-thread laptop, 7 threads fight over 4 cores and answers get
+/// slower. On Apple Silicon only the performance cores count, because the fast cores would wait for the
+/// slow efficiency cores at every step. Writing is limited by memory speed, so more than 8 threads gains
+/// nothing; reading the question is pure arithmetic and may use up to 16.
+fn thread_count() -> (usize, usize) {
+    let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    engine_threads(performance_cores(), logical)
+}
+
+/// Pure part of `thread_count` (unit tested). `cores`: physical (or performance) cores if known.
+fn engine_threads(cores: Option<usize>, logical: usize) -> (usize, usize) {
+    let n = match cores {
+        // Without hyperthreading every core is busy with the AI: leave one for the app and the system.
+        Some(c) if c >= logical && c > 2 => c - 1,
+        Some(c) if c > 0 => c,
+        // Unknown: as before 0.5.5, all but one logical processor.
+        _ => logical.saturating_sub(1),
+    };
+    (n.clamp(1, 8), n.clamp(1, 16))
+}
+
+/// Physical cores; on a Mac the performance cores only (`hw.perflevel0.physicalcpu`).
+fn performance_cores() -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.perflevel0.physicalcpu"]).output();
+        if let Some(n) = out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<usize>().ok()) {
+            if n > 0 {
+                return Some(n);
+            }
+        }
+    }
+    sysinfo::System::new().physical_core_count()
+}
+
+/// How much memory llama.cpp may use to keep earlier conversations (its `--cache-ram`, in MiB), so going
+/// back to a chat doesn't mean reading it all again. Its default is 8 GiB on top of the model, enough to
+/// push an 8 or 16 GB computer into swapping after a few chats: scale it with the computer's memory.
+fn cache_ram_mib(ram_gb: u64) -> u32 {
+    match ram_gb {
+        0..=8 => 512,
+        9..=16 => 1024,
+        17..=32 => 2048,
+        _ => 4096,
+    }
 }
 
 fn stop_engine(app: &AppHandle) {
@@ -136,6 +179,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
     armpack::ensure(&path, m)?;
     let port = free_port().map_err(|e| format!("No free local port: {e}"))?;
+    let threads = thread_count();
     let mut args: Vec<String> = vec![
         "-m".into(),
         path.to_string_lossy().into(),
@@ -146,7 +190,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         "-c".into(),
         m.context.to_string(),
         "-t".into(),
-        thread_count().to_string(),
+        threads.0.to_string(),
+        "-tb".into(),
+        threads.1.to_string(),
         // The name programs see through the API (instead of the file's path).
         "--alias".into(),
         api::model_id(id),
@@ -178,6 +224,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             // One conversation at a time: llama-server otherwise sets up 4 slots, each with its own
             // copy of the Qwen models' DeltaNet state. Requests from the API or extension just wait.
             args.extend(["--parallel", "1"].map(String::from));
+            args.extend(["--cache-ram".into(), cache_ram_mib(models::total_ram_gb()).to_string()]);
             // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
             args.extend(speed::engine_args(app, id, kv.is_some()));
             "gguf-server"
@@ -1034,4 +1081,34 @@ pub fn run() {
             let _ = updates::install_pending(handle);
         }
     });
+}
+
+#[cfg(test)]
+mod engine_tuning_tests {
+    use super::*;
+
+    #[test]
+    fn threads_follow_physical_cores() {
+        // 4 cores / 8 threads laptop: 4, not 7.
+        assert_eq!(engine_threads(Some(4), 8), (4, 4));
+        // 8 performance cores on a Mac with 12 logical (8P + 4E): all 8 P cores.
+        assert_eq!(engine_threads(Some(8), 12), (8, 8));
+        // No hyperthreading: leave one core for the app.
+        assert_eq!(engine_threads(Some(4), 4), (3, 3));
+        assert_eq!(engine_threads(Some(2), 2), (2, 2));
+        // Big desktop: writing stops at 8, reading the question may use 16.
+        assert_eq!(engine_threads(Some(24), 48), (8, 16));
+        // Unknown core count: as before.
+        assert_eq!(engine_threads(None, 8), (7, 7));
+        assert_eq!(engine_threads(None, 1), (1, 1));
+        assert_eq!(engine_threads(Some(0), 1), (1, 1));
+    }
+
+    #[test]
+    fn conversation_cache_scales_with_memory() {
+        assert_eq!(cache_ram_mib(8), 512);
+        assert_eq!(cache_ram_mib(16), 1024);
+        assert_eq!(cache_ram_mib(32), 2048);
+        assert_eq!(cache_ram_mib(64), 4096);
+    }
 }

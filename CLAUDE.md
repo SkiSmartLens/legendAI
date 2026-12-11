@@ -420,3 +420,31 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Auto-open: chat mode, windows wider than 860px, the last html/svg/react/mermaid/python block, once per answer.
 - Tests: jsdom harness asserts detection, tabs, sandbox attributes, no http(s) in built pages, the setting;
   `cargo test --lib preview`. Never tried in a real webview from the build VM.
+
+## Answer quality, speed and the chat (branch f-aud-chat)
+- Audit list: /home/claude/audit/chat.md (outside the repo). Settings from the model cards only (never run):
+  Pro thinking presence_penalty 1.0 (PrismML's Ternary Bonsai 2 9B card; Qwen3.5 says 1.5), not thinking 1.5;
+  Ultra/Titan thinking 0 (Qwen3.8 + Bonsai 2.5 cards); Coder 0 always and temp 0.6 when thinking (Qwen's coding
+  settings). Bonsai 2.5 (Ultra, Coder) has no reasoning_effort "low" (its card: it then acts like xhigh), so
+  `BONSAI_DEPTH` maps High to "medium"; Titan keeps low/medium/xhigh. QWEN max tokens: High 8192 (PrismML: allow
+  8,192+ when thinking), Extra high 10240, Max 12288. Plus (Falcon3) stops at "<|user|>".
+- Speed: every request sends `cache_prompt: true`: the BitNet engine's llama.cpp (Eddie-Wang1120 merge-dev)
+  defaults it to false, so it re-read the whole chat before every answer. The 13-message cap is gone;
+  `fitContext` drops old turns down to 2/3 of the room in one step and remembers it per chat (`current.dropped`,
+  not saved), so the conversation's start stays the same and the engine can reuse its cache (one toast per chat).
+  `fitMaxTokens` keeps max_tokens within what the context has left. lib.rs: `-t` = physical cores (Mac:
+  hw.perflevel0.physicalcpu), max 8, `-tb` max 16 (`engine_threads`, unit tested); gguf-server `--cache-ram`
+  512/1024/2048/4096 MiB by RAM (default 8 GiB). Checked in llama.cpp v1.1.1's arg.cpp: -tb, --cache-ram exist;
+  --cache-reuse can't work for the hybrid Qwen3.5/3.8 models; flash attention is already auto; context
+  checkpoints (default 32) make the hybrid models' prompt cache work. BitNet: -tb exists in its arg.cpp.
+- Chat: src/chat.js + chat.css (after repeat.js): `NHChat.markdown` (main.js `markdown()` delegates; its old
+  renderer stays as the fallback), `window.nhCodeTools` (colours, Wrap), links `a.md-link` open with
+  `web_open` (or a new tab in the browser version) and show their host when the words differ, LaTeX as text
+  (`mathHtml`, no library; table alignment uses classes because the CSP may block style attributes).
+  sendChat: redraws through `NHChat.painter` (once per frame), `return_progress` for llama.cpp ("Reading your
+  message… 40%"), finish_reason "length" -> item `cut` ("answer"/"thinking", note by a decorator), `thinkSecs`,
+  `failed: true` on errors (left out of what the model reads, consecutive questions merged, Restart kept
+  after a redraw), engine 400 "context" -> "too long" message. The answer goes into its own chat (`live`);
+  other senders block switching chats with a toast. scrollDown follows only while at the bottom.
+  saveChats: on a full storage, drops old attachments' text, then keeps fewer chats (pinned first), one toast.
+- Tests: jsdom harness /home/claude/jsd-f-aud-chat-chat (outside the repo); `cargo test --lib engine_tuning`.

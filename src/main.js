@@ -35,13 +35,18 @@ const EFFORTS = {
 // and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
 const QWEN_MODELS = ["pro", "ultra", "titan", "coder"];
 const DEPTH_MODELS = ["ultra", "titan", "coder"];
+// Thinking needs room: PrismML's card for Pro asks for at least 8,192 tokens when it thinks (simple questions can
+// use 3,000+ just thinking). These are ceilings; an easy question still ends early.
 const QWEN = {
   low: { max: 768 },
   medium: { max: 2000 },
-  high: { max: 4096, depth: "low" },
-  xhigh: { max: 8192, depth: "medium" },
+  high: { max: 8192, depth: "low" },
+  xhigh: { max: 10240, depth: "medium" },
   max: { max: 12288, depth: "xhigh" },
 };
+// Ultra and Coder (Ternary Bonsai 2.5): PrismML's card says "low" isn't supported and then behaves close to
+// "xhigh", the slowest, so they think at "medium" for High. Titan (Qwen3.8 itself) supports all three.
+const BONSAI_DEPTH = { low: "medium", medium: "medium", xhigh: "xhigh" };
 // Names from before 0.5.3, so a saved choice carries over.
 const OLD_EFFORTS = { quick: "low", balanced: "medium", thorough: "high" };
 const EFFORT_KEY = "legend-ai-effort";
@@ -125,6 +130,7 @@ let engine = { model: null, port: null, error: null, tools: false };
 let baseUrl = null;
 let busy = false;
 let abort = null;
+let live = null;                    // {chat, row}: the plain chat answer being written now (sendChat)
 let mode = "chat";
 let folder = null;
 let pluginTools = [];               // [{server, tool, def}]
@@ -209,6 +215,7 @@ async function waitForEngine() {
 
 /** Turn a failed request into a message that says what happened, using the engine's own state. */
 async function explainFailure(err) {
+  if (err.plain) return err.message; // the engine is up and said why (engineRefusal)
   let info = null;
   try { if (invoke) info = await invoke("engine_info"); } catch { /* ignore */ }
   if (info?.error) return info.error;
@@ -255,14 +262,30 @@ function addRestart(bubble, text) {
 function loadChats() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
 }
+let toldStorageFull = false;
 function saveChats() {
-  try {
-    const keep = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)].slice(0, 50);
-    const slim = chats.filter((c) => keep.includes(c)).map((c) => ({
-      id: c.id, title: c.title, mode: c.mode, items: c.items, pinned: c.pinned || undefined, project: c.project || undefined,
-    }));
-    localStorage.setItem(STORE_KEY, JSON.stringify(slim));
-  } catch { /* storage full */ }
+  const ordered = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
+  const slim = (c, light) => ({
+    id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined,
+    // When storage is full, older chats keep their words but drop the text of attached files.
+    items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
+  });
+  const write = (n, lightFrom) => {
+    const keep = ordered.slice(0, n);
+    localStorage.setItem(STORE_KEY, JSON.stringify(chats.filter((c) => keep.includes(c)).map((c) => slim(c, keep.indexOf(c) >= lightFrom))));
+  };
+  // Storage full (the web view keeps about 5 MB): first drop old attachments' text, then keep fewer old chats
+  // (pinned chats first), and say so once, instead of silently saving nothing.
+  for (const [n, lightFrom] of [[50, 50], [50, 10], [30, 10], [20, 5], [10, 3], [5, 1], [2, 1], [1, 1]]) {
+    try {
+      write(n, lightFrom);
+      if (n < 50 || lightFrom < 50) {
+        if (!toldStorageFull) setToast("Storage is full, so the oldest chats and old attached files are no longer kept. Delete chats you don't need to make room.");
+        toldStorageFull = true;
+      }
+      return;
+    } catch { /* storage full: try smaller */ }
+  }
 }
 function newChat() {
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
@@ -270,9 +293,16 @@ function newChat() {
   render();
   playHero();
 }
+/** Another chat can be opened while a plain answer is written (it keeps going into its own chat); other
+ * kinds of answers (tools, Study, Search, Coder) write into the open chat, so they must be stopped first. */
+function canLeaveChat() {
+  if (!busy || live) return true;
+  setToast("Stop the answer first (Esc), then switch chats.");
+  return false;
+}
 function openChat(id) {
   const c = chats.find((x) => x.id === id);
-  if (!c) return;
+  if (!c || (c !== current && !canLeaveChat())) return;
   current = c;
   current.context = current.context || [];
   if (activeProject && c.project !== activeProject) activeProject = null;
@@ -304,7 +334,8 @@ function render() {
     if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied);
     else {
       const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
-      if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
+      if (it.failed && it.role === "assistant") b.classList.add("error");
+      if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = window.NHChat?.thoughtLabel(it.thinkSecs) || "Thought it through";
       window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
       lastAi = it.role === "assistant" ? b : null;
     }
@@ -314,6 +345,9 @@ function render() {
   if (lastAi) {
     const row = lastAi.closest(".msg");
     row.classList.add("last");
+    // A failed answer keeps its Restart the AI and Copy engine log buttons.
+    const lastQ = current.items[current.items.length - 2];
+    if (current.items[current.items.length - 1]?.failed && lastQ?.role === "user" && current.mode !== "work" && !busy) addRestart(lastAi, lastQ.content);
     if (current.mode !== "work" && !busy && !lastAi.classList.contains("error")) {
       const again = document.createElement("button");
       again.type = "button";
@@ -322,8 +356,10 @@ function render() {
       row.querySelector(".msg-actions")?.appendChild(again);
     }
   }
+  // An answer still being written for this chat (the person went to another chat and came back).
+  if (live && live.chat === current) els.messages.appendChild(live.row);
   renderList();
-  scrollDown();
+  scrollDown(true);
 }
 
 /** Ask the last question again. The earlier answer stays as version 1 (‹ 1 / 2 › under the question). */
@@ -353,6 +389,7 @@ function branchAt(i, question) {
   alts[at] = clone(stripHead(items.slice(i)));
   alts.push(null);
   items.splice(i);
+  current.dropped = 0; // the conversation changed: measure again what fits
   items.push({ ...question, alts, alt: alts.length - 1 });
 }
 /** Show another version of the chat from message i on. */
@@ -366,6 +403,7 @@ function showVersion(i, to) {
   alts[to] = null;
   current.items.splice(i, Infinity, { ...tail[0], alts, alt: to }, ...tail.slice(1));
   current.context = [];
+  current.dropped = 0;
   saveChats();
   render();
 }
@@ -521,6 +559,7 @@ function inline(t) {
     .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 }
 function markdown(src) {
+  if (window.NHChat) return NHChat.markdown(src); // chat.js: tables, links, nested lists, math as text
   const out = [];
   const parts = src.split(/```/);
   parts.forEach((part, i) => {
@@ -575,6 +614,7 @@ function setAnswer(bubble, text) {
     b.textContent = "Copy";
     b.onclick = async () => flash(b, await copyText(pre.querySelector("code").textContent));
     tools.append(open, b);
+    window.nhCodeTools?.(pre, tools); // chat.js: colours and a Wrap button
     pre.appendChild(tools);
   });
 }
@@ -705,7 +745,15 @@ function addToolCard(label, detail, result, denied) {
   els.empty.hidden = true;
   return card;
 }
-function scrollDown() { els.messages.scrollTop = els.messages.scrollHeight; }
+// Follow a streaming answer only while the person is at the bottom; scrolling up stops it, back down resumes it.
+let stickToBottom = true;
+els.messages.addEventListener("scroll", () => {
+  stickToBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 80;
+});
+function scrollDown(force) {
+  if (force) stickToBottom = true;
+  if (stickToBottom) els.messages.scrollTop = els.messages.scrollHeight;
+}
 
 function startTurn(text, files) {
   if (current.title === "New chat") current.title = text.slice(0, 48).trim() || "New chat";
@@ -717,6 +765,7 @@ function startTurn(text, files) {
   current.items.push(item);
   addBubble("user", text, item.file, { enter: true, index: current.items.length - 1 });
   els.title.textContent = current.title;
+  scrollDown(true);
 }
 
 // ---------------- chat mode (streaming) ----------------
@@ -745,15 +794,44 @@ function projectFiles() {
 function fileBlock(files) {
   return files.map((f) => `Here is the file "${f.name}":\n\n${f.text}`).join("\n\n---\n\n");
 }
-/** Drop the oldest turns until the conversation fits what the model can see, with room to answer. */
+/** Rough size of a message in tokens (text, or OpenAI parts with pictures: ~1,000 tokens each). */
+function msgTokens(m) {
+  const parts = Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content || "" }];
+  const text = parts.reduce((t, p) => t + (p.type === "text" ? (p.text || "").length : 0), 0);
+  const pics = parts.filter((p) => p.type === "image_url").length + (m.images?.length || 0);
+  return Math.ceil(text / 3.2) + 6 + pics * 1100;
+}
+/**
+ * Drop the oldest turns until the conversation fits what the model can see, with room to answer. When it
+ * has to drop, it drops down to about two thirds of the room in one step and remembers that for the chat
+ * (chatMessages), so the start of the conversation stays the same for the next several turns and the engine
+ * can reuse what it already read instead of reading everything again.
+ */
 function fitContext(msgs) {
   const ctx = engine.context || (engine.tools ? 8192 : 4096);
   const room = ctx - Math.min(maxTokens(), Math.floor(ctx / 3));
-  const tokens = (m) => Math.ceil((m.content || "").length / 3.2) + 6 + (m.images?.length || 0) * 1100; // a picture: ~1,000 tokens
-  const total = () => msgs.reduce((t, m) => t + tokens(m), 0);
-  while (msgs.length > 2 && total() > room) msgs.splice(1, 1);
-  while (msgs.length > 2 && msgs[1].role !== "user") msgs.splice(1, 1);
+  const total = () => msgs.reduce((t, m) => t + msgTokens(m), 0);
+  let dropped = 0;
+  if (msgs.length > 2 && total() > room) {
+    const target = Math.floor(room * 0.67);
+    while (msgs.length > 2 && total() > target) { msgs.splice(1, 1); dropped++; }
+  }
+  while (msgs.length > 2 && msgs[1].role !== "user") { msgs.splice(1, 1); dropped++; }
+  if (dropped && current) {
+    current.dropped = (current.dropped || 0) + dropped;
+    if (!current.toldDropped) {
+      current.toldDropped = true;
+      setToast(`This chat is now longer than ${modelName()} can read at once, so it no longer sees the earliest messages.`);
+    }
+  }
   return msgs;
+}
+/** Ask for no more answer than the model's memory has left after the conversation. */
+function fitMaxTokens(msgs, body) {
+  const ctx = engine.context || (engine.tools ? 8192 : 4096);
+  const used = msgs.reduce((t, m) => t + msgTokens(m), 0);
+  body.max_tokens = Math.max(256, Math.min(body.max_tokens || ctx, ctx - used - 64));
+  return body;
 }
 
 /** Request settings for the chosen effort and the running model. */
@@ -761,14 +839,20 @@ const isQwen = () => QWEN_MODELS.includes(engine.model);
 const maxTokens = () => (isQwen() ? QWEN[effort].max : EFFORTS[effort].max);
 function effortOptions() {
   const e = EFFORTS[effort];
-  const opts = { temperature: e.temp, max_tokens: maxTokens() };
+  // cache_prompt: the engine keeps what it already read of this chat (the BitNet engine's llama.cpp is old
+  // enough that it otherwise reads the whole conversation again before every answer).
+  const opts = { temperature: e.temp, max_tokens: maxTokens(), cache_prompt: true };
   if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro and Ultra
   if (isQwen()) {
     const u = QWEN[effort];
-    if (u.depth && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = u.depth;
-    Object.assign(opts, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
+    const depth = engine.model === "titan" ? u.depth : BONSAI_DEPTH[u.depth];
+    if (depth && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = depth;
+    // Qwen's cards: thinking temp 1.0 / top_p 0.95, not thinking 0.7 / 0.8; for code (Coder) 0.6 when thinking.
+    const thinkTemp = engine.model === "coder" ? 0.6 : 1.0;
+    Object.assign(opts, e.think ? { temperature: thinkTemp, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
   }
   if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
+  if (engine.model === "plus") opts.stop = ["<|user|>"]; // Falcon3's own turn marker
   // Against answers that repeat themselves (repeat.js).
   return Object.assign(window.NHRepeat?.options({ think: e.think && engine.tools }) || {}, opts);
 }
@@ -792,12 +876,20 @@ function chatMessages() {
   const msgs = [{ role: "system", content: system }];
   for (const it of current.items) {
     if (it.kind === "tool") continue;
+    // Error text and empty "(stopped)" answers were never said by the model: leave them out.
+    if (it.role === "assistant" && (it.failed || /^\((stopped|no answer yet)\)$/.test(it.content || ""))) continue;
     let content = it.content;
     const files = it.files || (it.fileText ? [{ name: it.file, text: it.fileText }] : []);
     if (files.length) content = `${fileBlock(files)}\n\n---\n\n${content}`;
+    const prev = msgs[msgs.length - 1];
+    if (it.role === "user" && prev.role === "user" && !prev.images?.length && !it.images?.length) {
+      prev.content += "\n\n" + content; // a question whose answer failed, then another one
+      continue;
+    }
     msgs.push({ role: it.role, content, images: it.images });
   }
-  while (msgs.length > 13) msgs.splice(1, 1);
+  // Older turns already left out of this chat stay out (fitContext), so its start doesn't change every turn.
+  if (current.dropped) msgs.splice(1, Math.min(current.dropped, Math.max(0, msgs.length - 2)));
   if (!engine.tools && (notes.length || ref)) {
     const last = msgs[msgs.length - 1];
     const before = (ref ? `Reference files for this project:\n\n${ref}\n\n---\n\n` : "") + (notes.length ? `(${notes.join(" ")})\n\n` : "");
@@ -813,26 +905,49 @@ async function sendChat(text, opts = {}) {
     clearAttachment();
   }
   if (WEB) await refreshEngine().catch(() => {});
+  const chat = current; // the answer belongs to this chat, even if the person opens another one meanwhile
   const who = modelName();
   const bubble = addBubble("assistant", "", null, { enter: true, model: who });
   const row = bubble.closest(".msg");
   row.classList.add("live");
-  setWaiting(bubble, EFFORTS[effort].think && engine.tools ? "Thinking it through…" : "Thinking…");
+  row.setAttribute("aria-busy", "true"); // screen readers read the answer once, when it is finished
+  live = { chat, row };
+  const waitText = EFFORTS[effort].think && engine.tools ? "Thinking it through…" : "Thinking…";
+  setWaiting(bubble, waitText);
   let reply = "";
   let thought = "";
   let thinkBox = null;
+  let finish = null;
+  let thinkStart = 0, thinkSecs = 0;
   // Stops an answer that starts repeating itself (repeat.js).
   const loopA = window.NHRepeat?.watcher(), loopT = window.NHRepeat?.watcher();
   let looped = false;
+  // Redraw at most once per frame (chat.js); the thinking box keeps showing its newest lines.
+  const draw = () => {
+    if (thinkBox) {
+      const t = thinkBox.lastChild;
+      const atEnd = t.scrollHeight - t.scrollTop - t.clientHeight < 30;
+      if (t.textContent !== thought) t.textContent = thought;
+      if (atEnd) t.scrollTop = t.scrollHeight;
+    }
+    if (reply) setAnswer(bubble, reply);
+    if (live?.chat === current) scrollDown();
+  };
+  const paint = window.NHChat?.painter(draw) || { schedule: draw, flush() {} };
   try {
+    const messages = chatMessages();
+    const body = { messages, stream: true, ...effortOptions() };
+    fitMaxTokens(messages, body);
+    // llama.cpp reports how far it has read a long question, so the wait shows progress.
+    if (window.NHRepeat?.engineKind(engine.model) === "gguf") body.return_progress = true;
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
       headers: engineHeaders(),
-      body: JSON.stringify({ messages: chatMessages(), stream: true, ...effortOptions() }),
+      body: JSON.stringify(body),
       signal: abort.signal,
     });
     if (res.status === 402) throw new Error("Your free trial has ended. Open the New Horizon app to enter a licence key.");
-    if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
+    if (!res.ok || !res.body) throw Object.assign(new Error(await engineRefusal(res)), { plain: true });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -847,18 +962,28 @@ async function sendChat(text, opts = {}) {
         const data = line.slice(5).trim();
         if (!data || data === "[DONE]") continue;
         try {
-          const d = JSON.parse(data).choices?.[0]?.delta || {};
+          const j = JSON.parse(data);
+          const p = j.prompt_progress;
+          if (p && !reply && !thought && p.total - p.cache > 300) {
+            const pct = Math.min(99, Math.round(((p.processed - p.cache) / (p.total - p.cache)) * 100));
+            setWaiting(bubble, `Reading your message… ${Math.max(0, pct)}%`);
+          }
+          const c = j.choices?.[0] || {};
+          if (c.finish_reason) finish = c.finish_reason;
+          const d = c.delta || {};
           if (d.reasoning_content) {
             thought += d.reasoning_content;
-            if (!thinkBox) thinkBox = addThinking(bubble, "", true);
-            thinkBox.lastChild.textContent = thought;
-            scrollDown();
+            if (!thinkBox) { thinkBox = addThinking(bubble, "", true); thinkStart = Date.now(); setWaiting(bubble, waitText); }
+            paint.schedule();
           }
           if (d.content) {
             reply += d.content;
-            if (thinkBox?.open) { thinkBox.open = false; thinkBox.querySelector("summary").textContent = "Thought it through"; }
-            setAnswer(bubble, reply);
-            scrollDown();
+            if (thinkBox?.open) {
+              thinkSecs = Math.max(1, Math.round((Date.now() - thinkStart) / 1000));
+              thinkBox.open = false;
+              thinkBox.querySelector("summary").textContent = window.NHChat?.thoughtLabel(thinkSecs) || "Thought it through";
+            }
+            paint.schedule();
           }
         } catch { /* partial line */ }
       }
@@ -870,22 +995,48 @@ async function sendChat(text, opts = {}) {
     }
   } catch (err) {
     if (err.name !== "AbortError") {
+      paint.flush();
       bubble.classList.add("error");
       reply = reply || await explainFailure(err);
       setAnswer(bubble, reply);
       addRestart(bubble, text);
+      chat.items.push({ role: "assistant", content: reply, model: who, failed: true });
+      finishLive(row, bubble);
+      return;
     }
   }
+  paint.flush();
+  if (thinkBox && !thinkSecs) thinkSecs = Math.max(1, Math.round((Date.now() - thinkStart) / 1000));
   if (looped) {
     reply = NHRepeat.trim(reply);
     thought = NHRepeat.trim(thought);
     if (thinkBox) thinkBox.lastChild.textContent = thought;
     setAnswer(bubble, reply || "(stopped)");
   }
+  // The engine stopped at the length limit: say so (chat.js shows the note once the chat is drawn again).
+  const cut = finish === "length" && !looped ? (reply.trim() ? "answer" : "thinking") : undefined;
+  finishLive(row, bubble);
+  if (!reply.trim()) setAnswer(bubble, cut === "thinking" ? "(no answer yet)" : "(stopped)");
+  chat.items.push({
+    role: "assistant", content: reply.trim() || (cut === "thinking" ? "(no answer yet)" : "(stopped)"), thinking: thought || undefined,
+    thinkSecs: thought ? thinkSecs : undefined, model: who, looped: looped || undefined, cut,
+  });
+}
+/** The answer is finished: the row stops looking live. */
+function finishLive(row, bubble) {
   bubble.classList.remove("cursor", "waiting");
   row.classList.remove("live");
-  if (!reply.trim()) setAnswer(bubble, "(stopped)");
-  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, looped: looped || undefined });
+  row.removeAttribute("aria-busy");
+  live = null;
+}
+/** Words for an engine that refused the request: a message too long for the model gets a clear one. */
+async function engineRefusal(res) {
+  let detail = "";
+  try { detail = await res.text(); } catch { /* no body */ }
+  if (res.status === 400 && /context|too long|exceed|n_ctx/i.test(detail)) {
+    return `This message is too long for ${modelName()} to read at once. Try a shorter message or fewer files, or a model with more room (Pro, Ultra or Titan).`;
+  }
+  return `The engine answered ${res.status}.`;
 }
 
 // ---------------- workspace mode (tools + plugins) ----------------
@@ -2539,7 +2690,7 @@ els.prompt.addEventListener("keydown", (e) => {
   }
 });
 els.stop.onclick = () => abort?.abort();
-els.newChat.onclick = newChat;
+els.newChat.onclick = () => { if (canLeaveChat()) newChat(); };
 els.find.addEventListener("input", () => { query = els.find.value; renderList(); });
 els.find.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && els.find.value) { e.stopPropagation(); els.find.value = ""; query = ""; renderList(); }
@@ -2578,7 +2729,7 @@ document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (!mod || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (!e.shiftKey && k === "n" && !busy) { e.preventDefault(); newChat(); els.prompt.focus(); }
+  if (!e.shiftKey && k === "n" && (!busy || live)) { e.preventDefault(); newChat(); els.prompt.focus(); }
   else if (!e.shiftKey && k === "k") { e.preventDefault(); els.app.classList.remove("side-hidden"); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
   else if (!e.shiftKey && (k === "/" || e.code === "Slash")) { e.preventDefault(); openShortcuts(); }
   else if (!e.shiftKey && k === "b") { e.preventDefault(); toggleSidebar(); }

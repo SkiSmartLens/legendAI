@@ -18,10 +18,11 @@ async function nhAsk(messages, opts = {}) {
   let body;
   if (opts.effort) body = { messages, stream: true, ...effortOptions() };
   else {
-    body = { messages, stream: true, max_tokens: opts.max || 800, temperature: opts.temperature ?? 0.3 };
+    body = { messages, stream: true, max_tokens: opts.max || 800, temperature: opts.temperature ?? 0.3, cache_prompt: true };
     if (engine.tools) body.chat_template_kwargs = { enable_thinking: false };
     if (isQwen()) Object.assign(body, { top_p: 0.8, top_k: 20, min_p: 0 });
     if (engine.model === "legend") body.stop = ["User:", "<|eot_id|>"];
+    if (engine.model === "plus") body.stop = ["<|user|>"];
     body = { ...(window.NHRepeat?.options({ copy: opts.copy, json: !!opts.json }) || {}), ...body };
   }
   if (opts.effort && opts.copy && window.NHRepeat) Object.assign(body, NHRepeat.options({ copy: true }));

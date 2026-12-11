@@ -48,6 +48,8 @@ fn asset(path: &str) -> Option<(&'static str, Vec<u8>)> {
         "/search.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/search.js").to_vec()),
         "/speed.css" => ("text/css; charset=utf-8", include_bytes!("../../src/speed.css").to_vec()),
         "/repeat.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/repeat.js").to_vec()),
+        "/chat.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/chat.js").to_vec()),
+        "/chat.css" => ("text/css; charset=utf-8", include_bytes!("../../src/chat.css").to_vec()),
         "/faster.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/faster.js").to_vec()),
         "/preview.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/preview.js").to_vec()),
         "/preview.css" => ("text/css; charset=utf-8", include_bytes!("../../src/preview.css").to_vec()),
@@ -362,7 +364,7 @@ mod tests {
         assert!(page.contains("web.js") && page.contains("New Horizon"));
         assert!(ureq::get(&format!("{base}/main.js")).call().unwrap().into_string().unwrap().contains("NH_WEB"));
         // Every script and style sheet the page loads is served.
-        for file in ["theme.js", "styles.css", "assist.css", "assist.js", "study.js", "memory.js", "canvas.js", "search.js", "speed.css", "repeat.js", "faster.js", "preview.js", "preview.css", "coder.js", "folders.js", "plugins.js", "coder.css", "imagine.js", "imagine.css"] {
+        for file in ["theme.js", "styles.css", "assist.css", "assist.js", "study.js", "memory.js", "canvas.js", "search.js", "speed.css", "repeat.js", "faster.js", "preview.js", "preview.css", "coder.js", "folders.js", "plugins.js", "coder.css", "imagine.js", "imagine.css", "chat.js", "chat.css"] {
             assert!(page.contains(file), "{file} not in the page");
             assert!(ureq::get(&format!("{base}/{file}")).call().is_ok(), "{file} not served");
         }

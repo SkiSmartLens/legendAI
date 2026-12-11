@@ -25,6 +25,12 @@ Titan's own multi-token-prediction head) that lets the model write sooner with t
 repeat penalty for the BitNet models), the engines start with the same defaults, and an answer that starts
 repeating itself is stopped, trimmed to its first copy and shown with "Try again".
 
+**Answers:** tables, nested lists, quotes, links (they open in your own browser and show their real web
+address), math written as readable text, and code blocks with colours, Copy, Open and Wrap. Each model gets
+the sampling settings from its own published model card, and the engines keep what they already read of a
+chat, so the next answer starts sooner. A long chat drops its oldest messages in one step when it no longer
+fits (and says so once), and an answer that hits its length limit says so.
+
 **Modes**
 - **Chat:** ask anything, attach a text file. Works with both models.
 - **Workspace** (New Horizon Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
@@ -260,6 +266,7 @@ src-tauri/src/voice.rs       speech to text (whisper.cpp via whisper-rs), speech
 src/files.js, src/voice.js   attachments of PDF/Word files; microphone, Read aloud, Voice settings
 src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
 src-tauri/src/websearch.rs   optional web search: DuckDuckGo's HTML results, page text, the on/off switch
+src/chat.js, chat.css        how answers look (Markdown, code colours, links, math as text) and stream in
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
 src/preview.js (+ preview.css, preview-frame.html, vendor/), src-tauri/src/preview.rs  Live preview, Python, run_code
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
