@@ -527,7 +527,7 @@ async function pvSaveImage() {
   const name = pv.block?.name || "picture";
   try {
     const m = src.match(/^data:image\/[\w.+-]+;base64,(.*)$/);
-    if (invoke && m) { await invoke("preview_save_image", { name, data: m[1] }); return; }
+    if (invoke && m) { await invoke("preview_save_image", { name: name.replace(/\.\w{2,5}$/, ""), data: m[1] }); return; }
     const a = document.createElement("a");
     a.href = src; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   } catch (err) { alert("Couldn't save: " + err); }
