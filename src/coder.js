@@ -614,7 +614,7 @@ async function coderMany(label, cmd, args, turn, detailOf) {
 
 /** A command, after the Rust check (blocked ones never run) and the person's OK. Returns { text, ok, denied }. */
 async function coderCommand(command, label, turn) {
-  const card = coderCard(label, command);
+  const card = coderCard(label, showHidden(command)); // characters that don't show are written out (main.js)
   try { await invoke("coder_command_check", { command }); } catch (e) {
     coderDenied(card, label, command, String(e));
     return { text: String(e), ok: false, denied: true };
@@ -646,7 +646,7 @@ function coderShowPage(url) {
 
 async function coderServer(command, turn) {
   const label = "Start server";
-  const card = coderCard(label, command);
+  const card = coderCard(label, showHidden(command));
   try { await invoke("coder_command_check", { command }); } catch (e) {
     coderDenied(card, label, command, String(e));
     return String(e);

@@ -1315,13 +1315,19 @@ function toolsOnCount() {
   return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome && chromeName !== null ? 1 : 0) + pluginServers().filter((s) => toolPrefs.plugins[s]).length + (window.nhExtraTools?.().length || 0);
 }
 
+/** What an approval card shows is exactly what will run: characters that don't show on screen (zero-width,
+ *  right-to-left marks, control characters) are written out, so a command can't hide part of itself (n-security). */
+function showHidden(s) {
+  return String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
+    (c) => `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+}
 function describeCall(name, args) {
   switch (name) {
     case "list_folder": return ["Looked in folder", args.path || "(top folder)"];
     case "read_file": return ["Read file", args.path];
     case "search_files": return ["Searched for", `"${args.text}"`];
     case "write_file": return ["Write file", `${args.path} (${(args.content || "").length} characters)`];
-    case "run_command": return ["Run command", args.command];
+    case "run_command": return ["Run command", showHidden(args.command)];
     case "browser_open": return ["Open page in Chrome", args.url];
     case "browser_read": return ["Read the page", args.part > 1 ? `part ${args.part}` : ""];
     case "browser_click": return ["Click in Chrome", `item ${args.number}`];
@@ -1344,6 +1350,15 @@ function askApproval(card, name, args) {
       const pre = document.createElement("pre");
       pre.textContent = (args.content || "").slice(0, 3000);
       card.appendChild(pre);
+    } else if (name === "browser_type" || pluginTools.some((x) => x.def.name === name)) {
+      // The card's line is cut short: show everything that will be typed or sent before it is allowed.
+      const full = showHidden(name === "browser_type" ? String(args.text ?? "") : JSON.stringify(args, null, 2));
+      if (full.length > (name === "browser_type" ? 120 : 160)) {
+        const pre = document.createElement("pre");
+        pre.className = "ask-full";
+        pre.textContent = full.slice(0, 20000);
+        card.appendChild(pre);
+      }
     }
     // Stop (or another chat, model or mode) while it waits: the answer stops here.
     const stop = () => { ask.remove(); resolve("stop"); };

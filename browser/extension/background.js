@@ -85,7 +85,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== "nh-connect") return;
   const from = sender.url ? new URL(sender.url) : null;
   const okSender = sender.id === chrome.runtime.id && from && from.protocol === "http:" && ["127.0.0.1", "localhost"].includes(from.hostname);
-  if (!okSender || !LOOPBACK.test(msg.base || "") || typeof msg.key !== "string" || msg.key.length < 20) {
+  // The address handed over must be the page's own server (the app's), not another program on this
+  // computer that put up a look-alike page to receive what the side panel reads (n-security).
+  const sameServer = okSender && LOOPBACK.test(msg.base || "") && new URL(msg.base).origin === from.origin;
+  if (!sameServer || typeof msg.key !== "string" || msg.key.length < 20) {
     reply({ ok: false });
     return;
   }
