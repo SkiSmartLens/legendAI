@@ -549,4 +549,6 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   `{ reuse: true }` in chats, so the question keeps its pictures, files, Study, web search or picture making.
   Pictures from the make_image tool remember their chat (`IMG.pending` holds `{ chat, picture }`).
   coderEnter waits for whenIdle like setMode. renderList leaves the list alone while a chat is being renamed;
-  startTurn lists a new chat at once so it can be opened again while it answers.
+  startTurn lists a new chat at once so it can be opened again while it answers. askApproval (main.js) answers
+  "stop" when the answer is stopped, and run_command in the chat/Workspace tool loop stops the terminal on
+  Stop (as coder.js does). updateMode drops the assist.js chip (Study, Search, Make an image) in Workspace.
