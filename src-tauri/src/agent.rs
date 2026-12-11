@@ -298,7 +298,8 @@ pub async fn folder_index(app: AppHandle, path: String) -> Result<folders::Summa
     let key = root.to_string_lossy().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
     {
-        let mut running = app.state::<Agent>().indexing.lock().unwrap();
+        let agent = app.state::<Agent>();
+        let mut running = agent.indexing.lock().unwrap();
         if running.contains_key(&key) {
             return Err("This folder is already being read.".into());
         }
