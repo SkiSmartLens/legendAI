@@ -339,7 +339,7 @@ pub fn report(servers: &Servers, cfg: &Config, errors: &HashMap<String, String>)
 
 fn read_config(app: &tauri::AppHandle) -> Result<Config, String> {
     let path = crate::config_file(app, "mcp.json")?;
-    Ok(std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+    Ok(crate::store::read_file(&path).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
 }
 
 /// Starts the named servers (all switched-on ones when `servers` is missing) that aren't running,

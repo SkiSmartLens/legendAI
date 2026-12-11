@@ -85,7 +85,7 @@ fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 pub fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
     let loaded: Option<Settings> = settings_path(app)
         .ok()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::store::read_file(&p))
         .and_then(|t| serde_json::from_str(&t).ok());
     match loaded {
         Some(s) if s.key.len() >= 20 => s,
@@ -116,23 +116,10 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
 }
 
 /// Writes a file that holds a key so only this user can read it, from the moment it is made (writing
-/// first and narrowing it after left a moment where others could read a new file; n-security).
+/// first and narrowing it after left a moment where others could read a new file; n-security), and
+/// so that a crash mid-write keeps the last good copy (store.rs write_file; n-quit).
 pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        // A file made by an older version may be readable by others: narrow it before writing the key.
-        if path.exists() {
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-        }
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-        f.write_all(bytes)
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(path, bytes)
-    }
+    crate::store::write_file(path, bytes, true)
 }
 
 // ---------------- request handling ----------------
