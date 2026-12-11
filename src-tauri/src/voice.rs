@@ -250,6 +250,7 @@ pub fn pcm16_to_f32(bytes: &[u8]) -> Vec<f32> {
 }
 
 /// whisper marks silence and noises in brackets ("[BLANK_AUDIO]", "(wind blowing)"): drop those.
+#[cfg_attr(not(feature = "listen"), allow(dead_code))]
 pub fn clean_transcript(parts: &[String]) -> String {
     let mut out = String::new();
     for p in parts {
