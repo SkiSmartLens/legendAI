@@ -769,3 +769,22 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: verify::tests (hash, remembered check with set_modified, removal, resumed hash), models::tests
   a_damaged_download_is_fetched_once_more / a_damaged_model_on_disk_is_never_loaded, share::tests connector_*,
   mcp::tests presets_are_pinned.
+
+## Engine key (n-enginekey)
+- Every engine start gets a new random key (src-tauri/src/enginekey.rs, memory only), given in the engine's
+  `LLAMA_API_KEY` environment variable (not `--api-key`: the command line shows in the process list). Both
+  engines read it (common/arg.cpp `set_env`, llama.cpp v1.1.1 and the BitNet fork's llama.cpp 1f86f05); without
+  `Authorization: Bearer <key>` they answer 401, except `/health` (and BitNet's `/models`).
+- The BitNet fork sends CORS preflights (OPTIONS) through the key check (401) and allows headers with `*`, which
+  browsers don't apply to Authorization, so no page can send it the key. The app window's engine requests use
+  `engineFetch` (main.js) → `NHEngine.fetch` (src/enginelink.js, loaded in <head> before main.js) → the
+  `engine_fetch` command: Rust adds the key, sends `{status,type}`, `{data}` pieces (whole UTF-8 characters) and
+  `{end}`/`{error}` over a Tauri channel; JS turns that into a streaming `Response`. Stop: `engine_fetch_cancel`
+  shuts the connection, so the engine stops writing. Other URLs (and web mode) use plain fetch.
+- api.rs `forward` (API, browser.rs page, extension, Share's API) and share.rs add the key (`enginekey::with_key`).
+  The browser page and the extension never see it. New engine callers: use `engineFetch` in JS, `with_key` in Rust.
+- Fallback: an engine started with a key that stops within 30 s with an error naming the key is started again
+  without one for the session (`enginekey::refused`), and the engine log says so.
+- Extension typing approval shows the whole text in `pre.approve-full` (scrolling), hidden characters written out.
+- Tests: `cargo test --lib enginekey`, `api::tests::forwarded_requests_carry_the_engine_key`; jsdom
+  `enginekey/test.mjs` (every engine request through engine_fetch; web mode carries the page key).

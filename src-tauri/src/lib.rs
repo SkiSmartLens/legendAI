@@ -20,6 +20,7 @@ mod codedocs;
 mod codeindex;
 mod coder;
 mod docs;
+mod enginekey;
 mod folders;
 mod mcp;
 mod models;
@@ -251,13 +252,16 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     // Pictures: the model's vision projector, once downloaded (see vision.rs).
     args.extend(vision::engine_args(app, id));
 
-    let (mut rx, child) = app
-        .shell()
-        .sidecar(sidecar)
-        .map_err(|e| engine_missing(&e.to_string()))?
-        .args(args)
-        .spawn()
-        .map_err(|e| engine_missing(&e.to_string()))?;
+    // A new private key for this start, in the engine's environment (enginekey.rs), so websites can't use it.
+    let key = enginekey::for_start();
+    let mut command = app.shell().sidecar(sidecar).map_err(|e| engine_missing(&e.to_string()))?.args(args);
+    if let Some(k) = &key {
+        command = command.env(enginekey::ENV, k);
+    }
+    let (mut rx, child) = command.spawn().map_err(|e| engine_missing(&e.to_string()))?;
+    let key_used = key.is_some();
+    enginekey::set(key);
+    let started = std::time::Instant::now();
 
     if let Some(p) = data_file(app, "engine.pid") {
         let _ = std::fs::write(p, child.pid().to_string());
@@ -276,6 +280,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     tauri::async_runtime::spawn(async move {
         let log = handle.state::<AppState>().log.clone();
         log.lock().unwrap().clear();
+        if !key_used && enginekey::was_refused() {
+            log.lock().unwrap().push_back(enginekey::REFUSED_NOTE.into());
+        }
         while let Some(event) = rx.recv().await {
             if let CommandEvent::Stderr(line) | CommandEvent::Stdout(line) = &event {
                 let mut l = log.lock().unwrap();
@@ -325,6 +332,17 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     let why = if speed::load_failed(log.lock().unwrap().iter()) { "could not use" } else { "stopped with" };
                     log.lock().unwrap().push_back(format!("New Horizon: the engine {why} the Faster answers draft; it is off until the app restarts."));
                     speed::disable();
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
+                // An engine that stopped right away over its private key: start it again without one.
+                let key_refused = key_used && enginekey::refused(started.elapsed(), log.lock().unwrap().iter());
+                if key_refused && *state.port.lock().unwrap() == Some(port) {
+                    eprintln!("{}", enginekey::REFUSED_NOTE);
+                    enginekey::refuse();
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -957,6 +975,8 @@ pub fn run() {
             engine_info,
             engine_log,
             restart_engine,
+            enginekey::engine_fetch,
+            enginekey::engine_fetch_cancel,
             engine_memory,
             check_update,
             open_update,

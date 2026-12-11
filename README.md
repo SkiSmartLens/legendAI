@@ -284,6 +284,7 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
 ```
 src/                         UI (index.html, styles.css, main.js)
 src-tauri/src/lib.rs         engines, model switching, commands for the UI
+src-tauri/src/enginekey.rs, src/enginelink.js  the engine's private key (new each start); the window's engine requests go through the app
 src-tauri/src/models.rs      model catalog, resumable download with SHA-256 check
 src-tauri/src/verify.rs      download checks: size + SHA-256 before use, one retry, checks remembered in verified.json
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
@@ -336,6 +337,7 @@ cargo test --lib store; cargo test --lib mcp; cargo test --lib extension   # sav
 cargo test --lib sampling; cargo test --lib api_fills                       # each model's settings and context
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 cargo test --lib crashlog; cargo test --lib api; cargo test --lib share; cargo test --lib browser  # security fixes (docs/security-review.md)
+cargo test --lib enginekey; cargo test --lib forwarded_requests                 # the engine's private key
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys
 ```
