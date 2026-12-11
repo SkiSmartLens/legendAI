@@ -37,6 +37,11 @@ async function ask(text, ms = 240000) {
 async function acceptConfirm() {
   try { await b.waitUntil(async () => { try { await b.getAlertText(); return true; } catch { return false; } }, { timeout: 5000 }); await b.acceptAlert(); } catch {}
 }
+/** Plugins, Use in browser, Share online and API keys sit under "More" in the sidebar (n-polish). */
+async function sideLink(id) {
+  if (!(await (await $(id)).isDisplayed())) await (await $("#side-more-btn")).click();
+  await (await $(id)).click();
+}
 async function pickModel(name) {
   await (await $("#model-button")).click();
   const items = await b.$$("#menu-items .menu-item");
@@ -91,7 +96,7 @@ try {
   }
 
   if (only.includes("plugins")) {
-    await (await $("#open-plugins")).click();
+    await sideLink("#open-plugins");
     const cfg = { servers: {
       files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp/e2e-ws"] },
       memory: { command: "npx", args: ["-y", "@modelcontextprotocol/server-memory"] },
@@ -155,7 +160,7 @@ try {
   }
 
   if (only.includes("api")) {
-    await (await $("#open-api")).click();
+    await sideLink("#open-api");
     await shot("07-api-off");
     if (!(await (await $("#api-enabled")).isSelected())) await (await $("#api-enabled")).click();
     await (await $("#api-save")).click();
@@ -184,7 +189,7 @@ try {
   }
   if (only.includes("share")) {
     const { key } = JSON.parse(fs.readFileSync("/tmp/legend-e2e-api.json", "utf8"));
-    if (!(await (await $("#api-panel")).isDisplayed())) await (await $("#open-api")).click();
+    if (!(await (await $("#api-panel")).isDisplayed())) await sideLink("#open-api");
     if (!(await (await $("#api-online")).isSelected())) await (await $("#api-online")).click();
     await (await $("#api-save")).click();
     await b.pause(500);

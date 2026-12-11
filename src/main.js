@@ -1308,8 +1308,8 @@ function renderToolsMenu() {
   const note = $("tools-note");
   note.hidden = can;
   note.textContent = models.some((m) => m.tools && m.installed)
-    ? "Tools work with New Horizon Pro and Ultra. Switch to one in the model menu."
-    : "Tools work with New Horizon Pro and Ultra. Download one from Manage models.";
+    ? "Tools work with New Horizon Pro and the bigger models. Switch to one in the model menu."
+    : "Tools work with New Horizon Pro and the bigger models. Download one from Manage models.";
   const row = (name, sub, on, set, disabled) => {
     const label = document.createElement("label");
     label.className = "tool-row" + (disabled ? " off" : "");
@@ -1331,6 +1331,8 @@ function renderToolsMenu() {
   row("Chrome", noChrome ? "Install Google Chrome or Microsoft Edge to use this."
     : "Opens and reads web pages in a separate Chrome window, without your logins. Asks before opening, clicking or typing. Needs the internet.",
   toolPrefs.chrome && !noChrome, (v) => { toolPrefs.chrome = v; }, !can || noChrome);
+  window.nhToolsMenu?.(row, can); // search.js: web search as a tool
+  // Plugins last, just above the Manage plugins button.
   const servers = pluginServers();
   for (const sv of servers) {
     const n = pluginTools.filter((p) => p.server === sv).length;
@@ -1339,10 +1341,9 @@ function renderToolsMenu() {
   if (!servers.length) {
     const p = document.createElement("p");
     p.className = "menu-note";
-    p.textContent = "No plugins running. Add MCP servers in Manage plugins.";
+    p.textContent = "No plugins running yet. Add one with Manage plugins.";
     box.appendChild(p);
   }
-  window.nhToolsMenu?.(row, can); // search.js: web search as a tool
 }
 function updateToolsButton() {
   const n = mode === "work" ? 0 : toolsOnCount();
@@ -1675,7 +1676,7 @@ function renderEffortMenu() {
     b.innerHTML = `<span class="check"></span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>`;
     if (id === effort) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     b.querySelector(".mi-name").textContent = e.label;
-    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro or Ultra)" : "");
+    b.querySelector(".mi-sub").textContent = e.sub + (e.think && !engine.tools ? " (thinks out loud only with New Horizon Pro and the bigger models)" : "");
     b.onclick = (ev) => { ev.stopPropagation(); setEffort(id); renderEffortMenu(); };
     box.appendChild(b);
   }

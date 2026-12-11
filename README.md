@@ -46,7 +46,7 @@ fits (and says so once), and an answer that hits its length limit says so.
 - **Workspace** (New Horizon Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
 - **Plugins:** local MCP servers (an open standard many AI apps share) add tools in Workspace mode,
-  and in chats when switched on in the **Tools** menu. Set them up in **Plugins** in the sidebar.
+  and in chats when switched on in the **Tools** menu. Set them up in **Plugins** (sidebar → More, or Settings → Tools and plugins).
   Many plugins need Node.js installed.
 - **Tools in chat (New Horizon Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
   **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (a separate
@@ -166,17 +166,17 @@ Answers use only as much of the chat as the model can see, dropping the oldest m
 **Keyboard shortcuts** (Ctrl or ⌘ + / shows them): N new chat, K search, B hide the chat list,
 Shift C copy the last answer, Shift E export, ↑ in an empty box edits your last message, Esc stops an answer.
 
-**Use in browser** (sidebar): opens New Horizon in Chrome, Safari, Edge or Firefox on the same computer,
+**Use in browser** (sidebar → More): opens New Horizon in Chrome, Safari, Edge or Firefox on the same computer,
 using the model active in the app. A local server on `127.0.0.1:8789` serves the same page with a
 private key in the link (`#key=…`, never sent in requests' addresses). Only this computer can open it,
 and only with the key; other host names are refused. Chat, projects, styles and effort work there;
 Workspace, plugins and model downloads stay in the app. Browser chats are kept by that browser.
 It can turn on with the app, and **Make a new private link** stops old links working.
 
-**API keys** (sidebar): an OpenAI-compatible API for your own programs at
+**API keys** (sidebar → More): an OpenAI-compatible API for your own programs at
 `http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
 
-**Use in browser** (sidebar, or Tools menu): one **Set up** button saves a Chrome/Edge/Brave side panel
+**Use in browser** (sidebar → More, or Tools menu): one **Set up** button saves a Chrome/Edge/Brave side panel
 extension to Downloads, turns on the local API and opens a connect page; load the folder with
 chrome://extensions → Developer mode → Load unpacked and it connects by itself. The side panel can
 summarize or answer questions about the page you're on (long pages are read in parts), and can click,
@@ -189,7 +189,7 @@ Details: docs/BROWSER.md.
 (or press Restart now). The update is saved to disk (resumable), not kept in memory. **Settings → Updates**
 shows the last check and has Check now. Setup for the owner: docs/UPDATES.md.
 
-**Share online** (sidebar): one button puts the AI on the internet through Cloudflare, with no
+**Share online** (sidebar → More): one button puts the AI on the internet through Cloudflare, with no
 terminal. The app runs a small chat page with limits (questions per visitor per hour, answer
 length, a waiting line), downloads Cloudflare's connector the first time, and shows the public
 address. Two kinds of address: a free random *quick address*, or the owner's own domain using a
@@ -291,6 +291,7 @@ src/files.js, src/voice.js   attachments of PDF/Word files; microphone, Read alo
 src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
 src-tauri/src/websearch.rs   optional web search: DuckDuckGo's HTML results, page text, the on/off switch
 src/chat.js, chat.css        how answers look (Markdown, code colours, links, math as text) and stream in
+src/polish.js, polish.css    tidy window: sidebar More, theme button, Settings groups, small layout fixes
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
 src/preview.js (+ preview.css, preview-frame.html, vendor/), src-tauri/src/preview.rs  Live preview, Python, run_code
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
