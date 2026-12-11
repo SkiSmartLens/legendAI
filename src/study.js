@@ -231,7 +231,7 @@ async function studySend(text, { kind, n, fresh, files }) {
   let cut = false;
   if (notes.length > room) { notes = notes.slice(0, room); cut = true; }
   let items = [];
-  let failed = null;
+  let failed = null, broke = false;
   try {
     if (!notes.trim()) throw new Error("empty");
     const prompt = studyPrompt(kind, n, notes, isTopic);
@@ -255,13 +255,14 @@ async function studySend(text, { kind, n, fresh, files }) {
   } catch (err) {
     if (err.name === "AbortError") failed = "(stopped)";
     else if (err.message === "empty") failed = `Paste or attach your notes, or type a topic, and I'll make ${K.what} from them.`;
-    else failed = await explainFailure(err);
+    else { failed = await explainFailure(err); broke = true; }
   }
   nhEndAnswer(a);
   if (!items.length) {
     const msg = failed || `I couldn't turn that into ${K.what} this time. Try again, use shorter notes, or switch to a bigger model in the menu below.`;
     setAnswer(a.bubble, msg);
-    current.items.push({ role: "assistant", content: msg, model: a.who });
+    if (broke) a.bubble.classList.add("error");
+    current.items.push({ role: "assistant", content: msg, model: a.who, failed: broke || undefined }); // an engine error, like main.js sendChat
     return;
   }
   const item = { role: "assistant", content: studyMarkdown(kind, items), model: a.who, study: { kind, items, pos: 0, picks: [], known: [], done: false } };

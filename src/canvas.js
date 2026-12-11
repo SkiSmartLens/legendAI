@@ -137,6 +137,10 @@ async function canvasChange(request) {
   updateSend();
   canvasButtons();
   canvasNote(note);
+  // A chat, model or mode picked while it was changing (whenIdle in main.js stopped it): do that now.
+  const next = afterStop;
+  afterStop = null;
+  next?.();
 }
 
 $("canvas-form").onsubmit = (e) => {

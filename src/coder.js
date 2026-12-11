@@ -870,7 +870,7 @@ async function coderLoop(context, turn) {
       const text = await explainFailure(err);
       const b = addBubble("assistant", text);
       b.classList.add("error");
-      current.items.push({ role: "assistant", content: text, model: a.who });
+      current.items.push({ role: "assistant", content: text, model: a.who, failed: true }); // keeps its look when the chat is drawn again
     }
     return null;
   }

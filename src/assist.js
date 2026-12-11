@@ -125,6 +125,12 @@ window.nhPickSender = (text, opts) => {
 window.nhDecorate = (bubble, item) => { for (const d of nhDecorators) d(bubble, item); };
 window.nhCanSendEmpty = () => !!nhNext.mode?.canSendEmpty?.();
 
+/** A message with its words changed by fn: the words may sit in a text part next to pictures (vision.js). */
+function nhWithText(m, fn) {
+  if (!Array.isArray(m.content)) return { ...m, content: fn(m.content || "") };
+  return { ...m, content: m.content.map((p) => (p.type === "text" ? { ...p, text: fn(p.text || "") } : p)) };
+}
+
 /** The user's question that an answer belongs to (for Try again). */
 function nhLastQuestion() {
   for (let i = current.items.length - 1; i >= 0; i--) if (current.items[i].role === "user") return current.items[i];

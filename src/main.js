@@ -385,9 +385,6 @@ function render() {
   if (lastAi) {
     const row = lastAi.closest(".msg");
     row.classList.add("last");
-    // A failed answer keeps its Restart the AI and Copy engine log buttons.
-    const lastQ = current.items[current.items.length - 2];
-    if (current.items[current.items.length - 1]?.failed && lastQ?.role === "user" && current.mode !== "work" && !busy) addRestart(lastAi, lastQ.content);
     if (current.mode !== "work" && !busy && !lastAi.classList.contains("error")) {
       const again = document.createElement("button");
       again.type = "button";
@@ -1451,6 +1448,7 @@ async function send(text, opts = {}) {
   if (window.nhLicence?.blocked()) return; // trial ended (licence.js; off in this release)
   busy = true;
   abort = new AbortController();
+  const asked = current; // a plain answer keeps going into this chat while another one is open
   updateSend();
   window.NHA11y?.answering(); // a11y.js: screen readers hear the answer once, when it is done
   // Whatever goes wrong, the app must not stay stuck on Stop: always finish the turn.
@@ -1468,11 +1466,13 @@ async function send(text, opts = {}) {
   busy = false;
   render();
   updateSend();
-  window.NHA11y?.answered();
+  if (asked === current) window.NHA11y?.answered();
+  else els.messages.removeAttribute("aria-busy"); // the answer went into a chat that isn't open: don't read this one out
   if (failed) setToast("Something went wrong: " + (failed.message || failed), 6000);
   const next = afterStop;
   afterStop = null;
   if (next) { next(); return; } // a chat, model or mode picked while the answer was being written
+  if (asked !== current) return; // the person is in another chat now: leave the cursor and that chat alone
   els.prompt.focus();
   window.nhAfterSend?.(text); // memory.js: offers "Save to memory"
 }
