@@ -44,8 +44,17 @@ the earlier versions; flip between them with ‹ 1 / 2 ›.
 **Side panel:** code blocks get Open, which shows the code in a side panel to copy or save as a file.
 HTML, SVG and Markdown show a preview there (scripts never run). Long answers get Open in panel.
 
-**Attachments:** up to 5 text or code files per message (8,000 characters in all), by the + button or by
-dropping them on the chat. A long paste becomes an attachment by itself.
+**Attachments:** up to 5 files per message (8,000 characters in all), by the + button or by
+dropping them on the chat: text and code, plus PDF, Word (.docx), OpenDocument (.odt) and RTF, which
+the app turns into text (the chip says "Read 12 pages"; scanned PDFs, which are only pictures, are
+explained instead). PDF and Word need the app; in a normal browser they get a note. A long paste
+becomes an attachment by itself.
+
+**Talk and listen:** the microphone in the message box turns speech into text offline with
+whisper.cpp. The speech model (whisper base.en, 148 MB) downloads the first time, with a progress
+line, and is checked against a pinned SHA-256. Every answer has **Read aloud**, using the computer's
+own voices (hidden if it has none). **Settings → Voice** downloads or deletes the speech model and
+picks the read-aloud voice.
 
 **Chat menu (⋯):** export the chat as Markdown, copy the whole chat, move it to a project, delete it.
 Answers use only as much of the chat as the model can see, dropping the oldest messages first.
@@ -137,6 +146,9 @@ src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
 src-tauri/src/api.rs         API keys: OpenAI-compatible local API (+ the extension's connect page on /)
+src-tauri/src/docs.rs        reads attached PDF, Word, OpenDocument and RTF files as text
+src-tauri/src/voice.rs       speech to text (whisper.cpp via whisper-rs), speech model download
+src/files.js, src/voice.js   attachments of PDF/Word files; microphone, Read aloud, Voice settings
 src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
 browser/                     the extension's connect page (page.html) and the extension (extension/, chat.js shared)

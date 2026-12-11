@@ -1,0 +1,491 @@
+//! Reading PDF, Word (.docx), OpenDocument (.odt) and RTF files that are attached to a message.
+//! The page sends the file's bytes; we send back its text plus a page or word count.
+//! Nothing here runs a model: it only turns documents into plain text.
+
+use std::io::Read;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use quick_xml::events::Event;
+use quick_xml::Reader;
+use serde::Serialize;
+
+/// Files bigger than this are refused (the same limit the page uses for text files).
+pub const MAX_BYTES: usize = 20 * 1024 * 1024;
+/// Stop reading once we have this much text: the page only keeps 8,000 characters anyway.
+const MAX_TEXT: usize = 200_000;
+
+#[derive(Serialize, Debug, Default)]
+pub struct DocText {
+    pub text: String,
+    /// Pages (PDF only: the page count Word and OpenDocument files store is often out of date).
+    pub pages: Option<u32>,
+    pub words: u32,
+    /// "pdf", "docx", "odt" or "rtf"
+    pub kind: &'static str,
+    /// A PDF with pages but (almost) no text: probably scanned pictures of pages.
+    pub scanned: bool,
+}
+
+/// Which kind of document this is, by its name and first bytes.
+fn kind_of(name: &str, bytes: &[u8]) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    if bytes.starts_with(b"%PDF") || lower.ends_with(".pdf") {
+        Some("pdf")
+    } else if lower.ends_with(".docx") {
+        Some("docx")
+    } else if lower.ends_with(".odt") {
+        Some("odt")
+    } else if bytes.starts_with(b"{\\rtf") || lower.ends_with(".rtf") {
+        Some("rtf")
+    } else {
+        None
+    }
+}
+
+/// The page sends the file's bytes as the request body and its extension in the `x-kind` header
+/// (headers can't hold every file name, and only the kind matters here).
+#[tauri::command]
+pub async fn read_document(request: tauri::ipc::Request<'_>) -> Result<DocText, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No file was received.".into());
+    };
+    let kind = request.headers().get("x-kind").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let name = format!("file.{kind}");
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || read(&name, &bytes)).await.map_err(|e| e.to_string())?
+}
+
+pub fn read(name: &str, bytes: &[u8]) -> Result<DocText, String> {
+    if bytes.len() > MAX_BYTES {
+        return Err("This file is bigger than 20 MB, so I can't attach it.".into());
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".doc") && !bytes.starts_with(b"{\\rtf") {
+        return Err("Old Word files (.doc) can't be read. Save it as .docx or PDF and attach that.".into());
+    }
+    let kind = kind_of(name, bytes).ok_or("This kind of file can't be read.")?;
+    // Some document libraries panic on unusual files; treat that as "couldn't read it".
+    let res = catch_unwind(AssertUnwindSafe(|| match kind {
+        "pdf" => read_pdf(bytes),
+        "docx" => read_docx(bytes),
+        "odt" => read_odt(bytes),
+        _ => Ok((rtf_to_text(bytes), None)),
+    }));
+    let (text, pages) = match res {
+        Ok(r) => r?,
+        Err(_) => return Err("I couldn't read this file. It may be damaged.".into()),
+    };
+    let text = tidy(&text);
+    let words = text.split_whitespace().count() as u32;
+    // Scanned pages are pictures: the PDF has pages but next to no letters on them.
+    let letters = text.chars().filter(|c| c.is_alphanumeric()).count() as u32;
+    let scanned = kind == "pdf" && pages.unwrap_or(0) > 0 && letters < 5 * pages.unwrap_or(0);
+    Ok(DocText { text, pages, words, kind, scanned })
+}
+
+/// Collapse runs of blank lines and trailing spaces, which PDFs and Word files produce a lot of.
+fn tidy(text: &str) -> String {
+    let mut out = String::with_capacity(text.len().min(MAX_TEXT));
+    let mut blank = 0;
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            blank += 1;
+            if blank > 1 {
+                continue;
+            }
+        } else {
+            blank = 0;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if out.len() > MAX_TEXT {
+            break;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn read_pdf(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
+    let mut doc = pdf_extract::Document::load_mem(bytes).map_err(|_| "I couldn't open this PDF. It may be damaged.".to_string())?;
+    if doc.is_encrypted() && doc.decrypt("").is_err() {
+        return Err("This PDF is locked with a password, so I can't read it.".into());
+    }
+    let pages = doc.get_pages().len() as u32;
+    let mut text = String::new();
+    for page in 1..=pages {
+        if text.len() > MAX_TEXT {
+            break;
+        }
+        let mut s = String::new();
+        // One bad page shouldn't lose the rest of the document.
+        let ok = catch_unwind(AssertUnwindSafe(|| {
+            let mut out = pdf_extract::PlainTextOutput::new(&mut s);
+            pdf_extract::output_doc_page(&doc, &mut out, page).is_ok()
+        }))
+        .unwrap_or(false);
+        if ok {
+            text.push_str(&s);
+            text.push_str("\n\n");
+        }
+    }
+    Ok((text, Some(pages)))
+}
+
+fn zip_file(bytes: &[u8], path: &str) -> Result<Option<String>, String> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| "I couldn't open this file. It may be damaged.".to_string())?;
+    let Ok(mut f) = zip.by_name(path) else { return Ok(None) };
+    if f.size() > 100 * 1024 * 1024 {
+        return Err("This file is too big to read.".into());
+    }
+    let mut s = String::new();
+    f.read_to_string(&mut s).map_err(|_| "I couldn't read this file. It may be damaged.".to_string())?;
+    Ok(Some(s))
+}
+
+/// Walks document XML and writes its text: `para` ends a line, `tab`/`brk` add a tab or a line break.
+fn xml_text(xml: &str, text_tags: &[&str], para: &[&str], tab: &[&str], brk: &[&str], space: Option<&str>) -> String {
+    let mut r = Reader::from_str(xml);
+    let mut out = String::new();
+    let mut in_text = 0usize;
+    let mut in_tabs = 0usize; // Word lists tab stops (<w:tabs><w:tab/></w:tabs>) in paragraph settings
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) => {
+                let n = e.local_name();
+                let n: &str = n.as_ref();
+                if text_tags.contains(&n) {
+                    in_text += 1;
+                } else if n == "tabs" {
+                    in_tabs += 1;
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let n = e.local_name();
+                let n: &str = n.as_ref();
+                if tab.contains(&n) {
+                    if in_tabs == 0 {
+                        out.push('\t');
+                    }
+                } else if brk.contains(&n) {
+                    out.push('\n');
+                } else if para.contains(&n) {
+                    out.push('\n');
+                } else if Some(n) == space {
+                    // <text:s text:c="3"/> is several spaces
+                    let c = e
+                        .attributes()
+                        .flatten()
+                        .find(|a| a.key.local_name().as_ref() == "c")
+                        .and_then(|a| a.value.trim().parse::<usize>().ok())
+                        .unwrap_or(1);
+                    out.push_str(&" ".repeat(c.min(50)));
+                }
+            }
+            Ok(Event::End(e)) => {
+                let n = e.local_name();
+                let n: &str = n.as_ref();
+                if text_tags.contains(&n) {
+                    in_text = in_text.saturating_sub(1);
+                } else if n == "tabs" {
+                    in_tabs = in_tabs.saturating_sub(1);
+                }
+                if para.contains(&n) {
+                    out.push('\n');
+                }
+            }
+            Ok(Event::Text(t)) if in_text > 0 => {
+                out.push_str(&unescape(&t));
+            }
+            Ok(Event::GeneralRef(g)) if in_text > 0 => {
+                // &amp; &lt; &#233; ... arrive on their own in quick-xml 0.38+
+                out.push_str(&unescape(&format!("&{};", &*g)));
+            }
+            Ok(Event::CData(t)) if in_text > 0 => out.push_str(&t),
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        if out.len() > MAX_TEXT {
+            break;
+        }
+    }
+    out
+}
+
+fn unescape(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    quick_xml::escape::unescape(s).map(|c| c.into_owned()).unwrap_or_else(|_| s.to_string())
+}
+
+fn read_docx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
+    let xml = zip_file(bytes, "word/document.xml")?.ok_or("This doesn't look like a Word file.")?;
+    // w:t = text, w:p = paragraph, w:tab, w:br / w:cr = line break. Deleted text (w:delText) is skipped.
+    let text = xml_text(&xml, &["t"], &["p"], &["tab"], &["br", "cr"], None);
+    // Word's own page count (docProps/app.xml) is often out of date, so we count words instead.
+    Ok((text, None))
+}
+
+fn read_odt(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
+    let xml = zip_file(bytes, "content.xml")?.ok_or("This doesn't look like an OpenDocument text file.")?;
+    // In OpenDocument the text sits directly in text:p and text:h (with spans inside).
+    let text = xml_text(&xml, &["p", "h"], &["p", "h"], &["tab"], &["line-break"], Some("s"));
+    Ok((text, None))
+}
+
+/// A small RTF reader: keeps the text, drops formatting, fonts, pictures and hidden groups.
+pub fn rtf_to_text(bytes: &[u8]) -> String {
+    // Windows-1252 for \'hh bytes 0x80-0x9F; the rest of the range matches Latin-1.
+    const CP1252: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—',
+        '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    ];
+    const SKIP: &[&str] = &[
+        "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr", "footerl", "footerr",
+        "listtable", "listoverridetable", "rsidtbl", "generator", "xmlnstbl", "themedata", "colorschememapping", "latentstyles",
+        "datastore", "fldinst", "filetbl", "revtbl",
+    ];
+    let mut out = String::new();
+    // Per group: (skip this group, how many fallback characters follow a \u)
+    let mut stack: Vec<(bool, usize)> = vec![(false, 1)];
+    let mut skip_chars = 0usize; // fallback characters still to drop after \uN
+    let mut i = 0;
+    let n = bytes.len();
+    while i < n {
+        let (skip, uc) = *stack.last().unwrap_or(&(false, 1));
+        let c = bytes[i];
+        match c {
+            b'{' => {
+                stack.push((skip, uc));
+                i += 1;
+            }
+            b'}' => {
+                if stack.len() > 1 {
+                    stack.pop();
+                }
+                skip_chars = 0;
+                i += 1;
+            }
+            b'\\' => {
+                i += 1;
+                if i >= n {
+                    break;
+                }
+                let c2 = bytes[i];
+                if c2.is_ascii_alphabetic() {
+                    let start = i;
+                    while i < n && bytes[i].is_ascii_alphabetic() {
+                        i += 1;
+                    }
+                    let word = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
+                    let nstart = i;
+                    if i < n && (bytes[i] == b'-' || bytes[i].is_ascii_digit()) {
+                        i += 1;
+                        while i < n && bytes[i].is_ascii_digit() {
+                            i += 1;
+                        }
+                    }
+                    let num: Option<i32> = std::str::from_utf8(&bytes[nstart..i]).ok().and_then(|s| s.parse().ok());
+                    if i < n && bytes[i] == b' ' {
+                        i += 1; // the space ending a control word is part of it
+                    }
+                    if SKIP.contains(&word) {
+                        if let Some(top) = stack.last_mut() {
+                            top.0 = true;
+                        }
+                        continue;
+                    }
+                    if skip {
+                        continue;
+                    }
+                    match word {
+                        "par" | "line" | "sect" | "page" | "row" => out.push('\n'),
+                        "tab" | "cell" => out.push('\t'),
+                        "uc" => {
+                            if let Some(top) = stack.last_mut() {
+                                top.1 = num.unwrap_or(1).max(0) as usize;
+                            }
+                        }
+                        "u" => {
+                            let mut v = num.unwrap_or(0);
+                            if v < 0 {
+                                v += 65536;
+                            }
+                            if let Some(ch) = char::from_u32(v as u32) {
+                                out.push(ch);
+                            }
+                            skip_chars = uc;
+                        }
+                        "emdash" => out.push('—'),
+                        "endash" => out.push('–'),
+                        "bullet" => out.push('•'),
+                        "lquote" => out.push('‘'),
+                        "rquote" => out.push('’'),
+                        "ldblquote" => out.push('“'),
+                        "rdblquote" => out.push('”'),
+                        _ => {}
+                    }
+                } else {
+                    i += 1;
+                    match c2 {
+                        b'*' => {
+                            // {\* ...} groups are optional extras a reader may ignore.
+                            if let Some(top) = stack.last_mut() {
+                                top.0 = true;
+                            }
+                        }
+                        b'\'' => {
+                            let hex = bytes.get(i..i + 2).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+                            i += 2;
+                            if let Some(b) = hex {
+                                if skip_chars > 0 {
+                                    skip_chars -= 1;
+                                } else if !skip {
+                                    out.push(if (0x80..0xA0).contains(&b) { CP1252[(b - 0x80) as usize] } else { b as char });
+                                }
+                            }
+                        }
+                        b'\\' | b'{' | b'}' if !skip => {
+                            if skip_chars > 0 {
+                                skip_chars -= 1;
+                            } else {
+                                out.push(c2 as char);
+                            }
+                        }
+                        b'~' if !skip => out.push(' '),
+                        b'\n' | b'\r' if !skip => out.push('\n'),
+                        _ => {}
+                    }
+                }
+            }
+            b'\r' | b'\n' => i += 1,
+            _ => {
+                if skip {
+                    i += 1;
+                    continue;
+                }
+                if skip_chars > 0 {
+                    skip_chars -= 1;
+                    i += 1;
+                    continue;
+                }
+                // Plain text: copy a run of bytes (UTF-8 is rare in RTF but harmless).
+                let start = i;
+                while i < n && !matches!(bytes[i], b'{' | b'}' | b'\\' | b'\r' | b'\n') {
+                    i += 1;
+                }
+                out.push_str(&String::from_utf8_lossy(&bytes[start..i]));
+            }
+        }
+        if out.len() > MAX_TEXT {
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_zip(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            for (name, body) in files {
+                z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(body.as_bytes()).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn docx_text_and_pages() {
+        let doc = r#"<?xml version="1.0"?><w:document xmlns:w="w"><w:body>
+<w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t xml:space="preserve"> world &amp; friends</w:t></w:r></w:p>
+<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Second</w:t><w:tab/><w:t>line</w:t><w:br/><w:t>third</w:t></w:r></w:p>
+<w:p><w:del><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>
+</w:body></w:document>"#;
+        let app = r#"<Properties><Pages>3</Pages><Words>9</Words></Properties>"#;
+        let bytes = make_zip(&[("word/document.xml", doc), ("docProps/app.xml", app)]);
+        let d = read("Essay.docx", &bytes).unwrap();
+        assert_eq!(d.kind, "docx");
+        assert_eq!(d.pages, None);
+        assert!(d.text.starts_with("Hello world & friends\n"), "{:?}", d.text);
+        assert!(d.text.contains("Second\tline\nthird"), "{:?}", d.text);
+        assert!(!d.text.contains("gone"));
+        assert_eq!(d.words, 7);
+    }
+
+    #[test]
+    fn odt_text_and_pages() {
+        let content = r#"<office:document-content xmlns:office="o" xmlns:text="t"><office:body><office:text>
+<text:h>Title</text:h><text:p>One<text:s text:c="2"/>two <text:span>three</text:span></text:p></office:text></office:body></office:document-content>"#;
+        let meta = r#"<office:document-meta xmlns:office="o" xmlns:meta="m"><office:meta><meta:document-statistic meta:page-count="2" meta:word-count="4"/></office:meta></office:document-meta>"#;
+        let bytes = make_zip(&[("content.xml", content), ("meta.xml", meta)]);
+        let d = read("notes.odt", &bytes).unwrap();
+        assert_eq!(d.pages, None);
+        assert!(d.text.contains("Title\n"), "{:?}", d.text);
+        assert!(d.text.contains("One  two three"), "{:?}", d.text);
+    }
+
+    #[test]
+    fn rtf_text() {
+        let rtf = br"{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\*\generator Me;}\f0 Hello \b bold \b0 caf\'e9\par Next \u8364?uro {\pict 0102}end}";
+        let d = read("a.rtf", rtf).unwrap();
+        assert_eq!(d.text, "Hello bold caf\u{e9}\nNext \u{20ac}uro end");
+    }
+
+    #[test]
+    fn refuses_bad_files() {
+        assert!(read("x.docx", b"not a zip").is_err());
+        assert!(read("x.pdf", b"%PDF-1.4 nonsense").is_err());
+        assert!(read("old.doc", b"\xd0\xcf\x11\xe0").unwrap_err().contains(".docx"));
+        assert!(read("big.pdf", &vec![0u8; MAX_BYTES + 1]).is_err());
+    }
+
+    /// A minimal one-page PDF that shows `words`.
+    fn tiny_pdf(words: &str) -> Vec<u8> {
+        let body = if words.is_empty() { String::new() } else { format!("BT /F1 24 Tf 72 720 Td ({words}) Tj ET") };
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{}\nendstream", body.len(), body),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        ];
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, o).as_bytes());
+        }
+        let xref = pdf.len();
+        pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        for off in offsets {
+            pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", objs.len() + 1, xref).as_bytes());
+        pdf
+    }
+
+    #[test]
+    fn pdf_with_text() {
+        let d = read("hello.pdf", &tiny_pdf("Hello PDF")).unwrap();
+        assert_eq!(d.pages, Some(1));
+        assert!(d.text.contains("Hello PDF"), "{:?}", d.text);
+        assert!(!d.scanned);
+        assert_eq!(d.words, 2);
+    }
+
+    #[test]
+    fn pdf_without_text_is_scanned() {
+        let d = read("scan.pdf", &tiny_pdf("")).unwrap();
+        assert_eq!(d.pages, Some(1));
+        assert!(d.scanned);
+    }
+}

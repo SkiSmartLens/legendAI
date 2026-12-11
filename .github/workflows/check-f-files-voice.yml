@@ -1,0 +1,54 @@
+name: Check f-files-voice (no model)
+on: { push: { branches: [f-files-voice] } }
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - working-directory: src-tauri
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T
+          cargo test --locked 2>&1 | tail -80
+          code=${PIPESTATUS[0]}
+          grep -h "march\|mavx" target/debug/build/whisper-rs-sys-*/out/build/ggml/src/CMakeFiles/ggml-cpu.dir/flags.make | sort -u | head -5 || true
+          [ "$code" = 0 ] || exit $code
+          cargo check --locked --no-default-features 2>&1 | tail -20
+          exit ${PIPESTATUS[0]}
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - working-directory: src-tauri
+        shell: bash
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T.exe binaries/gguf-server-$T.exe
+          cargo test --locked 2>&1 | tail -60
+          code=${PIPESTATUS[0]}
+          [ "$code" = 0 ] || exit $code
+          cargo build --release --locked 2>&1 | tail -30
+          exit ${PIPESTATUS[0]}
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - shell: bash
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch src-tauri/binaries/bitnet-server-$T src-tauri/binaries/gguf-server-$T
+          chmod +x src-tauri/binaries/*-server-$T
+          (cd src-tauri && cargo test --locked 2>&1 | tail -60; exit ${PIPESTATUS[0]})
+          npx tauri build --bundles app 2>&1 | tail -40
+          APP=$(ls -d src-tauri/target/release/bundle/macos/*.app | head -1)
+          echo "== Info.plist"; plutil -p "$APP/Contents/Info.plist" | grep -i -A1 microphone
+          echo "== signature"; codesign -dvv "$APP" 2>&1 | grep -i "flags\|Signature"
+          echo "== entitlements"; codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || codesign -d --entitlements - "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -q NSMicrophoneUsageDescription

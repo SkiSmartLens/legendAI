@@ -1,0 +1,11 @@
+# Settings for building whisper.cpp (speech to text, src-tauri/src/voice.rs) through the whisper-rs crate.
+# Its build script passes every GGML_* variable on to CMake.
+# GGML_NATIVE=OFF: don't tune for the build machine's processor (GitHub's machines have AVX-512,
+# most of our users' PCs don't). On x86-64, use AVX2 + FMA + F16C, the same level the AI engines
+# need. Apple Silicon ignores the x86 settings.
+[env]
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
