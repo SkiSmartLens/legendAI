@@ -159,7 +159,7 @@ let style = (() => { try { const s = localStorage.getItem(STYLE_KEY); return STY
 // ---------------- engine ----------------
 function setStatus(kind, text) {
   els.status.className = "status " + kind;
-  els.statusText.textContent = text;
+  if (els.statusText.textContent !== text) els.statusText.textContent = text; // a live region: say each change once
 }
 
 async function refreshEngine() {
@@ -2779,6 +2779,7 @@ const SHORTCUTS = [
   ["Shift Enter", "New line"],
   ["↑ in an empty box", "Edit your last message"],
   ["Esc", "Stop the answer, or close a panel"],
+  ["Esc Tab", "Leave the code box in the canvas (Tab types a tab there)"],
 ];
 function openShortcuts() {
   const t = $("shortcut-table");

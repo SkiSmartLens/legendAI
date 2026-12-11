@@ -318,6 +318,7 @@ browser/                     the extension's connect page (page.html) and the ex
 src-tauri/src/imagegen.rs    New Horizon Imagine: pinned picture model files, download, sd-cli runs, Save
 src/imagine.js, imagine.css  picture requests in chat, progress, Save / Make another, model card, Tools entry
 src/a11y.js                  keyboard and screen reader help: menus, panels, the + button, answer announcer
+src/a11y.css                 contrast fixes for both themes (loaded last); docs/accessibility.md has the check
 src-tauri/src/crashlog.rs    a short note in crash-log.txt (app data) if the app itself crashes
 src-tauri/src/store.rs, src/store.js  chats and projects saved as files in app data (atomic, with a .bak)
 scripts/build_engine.py      builds bitnet-server and gguf-server (and sd-cli with --engine image)

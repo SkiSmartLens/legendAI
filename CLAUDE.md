@@ -746,3 +746,22 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: /home/claude/jsd-n-chatcache/perf/test.mjs ("n-chatcache:" block: reuse, change while away, touched rows,
   2-chat / 600-row limits, delete, replaced chats, answer finished while away, Workspace mode, menu close on focus,
   announcer, fitContext same as before in 60 random chats; each compared with a full redraw).
+
+## Accessibility pass (branch n-axe)
+
+- Checked with axe-core 4.14.1 in jsdom in 32 states (app, menus, panels, side panels, licence, web mode, website)
+  plus a manual pass; results and every contrast pair in docs/accessibility.md. axe is not a dependency: the
+  script is outside the repo (jsd-n-axe/axe/run.mjs, contrast.mjs).
+- `#attach-label` is a `<button class="icon-btn attach-btn">` now (was a label); `#file` sits next to it.
+  a11y.js opens the picker on click and on Enter/Space.
+- a11y.js: `menuRoles(menu)` gives plain buttons in a `role="menu"` `menuitem` and checkboxes `menuitemcheckbox`
+  (on load, on open, on redraw); Tools button name "Tools, N on"; `#dl-bar`'s track is a progressbar; error lines
+  in panels get `role="status"` (not the lines redrawn by polling); Settings h3s inside a group get aria-level 4;
+  side panels (`aside.doc-panel`) give focus back to their opener when they close with focus inside.
+- `#status` is `role="status"` and setStatus() writes only a changed text. `#chat-title` is role=heading level 1.
+- canvas.js: Esc then Tab leaves the code box (Tab types a tab there); listed in SHORTCUTS.
+- imagine.js: a picture that opens in the side panel is a focusable button (Enter/Space).
+- src/a11y.css (last stylesheet): light `--faint/--ok/--warn/--bad/--brand` a touch darker, dark `--brand` (text)
+  lighter, `--field-line` for text box/select/message box edges (3:1), dark New chat gradient and recording red
+  deeper, file name in your own bubble white, sidebar search hint not faded. website/site.css: Download button
+  gradient top `#2D6FEC`.

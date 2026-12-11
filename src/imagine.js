@@ -326,7 +326,12 @@ function imgDecorate(bubble, pic) {
       });
   }
   const open = () => window.NHPreview?.showImage?.(img.src, imgFileName(pic.prompt) + ".png");
-  if (window.NHPreview?.showImage) { img.classList.add("can-open"); img.title = "Open in the side panel"; img.onclick = open; }
+  if (window.NHPreview?.showImage) {
+    img.classList.add("can-open"); img.title = "Open in the side panel"; img.onclick = open;
+    // Also from the keyboard: the picture is a button (the caption below still says what it shows).
+    img.tabIndex = 0; img.setAttribute("role", "button");
+    img.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+  }
   const cap = document.createElement("figcaption");
   cap.textContent = pic.prompt;
   fig.append(img, cap);

@@ -1,0 +1,26 @@
+/* New Horizon: contrast fixes (branch n-axe). Loaded last. Every text colour here is 4.5:1 or better on the
+   backgrounds it sits on, and field borders and icon buttons are 3:1 or better (WCAG 2.1 AA), in both themes.
+   The values stay close to the New Horizon blues; docs/accessibility.md lists every pair that was too low. */
+
+/* light: a touch darker for the faint grey, green, amber, red and the blue used as text */
+:root {
+  --faint: #56678C; --ok: #137A3A; --warn: #A84D08; --bad: #C81E1E; --brand: #2360E6;
+  --bad-fill: #C81E1E;    /* red behind a white icon (recording) */
+  --field-line: #7D8DB3;  /* the edge of a text box or a list box */
+}
+/* dark: the blue as text is a little lighter (white text on blue already uses the deeper --brand-2: styles.css) */
+:root[data-theme=dark] { --brand: #5B95F8; --bad-fill: #DC2626; --field-line: #5570B4; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme=system] { --brand: #5B95F8; --bad-fill: #DC2626; --field-line: #5570B4; }
+}
+
+.msg.user .file-chip { color: #fff; }
+.mic-btn.recording { background: var(--bad-fill); }
+:root[data-theme=dark] .new-chat, :root[data-theme=dark] .update-box .btn-primary { background: linear-gradient(135deg, #2563EB, #1D4ED8); }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme=system] .new-chat, :root[data-theme=system] .update-box .btn-primary { background: linear-gradient(135deg, #2563EB, #1D4ED8); }
+}
+.text-input, .set-select, .pv-pick, .box, .code { border-color: var(--field-line); }
+.find input::placeholder { opacity: 1; }
+/* the "+" attach button is a real button now: no grey button face */
+.attach-btn { background: transparent; padding: 0; }
