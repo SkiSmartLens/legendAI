@@ -999,3 +999,14 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - store.js loadCopy collects the keys first, then removes (a removal can reorder localStorage's indexes).
 - folders.rs `runs_as_program`: the name before the first ":" counts too ("a.exe::$DATA", "a.exe:x" = a.exe).
 - jsdom: /home/claude/jsd-n-fixes2/n-fixes2/test.mjs (outside the repo) covers the four page fixes.
+
+## Third review: n-fixes, n-review2, n-winpath, n-fixes2, n-quitmac (branch n-review3)
+- Terminal on Windows: the folder line comes from `cmd /U` as UTF-16, where a letter can hold the byte "\n"
+  (上 is 0A 4E, ਕ is 15 0A). The reader split at every "\n" byte, so C:\Users\上海 was cut in two and the
+  terminal lost its folder. `winpath::read_line` ends a UTF-16 line only at "\n\0"; terminal.rs reads with it.
+- Restart the AI (main.js `addRestart`): opening another chat while the AI restarted removed that chat's last
+  answer and sent the failed question there. The question is asked again only if its own chat is still open.
+- Checked and left as they are: store.rs locks (FILES then FELL_BACK in both paths, no lock order clash) and
+  `.broken-<time>` names; the five merges in store.rs; fsretry.rs; quit.rs "later" then yes (also when a close
+  started the wait); winpath relative and 8.3 paths; imagine.js picture placement; nhCloseTurn; keep.js flush(why).
+- jsdom: /home/claude/jsd-n-review3/fixes/test.mjs (outside the repo), part 6, covers the Restart fix.
