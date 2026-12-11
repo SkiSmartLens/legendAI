@@ -118,7 +118,8 @@ pub const CATALOG: &[ModelSpec] = &[
         detail: "1.58-bit · smarter, still light",
         engine: Engine::Bitnet,
         file: "falcon3-10b-instruct-1.58bit-i2_s.gguf",
-        url: Some("https://huggingface.co/tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF/resolve/main/ggml-model-i2_s.gguf"),
+        url: Some("https://huggingface.co/tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF/resolve/737ed9a1bde20a3a352481ebb94ac4e23172b225/ggml-model-i2_s.gguf"),
+        // Pinned (0.5.5) to the revision whose size and SHA-256 match the ones below (Hugging Face API, Dec 2026).
         size: 3_991_393_696,
         sha256: "e37945ee82693a6541b5fa5484f0e24787c04a9ce95e6e377f68a6b15f139c1f",
         context: 4096,
@@ -762,9 +763,9 @@ mod tests {
             assert!(m.uses_gb > m.size as f32 / 1e9, "{}: memory includes the file", m.id);
             assert_eq!(m.sha256.len(), 64);
             if let Some(url) = m.url {
-                // Pinned to a repo revision (40 hex), except Plus, which predates pinning.
+                // Pinned to a repo revision (40 hex), never a moving branch.
                 let pinned = url.split("/resolve/").nth(1).and_then(|r| r.split('/').next()).is_some_and(|r| r.len() == 40);
-                assert!(pinned || m.id == "plus", "{} is not pinned", m.id);
+                assert!(pinned, "{} is not pinned", m.id);
             }
             if let Some(d) = m.draft {
                 assert!(matches!(m.engine, Engine::Gguf));
