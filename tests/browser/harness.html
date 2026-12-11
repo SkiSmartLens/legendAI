@@ -25,12 +25,24 @@
   window.__pageText = "Volcanoes are openings in the crust where lava, ash and gas escape. ".repeat(20);
   window.chrome = {
     storage: { local: area("local"), session: area("session") },
-    tabs: { query: async () => [{ id: 7, url: "https://example.org/volcanoes", title: "Volcanoes - Example" }] },
     scripting: {
-      executeScript: async () => {
+      executeScript: async ({ func, args }) => {
         if (!allowed) throw new Error("Cannot access contents of the page.");
-        return [{ result: { title: "Volcanoes - Example", url: "https://example.org/volcanoes", text: window.__pageText } }];
+        // Acting on the page: canned answers for the page functions, and a record of what ran.
+        const page = { title: "Volcanoes - Example", url: "https://example.org/volcanoes", text: window.__pageText };
+        window.__ran = window.__ran || [];
+        switch (func && func.name) {
+          case "nhSnapshot": return [{ result: { ...page, items: ['[1] link "More about lava"', '[2] text box "Search"', '[3] text box "Password (password)"'], total: 3 } }];
+          case "nhInspect": return [{ result: { found: true, typeable: args[0] !== 1, sensitive: args[0] === 3, label: "Search" } }];
+          case "nhClick": case "nhType": case "nhScroll": window.__ran.push([func.name, ...args]); return [{ result: "ok" }];
+          default: return [{ result: page }];
+        }
       },
+    },
+    tabs: {
+      query: async () => [{ id: 7, url: "https://example.org/volcanoes", title: "Volcanoes - Example" }],
+      get: async () => ({ id: 7, status: "complete" }),
+      update: async (id, p) => { window.__ran.push(["open", p.url]); },
     },
     permissions: { request: async (p) => { window.__permissionAsked = p.origins; allowed = true; return true; } },
   };

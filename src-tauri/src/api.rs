@@ -316,6 +316,17 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
                 _ => plain(403, json!({ "error": "That link has expired or was already used." })),
             }
         }
+        (tiny_http::Method::Get, "/nh/info") => match key_from(&req) {
+            // What the side panel needs: the model, whether it can use tools, its context size,
+            // and the extension build this app carries (so an older extension can reload itself).
+            Some(k) if same(&k, &ctx.key.lock().unwrap()) => {
+                if header_value(&req, "X-NH-Extension").is_some() {
+                    pairing.mark_seen();
+                }
+                plain(200, info(ctx))
+            }
+            _ => plain(401, json!({ "error": "Connect again from the New Horizon app: Use in browser." })),
+        },
         (tiny_http::Method::Get, "/info") => json_resp(
             200,
             json!({ "name": "New Horizon API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),
@@ -323,6 +334,21 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
         _ => plain(404, json!({ "error": "Not found. The chat is at / and the API at /v1." })),
     };
     let _ = req.respond(resp);
+}
+
+/// The running model and the extension build, for the side panel and the chat page.
+pub fn info(ctx: &Ctx) -> Value {
+    let model = (ctx.model)();
+    let spec = model.as_deref().and_then(crate::models::spec);
+    json!({
+        "model": model.as_deref().map(model_id),
+        "name": spec.map(|m| m.name),
+        "tools": spec.map(|m| m.tools).unwrap_or(false),
+        "context": spec.map(|m| m.context),
+        "ready": (ctx.engine_port)().is_some(),
+        "version": env!("CARGO_PKG_VERSION"),
+        "extension": crate::extension::version_info(),
+    })
 }
 
 // ---------------- start / stop ----------------
@@ -464,6 +490,26 @@ mod tests {
             Err(ureq::Error::Status(403, _))
         ));
         assert!(matches!(ureq::get(&format!("{base}/nothing")).call(), Err(ureq::Error::Status(404, _))));
+
+        // Connection info: key needed; the extension checking in is remembered.
+        assert!(matches!(ureq::get(&format!("{base}/nh/info")).call(), Err(ureq::Error::Status(401, _))));
+        assert!(pairing.last_seen().is_none());
+        let i: Value = ureq::get(&format!("{base}/nh/info"))
+            .set("Authorization", "Bearer lgd-testkeytestkeytestkey")
+            .set("X-NH-Extension", "0.5.4")
+            .call()
+            .unwrap()
+            .into_json()
+            .unwrap();
+        assert_eq!(i["model"], "legend-ai");
+        assert_eq!(i["tools"], false);
+        assert_eq!(i["context"], 4096);
+        assert_eq!(i["extension"]["build"], crate::extension::build_id());
+        assert!(pairing.last_seen().is_some());
+        assert!(matches!(
+            ureq::get(&format!("{base}/nh/info")).set("Host", "attacker.example:18791").set("Authorization", "Bearer lgd-testkeytestkeytestkey").call(),
+            Err(ureq::Error::Status(403, _))
+        ));
     }
 
     /// Serves the browser page for a manual or WebDriver test:

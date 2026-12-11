@@ -548,6 +548,7 @@ fn api_save(app: AppHandle, settings: api::Settings) -> Result<api::Status, Stri
 fn api_new_key(app: AppHandle) -> Result<String, String> {
     let s = api::Settings { key: api::new_key(), ..api::load_settings(&app) };
     api::save_settings(&app, &s)?;
+    extension::forget_connection(&app, &app.state::<api::Api>().pairing);
     Ok(s.key)
 }
 
@@ -643,9 +644,35 @@ fn extension_page_open(app: AppHandle) -> Result<String, String> {
 /// Writes the browser extension to the Downloads folder and shows it.
 #[tauri::command]
 fn extension_save(app: AppHandle) -> Result<String, String> {
-    let dir = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
-    let root = extension::write_extension(&dir)?;
+    let root = extension::save_to_downloads(&app)?;
     let _ = extension::reveal(&root);
+    Ok(root.display().to_string())
+}
+
+/// One step: API on, extension written to Downloads (remembered), connect page opened.
+#[tauri::command]
+fn extension_setup(app: AppHandle) -> Result<Value, String> {
+    let root = extension::save_to_downloads(&app)?;
+    let url = extension_page_open(app)?;
+    Ok(json!({ "folder": root.display().to_string(), "url": url }))
+}
+
+#[tauri::command]
+fn extension_status(app: AppHandle) -> Value {
+    let mut v = extension::status(&app, &app.state::<api::Api>().pairing);
+    v["api"] = json!(api::status(&app));
+    v
+}
+
+/// Shows the extension's folder in Finder / File Explorer.
+#[tauri::command]
+fn extension_show(app: AppHandle) -> Result<String, String> {
+    let saved = extension::load_saved(&app).folder.filter(|f| std::path::Path::new(f).is_dir());
+    let root = match saved {
+        Some(f) => std::path::PathBuf::from(f),
+        None => extension::save_to_downloads(&app)?,
+    };
+    extension::reveal(&root)?;
     Ok(root.display().to_string())
 }
 
@@ -774,6 +801,9 @@ pub fn run() {
             api_get,
             extension_page_open,
             extension_save,
+            extension_setup,
+            extension_status,
+            extension_show,
             api_save,
             api_new_key,
             browser_get,
@@ -798,6 +828,8 @@ pub fn run() {
             if browser::load_settings(&handle).enabled {
                 let _ = browser::start(&handle, browser_info(&handle));
             }
+            // A newer app brings its newer extension files to the folder the browser loads.
+            extension::refresh_saved(&handle);
             updates::start(handle.clone());
             Ok(())
         })

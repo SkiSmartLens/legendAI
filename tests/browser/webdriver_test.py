@@ -153,16 +153,35 @@ try:
     assert "text the user selected" in last and "Lava is molten rock." in last and last.endswith("What does this mean?")
     ok.append("selected text from the right-click menu rides with the next question")
 
-    # Long page text is cut to fit the small model's context.
-    js("window.__pageText = 'word '.repeat(20000); document.querySelector('.b-new').click()")
-    js("document.querySelector('.chip.toggle').click()")
+    # A long page is read part by part (notes on each part), then answered from the notes.
+    js("window.__pageText = 'word '.repeat(20000); window.__progress = [];"
+       "new MutationObserver(() => { const w = document.querySelector('.live .waiting'); if (w) window.__progress.push(w.textContent); })"
+       ".observe(document.querySelector('.nh-log'), {subtree: true, childList: true, characterData: true});"
+       "document.querySelector('.b-new').click()")
+    js("document.querySelector('.chip.toggle:not(.act)').click()")
     type_and_send("Summarize")
-    wait("!!document.querySelector('.msg.ai') && !document.querySelector('.live')", "long page answer")
+    wait("!!document.querySelector('.msg.ai') && !document.querySelector('.live')", "long page answer", 60)
     r = last_request()
     total = sum(len(m["content"]) for m in r["messages"])
-    assert total < 9000 and "the rest was cut to fit" in r["messages"][-1]["content"], total
-    ok.append(f"a 100,000-character page is cut to {total} characters for the 4K-token model")
+    assert total < 9000 and "notes from the web page" in r["messages"][-1]["content"], total
+    progress = js("return window.__progress")
+    assert any(p.startswith("Reading page part 2 of ") for p in progress), progress
+    ok.append(f"a 100,000-character page is read in parts ({progress[-2] if len(progress) > 1 else progress}) and answered in {total} characters")
     shot("5-panel-long")
+
+    # Acting on the page: the model asks for a click, the person approves, then it answers.
+    js("window.__ran = []; document.querySelector('.b-new').click()")
+    js("document.querySelector('.chip.act').click()")
+    type_and_send("Open the page about lava")
+    wait("!!document.querySelector('.approve .a-allow')", "approval card")
+    assert "More about lava" in js("return document.querySelector('.approve').textContent")
+    assert js("return window.__ran") == [], "nothing runs before Allow"
+    shot("6-approve")
+    js("document.querySelector('.approve .a-allow').click()")
+    wait("!document.querySelector('.live') && [...document.querySelectorAll('.msg.ai .bubble')].some(b=>b.textContent.includes('Done. I opened'))", "acted")
+    assert js("return window.__ran") == [["nhClick", 1]]
+    assert "1 step on the page" in js("return document.querySelector('.steps-log summary').textContent")
+    ok.append("side panel acts on the page: approval card, click ran only after Allow, then the answer")
 
     # grabPage on a real page: prefers the article, skips scripts.
     go("http://127.0.0.1:18950/article.html")

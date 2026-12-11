@@ -24,13 +24,14 @@
   };
 
   let pairError = "";
+  let pairedNow = false; // the app opened this page just now (setup): connect the extension by itself
   const code = new URLSearchParams(location.hash.slice(1)).get("pair");
   if (code) {
     history.replaceState(null, "", location.pathname); // keep the code out of the address bar
     try {
       const r = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
       const d = await r.json();
-      if (r.ok && d.key) store.set(KEY, d.key);
+      if (r.ok && d.key) { store.set(KEY, d.key); pairedNow = true; }
       else pairError = d.error || "That link was already used.";
     } catch { pairError = "Couldn't reach New Horizon."; }
   }
@@ -41,9 +42,9 @@
     fixedBase: true,
     greeting: "What can I help with?",
     subtitle: "New Horizon runs on your own computer. Your chats stay in this browser.",
-    connectHelp: "In the New Horizon app, open Use in browser and press Open in my browser. That connects this page by itself.",
+    connectHelp: "In the New Horizon app, open Use in browser and press Open the connect page again. That connects this page by itself.",
     offlineHelp: "",
-    settingsHelp: "This page is already pointed at your New Horizon app. If it asks for a key, press Open in my browser in the app's Use in browser, or paste the key from the app's API keys.",
+    settingsHelp: "This page is already pointed at your New Horizon app. If it asks for a key, press Open the connect page again in the app's Use in browser, or paste the key from the app's API keys.",
     starters: [
       { label: "Explain something", sub: "A topic, an idea, a word", fill: "Explain " },
       { label: "Help me write", sub: "An email, an essay, a message", fill: "Help me write " },
@@ -57,7 +58,7 @@
   };
 
   const chat = await NHChat.start(document.getElementById("app"), env);
-  if (pairError) chat.showBanner("This link has expired", pairError + " In the New Horizon app, press Open in my browser again.");
+  if (pairError) chat.showBanner("This link has expired", pairError + " In the New Horizon app, open Use in browser and press Open the connect page again.");
 
   // The New Horizon browser extension, when installed, offers to take this page's connection.
   const btn = document.createElement("button");
@@ -67,10 +68,27 @@
   btn.title = "Let the New Horizon browser extension use your AI too";
   btn.hidden = true;
   chat.headExtra.appendChild(btn);
-  const offer = () => { if (store.get(KEY)) btn.hidden = false; };
+  const connect = () => {
+    btn.textContent = "Connecting the extension…";
+    window.postMessage({ type: "nh-connect-extension", base, key: store.get(KEY) }, location.origin);
+  };
+  const offer = () => {
+    if (!store.get(KEY)) return;
+    btn.hidden = false;
+    btn.disabled = false;
+    btn.textContent = "Connect the extension";
+    if (pairedNow) { pairedNow = false; connect(); }
+  };
+  if (pairedNow) {
+    // Opened by the app's setup: wait for the extension to be loaded, then connect it.
+    btn.hidden = false;
+    btn.disabled = true;
+    btn.textContent = "Waiting for the extension…";
+    btn.title = "Load the extension in your browser (see the steps in the New Horizon app). This page connects it as soon as it's loaded.";
+  }
   if (document.documentElement.dataset.nhExtension === "ready") offer();
   window.addEventListener("nh-extension-ready", offer);
-  btn.onclick = () => window.postMessage({ type: "nh-connect-extension", base, key: store.get(KEY) }, location.origin);
+  btn.onclick = connect;
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin || e.data?.type !== "nh-extension-connected") return;
     btn.textContent = e.data.ok ? "Extension connected ✓" : "Couldn't connect";

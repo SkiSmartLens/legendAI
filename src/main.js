@@ -2351,78 +2351,7 @@ $("doc-save").onclick = async () => {
   try { await saveText(name, doc.text); } catch (err) { alert("Couldn't save: " + err); }
 };
 
-// ---------------- use in your browser (the app side) ----------------
-const bp = {
-  panel: $("browser-panel"), state: $("browser-state"), stateText: $("browser-state-text"), msg: $("browser-msg"),
-  linkRow: $("browser-link-row"), link: $("browser-link"), enabled: $("browser-enabled"), port: $("browser-port"),
-  err: $("browser-err"), stop: $("browser-stop"), open: $("browser-open"), dot: $("browser-dot"),
-};
-let browserData = null;
-function renderBrowser() {
-  const st = browserData?.status || {};
-  const s = browserData?.settings || {};
-  bp.dot.hidden = !st.running;
-  bp.state.className = "share-state " + (st.running ? "online" : st.error ? "error" : "off");
-  bp.stateText.textContent = st.running ? "On" : st.error ? "Problem" : "Off";
-  bp.msg.textContent = st.running
-    ? `Open the link in any browser on this computer. ${st.requests ? `${st.requests} answer${st.requests === 1 ? "" : "s"} so far.` : ""}`
-    : st.error || "Turn it on to open New Horizon in your browser.";
-  bp.linkRow.hidden = !st.running || !st.link;
-  bp.link.value = st.link || "";
-  bp.enabled.checked = !!s.enabled;
-  if (document.activeElement !== bp.port) bp.port.value = s.port || 8789;
-  bp.stop.hidden = !st.running;
-  bp.open.textContent = st.running ? "Open in browser" : "Turn on and open";
-}
-async function openBrowserPanel() {
-  bp.err.textContent = "";
-  bp.panel.hidden = false;
-  try { browserData = await invoke("browser_get"); } catch (e) { bp.err.textContent = String(e); }
-  renderBrowser();
-}
-async function saveBrowser(running) {
-  bp.err.textContent = "";
-  const port = Math.round(Number(bp.port.value)) || 8789;
-  if (port < 1024 || port > 65535) { bp.err.textContent = "Choose a port from 1024 to 65535."; return; }
-  try {
-    const status = await invoke("browser_save", { enabled: bp.enabled.checked, port, running });
-    browserData = { settings: { enabled: bp.enabled.checked, port }, status };
-  } catch (e) { bp.err.textContent = String(e); }
-  renderBrowser();
-}
-bp.open.onclick = async () => {
-  bp.err.textContent = "";
-  try {
-    const status = await invoke("browser_open");
-    browserData = { ...(browserData || {}), status };
-  } catch (e) { bp.err.textContent = String(e); }
-  renderBrowser();
-};
-bp.stop.onclick = () => saveBrowser(false);
-bp.enabled.onchange = () => saveBrowser(!!browserData?.status?.running || bp.enabled.checked);
-bp.port.onchange = () => saveBrowser(!!browserData?.status?.running);
-$("browser-copy").onclick = async (e) => flash(e.currentTarget, await copyText(bp.link.value), "Copy link");
-$("browser-new").onclick = async () => {
-  if (!confirm("Make a new private link? The old link stops working, and browsers using it will need the new one.")) return;
-  try { browserData = { ...(browserData || {}), status: await invoke("browser_new_key") }; } catch (e) { bp.err.textContent = String(e); }
-  renderBrowser();
-};
-$("open-browser").onclick = openBrowserPanel;
-// The side panel extension (extension.rs): written to Downloads, then connected through the API's page.
-$("ext-get").onclick = async () => {
-  const msg = $("ext-get-msg");
-  try { msg.textContent = "Saved to " + (await invoke("extension_save")); } catch (err) { msg.textContent = String(err); }
-};
-$("ext-connect").onclick = async () => {
-  const msg = $("ext-connect-msg");
-  msg.textContent = "Opening…";
-  try {
-    const url = await invoke("extension_page_open");
-    msg.textContent = `Opened ${url} in your browser. Press Connect the extension there.`;
-    ap.dot.hidden = false;
-  } catch (err) { msg.textContent = String(err); }
-};
-if (invoke) invoke("browser_get").then((d) => { browserData = d; bp.dot.hidden = !d.status.running; }).catch(() => {});
+// Use in browser (the side panel extension and the private link): src/browserpanel.js
 
 // ---------------- the browser version: chat only ----------------
 if (WEB) {

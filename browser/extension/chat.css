@@ -74,6 +74,22 @@ details.thought div { white-space: pre-wrap; margin-top: 4px; }
 .live .bubble > .waiting::after { content: none; }
 @keyframes blink { 50% { opacity: 0; } }
 
+/* acting on the page: steps, approval cards */
+.work { display: flex; flex-direction: column; gap: 8px; }
+.steps-live, .steps-log ol { margin: 0; padding-left: 1.4em; font-size: 13px; color: var(--muted); }
+.steps-live:empty { display: none; }
+.steps-log { font-size: 13px; color: var(--muted); }
+.steps-log summary { cursor: pointer; }
+.approve { background: var(--surface); border: 1px solid var(--brand); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 3px var(--ring); }
+.approve strong { font-size: 14px; }
+.approve .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.approve-row { display: flex; gap: 8px; margin-top: 6px; }
+.approve-row .btn { padding: 5px 14px; }
+.decided { font-size: 13px; font-weight: 600; }
+.decided.ok { color: #16A34A; }
+.decided.no { color: var(--muted); }
+.approve:has(.decided) { border-color: var(--line); box-shadow: none; }
+
 .nh-foot { padding: 8px 12px 12px; background: var(--bg); }
 .context-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12px; color: var(--muted); }

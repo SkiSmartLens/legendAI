@@ -197,6 +197,7 @@
               <div class="menu-foot">
                 <button id="tools-terminal" type="button" class="btn-outline small">Open terminal</button>
                 <button id="tools-plugins" type="button" class="btn-outline small">Manage plugins</button>
+                <button id="tools-browser" type="button" class="btn-outline small">Use in browser</button>
               </div>
             </div>
           </div>
@@ -475,55 +476,60 @@
   </div>
 </div>
 
-<!-- Use in browser panel -->
+<!-- Use in browser panel (src/browserpanel.js) -->
 <div id="browser-panel" class="overlay" hidden>
   <div class="panel wide" role="dialog" aria-modal="true" aria-labelledby="browser-title">
     <div class="panel-head">
       <h2 id="browser-title">Use in your browser</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <p class="panel-sub">Chat with New Horizon in Chrome, Safari, Edge or Firefox on this computer, using whichever model is active here. Nothing goes on the internet: only this computer can open the page, and only with its private link. Keep the app open while you use it.</p>
-    <div id="browser-state" class="share-state off">
-      <div class="share-line"><span class="dot"></span><strong id="browser-state-text">Off</strong></div>
-      <p id="browser-msg" class="m-sub"></p>
-      <div id="browser-link-row" class="row" hidden>
-        <input id="browser-link" class="text-input mono" type="password" readonly aria-label="Private link">
-        <button id="browser-copy" type="button" class="btn-outline small">Copy link</button>
-      </div>
+    <p class="panel-sub">Add New Horizon as a side panel in Chrome, Edge or Brave. It answers questions about the page you're on, and can click or type on the page for you after you say yes. Everything stays on this computer. Keep the app open while you use it.</p>
+    <div id="ext-state" class="share-state off">
+      <div class="share-line"><span class="dot"></span><strong id="ext-state-text">Not set up yet</strong></div>
+      <p id="ext-state-msg" class="m-sub">Press Set up to start. It takes about a minute.</p>
     </div>
-    <label class="switch-row"><input id="browser-enabled" type="checkbox"> <span><strong>Turn on when New Horizon starts</strong>, so a bookmarked link keeps working</span></label>
-    <p class="m-sub">In the browser you get chat, projects, styles and effort. Workspace mode, plugins and model downloads stay in the app. Chats you have in the browser are kept by that browser.</p>
-    <details class="adv"><summary>More settings</summary>
+    <div class="row">
+      <span id="ext-err" class="m-warn"></span>
+      <span class="grow"></span>
+      <button id="ext-setup" type="button" class="btn-primary">Set up</button>
+    </div>
+    <ol class="browser-steps" id="ext-steps">
+      <li>Press <strong>Set up</strong>. New Horizon saves the extension to your Downloads and opens a small connect page in your browser.</li>
+      <li>In your browser, open <code id="browser-ext-url">chrome://extensions</code> <button type="button" class="btn-outline small" data-copy="browser-ext-url">Copy</button> (in Edge: edge://extensions).</li>
+      <li>Turn on <strong>Developer mode</strong> (top right).</li>
+      <li>Press <strong>Load unpacked</strong> and pick the folder "New Horizon browser extension" in Downloads. <button id="ext-folder" type="button" class="btn-outline small">Show folder</button></li>
+      <li>Done. The connect page connects it by itself. Click the New Horizon icon in the toolbar (or press Ctrl+Shift+Y) to open the side panel.</li>
+    </ol>
+    <div class="row">
+      <button id="ext-connect" type="button" class="btn-outline small">Open the connect page again</button>
+      <span id="ext-connect-msg" class="m-sub"></span>
+    </div>
+
+    <details class="adv" id="browser-more"><summary>More: chat in any browser with a private link</summary>
+      <p class="m-sub">Chat with New Horizon in Chrome, Safari, Edge or Firefox on this computer, without the extension. Only this computer can open the page, and only with its private link. You get chat, projects, styles and effort; Workspace mode, plugins and model downloads stay in the app. Chats are kept by that browser.</p>
+      <div id="browser-state" class="share-state off">
+        <div class="share-line"><span class="dot"></span><strong id="browser-state-text">Off</strong></div>
+        <p id="browser-msg" class="m-sub"></p>
+        <div id="browser-link-row" class="row" hidden>
+          <input id="browser-link" class="text-input mono" type="password" readonly aria-label="Private link">
+          <button id="browser-copy" type="button" class="btn-outline small">Copy link</button>
+        </div>
+      </div>
+      <label class="switch-row"><input id="browser-enabled" type="checkbox"> <span><strong>Turn on when New Horizon starts</strong>, so a bookmarked link keeps working</span></label>
       <label class="field-label">Local port<input id="browser-port" class="text-input" type="number" min="1024" max="65535"></label>
       <button id="browser-new" type="button" class="btn-outline small">Make a new private link</button>
       <p class="m-sub">A new link stops the old one working, for example if someone else saw it.</p>
+      <div class="row">
+        <span id="browser-err" class="m-warn"></span>
+        <span class="grow"></span>
+        <button id="browser-stop" type="button" class="btn-outline" hidden>Turn off</button>
+        <button id="browser-open" type="button" class="btn-primary">Open in browser</button>
+      </div>
     </details>
-    <div class="row">
-      <span id="browser-err" class="m-warn"></span>
-      <span class="grow"></span>
-      <button id="browser-stop" type="button" class="btn-outline" hidden>Turn off</button>
-      <button id="browser-open" type="button" class="btn-primary">Open in browser</button>
-    </div>
-
-    <h3 class="browser-h">Side panel extension (Chrome, Edge, Brave, Arc)</h3>
-    <p class="m-sub">Adds a New Horizon side panel to your browser: summarize or ask about the page you're on, or right-click selected text and choose "Ask New Horizon".</p>
-    <div class="row">
-      <button id="ext-get" type="button" class="btn-outline">Get the extension</button>
-      <span id="ext-get-msg" class="m-sub"></span>
-    </div>
-    <ol class="browser-steps">
-      <li>Press <strong>Get the extension</strong>. A folder called "New Horizon browser extension" appears in your Downloads.</li>
-      <li>In Chrome, open <code id="browser-ext-url">chrome://extensions</code> <button type="button" class="btn-outline small" data-copy="browser-ext-url">Copy</button> and turn on <strong>Developer mode</strong>.</li>
-      <li>Press <strong>Load unpacked</strong> and choose that folder.</li>
-      <li>Press <strong>Connect the extension</strong> below. A small New Horizon page opens; press <strong>Connect the extension</strong> there too. This also turns on the API (see API keys), which the extension uses.</li>
-    </ol>
-    <div class="row">
-      <button id="ext-connect" type="button" class="btn-outline">Connect the extension</button>
-      <span id="ext-connect-msg" class="m-sub"></span>
-    </div>
   </div>
 </div>
 
 <script src="main.js"></script>
+<script src="browserpanel.js"></script>
 </body>
 </html>
