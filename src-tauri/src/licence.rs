@@ -351,6 +351,7 @@ pub fn licence_buy(app: AppHandle) -> Result<(), String> {
     if url.is_empty() {
         return Err("No shop link yet.".into());
     }
+    #[allow(deprecated)]
     app.shell().open(url, None).map_err(|e| e.to_string())
 }
 
