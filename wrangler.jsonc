@@ -1,7 +1,10 @@
 // Cloudflare deploys the website/ folder as static files on every push to main.
-// (Workers & Pages → legendai, deploy command: npx wrangler deploy)
+// (Workers & Pages → newhorizion, deploy command: npx wrangler deploy)
+// The live site is https://newhorizion.<account subdomain>.workers.dev (the project name has an extra "i").
+// Any other workers.dev name, like legendai or newhorizon, has no site behind it and shows
+// Cloudflare's "There is nothing here yet" page.
 {
-  "name": "legendai",
+  "name": "newhorizion",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./website"
