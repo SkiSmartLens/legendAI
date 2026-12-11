@@ -983,6 +983,7 @@ function startTurn(text, files) {
   if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
   window.NHVision?.attach(item); // attached pictures go with the question (vision.js)
   current.items.push(item);
+  saveChats(); // the question is kept even if the app closes before the answer is done (n-quit)
   addBubble("user", text, item.file, { enter: true, index: current.items.length - 1 });
   els.title.textContent = current.title;
   scrollDown(true);
@@ -2984,6 +2985,7 @@ $("update-btn").onclick = async () => {
   btn.disabled = true;
   btn.textContent = "Restarting…";
   setStatus("starting", "Installing the update…");
+  try { await window.NHStore?.flush?.(); } catch { /* still update */ } // nothing waiting is lost in the restart (n-quit)
   try { await invoke("update_install_now"); }
   catch (e) { if (!window.NHSetup?.installFailed(e)) { alert(e); btn.disabled = false; btn.textContent = "Restart now"; } waitForEngine(); }
 };

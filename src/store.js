@@ -6,7 +6,16 @@
 // - save() waits a moment (300 ms, at most 2 s while changes keep coming) and writes in the
 //   background; the app writes a temporary file and renames it, keeping a .bak. A list is turned into
 //   JSON a few entries at a time, giving the page back between them, so typing never waits for a save
-//   of thousands of chats (branch n-perf). Closing the window writes at once.
+//   of thousands of chats (branch n-perf).
+// - Nothing is lost when the app closes (n-quit): every way of quitting asks the page to write what's
+//   waiting and waits for it (quit.rs, event "nh-store-flush"); the page also writes when it is
+//   hidden, loses focus or is unloaded. It tells the app when changes are waiting (store_dirty), so
+//   a Mac quit or log out is held only then. flush() runs the beforeFlush hooks first (keep.js
+//   writes the unsent message and the canvas).
+// - The page's localStorage (preferences, memory facts, tool switches...) is copied to settings.json
+//   on each change, with a change counter ("nh-saved-rev") in both. The web view may not have
+//   written its localStorage to the disk when the app quits or crashes; if the file is newer at the
+//   next start, its values are put back and the page reloads once.
 // - In the browser version (window.NH_WEB) there's no app: main.js keeps using localStorage.
 (() => {
   "use strict";
@@ -93,8 +102,19 @@
     ).finally(() => {
       s.writing = null;
       if (s.make && !s.timer) s.timer = setTimeout(() => run(name), DELAY);
+      tellDirty();
     });
     return s.writing;
+  }
+
+  // The app holds a Mac quit (Cmd+Q, the Dock, logging out) only while something waits (quit.rs).
+  let toldDirty = false;
+  const waiting = () => Object.values(slots).some((s) => s.make || s.writing || s.timer);
+  function tellDirty() {
+    const d = waiting();
+    if (d === toldDirty || !file) return;
+    toldDirty = d;
+    call("store_dirty", { dirty: d }).catch(() => {});
   }
 
   /** Saves `name` a moment from now; `make` turns the current list into JSON text then (or answers
@@ -106,24 +126,117 @@
     if (!s.first) s.first = now;
     clearTimeout(s.timer);
     s.timer = setTimeout(() => run(name), Math.max(0, Math.min(DELAY, s.first + MAX_WAIT - now)));
+    tellDirty();
   }
 
-  /** Writes everything waiting now (closing the window, tests). */
+  /** Writes everything waiting now (quitting, the page hidden, an update, tests). The beforeFlush
+   *  hooks run first, so text kept a moment later (the unsent message) is written too. */
   async function flush() {
+    for (const f of api.beforeFlush) { try { f(); } catch (e) { console.error(e); } }
     for (const name of Object.keys(slots)) {
       const s = slots[name];
       for (let i = 0; i < 5 && (s.make || s.writing); i++) await (s.writing || run(name, true));
     }
   }
 
-  const api = { file, load, save, flush, onError: null };
+  // ---------- a copy of localStorage in the app's files ----------
+  const REV_KEY = "nh-saved-rev";
+  // Not copied: the chats and projects (their own files; only an old copy waiting to move over), the
+  // counter itself, the browser version's key. A value over 1 MB isn't copied (and isn't removed).
+  const KEEP_OUT = new Set(["legend-ai-chats", "legend-ai-projects", REV_KEY, "nh-web-key"]);
+  const BIG = 1_000_000;
+  let ls = null;
+  try { ls = window.localStorage; } catch { ls = null; }
+  const proto = window.Storage?.prototype;
+  const origSet = proto?.setItem, origRemove = proto?.removeItem, origClear = proto?.clear;
+  const lsRead = (k) => { try { return ls.getItem(k); } catch { return null; } };
+  const startRev = Number(lsRead(REV_KEY)) || 0; // before main.js changes anything
+  let rev = startRev;
+  let copyReady = false; // the saved copy was compared with localStorage
+  let changedEarly = false;
+
+  /** { rev, items: {key: value}, big: [keys too big to copy] } of localStorage now. */
+  function snapshot() {
+    const items = {}, big = [];
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (k == null || KEEP_OUT.has(k)) continue;
+      const v = lsRead(k);
+      if (v == null) continue;
+      if (v.length > BIG) big.push(k); else items[k] = v;
+    }
+    return JSON.stringify({ rev, items, big });
+  }
+  function copyChanged() {
+    if (!copyReady) { changedEarly = true; return; }
+    rev++;
+    try { origSet.call(ls, REV_KEY, String(rev)); } catch { /* full: the file still gets it */ }
+    save("settings", snapshot);
+  }
+  /** Compares the saved copy with localStorage at the start; puts back what the web view lost. */
+  async function loadCopy() {
+    let saved = null;
+    try { const t = await read("settings"); if (t) saved = JSON.parse(t); } catch { saved = null; }
+    if (!saved || typeof saved !== "object" || !saved.items || typeof saved.items !== "object") saved = null;
+    let putBack = 0;
+    if (saved && Number(saved.rev) > startRev) {
+      // The file is newer: localStorage missed the last changes before a quit or a crash.
+      const keep = new Set(saved.big || []);
+      for (const [k, v] of Object.entries(saved.items)) {
+        if (KEEP_OUT.has(k) || typeof v !== "string" || lsRead(k) === v) continue;
+        try { origSet.call(ls, k, v); putBack++; } catch { /* full */ }
+      }
+      for (let i = ls.length - 1; i >= 0; i--) {
+        const k = ls.key(i);
+        if (k == null || KEEP_OUT.has(k) || keep.has(k) || k in saved.items) continue;
+        try { origRemove.call(ls, k); putBack++; } catch { /* blocked */ }
+      }
+      rev = Number(saved.rev);
+      try { origSet.call(ls, REV_KEY, String(rev)); } catch { /* full */ }
+    }
+    copyReady = true;
+    api.putBack = putBack;
+    if (putBack) {
+      // The page read the older values as it loaded: load it again, once.
+      let again = false;
+      try { again = sessionStorage.getItem("nh-put-back") !== "1"; sessionStorage.setItem("nh-put-back", "1"); } catch { again = false; }
+      if (again) { (window.nhReload || (() => location.reload()))(); return; }
+    }
+    // First start with the copy, localStorage newer than the file, or changes made meanwhile.
+    if (!saved || rev > Number(saved.rev) || changedEarly || startRev > Number(saved.rev)) copyChanged();
+  }
+
+  const api = { file, load, save, flush, onError: null, beforeFlush: [], putBack: 0, copied: null };
   window.NHStore = api;
 
   if (file) {
-    // The app asks before its window closes (store.rs), so a change from the last moment is kept.
+    if (ls && origSet && origRemove && origClear) {
+      // Every change to localStorage (this page's scripts write it directly) updates the copy.
+      proto.setItem = function (k, v) {
+        origSet.call(this, k, v);
+        if (this === ls && !KEEP_OUT.has(String(k))) copyChanged();
+      };
+      proto.removeItem = function (k) {
+        origRemove.call(this, k);
+        if (this === ls && !KEEP_OUT.has(String(k))) copyChanged();
+      };
+      proto.clear = function () {
+        origClear.call(this);
+        if (this === ls) copyChanged();
+      };
+      api.copied = loadCopy().catch((e) => { copyReady = true; console.error(e); });
+    }
+    // The app asks before it closes or quits (quit.rs), so a change from the last moment is kept.
     window.__TAURI__?.event?.listen?.("nh-store-flush", async () => {
       try { await flush(); } finally { call("store_flushed").catch(() => {}); }
     }).catch?.(() => {});
-    window.addEventListener("pagehide", () => { flush(); });
+    // Also when the page goes away or out of sight (minimised, the computer going to sleep, another
+    // app in front): a crash or a flat battery then loses nothing either.
+    const now = () => { flush(); };
+    window.addEventListener("pagehide", now);
+    window.addEventListener("beforeunload", now);
+    window.addEventListener("blur", now);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+    document.addEventListener("freeze", now);
   }
 })();

@@ -244,7 +244,7 @@ mod tests {
         // Lists are separate files; unknown names and broken JSON are refused and change nothing.
         save(&d, "projects", b"[]").unwrap();
         assert_eq!(load(&d, "projects").unwrap().unwrap(), b"[]");
-        assert!(save(&d, "../evil", b"[]").is_err() && load(&d, "settings").is_err());
+        assert!(save(&d, "../evil", b"[]").is_err() && load(&d, "secrets").is_err());
         assert!(save(&d, "chats", b"[{\"id\":").is_err());
         assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"b","title":"Two","items":[]}]"#);
         // A big save (about 30 MB, far past what localStorage held).

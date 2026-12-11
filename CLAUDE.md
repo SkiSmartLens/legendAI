@@ -609,7 +609,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   path unchanged for web mode). First start: the localStorage copy is merged in by id, written, then removed
   (kept if the write failed; tried again next start). Close: store.rs `on_window_event` holds the main
   window's close (max 2 s) and emits `nh-store-flush`; store.js writes what's waiting and calls store_flushed.
-  Not covered: quitting with Cmd+Q within ~300 ms of a change (no CloseRequested).
+  (n-quit moved the close handling to quit.rs and covers every way of quitting; see below.)
 - Extension status: extension.rs `connected_now` = checked in within `CONNECTED_WINDOW` (60 s; the side panel
   asks every 20 s while open; the background only at browser start/pairing). browserpanel.js says "Checked in
   just now" / "Last seen 5 minutes ago" / "Not seen since New Horizon started" (`NHBrowserPanel.seenAgo`).
@@ -807,3 +807,56 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   lighter, `--field-line` for text box/select/message box edges (3:1), dark New chat gradient and recording red
   deeper, file name in your own bubble white, sidebar search hint not faded. website/site.css: Download button
   gradient top `#2D6FEC`.
+
+## Nothing lost on quit, close, crash or sleep (branch n-quit)
+
+- Every way of quitting asks the page first (quit.rs): emit `nh-store-flush` to "main", wait for
+  `store_flushed` (max `WAIT` 2 s), then go on. `hold(app, only_if_dirty, then)` is the one gate; after the page
+  answered, `pass` lets the following close/exit straight through (reset by `store_dirty(true)` when no quit is
+  waiting). Paths: `CloseRequested` (close button, Alt+F4, Cmd+W, taskbar Close window) -> `on_window_event`;
+  `RunEvent::ExitRequested` (last window, `app.exit`) -> `on_exit_requested` (a restart code can't be held);
+  macOS Cmd+Q / Dock Quit / log out: tao never sends ExitRequested for `terminate:` (only `RunEvent::Exit`, too
+  late), so `quit::mac::install` (setup) adds `applicationShouldTerminate:` to tao's delegate class (objc2
+  `class_addMethod`, then `setDelegate:` again so AppKit notices). It cancels the terminate only while the page
+  said it has unwritten changes (`store_dirty`), lets the page write, then `app.exit(0)` (tao's exit stops the
+  run loop and doesn't ask again); with nothing waiting it answers TerminateNow, so log out is never held up.
+  Update: the Restart now button awaits `NHStore.flush()` before `update_install_now` (`restart()` on the main
+  thread skips the exit events). Not covered: Windows log off/shutdown (WM_ENDSESSION isn't passed on by tao),
+  SIGTERM on Linux, a crash: there the page's own flushes (below) and the .bak copies are what's left.
+- store.js: `store_dirty {dirty}` once per burst (first change waiting / all written). `flush()` runs
+  `NHStore.beforeFlush` hooks first (keep.js), then writes every slot at once. Also flushes on pagehide,
+  beforeunload, window blur, visibilitychange hidden and freeze (minimised, sleep, another app in front).
+- localStorage copy: store.js wraps `Storage.prototype.setItem/removeItem/clear` (only for `localStorage`) and
+  saves `settings` = `{rev, items, big}` (store.rs name "settings", same atomic write and .bak). `nh-saved-rev`
+  in localStorage counts changes. At start `loadCopy()`: file rev > localStorage's rev at load = the web view lost
+  writes (it writes its localStorage to disk late), so the file's values are put back (and keys it doesn't have
+  removed, except `big` and KEEP_OUT) and the page reloads once (`sessionStorage nh-put-back`; tests stub
+  `window.nhReload`). localStorage newer or no file: a fresh copy is written. KEEP_OUT: legend-ai-chats,
+  legend-ai-projects, nh-saved-rev, nh-web-key; values over 1 MB aren't copied. `NHStore.copied` is the promise.
+- keep.js (after chatcache.js): the unsent message (`nh-draft`, 400 ms after typing, at once on flush, cleared on
+  send) and the open canvas (`nh-canvas` {text, code, lang}; cleared when the canvas closes) come back at the
+  next start (canvas note "Your canvas from last time is back."). main.js `startTurn` saves the chat as soon as
+  the question is added, so a question survives a quit mid-answer.
+- Settings files written by Rust use `store::write_file(path, bytes, private)` / `store::read_file(path)`
+  (.tmp + fsync + rename, last whole copy as .bak; read = file if whole JSON, else whole .tmp, else .bak).
+  `api::write_private` now calls it (api.json, browser.json, share settings keep 0600, .bak too).
+- Data map (what, where, when written):
+  | What | Where | Written |
+  |---|---|---|
+  | Chats | app data `store/chats.json` (+.bak) | 300 ms after a change (2 s max), at once on quit/hide |
+  | Projects | `store/projects.json` | same |
+  | Preferences, style, effort, tool switches, theme, voice, folders, Coder "don't ask" folders, preview prefs, study size, measured memory, plugins seen | localStorage, copied to `store/settings.json` | localStorage at once; copy 300 ms later / on quit |
+  | Memory facts (`legend-ai-remember`) | localStorage + `settings.json` | same |
+  | Unsent message, open canvas | localStorage `nh-draft`/`nh-canvas` + `settings.json` | 400 ms after typing, at once on quit |
+  | Plugins (MCP servers) | app config `mcp.json` | at once on Save (write_file) |
+  | API keys / server | app data `api.json` (0600) | at once on change (write_file, private) |
+  | Browser panel key, share settings | `browser.json`, share settings (0600) | at once (write_file, private) |
+  | Web search on/off, Faster answers, chosen model | `websearch.json`, `faster.json`, `settings.json` (app data) | at once (write_file) |
+  | Per-model answer settings | fixed published values (sampling.rs, sampling.js) | nothing to save |
+  | Keyboard shortcuts | fixed in main.js `SHORTCUTS` | nothing to save |
+  | Downloaded models, updates | app data, .part then rename | already resumable |
+- Tests: `cargo test --lib quit` (close waits for the page, never-answering page closes after 2 s, a second
+  quit asks once, Mac quit only when dirty, re-ask after new changes, no window no wait) and `cargo test --lib
+  store` (settings files and settings copy survive a crash). jsdom /home/claude/jsd-n-quit/n-quit/test.mjs
+  (every quit path within 300 ms of a change, slow disk, store_dirty, pagehide/blur/hidden, update restart,
+  question mid-answer, localStorage put back / newer / damaged, unsent message and canvas, web mode).
