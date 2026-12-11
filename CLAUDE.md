@@ -902,12 +902,19 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   short names off, a plain message asks to install in an English-named folder. Not chosen: moving models to
   ProgramData (multi-GB moves, shared-folder rights) or patching engine source. `for_library` (voice.rs): short
   name or message for letters above U+FFFF, so whisper can't take the app down.
-- Terminal (Windows): the script starts with `chcp 65001 >nul` (UTF-8 in that hidden console), lines go through
-  `winpath::decode_line` (UTF-8, else the OEM code page), and the `__NH_CWD__` marker is matched after
-  trim_end (cmd's `echo X & cd` prints "X "; before this the marker never matched on Windows, so `cd` was never
-  followed and the marker showed). coder.rs run_quiet reads bytes + decode_line (read_to_string dropped
-  non-UTF-8 output), Python checks run with `-X utf8`.
+- Terminal (Windows): the command line goes to cmd with `raw_arg` inside one pair of quotes (`/S` takes them
+  off). Through `arg`, Rust wrote the folder's quotes as \" which cmd doesn't understand, so `cd /d` failed and
+  NO command ever ran on Windows (the base CI's terminal test showed it). The folder after `__NH_CWD__` comes from
+  `%ComSpec% /D /U /C cd` (UTF-16, so C:\Users\Иван survives; cmd's own output is in the OEM code page, and
+  `chcp 65001` inside the line did not change that), and the marker is matched after trim_end (cmd's
+  `echo X & cd` prints "X "). Lines go through `winpath::decode_line`: UTF-16 lines (zeros in every other byte),
+  else UTF-8, else the OEM code page. Built-in output with letters outside the OEM code page (echo/dir of
+  Cyrillic or Chinese on a Western Windows) still shows "?"; `cmd /U` for everything would make `echo x > file`
+  write UTF-16 files, so it's only used for the folder. coder.rs run_quiet reads bytes + decode_line
+  (read_to_string dropped non-UTF-8 output), Python checks run with `-X utf8`. models.rs free_space uses
+  dunce::canonicalize (plain canonicalize gave "\\?\C:\..." which never matched the disk "C:\", so the free-space
+  check before downloads never ran on Windows).
 - Tests: `cargo test --lib winpath` (path choice for José/Иван/张伟/Zoë/Ελένη/محمد/emoji, bundled + downloads,
   sd-cli output, short-name fallback, message; all platforms) and Windows-only tests (real folder "José Иван 张伟":
-  relative open, cmd `type`, `cd` decoding, short names; terminal `cd` into "Ünï 子" and echo of Cyrillic/Chinese).
+  relative open, cmd `type`, `cd` decoding, short names, free space; terminal `cd` into "Ünï 子" and `echo José`).
   Not run on a real Windows PC with such a user name; GitHub's Windows runner only.

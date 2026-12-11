@@ -198,6 +198,13 @@ pub fn short_path(_p: &Path) -> Option<PathBuf> {
 /// code page (the command prompt's `cd` and `dir` do), which isn't UTF-8, so a folder like
 /// C:\Users\José came out as "Jos�" and the terminal lost track of it. UTF-8 stays as it is.
 pub fn decode_line(bytes: &[u8]) -> String {
+    if bytes.contains(&0) {
+        if let Some(s) = utf16_line(bytes) {
+            return s;
+        }
+    }
+    // A zero left over from the end of a UTF-16 line before ("\n\0" split at "\n").
+    let bytes = bytes.strip_prefix(&[0]).unwrap_or(bytes);
     if let Ok(s) = std::str::from_utf8(bytes) {
         return s.to_string();
     }
@@ -206,6 +213,21 @@ pub fn decode_line(bytes: &[u8]) -> String {
         return s;
     }
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// A line written as UTF-16 (`cmd /U`): mostly plain letters, so every other byte is zero.
+fn utf16_line(bytes: &[u8]) -> Option<String> {
+    let b = bytes.strip_prefix(&[0]).unwrap_or(bytes);
+    let b = b.strip_suffix(b"\n").unwrap_or(b);
+    if b.len() < 4 || b.len() % 2 != 0 {
+        return None;
+    }
+    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let plain = units.iter().filter(|&&u| (1..0x80).contains(&u)).count();
+    if plain * 2 < units.len() || units.contains(&0) {
+        return None;
+    }
+    String::from_utf16(&units).ok().map(|s| s.trim_end_matches(['\r', '\n']).to_string())
 }
 
 #[cfg(windows)]
@@ -390,6 +412,14 @@ mod tests {
         // Not UTF-8: never fails, and keeps the plain letters around it.
         let d = decode_line(b"C:\\Users\\Jos\x82\\Documents");
         assert!(d.starts_with("C:\\Users\\Jos") && d.ends_with("\\Documents"), "{d}");
+        // UTF-16 from `cmd /U`, split at "\n" with its zero byte left over for the next line.
+        let mut w: Vec<u8> = "C:\\Users\\Иван 张伟\\Ünï\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let rest = w.split_off(w.len() - 1);
+        assert_eq!(decode_line(&w), "C:\\Users\\Иван 张伟\\Ünï");
+        assert_eq!(rest, [0]);
+        assert_eq!(decode_line(&[0, b'o', b'k']), "ok");
+        // Plain text is never taken for UTF-16.
+        assert_eq!(decode_line(b"abcdef\n"), "abcdef\n");
     }
 
     /// The real thing on Windows: a folder named with such letters, an engine-style start in it with a

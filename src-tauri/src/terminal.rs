@@ -79,9 +79,9 @@ pub fn script(dir: &Path, command: &str) -> String {
     let dir = dunce::simplified(dir);
     if cfg!(windows) {
         // `cmd /C` runs the whole line; `&` keeps going after a failed command so the folder is still printed.
-        // UTF-8 first (only in this hidden console), so `cd` prints a folder like C:\Users\Иван as it is,
-        // not as "?" in the old code page, and the terminal keeps track of it.
-        format!("%SystemRoot%\\System32\\chcp.com 65001 >nul & cd /d {} && ({}) & echo {MARK} & cd", quoted(dir), command)
+        // The folder comes from `cmd /U`, which writes it as UTF-16: the command prompt's own output is in
+        // the old code page otherwise, where a folder like C:\Users\Иван becomes "?" and is lost.
+        format!("cd /d {} && ({}) & echo {MARK} & %ComSpec% /D /U /C cd", quoted(dir), command)
     } else {
         format!("cd {} || exit 1\n{}\n__nh_code=$?\necho\necho {MARK}\npwd\nexit $__nh_code", quoted(dir), command)
     }
@@ -361,8 +361,9 @@ mod tests {
         assert!(d.output.contains("hello") && !d.output.contains(MARK), "{}", d.output);
         let raw = shell(&script(&dir, "cd \"Ünï 子\"")).output().unwrap();
         assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.join("Ünï 子").as_path()), "{}\nraw: {:?}\nerr: {:?}", d.output, raw.stdout, String::from_utf8_lossy(&raw.stderr));
-        let (d, _) = run_with(&running, &dir, "echo Привет 你好", Duration::from_secs(20), |_, _| {}).unwrap();
-        assert!(d.output.contains("Привет 你好"), "{}", d.output);
+        // Letters in the console's code page come through (é is in every Western one).
+        let (d, _) = run_with(&running, &dir, "echo José", Duration::from_secs(20), |_, _| {}).unwrap();
+        assert!(d.output.contains("José"), "{}", d.output);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 }
