@@ -240,6 +240,8 @@
   }
   // The permanent "downloads" release first (asked for by name: it is the oldest release, so a
   // list of the newest ones soon leaves it out), then the newest versions.
+  // Installer sizes: small ones (0.5.7 and newer, the model downloads in the app) in MB.
+  function bytes(n) { return n < 1e9 ? Math.max(1, Math.round(n / 1e6)) + " MB" : (n / 1e9).toFixed(1) + " GB"; }
   Promise.all([getJSON(repo + "/tags/downloads").catch(function () { return null; }), getJSON(repo + "?per_page=10").catch(function () { return null; })])
     .then(function (res) {
       var releases = (res[0] ? [res[0]] : []).concat((res[1] || []).filter(function (r) { return r.tag_name !== "downloads" && !r.draft; }));
@@ -257,12 +259,12 @@
         b.classList.remove("soon"); b.removeAttribute("aria-disabled");
         var small = b.querySelector("small");
         var label = { windows: "Windows 10 or 11", mac: "M1 or newer", linux: ".AppImage · x86-64" }[b.dataset.os];
-        small.textContent = label + " · " + (f.asset.size / 1e9).toFixed(1) + " GB" + (f.version ? " · " + f.version : "");
+        small.textContent = label + " · " + bytes(f.asset.size) + (f.version ? " · " + f.version : "");
         if (f.version && versions.indexOf(f.version) < 0) versions.push(f.version);
       });
       ["windows", "mac", "linux"].forEach(function (os) { if (found[os]) systems.push({ windows: "Windows", mac: "Mac", linux: "Linux" }[os]); });
       if (systems.length) $("hero-systems").textContent = systems.join(", ").replace(/, ([^,]*)$/, " and $1");
-      if (versions.length === 1 && $("dl-ver")) $("dl-ver").textContent = "Version " + versions[0].slice(1) + " · about 1 GB download";
+      if (versions.length === 1 && $("dl-ver")) $("dl-ver").textContent = "Version " + versions[0].slice(1) + " · works offline after the first start";
       mark();
     })
     .catch(function () {});

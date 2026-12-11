@@ -98,7 +98,10 @@ pub const CATALOG: &[ModelSpec] = &[
         detail: "1.58-bit · fast and light",
         engine: Engine::Bitnet,
         file: "ggml-model-i2_s.gguf",
-        url: None,
+        // Downloaded on first start since 0.5.7 (it made every installer and every update about 1 GB).
+        // Revision a1f2f1c7 of Microsoft's repo; size and SHA-256 from Hugging Face's file listing,
+        // Dec 11 2026, the same file 0.5.6 and older shipped inside the installer.
+        url: Some("https://huggingface.co/microsoft/bitnet-b1.58-2B-4T-gguf/resolve/a1f2f1c765812aa8af3f6eda4a313707064bba15/ggml-model-i2_s.gguf"),
         size: 1_187_801_280,
         sha256: "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
         context: 4096,
@@ -302,6 +305,44 @@ pub fn model_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Result<PathB
 
 pub fn installed<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> bool {
     model_path(app, m).map(|p| p.exists()).unwrap_or(false)
+}
+
+/// No model is on this computer yet: a new install since 0.5.7, where the starter model is downloaded
+/// on first start instead of coming inside the installer.
+pub fn none_installed<R: Runtime>(app: &AppHandle<R>) -> bool {
+    !CATALOG.iter().any(|m| installed(app, m))
+}
+
+/// 0.5.6 and older shipped the starter model inside the app (resources/models/). If an update left
+/// that copy behind, move it to the models folder (or copy it, if it can't be moved), so nobody
+/// downloads 1.2 GB again. It is checked against the pinned SHA-256 before it is first loaded, like any
+/// download (check_on_disk). Not on Macs: an update replaces the whole app there, and the Mac copy was
+/// rearranged for the Mac engine (armpack), so it isn't the published file.
+pub fn adopt_old_starter<R: Runtime>(app: &AppHandle<R>) {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    let Some(m) = spec("legend") else { return };
+    let Ok(old) = app.path().resolve(format!("resources/models/{}", m.file), BaseDirectory::Resource) else { return };
+    let Ok(dest) = models_dir(app).map(|d| d.join(m.file)) else { return };
+    adopt_file(&old, &dest, m.size);
+}
+
+/// Moves `old` to `dest` when `old` has the right size and `dest` is missing (copies when a move across
+/// drives or a read-only install folder refuses). Returns true when `dest` is now in place.
+fn adopt_file(old: &std::path::Path, dest: &std::path::Path, size: u64) -> bool {
+    if dest.exists() || std::fs::metadata(old).map(|f| f.len() != size).unwrap_or(true) {
+        return false;
+    }
+    if std::fs::rename(old, dest).is_ok() {
+        return true;
+    }
+    let tmp = dest.with_extension("adopting");
+    let copied = std::fs::copy(old, &tmp).map(|n| n == size).unwrap_or(false) && std::fs::rename(&tmp, dest).is_ok();
+    if !copied {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    copied
 }
 
 /// Before the engine loads a model: a downloaded file must match its pinned size and SHA-256. Checked
@@ -1199,8 +1240,30 @@ mod tests {
             assert!(e.starts_with("New Horizon Plus didn't pass its safety check"), "{e}");
             assert!(!f.exists());
         }
-        let bundled = spec("legend").unwrap();
-        assert_eq!(check_on_disk(&dir.join("not-there.gguf"), bundled), Ok(()));
+        let bundled = ModelSpec { url: None, draft: None, ..*spec("legend").unwrap() };
+        assert_eq!(check_on_disk(&dir.join("not-there.gguf"), &bundled), Ok(()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The starter model an older installer left beside the app is moved into the models folder once.
+    #[test]
+    fn an_old_bundled_starter_is_adopted_once() {
+        let dir = std::env::temp_dir().join(format!("nh-adopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("res")).unwrap();
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        let old = dir.join("res").join("m.gguf");
+        let dest = dir.join("models").join("m.gguf");
+        std::fs::write(&old, b"0123456789").unwrap();
+        assert!(!adopt_file(&old, &dest, 11), "wrong size: left alone");
+        assert!(old.exists() && !dest.exists());
+        assert!(adopt_file(&old, &dest, 10));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"0123456789");
+        assert!(!old.exists(), "moved, not copied");
+        std::fs::write(&old, b"9876543210").unwrap();
+        assert!(!adopt_file(&old, &dest, 10), "a model already in place is never replaced");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"0123456789");
+        assert!(!adopt_file(&dir.join("missing"), &dir.join("models").join("x"), 10));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

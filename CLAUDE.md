@@ -3,6 +3,22 @@
 Private, offline AI desktop app (v0.5.6), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
+## Small installers: the starter model downloads on first start (0.5.7, branch nh-057)
+- The starter model (legend, BitNet b1.58 2B4T i2_s, 1,187,801,280 bytes, SHA-256 4221b252...) is no longer
+  inside the installer: it made every installer and every update about 1 GB. Its catalog entry now has a pinned
+  Hugging Face URL (revision a1f2f1c7, checked by CI on Dec 11 2026: same size and SHA-256 as the old bundled
+  file). release.yml and mac.yml no longer run fetch_model.py or repack_i2s_arm.py; on a Mac the app repacks the
+  download itself (armpack.rs, like Plus). tauri.conf.json ships only resources/models/MODEL-LICENSE.txt.
+- Start: lib.rs first_model() picks the saved model, else legend, else any installed model. None installed:
+  engine_info.error = NEEDS_MODEL and needs_model = true; src/firstrun.js (after setup.js) queues the legend
+  download, shows progress in the status line and the start screen, Continue/Try again buttons, and calls
+  useModel when a model is installed.
+- Updating from 0.5.6 or older: models::adopt_old_starter moves a copy an update left in resources/models/
+  into the models folder (Windows/Linux; not Mac, whose bundle is replaced whole and whose copy was repacked).
+  If the update removed it, the app downloads it once.
+- delete_model refuses to remove the only installed model.
+- Website: sizes under 1 GB show in MB (site.js bytes()); copy says the model downloads the first time.
+
 ## Theme (since 0.5.3)
 The app opens in dark mode (deep dark blues). The theme button cycles Dark → Light → Match computer and the choice is saved in localStorage key `nh-theme-v2` (src/theme.js, main.js). The old `nh-theme` key from 0.5.0/0.5.1 is ignored on purpose, so everyone starts in dark once.
 

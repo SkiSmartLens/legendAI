@@ -4,7 +4,7 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 
 | Model | What it is | Size | Memory | How users get it |
 | --- | --- | --- | --- | --- |
-| **New Horizon** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Inside the installer |
+| **New Horizon** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Downloads the first time the app opens |
 | **New Horizon Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
 | **New Horizon Pro** | PrismML Ternary Bonsai 2 9B (Qwen3.5 9B), 1.58-bit ternary (Apache 2.0) | 2.6 GB | 8 GB | Download in the app |
 | **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
@@ -244,7 +244,7 @@ Needs Python 3.9+, Node 20+, Rust, CMake, git and clang
 npm install
 python scripts/build_engine.py   # builds both engines (10–30 min)
 python scripts/build_engine.py --engine image   # the picture engine, sd-cli (5–15 min)
-python scripts/fetch_model.py    # downloads the 1.2 GB bundled model and checks it
+python scripts/fetch_model.py    # optional: the 1.2 GB starter model, to run the engine by hand
 npm run dev                      # run the app
 npm run build                    # installer in src-tauri/target/release/bundle/
 ```
@@ -341,7 +341,7 @@ src-tauri/src/store.rs, src/store.js  chats and projects saved as files in app d
 src-tauri/src/quit.rs        every way of quitting (close, Cmd+Q, Dock, exit) lets the page save first
 src/keep.js                  the unsent message and an open canvas come back after a restart
 scripts/build_engine.py      builds bitnet-server and gguf-server (and sd-cli with --engine image)
-scripts/fetch_model.py       downloads the bundled BitNet model
+scripts/fetch_model.py       downloads the starter BitNet model (for running the engine by hand)
 web-demo/                    online demo page + Cloudflare Tunnel guide
 .github/workflows/release.yml  Windows, Mac and Linux installers
 ```

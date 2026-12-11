@@ -194,7 +194,7 @@ async function waitForEngine() {
     if (tries === 10 && invoke) setStatus("starting", window.NHSetup?.loadingText() || "Starting the AI…"); // setup.js
     try {
       await refreshEngine();
-      if (engine.error) { setStatus("error", engine.error); return; }
+      if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; } // firstrun.js: a new install downloads its model
       if (engine.port && WEB) {
         baseUrl = location.origin;
         setStatus("ready", "Running on this computer");

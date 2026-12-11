@@ -1,0 +1,70 @@
+// New Horizon: the first start downloads the starter model (0.5.7). The model used to come inside the
+// installer, which made every installer and every update about 1 GB; now the installer is small and the
+// app fetches the model once (resumable, checked against its pinned SHA-256), then works offline.
+// Loaded after setup.js. Uses main.js globals: engine, models, downloads, isDownloading, queueDownloads,
+// useModel, setStatus, fmtGB, invoke, WEB, $. main.js waitForEngine calls window.NHFirstRun.handle.
+(() => {
+  if (!invoke || WEB) return;
+  const STARTER = "legend";
+  let timer = null;
+  let saved = null; // the start screen's own words, put back when the model is ready
+
+  const starter = () => models.find((m) => m.id === STARTER);
+  /** Any model on this computer: the starter, or one downloaded meanwhile from Models. */
+  const ready = () => starter()?.installed ? starter() : models.find((m) => m.installed);
+
+  function show(text, retry) {
+    setStatus(retry ? "error" : "starting", text);
+    const p = $("empty-text");
+    if (p) p.textContent = retry ? text : "New Horizon is downloading its AI. This happens once, and after that everything runs on this computer, offline.";
+    let b = $("firstrun-retry");
+    if (retry && !b && p) {
+      b = document.createElement("button");
+      b.id = "firstrun-retry";
+      b.type = "button";
+      b.className = "btn-primary small";
+      p.after(b);
+    }
+    if (b) {
+      b.hidden = !retry;
+      b.textContent = retry || "";
+      b.onclick = () => { b.hidden = true; queueDownloads([STARTER]); tick(); };
+    }
+  }
+
+  function tick() {
+    const m = ready();
+    if (m) {
+      clearInterval(timer);
+      timer = null;
+      $("firstrun-retry")?.remove();
+      if (saved != null && $("empty-text")) $("empty-text").textContent = saved;
+      useModel(m.id); // starts the engine and waits for it (main.js)
+      return;
+    }
+    const d = downloads[STARTER] || {};
+    const total = d.total || starter()?.size || 1.19e9;
+    if (isDownloading(STARTER) && d.stage !== "error") {
+      if (d.stage === "checking") return show("Checking the download…");
+      const pct = Math.min(99, Math.floor(((d.received || 0) * 100) / total));
+      return show(`Downloading New Horizon's AI: ${pct}% of ${fmtGB(total)}`);
+    }
+    // Stopped: paused from the sidebar, or an error (a lost connection resumes by itself, setup.js).
+    const msg = String(d.message || "").replace(/^Error:\s*/, "");
+    if (/paused/i.test(msg)) return show("The download is paused. It carries on from where it stopped.", "Continue");
+    return show(`The download stopped. ${msg || "Check the internet connection."} It carries on from where it stopped.`, "Try again");
+  }
+
+  window.NHFirstRun = {
+    /** Called with engine_info when the engine reports an error: true if this is a new install. */
+    handle(info) {
+      if (!info?.needs_model) return false;
+      if (timer) return true;
+      if (saved == null) saved = $("empty-text")?.textContent ?? "";
+      if (!ready() && !isDownloading(STARTER)) queueDownloads([STARTER]);
+      tick();
+      timer = setInterval(tick, 700);
+      return true;
+    },
+  };
+})();

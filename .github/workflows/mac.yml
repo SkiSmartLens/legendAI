@@ -134,17 +134,8 @@ jobs:
       - name: Build the picture engine (stable-diffusion.cpp)
         run: python scripts/build_engine.py --engine image
 
-      - name: Download the model
-        shell: bash
-        run: |
-          if [ "${{ runner.environment }}" = self-hosted ]; then export LEGENDAI_MODEL_CACHE="$RUNNER_TOOL_CACHE/legendai-models"; fi
-          python scripts/fetch_model.py
-
-      - name: Rearrange the model for Apple Silicon
-        if: runner.os == 'macOS'
-        run: |
-          python -m pip install --quiet numpy
-          python scripts/repack_i2s_arm.py src-tauri/resources/models/ggml-model-i2_s.gguf
+      # Since 0.5.7 the starter model isn't inside the installer: the app downloads it on first start
+      # (models.rs), which keeps every installer and every update small.
 
       - name: Install app tooling
         run: npm ci

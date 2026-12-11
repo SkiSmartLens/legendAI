@@ -43,7 +43,7 @@
       "binaries/sd-cli"
     ],
     "resources": [
-      "resources/models/*",
+      "resources/models/MODEL-LICENSE.txt",
       "resources/THIRD-PARTY-NOTICES.txt"
     ],
     "category": "Productivity",

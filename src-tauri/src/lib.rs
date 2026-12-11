@@ -94,6 +94,23 @@ fn saved_model(app: &AppHandle) -> String {
         .unwrap_or_else(|| "legend".into())
 }
 
+/// Shown until the first model is downloaded (the window replaces it with its own download screen).
+const NEEDS_MODEL: &str = "New Horizon needs to download its AI once (1.2 GB). After that it works offline.";
+
+/// The model to start: the one picked last, else the starter model, else any model that is here.
+/// None on a new install, before the starter model is downloaded.
+fn first_model(app: &AppHandle) -> Option<String> {
+    let here = |id: &str| models::spec(id).map(|m| models::installed(app, m)).unwrap_or(false);
+    let saved = saved_model(app);
+    if here(&saved) {
+        return Some(saved);
+    }
+    if here("legend") {
+        return Some("legend".into());
+    }
+    models::CATALOG.iter().find(|m| models::installed(app, m)).map(|m| m.id.to_string())
+}
+
 fn save_model(app: &AppHandle, id: &str) {
     if let Some(p) = data_file(app, "settings.json") {
         let _ = store::write_file(&p, json!({ "model": id }).to_string().as_bytes(), false);
@@ -446,6 +463,8 @@ struct EngineInfo {
     coder: bool,
     /// The engine runs with a draft (Faster answers).
     faster: bool,
+    /// No model is on this computer yet (a new install): the window downloads the starter model.
+    needs_model: bool,
 }
 
 #[tauri::command]
@@ -463,7 +482,7 @@ async fn restart_engine(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn engine_info(state: State<'_, AppState>) -> EngineInfo {
+fn engine_info(app: AppHandle, state: State<'_, AppState>) -> EngineInfo {
     let model = state.model.lock().unwrap().clone();
     let spec = model.as_deref().and_then(models::spec);
     let tools = spec.map(|m| m.tools).unwrap_or(false);
@@ -472,7 +491,8 @@ fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     let vision = port.is_some() && vision::active(model.as_deref());
     let coder = spec.map(|m| m.coder).unwrap_or(false);
     let faster = port.is_some() && speed::active(model.as_deref());
-    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster }
+    let needs_model = port.is_none() && models::none_installed(&app);
+    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model }
 }
 
 /// Free space on the drive that holds downloaded models (None when the app can't tell).
@@ -537,6 +557,11 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     let m = models::spec(&id).ok_or("Unknown model")?;
     if m.url.is_none() {
         return Err("The built-in model can't be removed.".into());
+    }
+    // The starter model is a download since 0.5.7 too, but the app always keeps one model to answer with.
+    let others = models::CATALOG.iter().any(|o| o.file != m.file && models::installed(&app, o));
+    if !others {
+        return Err(format!("{} is the only model on this computer, so New Horizon keeps it. Download another model first.", m.name));
     }
     let running = state.model.lock().unwrap().clone();
     // Coder and Ultra are one file: neither can go while the other is in use.
@@ -1110,14 +1135,17 @@ pub fn run() {
             preview::setup(&handle);
             kill_stale_engine(&handle);
             licence::init(&handle);
-            let mut id = saved_model(&handle);
-            if !models::spec(&id).map(|m| models::installed(&handle, m)).unwrap_or(false) {
-                id = "legend".into();
-            }
             // Start the engine beside the window instead of before it (the window says "Starting the AI...";
             // on a Mac, a model downloaded by an old version is checked and rearranged first, which takes time).
             let h = handle.clone();
             std::thread::spawn(move || {
+                // An update from 0.5.6 or older may have left the starter model inside the app: keep it.
+                models::adopt_old_starter(&h);
+                let Some(id) = first_model(&h) else {
+                    // A new install: the window downloads the starter model first (firstrun.js), then starts it.
+                    *h.state::<AppState>().error.lock().unwrap() = Some(NEEDS_MODEL.into());
+                    return;
+                };
                 if let Err(message) = start_engine(&h, &id) {
                     *h.state::<AppState>().error.lock().unwrap() = Some(message);
                 }
