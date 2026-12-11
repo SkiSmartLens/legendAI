@@ -26,6 +26,7 @@ mod models;
 mod preview;
 mod share;
 mod starters;
+mod store;
 mod speed;
 mod terminal;
 mod tools;
@@ -626,48 +627,7 @@ fn mcp_save_config(app: AppHandle, text: String) -> Result<(), String> {
     std::fs::write(config_file(&app, "mcp.json")?, text).map_err(|e| e.to_string())
 }
 
-/// (Re)start every configured server and return the tools each one offers.
-#[tauri::command]
-async fn mcp_start(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
-    let path = config_file(&app, "mcp.json")?;
-    let cfg: mcp::Config = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let servers = state.mcp.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut map = servers.lock().unwrap();
-        map.clear();
-        let mut report = vec![];
-        for (name, sc) in cfg.servers {
-            if sc.disabled {
-                continue; // switched off in Manage plugins
-            }
-            match mcp::Server::start(&sc) {
-                Ok(server) => {
-                    report.push(json!({ "server": name, "tools": server.tools.clone() }));
-                    map.insert(name, server);
-                }
-                Err(e) => report.push(json!({ "server": name, "error": e })),
-            }
-        }
-        Ok(json!(report))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-async fn mcp_call(state: State<'_, AppState>, server: String, tool: String, args: Value) -> Result<String, String> {
-    let servers = state.mcp.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut map = servers.lock().unwrap();
-        let s = map.get_mut(&server).ok_or_else(|| format!("Plugin `{server}` is not running."))?;
-        s.call_tool(&tool, args)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
+// mcp_start, mcp_stop, mcp_status and mcp_call are in mcp.rs (plugins start when first switched on or used).
 
 // ---------------- commands: share online ----------------
 
@@ -742,6 +702,18 @@ fn browser_info(app: &AppHandle) -> browser::Info {
         frame: {
             let h3 = app.clone();
             Arc::new(move |p: &str| preview::file(&h3, p))
+        },
+        // The page's files from the frontend bundled into the app (no second copy in browser.rs).
+        // The resolver answers index.html for a name it doesn't have, so check the name first.
+        page: {
+            let h4 = app.clone();
+            Arc::new(move |p: &str| {
+                let r = h4.asset_resolver();
+                if !r.iter().any(|(k, _)| k == p) {
+                    return None;
+                }
+                r.get(p.to_string()).map(|a| a.bytes)
+            })
         },
     }
 }
@@ -970,6 +942,9 @@ pub fn run() {
             std::thread::spawn(move || responder.respond(preview::protocol(&app, req)));
         })
         .manage(agent::Agent::default())
+        .manage(store::Closing::default())
+        // Chats are saved a moment after each change; a close in that moment waits for the save (store.rs).
+        .on_window_event(store::on_window_event)
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_log,
@@ -1007,8 +982,10 @@ pub fn run() {
             chrome_close,
             mcp_get_config,
             mcp_save_config,
-            mcp_start,
-            mcp_call,
+            mcp::mcp_start,
+            mcp::mcp_stop,
+            mcp::mcp_status,
+            mcp::mcp_call,
             agent::coder_overview,
             agent::coder_read,
             agent::coder_change,
@@ -1054,6 +1031,9 @@ pub fn run() {
             browser_new_key,
             save_text_file,
             docs::read_document,
+            store::store_load,
+            store::store_save,
+            store::store_flushed,
             voice::voice_info,
             voice::voice_download,
             voice::voice_cancel,

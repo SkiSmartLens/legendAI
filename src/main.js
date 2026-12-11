@@ -272,25 +272,55 @@ function addRestart(bubble, text) {
 }
 
 // ---------------- chats ----------------
-function loadChats() {
+// Saved as files in the app's data folder (store.js, store.rs); localStorage in the browser version,
+// and in the app until the files are loaded ("loading": saves wait for that).
+let chatStore = window.NHStore?.file ? "loading" : "local";
+let storeWaiting = { chats: false, projects: false };
+function cleanChats(v) {
   // A damaged save must not stop the page: keep only chats that look like chats.
-  try {
-    const v = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (!Array.isArray(v)) return [];
-    return v.filter((c) => c && typeof c === "object" && c.id).map((c) => ({
-      ...c, title: typeof c.title === "string" ? c.title : "Chat",
-      items: Array.isArray(c.items) ? c.items.filter((it) => it && typeof it === "object") : [],
-    }));
-  } catch { return []; }
+  if (!Array.isArray(v)) return [];
+  return v.filter((c) => c && typeof c === "object" && c.id).map((c) => ({
+    ...c, title: typeof c.title === "string" ? c.title : "Chat",
+    items: Array.isArray(c.items) ? c.items.filter((it) => it && typeof it === "object") : [],
+  }));
+}
+function loadChats() {
+  try { return cleanChats(JSON.parse(localStorage.getItem(STORE_KEY))); } catch { return []; }
+}
+/** App: chats and projects from their files (moving the localStorage copy over the first time). */
+async function loadStored() {
+  if (chatStore !== "loading") return;
+  let c = null, p = null;
+  try { [c, p] = await Promise.all([NHStore.load("chats", STORE_KEY), NHStore.load("projects", PROJECTS_KEY)]); } catch (e) { console.error(e); }
+  if (!c || !p) chatStore = "local";
+  else {
+    // Chats started before the files were read stay; one open now keeps its object.
+    const loaded = cleanChats(c.list).map((x) => (current && x.id === current.id ? current : x));
+    chats = [...chats.filter((x) => !loaded.some((y) => y.id === x.id)), ...loaded];
+    const ps = p.list.filter((x) => x && typeof x === "object" && x.id);
+    projects = [...projects.filter((x) => !ps.some((y) => y.id === x.id)), ...ps];
+    chatStore = "file";
+    NHStore.onError = (what, err) => setToast(`Couldn't save your ${what}: ${err}`, 9000);
+    if (c.damaged || p.damaged) setToast("Your saved chats couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.", 12000);
+  }
+  if (storeWaiting.chats) saveChats();
+  if (storeWaiting.projects) saveProjects();
+  storeWaiting = { chats: false, projects: false };
+  renderList();
+  renderProjectBits();
 }
 let toldStorageFull = false;
+const slimChat = (c, light) => ({
+  id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined,
+  // When storage is full, older chats keep their words but drop the text of attached files.
+  items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
+});
 function saveChats() {
+  if (chatStore === "loading") { storeWaiting.chats = true; return; }
+  // A file has room for every chat (no 50-chat limit, nothing dropped); written a moment later.
+  if (chatStore === "file") { NHStore.save("chats", () => JSON.stringify(chats.map((c) => slimChat(c, false)))); return; }
   const ordered = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
-  const slim = (c, light) => ({
-    id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined,
-    // When storage is full, older chats keep their words but drop the text of attached files.
-    items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
-  });
+  const slim = slimChat;
   const write = (n, lightFrom) => {
     const keep = ordered.slice(0, n);
     localStorage.setItem(STORE_KEY, JSON.stringify(chats.filter((c) => keep.includes(c)).map((c) => slim(c, keep.indexOf(c) >= lightFrom))));
@@ -2263,6 +2293,8 @@ function setStyle(id) {
 
 // ---------------- projects ----------------
 function saveProjects() {
+  if (chatStore === "loading") { storeWaiting.projects = true; return true; }
+  if (chatStore === "file") { NHStore.save("projects", () => JSON.stringify(projects)); return true; }
   try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); return true; } catch { return false; }
 }
 function enterProject(id) {
@@ -2821,6 +2853,7 @@ function toggleSidebar() {
 
 (async () => {
   newChat();
+  loadStored(); // app: chats from their file (shows them when read)
   await loadModels();
   refreshModelViews();
   setEffort(effort);
