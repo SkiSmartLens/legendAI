@@ -513,3 +513,8 @@ html.web .modes { display: none; }
 .term-line { display: flex; gap: 8px; align-items: center; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
 .term-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; padding: 6px 0; }
 html.web .tools-picker { display: none; }
+/* Licence line in Settings (licence.js) */
+.licence-line { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.licence-line .m-sub { margin: 0; }
+.licence-row { margin-top: 8px; }
+.licence-row .text-input { margin-top: 0; flex: 1; min-width: 0; }

@@ -187,6 +187,9 @@ fn handle_chat(
     served: &AtomicU64,
     waiting: &AtomicU64,
 ) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    if !crate::licence::chat_allowed() {
+        return json_response(402, json!({ "error": "This New Horizon demo is paused right now." }));
+    }
     let ip = req
         .headers()
         .iter()

@@ -124,8 +124,27 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
 - **Privacy wording.** The app sends nothing anywhere except: downloading models from
   Hugging Face when the user presses Download, a version check with GitHub at startup, and
   whatever plugins, sharing or API access the user turns on.
-- **Payments and license keys** are not built in yet. Sell through a merchant of record
-  (Paddle, Lemon Squeezy, Gumroad) and gate the download, or add key checks later.
+- **Payments** are not built in. Sell through a merchant of record (Paddle, Lemon Squeezy,
+  Gumroad) and email each buyer a licence key (below).
+- **Licence keys and the 14-day free trial** are built in but **switched off**: today everyone
+  gets the full app ("Licence: Free version" in Settings). Keys are checked offline (Ed25519
+  signatures, no network call). With the switch on, a 14-day trial starts the first time the app
+  opens; after it, new chats (also the API, Use in browser and Share online) stop with a
+  "Your free trial has ended" screen that takes a key. To switch it on:
+  1. On your own computer, once: `pip install cryptography` then
+     `python scripts/licence_keys.py make-keys`. The private key is saved to
+     `~/.newhorizon-licence/private.key` (the script refuses to save it inside the repository).
+     Back it up and never share it: losing it means old keys stop working if you make a new pair.
+  2. Paste the printed line `pub const PUBLIC_KEY_HEX: &str = "...";` over the placeholder in
+     `src-tauri/src/licence.rs`.
+  3. Set `BUY_URL` in the same file to your shop page (https). Left empty, the Buy button stays hidden.
+  4. Flip `pub const ENFORCE: bool = false;` to `true` in the same file. (The app refuses to build
+     with `true` while the public key is still the placeholder.)
+  5. Release as usual (change the version in package.json and push to main).
+  For each buyer: `python scripts/licence_keys.py issue --name "Jane Smith" --email jane@example.com`
+  (optional `--plan`, `--date YYYY-MM-DD`) and email them the key. `check KEY` shows what a key holds.
+  The trial date sits in the app data folder (`licence.json`, plus a copy) with a light tamper check:
+  it stops casual edits and clock changes, not a determined person.
 
 ## Project layout
 
@@ -139,6 +158,8 @@ src-tauri/src/share.rs       Share online: visitor chat server with limits + clo
 src-tauri/src/api.rs         API keys: OpenAI-compatible local API (+ the extension's connect page on /)
 src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
+src-tauri/src/licence.rs     Licence keys (offline Ed25519 check) and the 14-day trial; ENFORCE switch (off)
+scripts/licence_keys.py      owner's tool: make the key pair once, then a key for each buyer
 browser/                     the extension's connect page (page.html) and the extension (extension/, chat.js shared)
 scripts/build_engine.py      builds bitnet-server and gguf-server
 scripts/fetch_model.py       downloads the bundled BitNet model

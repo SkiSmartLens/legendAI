@@ -11,6 +11,7 @@ mod api;
 mod armpack;
 mod browser;
 mod extension;
+mod licence;
 mod chrome;
 mod mcp;
 mod models;
@@ -780,11 +781,15 @@ pub fn run() {
             browser_save,
             browser_open,
             browser_new_key,
-            save_text_file
+            save_text_file,
+            licence::licence_status,
+            licence::licence_enter,
+            licence::licence_buy
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             kill_stale_engine(&handle);
+            licence::init(&handle);
             let mut id = saved_model(&handle);
             if !models::spec(&id).map(|m| models::installed(&handle, m)).unwrap_or(false) {
                 id = "legend".into();

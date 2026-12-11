@@ -30,6 +30,8 @@ flate2 = "1"
 tar = "0.4"
 getrandom = "0.2"
 tauri-plugin-updater = "2"
+ed25519-dalek = "2"
+data-encoding = "2"
 
 [profile.release]
 codegen-units = 1

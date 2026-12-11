@@ -366,7 +366,7 @@ function showVersion(i, to) {
 }
 /** Ask question i again with new words (or the same words, for Try again). */
 function editAndResend(i, text) {
-  if (busy || !baseUrl) return;
+  if (busy || !baseUrl || window.nhLicence?.blocked()) return;
   const old = current.items[i];
   const { alts, alt, ...plain } = old; // eslint-disable-line no-unused-vars
   branchAt(i, { ...plain, content: text });
@@ -813,6 +813,7 @@ async function sendChat(text, opts = {}) {
       body: JSON.stringify({ messages: chatMessages(), stream: true, ...effortOptions() }),
       signal: abort.signal,
     });
+    if (res.status === 402) throw new Error("Your free trial has ended. Open the New Horizon app to enter a licence key.");
     if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -1216,6 +1217,7 @@ function updateSend() {
 }
 
 async function send(text, opts = {}) {
+  if (window.nhLicence?.blocked()) return; // trial ended (licence.js; off in this release)
   busy = true;
   abort = new AbortController();
   updateSend();
@@ -2522,7 +2524,7 @@ if (invoke) invoke("update_status").then(renderUpdate).catch(() => {});
 els.form.addEventListener("submit", (e) => {
   e.preventDefault();
   const text = els.prompt.value.trim();
-  if (!text || els.send.disabled) return;
+  if (!text || els.send.disabled || window.nhLicence?.blocked()) return;
   els.prompt.value = "";
   els.prompt.style.height = "";
   send(text);
