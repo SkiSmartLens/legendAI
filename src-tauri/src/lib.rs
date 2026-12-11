@@ -95,9 +95,11 @@ fn kill_stale_engine(app: &AppHandle) {
     let Some(pid) = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<usize>().ok()) else {
         return;
     };
+    // Look up only that process (listing every process on the computer is slow on some machines).
+    let pid = sysinfo::Pid::from(pid);
     let mut sys = sysinfo::System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-    if let Some(p) = sys.process(sysinfo::Pid::from(pid)) {
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+    if let Some(p) = sys.process(pid) {
         let name = p.name().to_string_lossy().to_lowercase();
         if name.contains("bitnet-server") || name.contains("gguf-server") {
             p.kill();
@@ -110,10 +112,36 @@ fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
+/// Threads for the engine: the real cores (not hyper-threads), like llama.cpp's own default. On most
+/// Intel/AMD computers a second thread per core makes answers no faster and the computer sluggish.
 fn thread_count() -> usize {
-    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
-    n.saturating_sub(1).clamp(1, 8)
+    let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    let physical = sysinfo::System::new().physical_core_count().unwrap_or(logical);
+    threads_for(physical, logical)
 }
+
+fn threads_for(physical: usize, logical: usize) -> usize {
+    let cores = physical.clamp(1, logical.max(1));
+    // Leave one core for the computer when there are few real cores but hyper-threads to spare.
+    let n = if cores == logical { cores.saturating_sub(1) } else { cores };
+    n.clamp(1, 8)
+}
+
+/// Memory settings for the llama.cpp engine (Pro, Ultra, Titan, Coder):
+/// - `--cache-ram`: llama-server keeps earlier conversations in RAM so switching back is quick, up to
+///   8 GB by default. Capped by the computer's memory: 512 MB on 8 GB, 1 GB on 16 GB, 2 GB from 32 GB.
+/// - `--sleep-idle-seconds`: after 15 minutes without a question the engine lets go of the model (and
+///   its conversation memory) and loads it again with the next question (llama.cpp server's own
+///   "Sleeping on idle", PR 18228; /health does not wake it).
+fn engine_memory_args(ram_gb: u64) -> Vec<String> {
+    let cache_mb = (ram_gb.max(8) * 64).min(2048);
+    vec!["--cache-ram".into(), cache_mb.to_string(), "--sleep-idle-seconds".into(), IDLE_SLEEP_SECS.to_string()]
+}
+const IDLE_SLEEP_SECS: u64 = 15 * 60;
+
+/// One engine start at a time (the start at launch runs beside the window, and a model switch could
+/// otherwise start a second engine whose process would be left running).
+static ENGINE_START: Mutex<()> = Mutex::new(());
 
 fn stop_engine(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -130,8 +158,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     let m = models::spec(id).ok_or("Unknown model")?;
     let path = models::model_path(app, m)?;
     if !path.exists() {
-        return Err(format!("{} is not downloaded yet.", m.name));
+        return Err(format!("{} is not downloaded yet. Open Models to download it.", m.name));
     }
+    let _one = ENGINE_START.lock().unwrap_or_else(|e| e.into_inner());
     stop_engine(app);
     // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
     armpack::ensure(&path, m)?;
@@ -178,6 +207,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             // One conversation at a time: llama-server otherwise sets up 4 slots, each with its own
             // copy of the Qwen models' DeltaNet state. Requests from the API or extension just wait.
             args.extend(["--parallel", "1"].map(String::from));
+            args.extend(engine_memory_args(models::total_ram_gb()));
             // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
             args.extend(speed::engine_args(app, id, kv.is_some()));
             "gguf-server"
@@ -189,10 +219,10 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     let (mut rx, child) = app
         .shell()
         .sidecar(sidecar)
-        .map_err(|e| format!("Engine not found: {e}"))?
+        .map_err(|e| engine_missing(&e.to_string()))?
         .args(args)
         .spawn()
-        .map_err(|e| format!("Engine failed to start: {e}"))?;
+        .map_err(|e| engine_missing(&e.to_string()))?;
 
     if let Some(p) = data_file(app, "engine.pid") {
         let _ = std::fs::write(p, child.pid().to_string());
@@ -270,13 +300,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                 let mut current = state.port.lock().unwrap();
                 if *current == Some(port) {
                     *current = None;
-                    *state.error.lock().unwrap() = Some(match (status.code, status.signal) {
-                        (_, Some(sig)) => format!("The AI engine crashed (signal {sig}). Press Restart the AI to try again."),
-                        (code, None) => format!(
-                            "The AI engine stopped (exit code {:?}). The computer may not have enough memory for this model.",
-                            code
-                        ),
-                    });
+                    *state.error.lock().unwrap() = Some(engine_stopped(status.code, status.signal));
                 }
             }
         }
@@ -305,6 +329,25 @@ fn repeat_guard(engine: models::Engine) -> Vec<String> {
         ],
     };
     a.iter().map(|s| s.to_string()).collect()
+}
+
+/// The status line when the engine program can't be started.
+fn engine_missing(detail: &str) -> String {
+    let av = if cfg!(windows) { " Antivirus programs sometimes block or remove it." } else { "" };
+    format!(
+        "New Horizon couldn't start its AI engine.{av} Reinstalling New Horizon usually fixes this. (Details: {detail})"
+    )
+}
+
+/// The status line when the engine stopped by itself, in plain words with what to do next.
+fn engine_stopped(code: Option<i32>, signal: Option<i32>) -> String {
+    match (code, signal) {
+        // 9 = killed, which on Linux almost always means the system ran out of memory.
+        (_, Some(9)) => "The AI stopped because the computer ran out of memory. Close other apps or pick a smaller model in Models, then press Restart the AI.".into(),
+        (_, Some(sig)) => format!("The AI engine crashed (signal {sig}). Press Restart the AI to try again. If it keeps happening, pick a smaller model in Models."),
+        (Some(c), None) => format!("The AI engine stopped (code {c}). The computer may not have enough memory for this model: close other apps or pick a smaller model in Models, then press Restart the AI."),
+        (None, None) => "The AI engine stopped. Press Restart the AI to try again.".into(),
+    }
 }
 
 fn engine_port_fn(app: &AppHandle) -> Arc<dyn Fn() -> Option<u16> + Send + Sync> {
@@ -352,7 +395,7 @@ fn engine_log(state: State<'_, AppState>) -> Vec<String> {
 /// Start the current model's engine again (after a crash or a failed answer).
 #[tauri::command]
 async fn restart_engine(app: AppHandle) -> Result<(), String> {
-    let id = app.state::<AppState>().model.lock().unwrap().clone().unwrap_or_else(|| "legend".into());
+    let id = app.state::<AppState>().model.lock().unwrap().clone().unwrap_or_else(|| saved_model(&app));
     tauri::async_runtime::spawn_blocking(move || start_engine(&app, &id))
         .await
         .map_err(|e| e.to_string())?
@@ -371,17 +414,9 @@ fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster }
 }
 
-/// Free space on the drive that holds downloaded models.
-fn free_bytes(app: &AppHandle) -> u64 {
-    let Ok(dir) = models::models_dir(app) else { return 0 };
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    disks
-        .list()
-        .iter()
-        .filter(|d| dir.starts_with(d.mount_point()))
-        .max_by_key(|d| d.mount_point().as_os_str().len())
-        .map(|d| d.available_space())
-        .unwrap_or(0)
+/// Free space on the drive that holds downloaded models (None when the app can't tell).
+fn free_bytes(app: &AppHandle) -> Option<u64> {
+    models::free_space(&models::models_dir(app).ok()?)
 }
 
 /// Memory the running engine uses right now (bytes), measured from its process.
@@ -401,7 +436,8 @@ fn engine_memory(state: State<'_, AppState>) -> Value {
 #[tauri::command]
 fn list_models(app: AppHandle) -> Value {
     let (ram_gb, free) = (models::total_ram_gb(), free_bytes(&app));
-    let recommended = models::recommended(ram_gb, free, |m| models::installed(&app, m));
+    // Unknown free space doesn't count against a model (the download checks again before it starts).
+    let recommended = models::recommended(ram_gb, free.unwrap_or(u64::MAX), |m| models::installed(&app, m));
     json!({ "models": models::list(&app), "ram_gb": ram_gb, "free_bytes": free, "recommended": recommended })
 }
 
@@ -451,7 +487,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     let _ = std::fs::remove_file(armpack::marker(&path));
     vision::remove(&app, &id);
     if path.exists() {
-        std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        std::fs::remove_file(path).map_err(|e| format!("Couldn't remove the model file ({e}). Close other programs that may be using it, then try again."))?;
     }
     speed::remove(&app, &id);
     Ok(())
@@ -843,6 +879,12 @@ fn update_status(app: AppHandle) -> Value {
     updates::status(&app)
 }
 
+/// Settings → Check now: checks for an update right away (the answer comes as an update-status event).
+#[tauri::command]
+fn update_check_now(app: AppHandle) {
+    updates::check_now(&app);
+}
+
 /// Stops everything, installs the downloaded update and starts the new version.
 #[tauri::command]
 fn update_install_now(app: AppHandle) -> Result<(), String> {
@@ -851,7 +893,7 @@ fn update_install_now(app: AppHandle) -> Result<(), String> {
     browser::stop(&app);
     stop_engine(&app);
     app.state::<AppState>().mcp.lock().unwrap().clear();
-    match updates::install_pending(&app) {
+    match updates::install_pending(&app, true) {
         Ok(true) => app.restart(),
         Ok(false) => Err("No update is waiting.".into()),
         Err(e) => {
@@ -899,6 +941,7 @@ pub fn run() {
             check_update,
             open_update,
             update_status,
+            update_check_now,
             update_install_now,
             list_models,
             switch_model,
@@ -1002,9 +1045,14 @@ pub fn run() {
             if !models::spec(&id).map(|m| models::installed(&handle, m)).unwrap_or(false) {
                 id = "legend".into();
             }
-            if let Err(message) = start_engine(&handle, &id) {
-                *handle.state::<AppState>().error.lock().unwrap() = Some(message);
-            }
+            // Start the engine beside the window instead of before it (the window says "Starting the AI...";
+            // on a Mac, a model downloaded by an old version is checked and rearranged first, which takes time).
+            let h = handle.clone();
+            std::thread::spawn(move || {
+                if let Err(message) = start_engine(&h, &id) {
+                    *h.state::<AppState>().error.lock().unwrap() = Some(message);
+                }
+            });
             if api::load_settings(&handle).enabled {
                 let _ = api::start(&handle, api_ctx(&handle));
             }
@@ -1012,7 +1060,8 @@ pub fn run() {
                 let _ = browser::start(&handle, browser_info(&handle));
             }
             // A newer app brings its newer extension files to the folder the browser loads.
-            extension::refresh_saved(&handle);
+            let h = handle.clone();
+            std::thread::spawn(move || extension::refresh_saved(&h));
             updates::start(handle.clone());
             Ok(())
         })
@@ -1031,7 +1080,41 @@ pub fn run() {
             imagegen::stop(); // a picture being made
             handle.state::<AppState>().mcp.lock().unwrap().clear();
             // A downloaded update installs as the app closes; the next start is the new version.
-            let _ = updates::install_pending(handle);
+            // Windows: install without opening the app again (the person just quit it).
+            let _ = updates::install_pending(handle, false);
         }
     });
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::*;
+
+    #[test]
+    fn threads_use_real_cores() {
+        assert_eq!(threads_for(4, 8), 4); // hyper-threaded laptop: one thread per real core
+        assert_eq!(threads_for(8, 8), 7); // no hyper-threads (Apple Silicon): leave one core free
+        assert_eq!(threads_for(2, 4), 2);
+        assert_eq!(threads_for(1, 1), 1);
+        assert_eq!(threads_for(16, 32), 8);
+        assert_eq!(threads_for(0, 4), 1);
+    }
+
+    #[test]
+    fn engine_memory_is_capped_by_the_computer() {
+        let mb = |ram| engine_memory_args(ram)[1].parse::<u64>().unwrap();
+        assert_eq!((mb(0), mb(8), mb(16), mb(32), mb(128)), (512, 512, 1024, 2048, 2048));
+        let a = engine_memory_args(16);
+        assert_eq!(a[0], "--cache-ram");
+        assert_eq!(a[2..], ["--sleep-idle-seconds".to_string(), "900".to_string()]);
+    }
+
+    #[test]
+    fn engine_messages_are_plain() {
+        assert!(engine_stopped(Some(1), None).contains("(code 1)"));
+        assert!(!engine_stopped(Some(1), None).contains("Some("));
+        assert!(engine_stopped(None, Some(9)).contains("ran out of memory"));
+        assert!(engine_stopped(None, Some(11)).contains("Restart the AI"));
+        assert!(engine_missing("x").contains("Reinstalling"));
+    }
 }

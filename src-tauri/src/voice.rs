@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use futures_util::StreamExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::ipc::{InvokeBody, Request};
@@ -167,7 +166,7 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
             Err(e) => {
                 attempts += 1;
                 if attempts > 5 {
-                    return Err(format!("Could not connect: {e}"));
+                    return Err(crate::models::net_error(&e).replace("press Resume", "try again"));
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(2 * attempts)).await;
                 continue;
@@ -175,7 +174,7 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         };
         let append = res.status() == reqwest::StatusCode::PARTIAL_CONTENT;
         if !append && !res.status().is_success() {
-            return Err(format!("Download failed (HTTP {})", res.status()));
+            return Err(crate::models::http_error(res.status()).replace("press Resume", "try again"));
         }
         if !append {
             have = 0; // the server sent the whole file: start over
@@ -192,14 +191,20 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         let mut stream = res.bytes_stream();
         let mut last = std::time::Instant::now();
         let mut broke = false;
-        while let Some(chunk) = stream.next().await {
-            if cancel.load(Ordering::Relaxed) {
-                file.flush().await.ok();
-                return Err("Download stopped".into());
-            }
+        loop {
+            // At most 30 seconds without data, then reconnect (a stalled Wi-Fi would hang here for good).
+            let chunk = match crate::models::next_chunk(&mut stream, &cancel).await {
+                Ok(Some(c)) => Ok(c),
+                Ok(None) => break,
+                Err(true) => {
+                    file.flush().await.ok();
+                    return Err("Download stopped".into());
+                }
+                Err(false) => Err(()),
+            };
             match chunk {
                 Ok(chunk) => {
-                    file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+                    file.write_all(&chunk).await.map_err(|e| crate::models::io_error(&e).replace("press Resume", "try again"))?;
                     have += chunk.len() as u64;
                     RECEIVED.store(have, Ordering::Relaxed);
                     if last.elapsed().as_millis() > 300 {
@@ -217,7 +222,7 @@ async fn download<R: Runtime>(app: &AppHandle<R>, cancel: Arc<AtomicBool>) -> Re
         if broke {
             attempts += 1;
             if attempts > 5 {
-                return Err("The connection kept dropping. Try again to continue.".into());
+                return Err("The connection kept dropping. Check your internet connection, then try again.".into());
             }
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         } else if have < MODEL_SIZE {
