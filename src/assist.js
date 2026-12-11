@@ -36,7 +36,7 @@ async function nhAsk(messages, opts = {}) {
     delete body.response_format;
     res = await post();
   }
-  if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
+  if (!res.ok || !res.body) throw typeof engineError === "function" ? await engineError(res) : new Error(`The engine answered ${res.status}.`);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "", text = "", thought = "", looped = false;

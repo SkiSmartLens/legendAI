@@ -155,7 +155,7 @@
     const last = out[out.length - 1];
     const thinker = QWEN.includes(modelId);
     if (e.note && !thinker && last?.role === "user") last.content += `\n\n(${e.note})`;
-    const body = { messages: [{ role: "system", content: SYSTEM }, ...out], stream: true, max_tokens: maxTokens, temperature: e.temp,
+    const body = { messages: [{ role: "system", content: SYSTEM }, ...out], cache_prompt: true, stream: true, max_tokens: maxTokens, temperature: e.temp,
       ...repeatOptions(modelId, thinker && e.think) };
     if (thinker) body.chat_template_kwargs = { enable_thinking: e.think };
     // Pro and Ultra (Qwen models): Qwen's recommended sampling, and Ultra thinks at three depths (same as the app).
@@ -243,7 +243,7 @@
         { role: "system", content: SYSTEM },
         { role: "user", content: `Here is part ${i + 1} of ${n} of the web page "${c.title}" (${c.url}):\n\n${piece}\n\n---\n\nWrite short notes on what this part says that helps with this request: "${question}". Keep important facts, names, numbers and dates. Use a few bullet points. If nothing in this part helps, write only: Nothing relevant.` },
       ],
-      stream: false, max_tokens: noteTokens, temperature: 0.3,
+      cache_prompt: true, stream: false, max_tokens: noteTokens, temperature: 0.3,
     };
     if (modelId === "legend-ai") body.stop = ["User:", "<|eot_id|>"];
     if (QWEN.includes(modelId)) body.chat_template_kwargs = { enable_thinking: false };
@@ -974,7 +974,7 @@
             // Older page views are cut short so the conversation keeps fitting the model's memory.
             const msgs = [{ role: "system", content: ACT_SYSTEM }, { role: "user", content: `${item.content}\n\n---\n\nThe page now:\n${history.length ? "(see below)" : view}` }];
             history.forEach((h, i) => msgs.push(h.role === "tool" && i < history.length - 1 && h.content.length > 300 ? { ...h, content: h.content.slice(0, 300) + "\n[older page view removed to save space]" } : h));
-            const body = { messages: msgs, tools: PAGE_TOOLS, tool_choice: "auto", stream: false, max_tokens: maxTokens,
+            const body = { messages: msgs, tools: PAGE_TOOLS, tool_choice: "auto", cache_prompt: true, stream: false, max_tokens: maxTokens,
               temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, chat_template_kwargs: { enable_thinking: false } };
             const m = await complete(body, signal);
             const calls = (m.tool_calls || []).filter((t) => t?.function?.name);
@@ -990,7 +990,7 @@
             }
           } else {
             const body = { messages: [{ role: "system", content: SYSTEM }, { role: "user", content: jsonPrompt(item.content, steps, view) }],
-              stream: false, max_tokens: maxTokens, temperature: 0.3 };
+              cache_prompt: true, stream: false, max_tokens: maxTokens, temperature: 0.3 };
             if (modelId === "legend-ai") body.stop = ["User:", "<|eot_id|>"];
             const m = await complete(body, signal);
             const a = parseAction(m.content);

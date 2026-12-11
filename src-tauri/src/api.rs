@@ -237,6 +237,11 @@ fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<St
     if let Some(m) = &model {
         data["model"] = json!(m);
     }
+    // Keep what the engine already read of this conversation (the BitNet engine's llama.cpp defaults this
+    // to off, so without it every request reads the whole conversation again). A caller can still say no.
+    if data.get("cache_prompt").is_none() {
+        data["cache_prompt"] = json!(true);
+    }
     let call = ureq::post(&format!("http://127.0.0.1:{port}{path}"))
         .timeout(Duration::from_secs(900))
         .set("Content-Type", "application/json")
