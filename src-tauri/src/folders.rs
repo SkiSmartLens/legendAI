@@ -436,10 +436,6 @@ impl Index {
         Index { stored, vocab, postings, docs, lens, file_words, avg: avg.max(1.0) }
     }
 
-    pub fn chunks(&self) -> usize {
-        self.docs.len()
-    }
-
     /// The best pieces for `query`, at most `k`, and at most 3 from one file.
     pub fn search(&self, query: &str, k: usize) -> Vec<Hit> {
         let mut q = tokens(query);
