@@ -85,12 +85,21 @@
 
   /** Adds "Read aloud" to each answer's action row (rows are rebuilt by main.js, so this runs on changes). */
   function addReadButtons() {
+    // Nothing to do while no answers are shown, or while one is being written on screen: the redraw
+    // when it is finished changes the rows, and that runs this once (n-render).
+    // Each answer row's own parts are looked at (not a search through every answer's words).
+    const answers = [...($("messages")?.children || [])].filter((n) => n.classList.contains("msg") && n.classList.contains("ai"));
+    if (!answers.length || answers.some((n) => n.classList.contains("live"))) return;
     const show = !!synth && voices.length > 0;
-    document.querySelectorAll("#messages .msg.ai .msg-actions").forEach((row) => {
+    for (const msg of answers) {
+      const col = msg.lastElementChild?.classList.contains("bot-col") ? msg.lastElementChild : null;
+      const kids = col ? [...col.children] : [];
+      const row = kids.find((n) => n.classList.contains("msg-actions"));
+      if (!row) continue;
       let btn = row.querySelector(".read-aloud");
-      if (!show) { btn?.remove(); return; }
-      const bubble = row.parentElement?.querySelector(".bubble");
-      if (!bubble || bubble.classList.contains("error")) return;
+      if (!show) { btn?.remove(); continue; }
+      const bubble = kids.find((n) => n.classList.contains("bubble"));
+      if (!bubble || bubble.classList.contains("error")) continue;
       if (!btn) {
         btn = document.createElement("button");
         btn.type = "button";
@@ -103,7 +112,7 @@
       const label = reading && reading === text ? "Stop reading" : "Read aloud";
       if (btn.textContent !== label) btn.textContent = label; // only real changes (this runs on DOM changes)
       if (reading === text) readingBtn = btn;
-    });
+    }
   }
 
   let queued = false;
@@ -112,7 +121,8 @@
     new MutationObserver((records) => {
       if (queued) return;
       // Words arriving in an answer add no answer rows: only look again when rows come or go (n-perf).
-      if (records.every((r) => r.target.closest?.(".bubble, .think"))) return;
+      // Nor its own new buttons (n-render: one look when an answer is finished, not two).
+      if (records.every((r) => r.target.closest?.(".bubble, .think, .read-aloud") || (!r.removedNodes.length && [...r.addedNodes].every((n) => n.classList?.contains("read-aloud"))))) return;
       queued = true;
       Promise.resolve().then(() => { queued = false; addReadButtons(); });
     }).observe(messages, { childList: true, subtree: true });

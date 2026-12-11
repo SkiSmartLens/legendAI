@@ -670,3 +670,23 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   voice.js's MutationObserver ignores changes inside answers/thinking (no Read aloud rescans while words arrive).
 - Tests: /home/claude/jsd-n-perf/perf/test.mjs (fake 2,000 chats, a 200-message chat, a 4,000-word answer in 2,000
   pieces; `SRC=/path/src node test.mjs --measure` gives the same numbers for another branch).
+## Redraws keep what didn't change (branch n-render, after 0.5.5)
+- main.js `render()` keeps message rows: `shownRows` (item -> row on screen) and `row._nhKey` = `rowKey(it, i, n)`
+  (JSON of the item with alts as their count and files as name + length, its index, the chat's mode, and "last"
+  for a cut/looped newest answer, whose note has Try again). A row is made again (`makeRow`, the old loop body)
+  when the key differs, it left #messages, its own parts changed (`rowShape`: children of the row and its
+  .bot-col, so Edit's box or memory.js's "Save to memory" offer go on the next redraw as before), or its look
+  depends on outside state (imagine offers, coder's "Start server" card). Rows are put in order moving only those
+  out of place; other nodes (#empty) stay above. The newest answer's extras (.last, Try again, or Restart + Copy
+  engine log; `addRestart` returns its buttons) sit in `row._nhExtras` and move/come back as busy and the newest
+  row change. Rows made outside render (startTurn, the live answer, tool loops) are always replaced. Anything a
+  module draws into a row must come from the item (or the row's shape), or it is kept as it is: a Thinking box
+  or code block the person opened/wrapped stays so. Testing hook: `shownRows = new Map(); render()` = full redraw.
+- `renderList()` keeps chat rows the same way (`listNodes`: chat -> row, `listKey` = title, pinned, mode, open;
+  heads, Show more and the empty note by their text); a row whose first child isn't its .open button (rename box)
+  is made again. Deleting another chat calls renderList() (not render()); leaveProject/deleteProject draw once.
+- `update_status` is asked once on load: main.js keeps the promise in `window.nhUpdateStatus`, setup.js uses it.
+- voice.js `addReadButtons` looks only at #messages' own .msg.ai rows, does nothing while there are no answers or a
+  .msg.live row is shown (the redraw when it ends runs it once), and its observer ignores its own buttons.
+- Tests: /home/claude/jsd-n-render/perf/test.mjs ("n-render:" checks: rows kept across an answer, edit, busy,
+  versions, pin, rename, delete, chat switch; each compared with a full redraw).
