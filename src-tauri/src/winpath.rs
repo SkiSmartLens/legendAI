@@ -215,10 +215,44 @@ pub fn decode_line(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+/// Reads one line of a program's output into `buf` (appended; the count read, 0 at the end), like
+/// `read_until(b'\n')`, except for UTF-16 (`cmd /U`, the terminal's folder line): there a line ends with
+/// the two bytes "\n\0", and a lone "\n" byte is part of a letter (上 is 0A 4E, ਕ is 15 0A), so a folder
+/// like C:\Users\上海 was cut in two and the terminal lost track of it (n-review3).
+pub fn read_line<R: std::io::BufRead>(r: &mut R, buf: &mut Vec<u8>) -> std::io::Result<usize> {
+    let start = buf.len();
+    loop {
+        if r.read_until(b'\n', buf)? == 0 || !buf.ends_with(b"\n") {
+            break; // the end of the output
+        }
+        let line = &buf[start..];
+        if !looks_utf16(&line[..line.len() - 1]) {
+            break; // plain text: the "\n" ends it
+        }
+        let low_byte = (line.len() - 1) % 2 == 0;
+        match r.fill_buf()?.first() {
+            None => break,
+            Some(0) if low_byte => {
+                buf.push(0);
+                r.consume(1);
+                break;
+            }
+            Some(_) => {} // inside a letter: read on
+        }
+    }
+    Ok(buf.len() - start)
+}
+
+/// Most 2-byte units have a zero high byte (UTF-16 of mostly plain letters), and there is at least one.
+fn looks_utf16(b: &[u8]) -> bool {
+    let units = b.len() / 2;
+    units >= 2 && b.chunks_exact(2).filter(|c| c[1] == 0 && c[0] != 0).count() * 2 >= units
+}
+
 /// A line written as UTF-16 (`cmd /U`): mostly plain letters, so every other byte is zero.
 fn utf16_line(bytes: &[u8]) -> Option<String> {
     let b = bytes.strip_prefix(&[0]).unwrap_or(bytes);
-    let b = b.strip_suffix(b"\n").unwrap_or(b);
+    let b = b.strip_suffix(b"\n\0").or_else(|| b.strip_suffix(b"\n")).unwrap_or(b);
     if b.len() < 4 || b.len() % 2 != 0 {
         return None;
     }
@@ -420,6 +454,30 @@ mod tests {
         assert_eq!(decode_line(&[0, b'o', b'k']), "ok");
         // Plain text is never taken for UTF-16.
         assert_eq!(decode_line(b"abcdef\n"), "abcdef\n");
+    }
+
+    /// The terminal's output: the command's own lines, then the folder as UTF-16 from `cmd /U`. Letters
+    /// such as 上 (0A 4E) and ਕ (15 0A) hold the byte "\n" and must not cut the folder line (n-review3).
+    #[test]
+    fn utf16_folder_lines_with_a_newline_byte_inside_a_letter() {
+        let mut out = b"hello\r\nMARK \r\n".to_vec();
+        for l in ["C:\\Users\\\u{4e0a}\u{6d77}\\\u{0a15}", "D:\\\u{5c0a}"] {
+            out.extend(format!("{l}\r\n").encode_utf16().flat_map(u16::to_le_bytes));
+        }
+        let expected = ["hello", "MARK ", "C:\\Users\\\u{4e0a}\u{6d77}\\\u{0a15}", "D:\\\u{5c0a}"];
+        let lines = |split: &dyn Fn(&mut std::io::BufReader<&[u8]>, &mut Vec<u8>) -> usize| {
+            // A tiny buffer, so the output arrives in pieces cut anywhere.
+            let mut r = std::io::BufReader::with_capacity(3, &out[..]);
+            let (mut v, mut buf) = (Vec::new(), Vec::new());
+            while split(&mut r, &mut buf) > 0 {
+                v.push(decode_line(&buf).trim_end_matches(['\n', '\r']).to_string());
+                buf.clear();
+            }
+            v
+        };
+        assert_eq!(lines(&|r, b| read_line(r, b).unwrap()), expected);
+        // Reading up to each "\n" byte, as the terminal did before, cut the folder apart.
+        assert_ne!(lines(&|r, b| std::io::BufRead::read_until(r, b'\n', b).unwrap()), expected);
     }
 
     /// The real thing on Windows: a folder named with such letters, an engine-style start in it with a
