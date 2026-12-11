@@ -324,7 +324,8 @@ const slimChat = (c, light) => ({
 function saveChats() {
   if (chatStore === "loading") { storeWaiting.chats = true; return; }
   // A file has room for every chat (no 50-chat limit, nothing dropped); written a moment later.
-  if (chatStore === "file") { NHStore.save("chats", () => JSON.stringify(chats.map((c) => slimChat(c, false)))); return; }
+  // The list is turned into JSON a few chats at a time (store.js), so typing never waits for it.
+  if (chatStore === "file") { NHStore.save("chats", () => ({ list: chats.slice(), each: (c) => slimChat(c, false) })); return; }
   const ordered = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
   const slim = slimChat;
   const write = (n, lightFrom) => {
@@ -534,8 +535,17 @@ const ICONS = {
 };
 function chatMatches(c, q) {
   if (!q) return true;
-  if (c.title.toLowerCase().includes(q)) return true;
-  return c.items.some((it) => typeof it.content === "string" && it.content.toLowerCase().includes(q));
+  // One case-insensitive pattern per search (no lower-cased copy of every message for every letter typed).
+  if (chatMatches.q !== q) { chatMatches.q = q; chatMatches.rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); }
+  const rx = chatMatches.rx;
+  if (rx.test(c.title)) return true;
+  return c.items.some((it) => typeof it.content === "string" && rx.test(it.content));
+}
+// Icons are read once, then copied for each row (2,000 chats are 6,000 buttons).
+const iconTemplates = {};
+function icon(kind) {
+  const t = (iconTemplates[kind] ||= Object.assign(document.createElement("template"), { innerHTML: ICONS[kind] }));
+  return t.content.cloneNode(true);
 }
 function toolButton(kind, label, onclick) {
   const b = document.createElement("button");
@@ -543,7 +553,7 @@ function toolButton(kind, label, onclick) {
   b.className = "tool-btn";
   b.title = label;
   b.setAttribute("aria-label", label);
-  b.innerHTML = ICONS[kind];
+  b.appendChild(icon(kind));
   b.onclick = (e) => { e.stopPropagation(); onclick(); };
   return b;
 }
@@ -597,21 +607,42 @@ function startRename(row, c) {
   input.focus();
   input.select();
 }
+const LIST_BATCH = 100;
+let listRoom = LIST_BATCH;
 function renderList() {
   if (document.activeElement?.matches?.("#history input.rename:not(.done)")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
   const list = chats.filter((c) => chatMatches(c, q) && (!activeProject || c.project === activeProject));
   els.history.innerHTML = "";
+  // With many chats only the first ones are drawn (and the open one), with Show more under them.
+  if (renderList.q !== q) { renderList.q = q; listRoom = LIST_BATCH; }
+  let room = listRoom, hidden = 0;
   const group = (name, arr) => {
     if (!arr.length) return;
     const head = document.createElement("div");
     head.className = "list-head";
     head.textContent = name;
     els.history.appendChild(head);
-    for (const c of arr) els.history.appendChild(chatItem(c));
+    for (const c of arr) {
+      if (room-- > 0 || c === current) els.history.appendChild(chatItem(c));
+      else hidden++;
+    }
   };
   group("Pinned", list.filter((c) => c.pinned));
   group(q ? "Matches" : "Recent", list.filter((c) => !c.pinned));
+  if (hidden) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "list-more";
+    more.textContent = `Show more (${hidden} more chat${hidden === 1 ? "" : "s"})`;
+    more.onclick = () => {
+      const shown = els.history.querySelectorAll(".chat-item").length;
+      listRoom += LIST_BATCH * 2;
+      renderList();
+      els.history.querySelectorAll(".chat-item .open")[shown]?.focus(); // keyboard: on to the first new chat
+    };
+    els.history.appendChild(more);
+  }
   if (!list.length) {
     const p = document.createElement("p");
     p.className = "list-empty";
@@ -668,30 +699,32 @@ function setAnswer(bubble, text) {
   bubble.classList.remove("waiting");
   bubble.dataset.raw = text;
   bubble.innerHTML = markdown(text);
-  bubble.querySelectorAll("pre.code-block").forEach((pre) => {
-    const tools = document.createElement("div");
-    tools.className = "code-tools";
-    if (pre.dataset.lang) {
-      const tag = document.createElement("span");
-      tag.className = "code-lang";
-      tag.textContent = pre.dataset.lang;
-      tools.appendChild(tag);
-    }
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "code-copy";
-    open.textContent = "Open";
-    open.title = "Open in the side panel";
-    open.onclick = () => openDoc({ kind: "code", lang: pre.dataset.lang, text: pre.querySelector("code").textContent });
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "code-copy";
-    b.textContent = "Copy";
-    b.onclick = async () => flash(b, await copyText(pre.querySelector("code").textContent));
-    tools.append(open, b);
-    window.nhCodeTools?.(pre, tools); // chat.js: colours and a Wrap button
-    pre.appendChild(tools);
-  });
+  bubble.querySelectorAll("pre.code-block").forEach(codeTools);
+}
+/** Copy and Open (and chat.js's colours and Wrap) on a code block of an answer. */
+function codeTools(pre) {
+  const tools = document.createElement("div");
+  tools.className = "code-tools";
+  if (pre.dataset.lang) {
+    const tag = document.createElement("span");
+    tag.className = "code-lang";
+    tag.textContent = pre.dataset.lang;
+    tools.appendChild(tag);
+  }
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "code-copy";
+  open.textContent = "Open";
+  open.title = "Open in the side panel";
+  open.onclick = () => openDoc({ kind: "code", lang: pre.dataset.lang, text: pre.querySelector("code").textContent });
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "code-copy";
+  b.textContent = "Copy";
+  b.onclick = async () => flash(b, await copyText(pre.querySelector("code").textContent));
+  tools.append(open, b);
+  window.nhCodeTools?.(pre, tools); // chat.js: colours and a Wrap button
+  pre.appendChild(tools);
 }
 
 /** While waiting for the first words: a small sun bobbing on the horizon. */
@@ -998,14 +1031,19 @@ async function sendChat(text, opts = {}) {
   const loopA = window.NHRepeat?.watcher(), loopT = window.NHRepeat?.watcher();
   let looped = false;
   // Redraw at most once per frame (chat.js); the thinking box keeps showing its newest lines.
+  // Only what's new is added (perf.js): the thinking text grows, finished blocks of the answer stay.
+  let shownThought = "";
   const draw = () => {
-    if (thinkBox) {
+    if (thinkBox && thought !== shownThought) {
       const t = thinkBox.lastChild;
       const atEnd = t.scrollHeight - t.scrollTop - t.clientHeight < 30;
-      if (t.textContent !== thought) t.textContent = thought;
+      const tn = t.firstChild;
+      if (shownThought && thought.startsWith(shownThought) && tn?.nodeType === 3 && t.childNodes.length === 1 && tn.data === shownThought) tn.appendData(thought.slice(shownThought.length));
+      else t.textContent = thought;
+      shownThought = thought;
       if (atEnd) t.scrollTop = t.scrollHeight;
     }
-    if (reply) setAnswer(bubble, reply);
+    if (reply) (window.NHPerf?.live || setAnswer)(bubble, reply);
     if (live?.chat === current) scrollDown();
   };
   const paint = window.NHChat?.painter(draw) || { schedule: draw, flush() {} };
@@ -2851,9 +2889,15 @@ els.prompt.addEventListener("keydown", (e) => {
 });
 els.stop.onclick = () => abort?.abort();
 els.newChat.onclick = () => { if (canLeaveChat()) newChat(); };
-els.find.addEventListener("input", () => { query = els.find.value; renderList(); });
+// Searching waits for a short pause in typing (each search reads every message of every chat).
+let findTimer = null;
+els.find.addEventListener("input", () => {
+  query = els.find.value;
+  clearTimeout(findTimer);
+  findTimer = query.trim() ? setTimeout(renderList, 150) : renderList();
+});
 els.find.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && els.find.value) { e.stopPropagation(); els.find.value = ""; query = ""; renderList(); }
+  if (e.key === "Escape" && els.find.value) { e.stopPropagation(); clearTimeout(findTimer); els.find.value = ""; query = ""; renderList(); }
 });
 $("menu-btn").onclick = () => els.app.classList.toggle("drawer");
 $("backdrop").onclick = closeDrawer;

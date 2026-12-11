@@ -462,7 +462,7 @@ fn engine_memory(state: State<'_, AppState>) -> Value {
     json!({ "model": model, "bytes": bytes })
 }
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 fn list_models(app: AppHandle) -> Value {
     let (ram_gb, free) = (models::total_ram_gb(), free_bytes(&app));
     // Unknown free space doesn't count against a model (the download checks again before it starts).
@@ -594,7 +594,7 @@ fn terminal_set_cwd(app: AppHandle, path: String) -> Result<String, String> {
 // ---------------- commands: Chrome ----------------
 
 /// The browser New Horizon would use, or null if none is installed.
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 fn chrome_available() -> Option<String> {
     chrome::available()
 }
@@ -662,7 +662,7 @@ fn share_status(app: AppHandle) -> share::Status {
 
 // ---------------- commands: API ----------------
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 fn api_get(app: AppHandle) -> Value {
     json!({ "settings": api::load_settings(&app), "status": api::status(&app), "share": share::status(&app) })
 }
@@ -718,7 +718,7 @@ fn browser_info(app: &AppHandle) -> browser::Info {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 fn browser_get(app: AppHandle) -> Value {
     let s = browser::load_settings(&app);
     json!({ "settings": { "enabled": s.enabled, "port": s.port }, "status": browser::status(&app) })
@@ -874,7 +874,7 @@ async fn check_update() -> Value {
     json!({ "current": current, "latest": latest, "newer": newer })
 }
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 fn update_status(app: AppHandle) -> Value {
     updates::status(&app)
 }

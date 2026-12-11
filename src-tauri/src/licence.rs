@@ -326,7 +326,7 @@ pub const ENDED_MESSAGE: &str = "Your free trial has ended. Open New Horizon to 
 
 // ---------------- commands ----------------
 
-#[tauri::command]
+#[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 pub fn licence_status() -> Status {
     status()
 }

@@ -584,7 +584,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   Tests read src/ from the disk.
 - Tests: jsdom harness /home/claude/jsd-n-data/n-data (outside the repo); `cargo test --lib store mcp extension browser`.
 ## Tidy window (branch n-polish, after 0.5.5)
-- src/polish.js + polish.css, loaded LAST (after setup.js; both in browser.rs `asset`). Adds no feature; arranges.
+- src/polish.js + polish.css, loaded after setup.js (perf.js comes after it; both in browser.rs `asset`). Adds no feature; arranges.
 - Sidebar: Projects, Models, Settings, then "More" (`#side-more-btn` / `#side-more`: Plugins, Use in browser, Share
   online, API keys; open state in localStorage `nh-side-more`; `#more-dot` shows when a status dot inside shows;
   hidden when all its links are hidden, as in the browser version). The theme button is the small icon in `.brand`
@@ -598,3 +598,24 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   main.js `applyTheme`. MutationObservers here must only write values that differ (same value = endless loop).
 - Tests: /home/claude/jsd-n-polish/polish/test.mjs (every way in still opens its page, groups, web mode, no em
   dashes); all harnesses there load polish.js too. Audit: /home/claude/audit/polish.md.
+## Speed with big chats (branch n-perf, after 0.5.5)
+- src/perf.js (loaded after polish.js, last): wraps `NHChat.markdown` with a memo by text (about 6M chars, oldest go),
+  so opening a chat again or the end-of-turn `render()` parses no finished answer again. `NHPerf.live(bubble, text)`
+  draws a streaming answer as finished blocks (added once, never touched again) + the last block (redrawn): it cuts
+  only after a blank line, outside fences/$$ math, at a line that isn't indented or a list item (so Markdown(a)+
+  Markdown(b) === Markdown(a+b)); a `|` line that looks like a fence stops cutting. main.js `sendChat` draw() uses
+  it (falls back to `setAnswer`); `codeTools(pre)` is now its own function in main.js. Thinking text is appended
+  to its one text node. chat.js `painter` runs at most once per animation frame (setTimeout when a draw is slow,
+  4x its cost); `highlight` memoizes code over 200 chars. assist.js `nhAsk` calls onText/onThink once per frame.
+- Chat list: draws the first 100 rows (+ the open chat) and "Show more (N more chats)" (`.list-more`, adds 200);
+  the batch resets when the search changes. Search waits 150 ms after typing (Esc/empty: at once) and matches with
+  one case-insensitive RegExp. Row icons are cloned from a `<template>`.
+- Saving: `NHStore.save(name, make)` accepts `make()` answering `{ list, each }`: JSON built a few entries at a time
+  (8 ms slices, setTimeout between), byte-identical to JSON.stringify; `flush()` (window closing) builds it at once.
+  Streaming never saved per token (saveChats runs once at the end of `send()`).
+- Startup: every command the page calls on load is `#[tauri::command(async)]` (or an async fn) so it runs off the
+  window's thread (api_get, update_status, list_models, browser_get, voice_info, web_search_get, licence_status,
+  pyodide_info, folder_list, chrome_available, image_model_info). engine_info stays sync (reads memory).
+  voice.js's MutationObserver ignores changes inside answers/thinking (no Read aloud rescans while words arrive).
+- Tests: /home/claude/jsd-n-perf/perf/test.mjs (fake 2,000 chats, a 200-message chat, a 4,000-word answer in 2,000
+  pieces; `SRC=/path/src node test.mjs --measure` gives the same numbers for another branch).

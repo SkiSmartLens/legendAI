@@ -292,6 +292,7 @@ src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, be
 src-tauri/src/websearch.rs   optional web search: DuckDuckGo's HTML results, page text, the on/off switch
 src/chat.js, chat.css        how answers look (Markdown, code colours, links, math as text) and stream in
 src/polish.js, polish.css    tidy window: sidebar More, theme button, Settings groups, small layout fixes
+src/perf.js                  speed with long answers and big chats: only the part still being written is redrawn
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
 src/preview.js (+ preview.css, preview-frame.html, vendor/), src-tauri/src/preview.rs  Live preview, Python, run_code
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files

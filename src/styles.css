@@ -77,6 +77,8 @@ button { cursor: pointer; }
 .history { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
 .list-head { font-size: 12px; color: var(--side-ink); padding: 12px 8px 4px; font-weight: 600; letter-spacing: .02em; }
 .list-empty { font-size: 13px; color: var(--side-ink); padding: 8px 10px; }
+.list-more { width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--side-ink); background: none; border: 0; border-radius: 10px; padding: 9px 10px; min-height: 36px; cursor: pointer; }
+.list-more:hover { background: var(--side-hover); color: #fff; }
 .chat-item { display: flex; align-items: center; border-radius: 10px; transition: background-color .15s; }
 .chat-item:hover { background: var(--side-hover); }
 .chat-item.active { background: var(--side-on); box-shadow: inset 3px 0 0 var(--sky); }
