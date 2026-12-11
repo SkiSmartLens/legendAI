@@ -2,7 +2,7 @@
 //! picked; anything that tries to leave it is refused. Writing files and running
 //! commands are only called after the user approves them in the UI.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -10,33 +10,23 @@ const MAX_READ_BYTES: usize = 60_000;
 const MAX_OUTPUT_BYTES: usize = 20_000;
 const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".venv", "__pycache__", "dist", "build"];
 
-/// Resolve `rel` inside `root`, refusing anything that escapes it.
+/// Resolve `rel` inside `root`, refusing anything that escapes it, also through symlinks (a linked
+/// folder, or a link that points at nothing yet). See coder::locate.
 pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    let rel = rel.trim().trim_start_matches(['/', '\\']);
-    let mut out = root.to_path_buf();
-    for comp in Path::new(rel).components() {
-        match comp {
-            Component::Normal(c) => out.push(c),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() || !out.starts_with(root) {
-                    return Err("That path is outside the workspace folder.".into());
+    use crate::coder::{locate, Place};
+    match locate(root, rel)? {
+        Place::Inside(p) => Ok(p),
+        Place::Outside(_) => {
+            // Models often write "/src/main.js" for a path inside the folder.
+            let trimmed = rel.trim().trim_start_matches(['/', '\\']);
+            if trimmed != rel.trim() && !Path::new(trimmed).is_absolute() {
+                if let Ok(Place::Inside(p)) = locate(root, trimmed) {
+                    return Ok(p);
                 }
             }
-            _ => return Err("Use a path inside the workspace folder.".into()),
+            Err("That path is outside the workspace folder.".into())
         }
     }
-    if !out.starts_with(root) {
-        return Err("That path is outside the workspace folder.".into());
-    }
-    // If it exists, make sure symlinks don't lead outside either.
-    if let Ok(real) = out.canonicalize() {
-        let real_root = root.canonicalize().map_err(|e| e.to_string())?;
-        if !real.starts_with(&real_root) {
-            return Err("That path leads outside the workspace folder.".into());
-        }
-    }
-    Ok(out)
 }
 
 fn truncate(mut s: String, max: usize) -> String {

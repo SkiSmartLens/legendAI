@@ -35,6 +35,23 @@ repeating itself is stopped, trimmed to its first copy and shown with "Try again
   **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (a separate
   window without your logins, for reading and using web pages; needs Chrome or Edge and the internet)
   and your plugins. It asks before running a command, opening a page, clicking, typing or using a plugin.
+  Terminal, Chrome and **Files** (the Workspace file tools, for the folder chosen there) start switched on.
+- **New Horizon Coder** (model menu, under the models): a coding agent for a project folder. It reads the
+  project (file tree, README, package files, a short map of the code), writes a short plan, then reads,
+  writes and edits files (edits are shown as diffs) and runs commands, builds and tests. It can start a dev
+  server and open its page. After changing code it runs the project's check (tests, a build or the script)
+  and fixes what fails, up to three rounds, then says plainly whether it works. Writing a file or running a
+  command asks first (Allow once / Allow for this chat / Don't allow); the Tools menu has a per-folder
+  switch to stop asking (off by default). It never writes outside the folder without an OK that names the
+  path, and commands that delete or overwrite outside the folder (`rm -rf /`, `format`, `curl | sh`, ...)
+  are blocked outright. Uses the New Horizon Coder model when it is downloaded, else the strongest
+  downloaded model with tools.
+- **Ask a folder** (Tools menu, or a project's Reference folder): New Horizon reads a folder of notes, PDFs,
+  Word files and code on this computer, keeps a word index (BM25) in the app's data folder and answers from
+  the best passages, naming the files (click to open). Only changed files are read again.
+- **One-click plugins:** the Plugins panel lists the built-in tools and adds common MCP plugins (fetch,
+  files in another folder, memory notes, time, git, step-by-step thinking) with one click; no account or
+  key. They need Node.js or uv, and download themselves the first time. The settings file is under Advanced.
 
 **Model and effort picker** (under the message box, like Claude): switch models in one click and
 choose how hard the AI tries, with Claude's effort levels: Low, Medium, High, Extra high or Max
@@ -220,6 +237,10 @@ src-tauri/src/lib.rs         engines, model switching, commands for the UI
 src-tauri/src/models.rs      model catalog, resumable download with SHA-256 check
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
+src-tauri/src/coder.rs       New Horizon Coder's checks: paths and symlinks, blocked commands, edits, diffs, project overview
+src-tauri/src/folders.rs     Ask a folder: walking, chunks with line numbers, BM25 index, incremental updates
+src-tauri/src/agent.rs       commands for coder.rs and folders.rs, the dev server, one-click plugins
+src/coder.js, folders.js, plugins.js, coder.css   New Horizon Coder, Ask a folder, tools ready out of the box
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
 src-tauri/src/api.rs         API keys: OpenAI-compatible local API (+ the extension's connect page on /)
 src-tauri/src/docs.rs        reads attached PDF, Word, OpenDocument and RTF files as text
@@ -244,6 +265,7 @@ web-demo/                    online demo page + Cloudflare Tunnel guide
 ```bash
 cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
+cargo test --lib coder folders                                                   # path safety, blocked commands, BM25
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys
 ```

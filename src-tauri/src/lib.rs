@@ -7,13 +7,16 @@
 //!   user picked, plus local MCP servers (plugins).
 //! - Stops everything when the app closes, and cleans up after a crash.
 
+mod agent;
 mod api;
 mod armpack;
 mod browser;
 mod extension;
 mod licence;
 mod chrome;
+mod coder;
 mod docs;
+mod folders;
 mod mcp;
 mod models;
 mod preview;
@@ -493,8 +496,13 @@ fn terminal_cwd(app: AppHandle) -> String {
 }
 
 /// Runs a command in the terminal (the person's own, or the AI's after it was approved).
+/// The AI's commands (`ai`) are checked first: destructive ones and anything that deletes or
+/// writes outside its folder are refused (coder::check_command).
 #[tauri::command]
-async fn terminal_run(app: AppHandle, id: u64, command: String, timeout: Option<u64>) -> Result<terminal::Done, String> {
+async fn terminal_run(app: AppHandle, id: u64, command: String, timeout: Option<u64>, ai: Option<bool>) -> Result<terminal::Done, String> {
+    if ai.unwrap_or(false) {
+        coder::check_command(&agent::command_root(&app), &terminal::cwd(&app), &command)?;
+    }
     tauri::async_runtime::spawn_blocking(move || terminal::run(&app, id, &command, timeout.unwrap_or(120)))
         .await
         .map_err(|e| e.to_string())?
@@ -567,6 +575,9 @@ async fn mcp_start(app: AppHandle, state: State<'_, AppState>) -> Result<Value, 
         map.clear();
         let mut report = vec![];
         for (name, sc) in cfg.servers {
+            if sc.disabled {
+                continue; // switched off in Manage plugins
+            }
             match mcp::Server::start(&sc) {
                 Ok(server) => {
                     report.push(json!({ "server": name, "tools": server.tools.clone() }));
@@ -878,6 +889,7 @@ pub fn run() {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || responder.respond(preview::protocol(&app, req)));
         })
+        .manage(agent::Agent::default())
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_log,
@@ -909,6 +921,24 @@ pub fn run() {
             mcp_save_config,
             mcp_start,
             mcp_call,
+            agent::coder_overview,
+            agent::coder_read,
+            agent::coder_change,
+            agent::coder_checks,
+            agent::coder_command_check,
+            agent::coder_server_start,
+            agent::coder_server_stop,
+            agent::coder_open_url,
+            agent::folder_pick,
+            agent::folder_index,
+            agent::folder_cancel,
+            agent::folder_list,
+            agent::folder_forget,
+            agent::folder_search,
+            agent::folder_open_file,
+            agent::mcp_presets,
+            agent::mcp_add_preset,
+            agent::mcp_set_enabled,
             share_get,
             share_save_settings,
             share_start,
@@ -987,6 +1017,7 @@ pub fn run() {
             api::stop(handle);
             browser::stop(handle);
             terminal::stop(handle);
+            agent::stop_server(handle);
             chrome::close(handle);
             stop_engine(handle);
             handle.state::<AppState>().mcp.lock().unwrap().clear();

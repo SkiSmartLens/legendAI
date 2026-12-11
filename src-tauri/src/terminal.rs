@@ -104,7 +104,7 @@ fn shell(script: &str) -> Command {
     }
 }
 
-fn kill(child: &mut Child) {
+pub(crate) fn kill(child: &mut Child) {
     #[cfg(unix)]
     {
         let _ = Command::new("kill").args(["-TERM", &format!("-{}", child.id())]).status();

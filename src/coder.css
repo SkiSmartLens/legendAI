@@ -1,0 +1,38 @@
+/* New Horizon Coder (coder.js), Ask a folder (folders.js) and the plugins panel (plugins.js). */
+
+/* the folder bar in Coder mode */
+.coder-badge { padding: 2px 10px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.coder-hint { font-size: 13px; color: var(--muted); }
+.coder-hint .link-btn { font-size: 13px; padding: 0 2px; }
+
+/* file changes as diffs */
+.tool pre.coder-diff { max-height: 320px; color: var(--ink); }
+.coder-diff span { display: block; padding: 0 4px; border-radius: 3px; }
+.coder-diff .add { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ink); }
+.coder-diff .del { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--ink); }
+.coder-diff .hunk { color: var(--brand); }
+.tool.failed .tool-head strong { color: var(--warn); }
+.coder-warn { margin: 10px 0 0; color: var(--warn); font-size: 13px; word-break: break-all; }
+.coder-folder { flex-grow: 1; min-width: 0; font-size: 13px; color: var(--muted); word-break: break-all; }
+
+/* Ask a folder */
+.fd-item.on { border-color: var(--brand); }
+.fd-top { display: flex; gap: 12px; align-items: center; }
+.fd-text { flex-grow: 1; min-width: 0; }
+.fd-text strong { display: block; }
+.fd-text small { display: block; margin-top: 2px; color: var(--muted); word-break: break-all; }
+.fd-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.fd-progress { margin: 6px 0 0; }
+.fd-chip-name { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.fd-chip-progress { margin: 0 0 0 6px; font-weight: 500; font-size: 12px; opacity: .8; }
+.fd-sources a { word-break: break-all; }
+#pf-folder { word-break: break-all; }
+
+/* the plugins panel */
+.pl-label { margin: 18px 0 8px; }
+.pl-item { display: flex; gap: 12px; align-items: center; }
+.pl-switch { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink); white-space: nowrap; cursor: pointer; }
+.pl-switch input { accent-color: var(--brand); width: 16px; height: 16px; }
+.pl-advanced { margin-top: 18px; }
+.pl-advanced summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.tool-row .link-btn { display: inline; padding: 0; font-size: 12px; margin-top: 2px; }
