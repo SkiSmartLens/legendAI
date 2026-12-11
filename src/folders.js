@@ -243,7 +243,7 @@ function fdBlock(hits) {
   return hits.map((h, i) => `[${i + 1}] ${h.rel}${h.line > 1 ? ` (line ${h.line})` : ""}\n${h.text}`).join("\n\n");
 }
 nhSenders.push((text, opts) => {
-  if (!invoke || nhNext.mode) return null;
+  if (!invoke || nhNext.mode || opts.imagine) return null; // "Make another" under a picture is for imagine.js
   const path = fdActive();
   if (!path) return null;
   if (opts.reuse && !nhLastQuestion()?.folder) return null;
