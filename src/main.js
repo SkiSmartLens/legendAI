@@ -561,6 +561,7 @@ function startRename(row, c) {
   input.select();
 }
 function renderList() {
+  if (document.activeElement?.matches?.("#history input.rename")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
   const list = chats.filter((c) => chatMatches(c, q) && (!activeProject || c.project === activeProject));
   els.history.innerHTML = "";
@@ -1473,7 +1474,8 @@ async function send(text, opts = {}) {
   afterStop = null;
   if (next) { next(); return; } // a chat, model or mode picked while the answer was being written
   if (asked !== current) return; // the person is in another chat now: leave the cursor and that chat alone
-  els.prompt.focus();
+  const typing = document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, [contenteditable=true]");
+  if (!typing) els.prompt.focus(); // but not while they type somewhere else (renaming a chat, searching chats)
   window.nhAfterSend?.(text); // memory.js: offers "Save to memory"
 }
 
