@@ -133,7 +133,9 @@
    *  hooks run first, so text kept a moment later (the unsent message) is written too. */
   async function flush() {
     for (const f of api.beforeFlush) { try { f(); } catch (e) { console.error(e); } }
-    for (const name of Object.keys(slots)) {
+    // The copy of localStorage last: what it says was saved (keep.js) is in the chats by then.
+    const names = Object.keys(slots).sort((a, b) => (a === "settings") - (b === "settings"));
+    for (const name of names) {
       const s = slots[name];
       for (let i = 0; i < 5 && (s.make || s.writing); i++) await (s.writing || run(name, true));
     }

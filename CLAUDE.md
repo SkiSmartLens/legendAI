@@ -837,7 +837,9 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   send) and the open canvas (`nh-canvas` {text, code, lang}; cleared when the canvas closes) come back at the
   next start (canvas note "Your canvas from last time is back."). Its flush hook also calls saveChats() while
   an answer is being written (`busy`), so a question survives a quit mid-answer; n-perf's "no saves while
-  the answer streams" still holds otherwise. Not kept: a crash (not a quit) mid-answer loses that question.
+  the answer streams" still holds otherwise. A crash mid-answer: the sent question is also kept as
+  `nh-sending` (set on submit, removed 3 s after #stop hides, or when the leaving hook saved the chat), so the
+  next start puts it back in the box with a toast. store.js `flush()` writes the "settings" slot last.
 - Settings files written by Rust use `store::write_file(path, bytes, private)` / `store::read_file(path)`
   (.tmp + fsync + rename, last whole copy as .bak; read = file if whole JSON, else whole .tmp, else .bak).
   `api::write_private` now calls it (api.json, browser.json, share settings keep 0600, .bak too).

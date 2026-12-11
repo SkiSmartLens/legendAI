@@ -2,7 +2,9 @@
 // - The message box: what's typed and not sent yet is kept a moment after typing stops, and written
 //   at once when the app closes (store.js flush runs keepNow first). At the next start it is back in
 //   the box (only when the box is empty).
-// - A question sent while its answer is still being written is saved when the app closes.
+// - A question sent while its answer is still being written is saved when the app closes. If the app
+//   crashes before the answer is done (the chat is saved only then, n-perf), the question is back in
+//   the message box at the next start ("nh-sending", kept until a few seconds after the answer).
 // - The canvas: text changed by hand or by New Horizon is kept while the canvas is open. If the app
 //   closes with it open, it opens again at the next start with that text. Closing the canvas forgets it.
 // Kept in localStorage ("nh-draft", "nh-canvas"); in the app, store.js copies localStorage to a file,
@@ -11,6 +13,8 @@
   "use strict";
   const DRAFT_KEY = "nh-draft";
   const CANVAS_KEY = "nh-canvas";
+  const SENDING_KEY = "nh-sending";
+  const SENT_KEPT_MS = 3000; // the chat's own save is done by then (2 s at most)
   const WAIT = 400;
   const box = document.getElementById("prompt");
   const panel = document.getElementById("canvas-panel");
@@ -51,14 +55,38 @@
   /** An answer still being written: its chat (with the question just sent) is saved only when the
    *  answer is done (n-perf: no saves while it streams), so the app closing now saves it first. */
   function keepAnswering() {
-    try { if (typeof busy !== "undefined" && busy && typeof saveChats === "function") saveChats(); } catch (e) { console.error(e); }
+    try {
+      if (typeof busy !== "undefined" && busy && typeof saveChats === "function") { saveChats(); return true; }
+    } catch (e) { console.error(e); }
+    return false;
   }
-  const leaving = () => { keepNow(); keepAnswering(); };
+  const leaving = () => {
+    keepNow();
+    // Saved with the chat now (written before the copy of localStorage): no need to put it back.
+    if (keepAnswering()) put(SENDING_KEY, null);
+  };
   let canvasKept = false;
 
   box.addEventListener("input", keepSoon);
-  // Sending empties the box without an input event.
-  document.getElementById("composer")?.addEventListener("submit", () => setTimeout(keepNow, 0));
+  // Sending empties the box without an input event. The question is kept apart until its answer is
+  // done, in case the app crashes meanwhile.
+  let sendingTimer = null;
+  document.addEventListener("submit", (e) => {
+    if (e.target?.id !== "composer") return;
+    const text = box.value;
+    setTimeout(() => {
+      keepNow();
+      if (text.trim() && !box.value.trim()) { clearTimeout(sendingTimer); put(SENDING_KEY, text); }
+    }, 0);
+  }, true);
+  const stop = document.getElementById("stop");
+  if (stop) {
+    new MutationObserver(() => {
+      if (!stop.hidden || get(SENDING_KEY) === null) return;
+      clearTimeout(sendingTimer);
+      sendingTimer = setTimeout(() => { if (stop.hidden) put(SENDING_KEY, null); }, SENT_KEPT_MS);
+    }).observe(stop, { attributes: true, attributeFilter: ["hidden"] });
+  }
   if (area) {
     area.addEventListener("input", () => { canvasKept = true; keepSoon(); });
     // Opened, closed, or changed by New Horizon (its new version replaces the text).
@@ -74,6 +102,15 @@
 
   // ---------- back at the next start ----------
   function restore() {
+    const sending = get(SENDING_KEY);
+    if (sending !== null) {
+      put(SENDING_KEY, null);
+      if (!box.value.trim() && !get(DRAFT_KEY)) {
+        box.value = sending;
+        box.dispatchEvent(new Event("input"));
+        if (typeof setToast === "function") setToast("New Horizon closed before your last question was answered, so it is back in the message box.", 8000);
+      }
+    }
     const draft = get(DRAFT_KEY);
     if (draft && !box.value.trim()) {
       box.value = draft;
