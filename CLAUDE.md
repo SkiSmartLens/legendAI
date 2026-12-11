@@ -420,3 +420,31 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Auto-open: chat mode, windows wider than 860px, the last html/svg/react/mermaid/python block, once per answer.
 - Tests: jsdom harness asserts detection, tabs, sandbox attributes, no http(s) in built pages, the setting;
   `cargo test --lib preview`. Never tried in a real webview from the build VM.
+
+## Robustness and accessibility (branch f-aud-robust)
+- Audit list with what was done: /home/claude/audit/robust.md (not in the repo).
+- One copy only: tauri-plugin-single-instance (first plugin in lib.rs `run`); a second launch focuses the "main"
+  window. Before, a second copy ran kill_stale_engine and stopped the first copy's engine.
+- Windows folders: canonicalize gives `\\?\C:\...`, which `cmd`'s `cd /d` and a cmd started there refuse.
+  terminal::script, agent's dev server and tools.rs use `dunce::simplified`; the strings shown to the page too.
+  Stored paths stay canonical (coder.rs compares canonical paths).
+- Downloads (models::fetch_checked, used by every download): free space checked first (rest of the download +
+  one 64 MB piece + 200 MB); `join_pieces` deletes each piece once joined (peak = model + one piece, was 2x),
+  removes the half-joined file on failure; `io_msg` says "Your disk is full..." for ENOSPC / ERROR_DISK_FULL.
+- crashlog.rs: panic hook (set first thing in setup) appends time, version, OS/arch, thread and place to app data
+  `crash-log.txt` (32 KB max). Nothing from chats.
+- main.js: `send()` always finishes (try/catch; error as a toast), so Stop can't stay stuck. `whenIdle(fn)`:
+  newChat/openChat/useModel/setMode during an answer abort it and run after it was saved to its own chat.
+  `engineError(res)`: a 400 about context size becomes plain words (`err.friendly`). Damaged `legend-ai-chats` /
+  `legend-ai-projects` are repaired or dropped instead of stopping the page. Storage full: one 9 s toast.
+  `setToast(text, ms)`.
+- src/a11y.js (loaded last, in browser.rs `asset`): `#attach-label` focusable (Enter/Space), role=menu menus focus
+  their (checked or first) item, arrows/Home/End, focus back to the opener, Tab out closes (main.js close
+  functions by menu id); `.overlay` panels focus the dialog, trap Tab, give focus back. `#messages` is no
+  longer aria-live; `NHA11y.answering()/answered()` (called by send) speak through `#nh-announce`.
+- Colors (styles.css): light --faint #5E6E93, --ok #15803D, new --focus (#1D4ED8 light, #60A5FA dark) for the
+  focus ring (sky on the sidebar and code); dark --faint #7D90C4; dark white-on-blue fills use --brand-2.
+  Zoom: tauri.conf `zoomHotkeysEnabled` + capability `core:webview:allow-set-webview-zoom`; listed in Shortcuts.
+- Tests: jsdom harness /home/claude/jsd-f-aud-robust-a11y (switching mid-answer, stuck Stop, too long, storage
+  full, damaged saves, menus, panels, announcer); `cargo test --lib crashlog models`.
+

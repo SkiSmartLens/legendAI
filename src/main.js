@@ -340,12 +340,18 @@ function render() {
     if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied);
     else {
       const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
+      if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
       if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
       window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
       lastAi = it.role === "assistant" ? b : null;
     }
   });
   renderProjectBits();
+  // A failed newest answer keeps its "Restart the AI" button (it used to vanish when the turn ended).
+  if (lastAi?.classList.contains("error") && !busy) {
+    const q = current.items.map((it) => it.role).lastIndexOf("user");
+    addRestart(lastAi, q >= 0 ? current.items[q].content : "");
+  }
   // The newest answer keeps its buttons in view, and a chat answer can be asked again.
   if (lastAi) {
     const row = lastAi.closest(".msg");
@@ -827,7 +833,7 @@ function chatMessages() {
   if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
   const msgs = [{ role: "system", content: system }];
   for (const it of current.items) {
-    if (it.kind === "tool") continue;
+    if (it.kind === "tool" || it.failed) continue; // an error message is not part of the conversation
     let content = it.content;
     const files = it.files || (it.fileText ? [{ name: it.file, text: it.fileText }] : []);
     if (files.length) content = `${fileBlock(files)}\n\n---\n\n${content}`;
@@ -921,7 +927,7 @@ async function sendChat(text, opts = {}) {
   bubble.classList.remove("cursor", "waiting");
   row.classList.remove("live");
   if (!reply.trim()) setAnswer(bubble, "(stopped)");
-  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, looped: looped || undefined });
+  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, looped: looped || undefined, failed: bubble.classList.contains("error") || undefined });
 }
 
 // ---------------- workspace mode (tools + plugins) ----------------
@@ -1136,9 +1142,11 @@ async function toolLoop(context, defs, maxResult, retryText) {
   } catch (err) {
     thinkingRow.remove();
     if (err.name !== "AbortError") {
-      const b = addBubble("assistant", await explainFailure(err));
+      const why = await explainFailure(err);
+      const b = addBubble("assistant", why);
       b.classList.add("error");
       addRestart(b, retryText);
+      current.items.push({ role: "assistant", content: why, model: who, failed: true }); // kept after the turn
     }
   }
 }
