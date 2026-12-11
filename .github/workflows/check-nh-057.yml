@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: File facts from Hugging Face for Ternary Bonsai 2 2B and 4B
         run: |
-                    for r in prism-ml/Ternary-Bonsai-2-2B-gguf prism-ml/Ternary-Bonsai-2-4B-gguf; do
+          for r in prism-ml/Ternary-Bonsai-2-2B-gguf prism-ml/Ternary-Bonsai-2-4B-gguf; do
             REV=$(curl -sf "https://huggingface.co/api/models/$r" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
             echo "== $r revision $REV"
             curl -sf "https://huggingface.co/api/models/$r/tree/$REV" | python -c '
