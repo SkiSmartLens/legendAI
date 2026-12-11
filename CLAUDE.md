@@ -789,6 +789,22 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: `cargo test --lib enginekey`, `api::tests::forwarded_requests_carry_the_engine_key`; jsdom
   `enginekey/test.mjs` (every engine request through engine_fetch; web mode carries the page key).
 
+## Streaming through the app (branch n-stream, after 0.5.5)
+- `enginekey::relay` reads the engine's body on its own thread and passes it on in `pass_on`: the first piece
+  at once, then at most one piece per `FLUSH_EVERY` (8 ms) with everything that came in meanwhile, whole
+  characters, at most `PIECE_MAX` (6 KiB, so Tauri's channel runs it directly, under its 8 KB JSON limit).
+  Each channel message is one script run in the window, so 4,000 tiny events became ~110-270 messages. A word
+  after a pause (normal speed) still goes on its own at once. Bad bytes become U+FFFD like TextDecoder;
+  a character split across chunks waits for its end, even after a bad byte (`take_text`).
+- Stops: `REQUESTS` keeps running requests and the last 64 finished ids; a stop for a finished request is
+  ignored (it used to leave a "stop early" mark that could stop a later request with the same id, as after
+  a reload); an early stop is kept 30 s. enginelink.js starts ids at a random number and errors the body
+  with AbortError before it tells the app.
+- Tests: `cargo test --lib enginekey` (streaming_costs_little_through_the_app prints numbers with
+  `-- --nocapture`: 4,000 events through a stand-in engine, direct vs relayed; restart mid-answer, two at
+  once, stop after the end, 1.2 MB line, split/bad UTF-8, window gone, no engine). jsdom `stream/test.mjs`
+  (enginelink.js with main.js's reading loop: errors, Stop, two at once, long line, cost per message).
+
 ## Accessibility pass (branch n-axe)
 
 - Checked with axe-core 4.14.1 in jsdom in 32 states (app, menus, panels, side panels, licence, web mode, website)

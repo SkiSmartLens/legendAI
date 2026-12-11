@@ -8,7 +8,8 @@
   const T = window.__TAURI__?.core;
   const ENGINE = /^http:\/\/127\.0\.0\.1:\d+(\/[^\s]*)$/;
   const NO_BODY = [101, 103, 204, 205, 304];
-  let seq = 0;
+  // Request ids start at a random number, so a reloaded window never reuses one the app may still know.
+  let seq = Math.floor(Math.random() * 1e9);
   const stopped = () => new DOMException("The request was stopped.", "AbortError");
 
   /** fetch() for the engine: same arguments, and a Response whose body streams. */
@@ -26,9 +27,10 @@
     return new Promise((resolve, reject) => {
       const body = new ReadableStream({ start(c) { ctrl = c; }, cancel() { closed = true; cancel(); } });
       const onAbort = () => {
-        cancel();
+        // The reader sees the stop first; then the app is told (its last message is ignored).
         if (!answered) { answered = true; reject(stopped()); }
         end(() => ctrl.error(stopped()));
+        cancel();
       };
       signal?.addEventListener("abort", onAbort, { once: true });
       const done = () => signal?.removeEventListener("abort", onAbort);
