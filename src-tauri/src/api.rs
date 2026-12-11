@@ -132,6 +132,9 @@ fn with_cors(r: Resp) -> Resp {
     r.with_header(header("Access-Control-Allow-Origin", "*"))
         .with_header(header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Key"))
         .with_header(header("Access-Control-Allow-Methods", "GET, POST, OPTIONS"))
+        // Chrome asks a server on this computer to confirm that a public site (like New Horizon's own
+        // website, "My app") may talk to it (Private Network Access). The key is still required.
+        .with_header(header("Access-Control-Allow-Private-Network", "true"))
 }
 
 fn json_resp(code: u16, v: Value) -> Resp {
@@ -493,6 +496,18 @@ mod tests {
             Err(ureq::Error::Status(403, _))
         ));
         assert!(matches!(ureq::get(&format!("{base}/nothing")).call(), Err(ureq::Error::Status(404, _))));
+
+        // The API's preflight (a website asking to use the API on this computer) says yes to the
+        // private-network question; answers still need the key.
+        let pre = ureq::request("OPTIONS", &format!("{base}/v1/models"))
+            .set("Origin", "https://example.org")
+            .set("Access-Control-Request-Method", "GET")
+            .set("Access-Control-Request-Private-Network", "true")
+            .call()
+            .unwrap();
+        assert_eq!(pre.status(), 204);
+        assert_eq!(pre.header("Access-Control-Allow-Private-Network"), Some("true"));
+        assert!(matches!(ureq::get(&format!("{base}/v1/models")).call(), Err(ureq::Error::Status(401, _))));
 
         // Connection info: key needed; the extension checking in is remembered.
         assert!(matches!(ureq::get(&format!("{base}/nh/info")).call(), Err(ureq::Error::Status(401, _))));

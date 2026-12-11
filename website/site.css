@@ -1,4 +1,7 @@
 /* New Horizon website. Deep dark blues, like the app's dark mode. */
+/* The app's own font files (SIL Open Font License, fonts/OFL.txt), so no font service sees visitors. */
+@font-face { font-family: "Figtree"; src: url("/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
 :root {
   --bg: #040A20;
   --bg-2: #071131;
@@ -348,6 +351,9 @@ p { margin: 0; }
 .model li { display: flex; gap: 8px; } .model li::before { content: "✓"; color: var(--sky); font-weight: 700; }
 .model .price { font: 700 28px var(--display); margin-top: 22px; }
 .model .price small { font: 400 14px var(--body); color: var(--faint); margin-left: 6px; }
+.model .mem, td .mem { color: var(--muted); font-size: 14px; }
+.model .mem s, td s { color: var(--faint); text-decoration-thickness: 1.5px; margin-right: 6px; }
+.model .base { color: var(--faint); font-size: 13.5px; margin-top: 4px; }
 @media (max-width: 900px) { .models { grid-template-columns: 1fr; } }
 
 /* ---------- download ---------- */
@@ -364,6 +370,9 @@ p { margin: 0; }
 .dl-btn.primary small { color: var(--ice); }
 .dl-btn.soon { border-style: dashed; color: var(--faint); pointer-events: none; }
 #dl-version { color: var(--muted); font-size: 14px; margin-top: 18px; }
+.dl-note { margin-top: 16px; padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); color: var(--ice); font-size: 15px; max-width: 760px; }
+.dl-note[hidden] { display: none; }
+.dl-needs { color: var(--faint); font-size: 13.5px; margin-top: 10px; }
 .install-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 36px; }
 .install-steps > div { background: rgba(4, 10, 32, .5); border: 1px solid var(--border); border-radius: 16px; padding: 22px; font-size: 15px; color: var(--muted); }
 .install-steps h3 { font-size: 18px; color: var(--text); margin: 4px 0 8px; }

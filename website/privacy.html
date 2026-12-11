@@ -4,41 +4,51 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy – New Horizon</title>
+<meta name="theme-color" content="#040A20">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site.css?v=7">
 <style>
-  body { margin: 0; background: #F3F6FC; color: #0F1B3D; font: 17px/1.6 Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 48px 28px 80px; }
-  a { color: #1D4ED8; } a:hover { color: #1E40AF; }
-  h1 { font-size: 40px; margin: 24px 0 8px; } h2 { font-size: 22px; margin: 36px 0 8px; }
-  p, li { color: #33436A; } .back { text-decoration: none; font-weight: 600; }
+  .doc { max-width: 760px; margin: 0 auto; padding: 48px 28px 80px; }
+  .doc h1 { font-size: clamp(34px, 5vw, 44px); margin: 28px 0 8px; }
+  .doc h2 { font-size: 22px; margin: 40px 0 10px; }
+  .doc p, .doc li { color: var(--muted); }
+  .doc p + p { margin-top: 12px; }
+  .doc ul { padding-left: 22px; margin: 12px 0; display: grid; gap: 8px; }
+  .doc strong { color: var(--text); }
+  .doc .back { text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+  .doc .date { color: var(--faint); font-size: 15px; }
 </style>
 </head>
 <body>
-<main>
-<a class="back" href="/">← New Horizon</a>
+<main class="doc">
+<a class="back" href="/"><img src="/favicon.svg" alt="" width="24" height="24">New Horizon</a>
 <h1>Privacy</h1>
-<p>Last updated December 10, 2026.</p>
+<p class="date">Last updated December 11, 2026.</p>
 
 <h2>The desktop app</h2>
-<p>New Horizon runs AI models on your own computer. What you type, the files you attach and the folders you open in Workspace mode stay on your computer. The app has no account and does not collect, upload or sell what you type.</p>
-<p>The app only uses the internet for these things:</p>
+<p>New Horizon runs AI models on your own computer. What you type, the files and pictures you attach, what you say to the microphone and the folders you open stay on your computer. The app has no account and does not collect, upload or sell what you type.</p>
+<p>The app only uses the internet for these things, and only when you use them:</p>
 <ul>
-<li><strong>Downloading models.</strong> When you press Download, the model file comes from Hugging Face (huggingface.co).</li>
-<li><strong>Share online.</strong> If you turn on sharing, the app downloads Cloudflare's connector and sends visitors' questions to your computer through Cloudflare. Turn it off any time.</li>
+<li><strong>Downloading models.</strong> When you press Download, model files come from Hugging Face (huggingface.co). The same goes for the optional extras: the picture reader for Pro, Ultra and Titan (the first time you attach a picture), New Horizon Imagine, the Faster answers files, and the speech model for talking (the first time you use the microphone). Speech is turned into text on your computer.</li>
 <li><strong>Updates.</strong> The app asks GitHub (github.com) whether a newer version exists and, if so, downloads it from there. Nothing about you or your chats is sent.</li>
+<li><strong>Web search</strong> (off until you turn it on in Settings). Your search words go to DuckDuckGo (duckduckgo.com), and the app reads the pages it found, straight from those websites.</li>
+<li><strong>Python in the live preview</strong> (only if you press Download Python). The Python files come from jsDelivr (cdn.jsdelivr.net). Previews and code run in a locked box with no internet.</li>
+<li><strong>Chrome</strong> (a tool you can switch on for New Horizon Pro, Ultra and Titan). It opens pages you or the AI ask for, in a separate Chrome window without your logins, after you allow each step.</li>
+<li><strong>Plugins.</strong> Plugins you add may download themselves the first time (from npm or PyPI) and may use the internet, depending on what they do.</li>
+<li><strong>Share online.</strong> If you turn on sharing, the app downloads Cloudflare's connector (from GitHub) and sends visitors' questions to your computer through Cloudflare. Turn it off any time.</li>
 <li><strong>API keys.</strong> If you turn on the API, programs on your computer (and, if you allow it, programs that use your Share online address with your key) can send questions to the AI.</li>
-<li><strong>Plugins.</strong> Plugins you add yourself may use the internet, depending on what they do.</li>
 </ul>
-<p>Chats are saved only on your computer, inside the app's own storage.</p>
+<p><strong>Use in browser and the browser extension</strong> stay on your computer: the extension and the browser page talk only to the New Horizon app on 127.0.0.1, with a private key. The extension reads a web page only when you ask (Use this page, Act on this page, Summarize, or right-click), and it asks before every click, every piece of typing and every new address.</p>
+<p>Chats are saved only on your computer, inside the app's own storage (or, for Use in browser and the extension, in that browser's own storage). Memory is off until you turn it on, and only keeps facts you save.</p>
 
 <h2>This website</h2>
-<p>This site is hosted by Cloudflare. It sets no cookies and uses no analytics. Cloudflare may keep standard server logs, such as IP addresses, for security. The download buttons ask GitHub which installer is newest; downloads come from GitHub.</p>
-<p><strong>The chat on this site.</strong> In "Demo in browser" mode, the AI runs inside your own browser. Pressing Start downloads the WebLLM library from jsDelivr (cdn.jsdelivr.net) and the Qwen2.5 model files from Hugging Face (huggingface.co) and GitHub (raw.githubusercontent.com); your browser keeps them so the next visit is faster. What you type is answered on your own device and is not sent to us or to anyone else. In "My app" mode, the page sends your messages and the API key you paste only to New Horizon on your own computer (127.0.0.1). The key is kept in this browser tab until you close it.</p>
+<p>This site is hosted by Cloudflare. It sets no cookies, uses no analytics, and its fonts come from this site itself. Cloudflare may keep standard server logs, such as IP addresses, for security. The download buttons ask GitHub (api.github.com) which installer is newest; downloads come from GitHub.</p>
+<p><strong>The chat on this site.</strong> In "Demo in browser" mode, the AI runs inside your own browser. Pressing Start downloads the WebLLM library from esm.run and jsDelivr (cdn.jsdelivr.net) and the Qwen2.5 model files from Hugging Face (huggingface.co) and GitHub (raw.githubusercontent.com); your browser keeps them so the next visit is faster. What you type is answered on your own device and is not sent to us or to anyone else. In "My app" mode, the page sends your messages and the API key you paste only to New Horizon on your own computer (127.0.0.1). The key is kept in this browser tab until you close it.</p>
 
 <h2>Models</h2>
-<p>New Horizon includes Microsoft BitNet b1.58 2B4T (MIT license). New Horizon Plus uses Falcon3 from the Technology Innovation Institute (TII Falcon License); New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute, and its use must follow <a href="https://falconllm.tii.ae/acceptable-use-policy.html">TII's Acceptable Use Policy</a>. New Horizon Pro, Ultra and Coder use PrismML Ternary Bonsai 2 and 2.5, ternary versions of Qwen3.5 and Qwen3.8 (Apache 2.0). New Horizon Titan uses Qwen3.8 27B by Alibaba Cloud, in GGUF files by Unsloth (Apache 2.0). New Horizon Imagine makes pictures with stable-diffusion.cpp (MIT) and Z-Image-Turbo, Qwen3-4B and the FLUX.1 VAE (Apache 2.0). AI can make mistakes: check important information.</p>
+<p>New Horizon includes Microsoft BitNet b1.58 2B4T (MIT license). New Horizon Plus uses Falcon3 from the Technology Innovation Institute (TII Falcon License); New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute, and its use must follow <a href="https://falconllm.tii.ae/acceptable-use-policy.html">TII's Acceptable Use Policy</a>. New Horizon Pro, Ultra and Coder use PrismML Ternary Bonsai 2 and 2.5, ternary versions of Qwen3.5 and Qwen3.8 (Apache 2.0); created using Bonsai by Prism ML. New Horizon Titan uses Qwen3.8 27B by Alibaba Cloud, in GGUF files by Unsloth (Apache 2.0). New Horizon Imagine makes pictures with stable-diffusion.cpp (MIT) and Z-Image-Turbo, Qwen3-4B and the FLUX.1 VAE (Apache 2.0). Talking uses OpenAI Whisper base.en (MIT) with whisper.cpp (MIT). AI can make mistakes: check important information.</p>
 
 <h2>Questions</h2>
 <p>Open an issue on <a href="https://github.com/SkiSmartLens/legendAI/issues">GitHub</a>.</p>

@@ -2432,6 +2432,19 @@ if (WEB) {
   const foot = document.querySelector("#model-menu .menu-foot");
   if (foot) foot.innerHTML = '<p class="menu-note">To switch models, use the New Horizon app.</p>';
   $("attach-label").title = "Attach text or code files (PDF and Word files need the app)";
+  // Stay in step with the app: a model switched there, or the app closed and opened again.
+  const webCheck = async () => {
+    if (!baseUrl || busy || document.hidden) return;
+    const before = engine.model;
+    try { await refreshEngine(); } catch { setStatus("error", "Can't reach New Horizon. Open the app on this computer; this page reconnects by itself."); return; }
+    if (engine.error) setStatus("error", engine.error);
+    else if (!engine.port) setStatus("starting", "Starting the AI…");
+    else setStatus("ready", "Running on this computer");
+    if (engine.model !== before) refreshModelViews();
+  };
+  setInterval(webCheck, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) webCheck(); });
+  window.nhWebCheck = webCheck; // for tests
 }
 
 // ---------------- ideas and updates ----------------

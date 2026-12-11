@@ -19,11 +19,14 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => checkIn());
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  // Some of the browser's own pages (like its PDF viewer) give no tab: then open the panel in the window.
+  const where = tab?.id >= 0 ? { tabId: tab.id } : tab?.windowId >= 0 ? { windowId: tab.windowId } : null;
+  if (!where) return;
   // Open the panel first, while the click still counts as the user's own action.
-  chrome.sidePanel.open({ tabId: tab.id }).catch(() => {});
+  chrome.sidePanel.open(where).catch(() => {});
   const job = info.menuItemId === "nh-ask"
-    ? { kind: "selection", text: info.selectionText || "", title: tab.title || "", url: tab.url || info.pageUrl || "", at: Date.now() }
-    : { kind: "summarize", tabId: tab.id, at: Date.now() };
+    ? { kind: "selection", text: info.selectionText || "", title: tab?.title || "", url: tab?.url || info.pageUrl || "", at: Date.now() }
+    : { kind: "summarize", tabId: tab?.id, at: Date.now() };
   chrome.storage.session.set({ "nh-job": job });
 });
 

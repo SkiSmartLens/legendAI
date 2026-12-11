@@ -58,6 +58,10 @@ button { font: inherit; color: inherit; }
 .msg.ai .bubble code { background: var(--soft); border-radius: 5px; padding: 1px 5px; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .msg.ai .bubble pre { position: relative; background: var(--code); color: var(--code-text); border-radius: 10px; padding: 10px 12px; overflow-x: auto; margin: .4em 0 .7em; }
 .msg.ai .bubble pre code { background: none; padding: 0; color: inherit; }
+.msg.ai .bubble .table-wrap { overflow-x: auto; margin: .4em 0 .7em; }
+.msg.ai .bubble table { border-collapse: collapse; font-size: 13px; }
+.msg.ai .bubble th, .msg.ai .bubble td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.msg.ai .bubble th { background: var(--soft); font-weight: 600; }
 .msg.ai .bubble pre .copy-code { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 6px; font-size: 12px; padding: 2px 8px; cursor: pointer; }
 .msg.ai.error .bubble { color: var(--danger); }
 .who { font-size: 12px; font-weight: 600; color: var(--muted); }

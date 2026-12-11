@@ -189,8 +189,10 @@ tunnel token from the Cloudflare dashboard. Visitors use whichever model is acti
 3. After roughly 30–60 minutes, **Releases** has a new release (and the permanent `downloads`
    release that the website links to) with:
    `LegendAI-Windows-Setup.exe`, `LegendAI-Mac-AppleSilicon.dmg`, `LegendAI-Linux.AppImage`.
-4. The website asks GitHub for the newest release that has each file, so its buttons never point at
-   a file that is still uploading.
+4. The website asks GitHub for the newest release that has each file (the permanent `downloads` release
+   by name first), so its buttons never point at a file that is still uploading. It shows the version,
+   highlights the visitor's system, and warns phones, Intel Macs and Arm PCs. Its model cards and
+   requirements table are checked against models.rs by `cargo test --lib browser`.
 
 ## Build on your own computer
 
@@ -222,12 +224,11 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
   PrismML Ternary Bonsai (Qwen) on your website (already in the footer). Falcon (New Horizon Plus) requires the line
   "New Horizon Plus is built using artificial intelligence technology from the Technology Innovation
   Institute" in public statements, and your terms of use must pass on TII's Acceptable Use Policy.
-- **Privacy wording.** The app sends nothing anywhere except: downloading models from
-  Hugging Face when the user presses Download, a version check with GitHub at startup, and
-  whatever plugins, sharing, API access or web search (questions to DuckDuckGo) the user turns on.
-- **Payments and license keys** are not built in yet. Sell through a merchant of record
-  (Paddle, Lemon Squeezy, Gumroad) and gate the download, or add key checks later.
-  whatever plugins, sharing or API access the user turns on.
+- **Privacy wording.** The app sends nothing anywhere except: downloading models (and the optional
+  picture readers, Imagine, Faster answers and speech model) from Hugging Face when the user asks,
+  a version check with GitHub at startup, Python from jsDelivr on request, and whatever plugins,
+  Chrome, sharing, API access or web search (questions to DuckDuckGo) the user turns on. The
+  website's privacy page (website/privacy.html) says the same.
 - **Payments** are not built in. Sell through a merchant of record (Paddle, Lemon Squeezy,
   Gumroad) and email each buyer a licence key (below).
 - **Licence keys and the 14-day free trial** are built in but **switched off**: today everyone

@@ -13,6 +13,16 @@ const SYSTEM = "You are the New Horizon web demo: a small AI model running insid
   "Answer helpfully, clearly and briefly. If asked about yourself, say you're a small demo model on the New Horizon " +
   "website, and that the New Horizon desktop app runs bigger models privately and offline on the visitor's computer.";
 const MAX_TURNS = 12; // messages kept in the conversation sent to the model
+// The app's API model ids (src-tauri/src/api.rs model_id) and their names.
+const APP_NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder" };
+const BITNET = ["legend-ai", "legend-ai-plus"]; // the others are Qwen models that think unless told not to
+
+/** Request settings like the app's own: no long thinking for this quick chat, and repeat protection. */
+function appOptions(id) {
+  if (BITNET.includes(id)) return { repeat_penalty: 1.1, repeat_last_n: 64, ...(id === "legend-ai" ? { stop: ["User:", "<|eot_id|>"] } : {}) };
+  return { chat_template_kwargs: { enable_thinking: false }, temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0,
+    presence_penalty: 1.5, dry_multiplier: 0.8, dry_base: 1.75, dry_allowed_length: 12, dry_penalty_last_n: 1024 };
+}
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -148,7 +158,7 @@ async function startWeb(box, button) {
     // Run the model in a worker so the page stays smooth. If the worker itself can't start
     // (some browsers can't load module workers), run it on the page instead.
     let engine = null, worker = null;
-    try { worker = new Worker(new URL("/chat-worker.js?v=6", location.href), { type: "module" }); } catch (_) { worker = null; }
+    try { worker = new Worker(new URL("/chat-worker.js?v=7", location.href), { type: "module" }); } catch (_) { worker = null; }
     if (worker) {
       const workerFailed = new Promise((_, reject) =>
         worker.addEventListener("error", () => reject(new Error("worker-failed")), { once: true }));
@@ -242,7 +252,7 @@ async function connectApp(key, port, button, box) {
   sessionStorage.setItem("nh-app-port", port);
   if (mode !== "app") return;
   resetChat();
-  const name = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra" }[id] || id;
+  const name = APP_NAMES[id] || id;
   setStatus("Connected to your app · " + name);
   els.model.textContent = name + " on your computer · switch models in the app.";
   addBubble("assistant", "Connected to " + name + " on your computer. What would you like to do?");
@@ -258,7 +268,7 @@ async function* askApp(messages) {
     r = await fetch(app.base + "/chat/completions", {
       method: "POST", signal: ctrl.signal,
       headers: { Authorization: "Bearer " + app.key, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: app.model, messages, stream: true, max_tokens: 1500 }),
+      body: JSON.stringify({ model: app.model, messages, stream: true, max_tokens: 1500, ...appOptions(app.model) }),
     });
   } catch (e) {
     if (ctrl.signal.aborted) return;
@@ -310,15 +320,15 @@ async function send(text) {
   const caret = el("i", "caret"); body.parentNode.appendChild(caret);
   setSendMode(true);
   els.input.disabled = true;
-  let answer = "";
+  let answer = "", thought = false;
   try {
     const recent = history.slice(-MAX_TURNS);
     const gen = mode === "web" ? askWeb(recent) : askApp(recent);
     for await (const part of gen) {
-      if (part.thinking && !answer) body.textContent = "Thinking…";
+      if (part.thinking && !answer) { thought = true; body.textContent = "Thinking…"; }
       if (part.text) { answer += part.text; body.textContent = answer; scrollDown(); }
     }
-    if (!answer) body.textContent = "(No answer. Try asking another way.)";
+    if (!answer) body.textContent = thought ? "It used all its room thinking before it could answer. Try a shorter question." : "(No answer. Try asking another way.)";
     else history.push({ role: "assistant", content: answer });
   } catch (e) {
     body.parentNode.remove();
@@ -357,7 +367,7 @@ function setMode(m) {
   } else {
     if (app.model) {
       resetChat();
-      setStatus("Connected to your app");
+      setStatus("Connected to your app · " + (APP_NAMES[app.model] || app.model));
       addBubble("assistant", "Connected to your New Horizon app. What would you like to do?");
       enableInput(true);
     } else startScreenApp();

@@ -91,7 +91,7 @@ function nhInspect(n) {
   const words = [type, el.name, el.id, auto, el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.labels && el.labels[0] && el.labels[0].innerText]
     .filter(Boolean).join(" ").toLowerCase();
   const sensitive = type === "password" || /(^|\s)cc-|current-password|new-password|one-time-code/.test(auto) ||
-    /card.?number|cardnumber|credit.?card|debit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|expir|\bpin\b|password|passcode|\biban\b|routing|account.?number/.test(words);
+    /card.?number|cardnumber|credit.?card|debit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|expir|cc-?exp|\bexp[-_ ]?(date|month|year)|\bpin\b|password|passcode|\biban\b|routing|account.?number/.test(words);
   const typeable = tag === "textarea" || el.isContentEditable ||
     (tag === "input" && !["checkbox", "radio", "submit", "button", "reset", "image", "file", "range", "color"].includes(type));
   const label = (el.getAttribute("aria-label") || el.getAttribute("placeholder") || (el.labels && el.labels[0] && el.labels[0].innerText) || el.name || tag).replace(/\s+/g, " ").trim().slice(0, 80);
@@ -111,10 +111,13 @@ function nhClick(n) {
 function nhType(n, text, submit) {
   const el = document.querySelector('[data-nh-id="' + n + '"]');
   if (!el) return "missing";
-  // Checked again here: never type into password or card fields, whatever was asked.
-  const type = (el.getAttribute("type") || "").toLowerCase();
-  const words = [type, el.name, el.id, el.getAttribute("autocomplete"), el.getAttribute("aria-label"), el.getAttribute("placeholder")].filter(Boolean).join(" ").toLowerCase();
-  if (type === "password" || /(^|\s)cc-|card.?number|credit.?card|\bcvc\b|\bcvv\b|security.?code|password|one-time-code/.test(words)) return "refused";
+  // Checked again here, the same way as nhInspect: never type into password or card fields, whatever was asked.
+  const type = (el.getAttribute("type") || "text").toLowerCase();
+  const auto = (el.getAttribute("autocomplete") || "").toLowerCase();
+  const words = [type, el.name, el.id, auto, el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.labels && el.labels[0] && el.labels[0].innerText]
+    .filter(Boolean).join(" ").toLowerCase();
+  if (type === "password" || /(^|\s)cc-|current-password|new-password|one-time-code/.test(auto) ||
+    /card.?number|cardnumber|credit.?card|debit.?card|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|expir|cc-?exp|\bexp[-_ ]?(date|month|year)|\bpin\b|password|passcode|\biban\b|routing|account.?number/.test(words)) return "refused";
   el.scrollIntoView({ block: "center" });
   el.focus();
   if (el.isContentEditable) {
@@ -168,6 +171,10 @@ async function inPage(func, args = []) {
 }
 
 function accessError(tab) {
+  // Files opened in the browser need a switch on the extensions page; asking for websites can't help.
+  if (/^file:/i.test(tab.url || "")) {
+    return new Error("To read files opened in the browser, open your browser's extensions page (chrome://extensions), press Details on New Horizon and turn on \"Allow access to file URLs\". Then try again.");
+  }
   let origins = ["https://*/*", "http://*/*"];
   let where = "websites";
   try {
