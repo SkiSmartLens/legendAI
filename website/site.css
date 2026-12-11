@@ -62,7 +62,7 @@ p { margin: 0; }
 }
 .btn:active { transform: scale(.97); }
 .btn-primary {
-  background: linear-gradient(180deg, #4B8DF8, var(--blue-2)); color: #fff;
+  background: linear-gradient(180deg, #2D6FEC, var(--blue-2)); color: #fff; /* white text 4.6:1 or better */
   box-shadow: 0 0 0 1px rgba(147, 197, 253, .35) inset, 0 10px 30px -8px rgba(59, 130, 246, .7);
 }
 .btn-primary:hover { color: #fff; box-shadow: 0 0 0 1px rgba(191, 219, 254, .6) inset, 0 14px 40px -8px rgba(59, 130, 246, .95); transform: translateY(-1px); }

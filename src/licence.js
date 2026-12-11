@@ -40,6 +40,7 @@
   const endMsg = el("span", { id: "licence-ended-msg", className: "m-warn" });
   const endUse = el("button", { id: "licence-ended-use", type: "button", className: "btn-primary", textContent: "Use key" });
   const endBuy = el("button", { id: "licence-ended-buy", type: "button", className: "btn-outline", textContent: "Buy", hidden: true });
+  for (const m of [msg, endMsg]) m.setAttribute("role", "status"); // "That key didn't work" is read out
   const endClose = el("button", { type: "button", className: "close", textContent: "×" });
   endClose.setAttribute("aria-label", "Close");
   const ended = el("div", { id: "licence-ended", className: "overlay", hidden: true }, [

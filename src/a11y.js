@@ -30,14 +30,16 @@
   const startAtEnd = new WeakSet(); // opened with Up: start on the last item
 
   // ---------- the "+" attach button (a label around a hidden file input) ----------
+  // It is a real <button> now (a label can't be a button for screen readers); an older page had a <label>.
   const attach = document.getElementById("attach-label");
   if (attach) {
-    attach.tabIndex = 0;
-    attach.setAttribute("role", "button");
+    const pick = () => document.getElementById("file")?.click();
+    if (attach.tagName === "BUTTON") attach.addEventListener("click", pick);
+    else { attach.tabIndex = 0; attach.setAttribute("role", "button"); }
     attach.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" && e.key !== " ") return;
-      e.preventDefault();
-      document.getElementById("file")?.click();
+      e.preventDefault(); // no second "click" from the button itself
+      pick();
     });
   }
 
@@ -61,7 +63,15 @@
   }
 
   // ---------- menus ----------
+  // Everything you can use in a role="menu" must be a menu item for screen readers: the buttons at the
+  // bottom (Download all, Manage models, Open terminal...) become menuitem, the Tools switches menuitemcheckbox.
+  function menuRoles(menu) {
+    for (const b of menu.querySelectorAll("button:not([role]), a[href]:not([role])")) b.setAttribute("role", "menuitem");
+    for (const c of menu.querySelectorAll('input[type="checkbox"]:not([role])')) c.setAttribute("role", "menuitemcheckbox");
+  }
+  for (const m of document.querySelectorAll('[role="menu"]')) menuRoles(m);
   function openedMenu(menu) {
+    menuRoles(menu);
     rememberOpener(menu);
     // After main.js has filled the menu.
     setTimeout(() => {
@@ -163,7 +173,14 @@
   }
 
   // ---------- panels ----------
+  // Settings is grouped (General, Models, Voice...: h3); the parts other scripts add inside a group
+  // (Memory, Web search, Coder...) are written as h3 too, so screen readers hear them one level down.
+  function settingsHeadings(o) {
+    if (o.id !== "settings-panel") return;
+    for (const h of o.querySelectorAll("h3:not(.set-group-title):not([aria-level])")) h.setAttribute("aria-level", "4");
+  }
   function openedPanel(o) {
+    settingsHeadings(o);
     rememberOpener(o);
     setTimeout(() => {
       if (o.hidden || o.contains(document.activeElement)) return; // the panel already focused something
@@ -195,15 +212,55 @@
         if (was === el.hidden) continue;
         if (isMenu(el)) el.hidden ? giveBack(el) : openedMenu(el);
         else if (isOverlay(el)) el.hidden ? giveBack(el) : openedPanel(el);
+        else if (isSide(el)) el.hidden ? giveBack(el) : rememberOpener(el);
       } else if (r.type === "childList") {
         for (const n of r.addedNodes) if (isOverlay(n) && !n.hidden) openedPanel(n);
         for (const n of r.removedNodes) if (isOverlay(n)) giveBack(n);
         const menu = isMenu(el) ? el : el.closest?.('[role="menu"]');
-        if (menu) redrawn(menu);
+        if (menu) { menuRoles(menu); redrawn(menu); }
       }
     }
   });
   watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+
+  // ---------- side panels (preview, canvas, terminal, code) ----------
+  // They open beside the chat without taking focus (an answer can open one while you type), but when one
+  // closes with focus inside it, focus goes back to where you were instead of being lost.
+  const isSide = (el) => el?.tagName === "ASIDE" && el.classList?.contains("doc-panel");
+
+  // ---------- small names and live messages ----------
+  // The Tools button shows a number when tools are on: its name says it too ("Tools, 2 on").
+  const toolsBtn = document.getElementById("tools-button"), toolsCount = document.getElementById("tools-count");
+  if (toolsBtn && toolsCount) {
+    const name = () => {
+      const n = !toolsCount.hidden && toolsCount.textContent.trim();
+      const want = n ? `Tools, ${n} on` : "Tools";
+      if (toolsBtn.getAttribute("aria-label") !== want) toolsBtn.setAttribute("aria-label", want);
+    };
+    new MutationObserver(name).observe(toolsCount, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    name();
+  }
+  // The download bar in the sidebar is a progress bar for screen readers.
+  const dlBar = document.getElementById("dl-bar");
+  const dlTrack = dlBar?.parentElement;
+  if (dlBar && dlTrack) {
+    dlTrack.setAttribute("role", "progressbar");
+    dlTrack.setAttribute("aria-label", "Download progress");
+    dlTrack.setAttribute("aria-valuemin", "0");
+    dlTrack.setAttribute("aria-valuemax", "100");
+    const sync = () => {
+      const pct = Math.round(parseFloat(dlBar.style.width) || 0);
+      if (dlTrack.getAttribute("aria-valuenow") !== String(pct)) dlTrack.setAttribute("aria-valuenow", String(pct));
+    };
+    new MutationObserver(sync).observe(dlBar, { attributes: true, attributeFilter: ["style"] });
+    sync();
+  }
+  // Short messages that appear after you press something (an error, "Saved", "Connected") are read out.
+  // (Not the lines a panel redraws every few seconds, which would be read out again and again.)
+  for (const id of ["mcp-msg", "share-err", "api-err", "pf-msg", "ext-err", "ext-connect-msg", "browser-err", "canvas-msg"]) {
+    const el = document.getElementById(id);
+    if (el && !el.hasAttribute("role") && !el.hasAttribute("aria-live")) el.setAttribute("role", "status");
+  }
 
   // ---------- the answer announcer ----------
   const messages = document.getElementById("messages");

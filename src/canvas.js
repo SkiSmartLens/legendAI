@@ -168,9 +168,14 @@ $("canvas-save").onclick = async (e) => {
 };
 $("canvas-close").onclick = window.closeCanvas;
 $("canvas-back").onclick = window.closeCanvas;
-// Tab types a tab in code instead of leaving the box.
+// Tab types a tab in code instead of leaving the box. Esc and then Tab leaves it (no keyboard trap).
+let tabLeaves = false;
+cv.text.addEventListener("blur", () => { tabLeaves = false; });
 cv.text.addEventListener("keydown", (e) => {
-  if (e.key === "Tab" && canvas?.code && !e.shiftKey && !e.ctrlKey && !e.metaKey && !cv.text.readOnly) {
+  if (e.key === "Escape") { tabLeaves = true; return; }
+  const leave = tabLeaves;
+  if (e.key !== "Shift") tabLeaves = false;
+  if (e.key === "Tab" && !leave && canvas?.code && !e.shiftKey && !e.ctrlKey && !e.metaKey && !cv.text.readOnly) {
     e.preventDefault();
     const { selectionStart: a, selectionEnd: b, value } = cv.text;
     cv.text.value = value.slice(0, a) + "\t" + value.slice(b);
