@@ -1,5 +1,7 @@
 // New Horizon extension: opens the side panel, adds right-click items, and keeps the connection
-// to the New Horizon app (address + API key) that the app's own page hands over.
+// to the New Horizon app (address + API key) that the app's own page hands over. Since 0.6 it also
+// does the app's Workspace and Coder browser steps in a tab of this browser (see workLoop below).
+importScripts("pagefns.js");
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}\/v1$/;
 const DEFAULT_BASE = "http://127.0.0.1:8788/v1";
 
@@ -17,6 +19,9 @@ chrome.runtime.onInstalled.addListener(() => {
   checkIn();
 });
 chrome.runtime.onStartup.addListener(() => checkIn());
+// Wakes the background now and then, so it picks up work from the app after the browser let it sleep.
+chrome.alarms?.create("nh-work", { periodInMinutes: 1 });
+chrome.alarms?.onAlarm.addListener((a) => { if (a.name === "nh-work") workLoop(); });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   // Some of the browser's own pages (like its PDF viewer) give no tab: then open the panel in the window.
@@ -95,3 +100,104 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   chrome.storage.local.set({ "nh-connection": { base: msg.base, key: msg.key } }, () => { reply({ ok: true }); checkIn(); });
   return true;
 });
+
+// ---------------- the app's browser steps (0.6, src-tauri/src/tabsbridge.rs) ----------------
+// Workspace and Coder in the app open, read, click and type in one tab of this browser, called the
+// New Horizon tab. The app asks you before each open, click and typing; this only does the step.
+// The app never gets your other tabs from here, and password and card fields are never typed into.
+
+const WORK_TAB = "nh-work-tab";
+let working = false;
+
+async function workTab(create) {
+  const id = (await chrome.storage.session.get(WORK_TAB))[WORK_TAB];
+  if (id != null) { try { const t = await chrome.tabs.get(id); if (t) return t; } catch { /* closed */ } }
+  if (!create) throw new Error("No page is open yet. Open an address first.");
+  const t = await chrome.tabs.create({ url: "about:blank", active: true });
+  await chrome.storage.session.set({ [WORK_TAB]: t.id });
+  return t;
+}
+
+async function inTab(tab, func, args = []) {
+  if (tab.url && RESTRICTED.test(tab.url)) throw new Error("The browser doesn't let extensions use this kind of page.");
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args });
+    return res?.result;
+  } catch {
+    throw new Error("New Horizon can't use this page. Check that New Horizon may read sites (Details on the extension's card, Site access).");
+  }
+}
+
+async function snapshotOf(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  return JSON.stringify(await inTab(tab, nhSnapshot, [60]) || { title: tab.title || "", url: tab.url || "", text: "", items: [] });
+}
+
+/** One step from the app. Returns the page as JSON text (the app formats it for the model). */
+async function doStep(step) {
+  switch (step?.tool) {
+    case "open": {
+      if (!/^https?:\/\//i.test(step.url || "")) throw new Error("Only http and https addresses can be opened.");
+      const tab = await workTab(true);
+      await chrome.tabs.update(tab.id, { url: step.url });
+      await settle(tab.id);
+      return snapshotOf(tab.id);
+    }
+    case "snapshot": return snapshotOf((await workTab(false)).id);
+    case "click": {
+      const tab = await workTab(false);
+      const r = await inTab(tab, nhClick, [step.number]);
+      if (r === "missing") throw new Error(`There is no item ${step.number} on the page now. Read the page again to get new numbers.`);
+      await settle(tab.id);
+      return snapshotOf(tab.id);
+    }
+    case "type": {
+      const tab = await workTab(false);
+      const check = await inTab(tab, nhInspect, [step.number]);
+      if (!check?.found) throw new Error(`There is no item ${step.number} on the page now. Read the page again to get new numbers.`);
+      if (check.sensitive) throw new Error("New Horizon never types into password or card fields. The person can type it themselves.");
+      if (!check.typeable) throw new Error(`Item ${step.number} isn't a text box.`);
+      const r = await inTab(tab, nhType, [step.number, String(step.text || ""), !!step.submit]);
+      if (r === "refused") throw new Error("New Horizon never types into password or card fields. The person can type it themselves.");
+      if (step.submit) await settle(tab.id); else await sleep(300);
+      return snapshotOf(tab.id);
+    }
+    case "back": {
+      const tab = await workTab(false);
+      await chrome.tabs.goBack(tab.id).catch(() => {});
+      await settle(tab.id);
+      return snapshotOf(tab.id);
+    }
+    default: throw new Error("New Horizon's extension doesn't know that step. Update the extension: in the app, open Use in browser and press Set up again.");
+  }
+}
+
+/** Asks the app for steps while it's reachable (each ask waits up to 20 seconds for work). */
+async function workLoop() {
+  if (working) return;
+  working = true;
+  try {
+    for (let quiet = 0; quiet < 3;) {
+      const c = (await chrome.storage.local.get("nh-connection"))["nh-connection"];
+      if (!c?.key) return;
+      const root = c.base.replace(/\/v1$/, "");
+      const headers = { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version };
+      let job;
+      try {
+        const r = await fetch(`${root}/nh/tabs/next`, { headers });
+        if (!r.ok) { quiet++; await sleep(5000); continue; }
+        job = await r.json();
+        quiet = 0;
+      } catch { quiet++; await sleep(5000); continue; } // the app is closed: the alarm tries again later
+      if (job?.id == null) continue;
+      let answer;
+      try { answer = { id: job.id, ok: true, text: await doStep(job.step) }; }
+      catch (e) { answer = { id: job.id, ok: false, text: String(e?.message || e) }; }
+      try {
+        await fetch(`${root}/nh/tabs/result`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(answer) });
+      } catch { /* the app timed the step out */ }
+    }
+  } finally { working = false; }
+}
+workLoop();
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c["nh-connection"]) workLoop(); });

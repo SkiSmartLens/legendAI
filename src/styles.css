@@ -489,6 +489,10 @@ html.web .modes { display: none; }
 .browser-steps { margin: 12px 0 0; padding-left: 20px; color: var(--muted, #5A6A8C); font-size: 14px; line-height: 1.7; }
 .browser-steps code { font-size: 13px; }
 .browser-steps .btn-outline.small { margin-left: 4px; padding: 1px 8px; }
+.browser-steps .step-pic { display: block; width: 220px; max-width: 100%; height: auto; margin: 6px 0 4px; color: var(--ink, #0F1B3D); }
+.browser-steps .step-btns { display: block; margin-top: 2px; }
+.browser-steps .step-btns .btn-outline.small:first-child { margin-left: 0; }
+.browser-steps kbd { font: inherit; font-size: 12px; padding: 0 4px; border: 1px solid var(--line, #d0d7e6); border-radius: 4px; }
 
 /* tools menu (terminal, Chrome, plugins) */
 .tools-picker { margin-left: 6px; }

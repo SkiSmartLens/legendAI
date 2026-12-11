@@ -550,6 +550,20 @@
       <div id="set-faster-row" class="set-row">
         <span class="set-row-text"><strong>Faster answers</strong><span>A small extra download that helps the bigger models write faster. Turn it on for each model on its card in Models.</span></span>
       </div>
+      <div id="set-memuse-row" class="set-row">
+        <span class="set-row-text"><strong>Memory use</strong><span id="memuse-text" aria-live="polite">The AI loads when you start typing.</span></span>
+        <button id="memuse-free" type="button" class="btn-outline small">Free memory now</button>
+      </div>
+      <div id="set-unload-row" class="set-row">
+        <label class="set-row-text" for="memuse-after"><strong>Free memory after</strong><span>With no question for this long, the AI lets go of its memory. It loads again when you type.</span></label>
+        <select id="memuse-after" class="set-select">
+          <option value="5">5 minutes</option>
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="0">Never</option>
+        </select>
+      </div>
       <div id="memory-box" class="set-section"></div>
     </section>
     <section id="set-voice" class="set-group" aria-labelledby="set-voice-title">
@@ -606,11 +620,13 @@
       <button id="ext-setup" type="button" class="btn-primary">Set up</button>
     </div>
     <ol class="browser-steps" id="ext-steps">
-      <li>Press <strong>Set up</strong>. New Horizon saves the extension to your Downloads and opens a small connect page in your browser.</li>
-      <li>In your browser, open <code id="browser-ext-url">chrome://extensions</code> <button type="button" class="btn-outline small" data-copy="browser-ext-url">Copy</button> (in Edge: edge://extensions).</li>
-      <li>Turn on <strong>Developer mode</strong> (top right).</li>
-      <li>Press <strong>Load unpacked</strong> and pick the folder "New Horizon browser extension" in Downloads. <button id="ext-folder" type="button" class="btn-outline small">Show folder</button></li>
-      <li>Done. The connect page connects it by itself. Click the New Horizon icon in the toolbar (or press Ctrl+Shift+Y) to open the side panel.</li>
+      <li>Press <strong>Set up</strong>. New Horizon saves the extension, copies its folder location and opens your browser's extensions page for you.</li>
+      <li>On that page, turn on <strong>Developer mode</strong> at the top right.
+        <svg class="step-pic" viewBox="0 0 220 44" role="img" aria-label="The Developer mode switch, turned on, at the top right of the extensions page"><rect x="1" y="1" width="218" height="42" rx="8" fill="none" stroke="currentColor" opacity=".25"/><text x="14" y="27" font-size="13" fill="currentColor">Developer mode</text><rect x="150" y="13" width="36" height="18" rx="9" fill="var(--brand, #2563EB)"/><circle cx="177" cy="22" r="7" fill="#fff"/></svg></li>
+      <li>Press <strong>Load unpacked</strong>, then paste the folder location (<kbd>Ctrl</kbd>+<kbd>V</kbd>, or on a Mac <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> then <kbd>Cmd</kbd>+<kbd>V</kbd>) and press Select Folder.
+        <svg class="step-pic" viewBox="0 0 220 44" role="img" aria-label="The Load unpacked button at the top left of the extensions page"><rect x="1" y="1" width="218" height="42" rx="8" fill="none" stroke="currentColor" opacity=".25"/><rect x="12" y="10" width="104" height="24" rx="6" fill="none" stroke="var(--brand, #2563EB)" stroke-width="2"/><text x="24" y="27" font-size="13" fill="var(--brand, #2563EB)">Load unpacked</text></svg>
+        <span class="step-btns"><button id="ext-copy-path" type="button" class="btn-outline small">Copy location again</button> <button id="ext-folder" type="button" class="btn-outline small">Show folder</button></span></li>
+      <li>Done. It connects by itself. Click the New Horizon icon in the toolbar (or press Ctrl+Shift+Y) to open the side panel.</li>
     </ol>
     <div class="row">
       <button id="ext-connect" type="button" class="btn-outline small">Open the connect page again</button>
@@ -656,6 +672,7 @@
 <script src="repeat.js"></script>
 <script src="chat.js"></script>
 <script src="faster.js"></script>
+<script src="memuse.js"></script>
 <script src="licence.js"></script>
 <script src="preview.js"></script>
 <script src="coder.js"></script>

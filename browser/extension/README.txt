@@ -8,9 +8,10 @@ Everything stays on your computer. New Horizon has to be open.
 Add it to your browser (once):
 1. In New Horizon, open "Use in browser" (sidebar, or Tools menu) and press "Set up".
    This folder is saved to Downloads and a small connect page opens in your browser.
-2. Open chrome://extensions (Edge: edge://extensions).
+2. New Horizon opens your browser's extensions page and copies this folder's location for you.
 3. Turn on "Developer mode" (top right).
-4. Press "Load unpacked" and choose this folder ("New Horizon browser extension").
+4. Press "Load unpacked", paste the location (Ctrl+V, or Cmd+Shift+G then Cmd+V on a Mac)
+   and choose the folder ("New Horizon browser extension").
    Keep the folder where it is; the browser uses it from here, and New Horizon updates it.
 The connect page then connects the extension by itself.
 Pin New Horizon from the puzzle-piece menu so its icon is always there.
@@ -21,6 +22,10 @@ Use it:
 - "Act on this page" lets New Horizon read the page, scroll, click, type and open addresses
   for your next request. You allow or refuse every click, every piece of typing and every new
   address. It never types into password or card fields.
+- "Use open tabs" reads several of your tabs with your next question, to compare or sum them up.
+  In "Act on this page", it can also switch, open, close or group tabs; you allow each one.
+- While the extension is connected, New Horizon's Workspace uses your own browser for web pages,
+  in a tab of its own. You still allow every page it opens, every click and every piece of typing.
 - Select text on any page, right-click, "Ask New Horizon about …".
 - Right-click a page, "Summarize this page with New Horizon".
 

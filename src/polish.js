@@ -113,7 +113,7 @@
   }
   if (panel) {
     // App-only rows.
-    for (const id of ["set-models-row", "set-faster-row", "set-plugins-row"]) { const el = byId(id); if (el) el.hidden = !inApp; }
+    for (const id of ["set-models-row", "set-faster-row", "set-memuse-row", "set-unload-row", "set-plugins-row"]) { const el = byId(id); if (el) el.hidden = !inApp; }
     byId("set-open-models")?.addEventListener("click", () => {
       byId("settings-panel").hidden = true;
       byId("open-models")?.click();

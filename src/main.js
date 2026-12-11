@@ -186,6 +186,43 @@ function modelName() {
   return m ? m.name : engine.name || "New Horizon";
 }
 
+// 0.6 (src-tauri/src/idle.rs): the model is loaded only while it's used. While it's unloaded the app
+// still takes questions: the app loads the model first, so the page talks to it as if it were running
+// (the port in the address is ignored, src/enginelink.js).
+const ASLEEP_URL = "http://127.0.0.1:0";
+const ASLEEP_TEXT = "Ready · loads when you type";
+
+/** The model was loaded or unloaded (the app says so): show it, and keep Send working. */
+let following = false;
+async function followEngine() {
+  if (!invoke || WEB || following) return;
+  following = true;
+  try {
+    for (let i = 0; i < 1500; i++) {
+      await refreshEngine();
+      if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; }
+      if (engine.asleep) { baseUrl = ASLEEP_URL; setStatus("ready", ASLEEP_TEXT); updateSend(); return; }
+      if (engine.port) {
+        baseUrl = `http://127.0.0.1:${engine.port}`;
+        updateSend();
+        try { if ((await engineFetch(`${baseUrl}/health`)).ok) { setStatus("ready", "Running offline"); return; } } catch { /* loading */ }
+        setStatus("starting", "Loading the AI…");
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  } finally { following = false; }
+}
+if (listen) listen("engine-state", () => followEngine());
+
+/** Start loading the model as soon as the person starts typing, so it's ready by the time they send. */
+let lastWake = 0;
+function wakeEngine() {
+  if (!invoke || WEB || Date.now() - lastWake < 20000) return;
+  lastWake = Date.now();
+  invoke(engine.asleep ? "engine_wake" : "engine_touch").catch(() => {});
+}
+window.nhWakeEngine = wakeEngine; // coder.js: long tasks keep the model loaded
+
 async function waitForEngine() {
   baseUrl = null;
   updateSend();
@@ -195,6 +232,13 @@ async function waitForEngine() {
     try {
       await refreshEngine();
       if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; } // firstrun.js: a new install downloads its model
+      if (engine.asleep && !WEB) {
+        baseUrl = ASLEEP_URL;
+        setStatus("ready", ASLEEP_TEXT);
+        updateMode();
+        updateSend();
+        return;
+      }
       if (engine.port && WEB) {
         baseUrl = location.origin;
         setStatus("ready", "Running on this computer");
@@ -1581,7 +1625,7 @@ function renderToolsMenu() {
   }, !can);
   const noChrome = chromeName === null;
   row("Chrome", noChrome ? "Install Google Chrome or Microsoft Edge to use this."
-    : "Opens and reads web pages in a separate Chrome window, without your logins. Asks before opening, clicking or typing. Needs the internet.",
+    : chromeToolText() + " Needs the internet.",
   toolPrefs.chrome && !noChrome, (v) => { toolPrefs.chrome = v; }, !can || noChrome);
   window.nhToolsMenu?.(row, can); // search.js: web search as a tool
   // Plugins last, just above the Manage plugins button.
@@ -1600,6 +1644,12 @@ function renderToolsMenu() {
     box.appendChild(p);
   }
 }
+/** 0.6: with the browser extension connected, web pages open in the person's own Chrome. */
+function chromeToolText() {
+  return chromeName === "your browser"
+    ? "Uses your own browser through the New Horizon extension, in a tab of its own. Asks before opening, clicking or typing."
+    : "Opens and reads web pages in a separate Chrome window, without your logins. Asks before opening, clicking or typing.";
+}
 function updateToolsButton() {
   const n = mode === "work" ? 0 : toolsOnCount();
   const c = $("tools-count");
@@ -1611,10 +1661,12 @@ function openToolsMenu() {
   renderToolsMenu();
   $("tools-menu").hidden = false;
   $("tools-button").setAttribute("aria-expanded", "true");
-  if (chromeName === undefined && invoke) {
+  if (invoke) {
     invoke("chrome_available").then((n) => { chromeName = n || null; if (!$("tools-menu").hidden) renderToolsMenu(); }).catch(() => {});
   }
 }
+// The browser extension can connect at any time: look again when the app comes back to the front.
+if (invoke) window.addEventListener("focus", () => { invoke("chrome_available").then((n) => { chromeName = n || null; }).catch(() => {}); });
 function closeToolsMenu() {
   $("tools-menu").hidden = true;
   $("tools-button").setAttribute("aria-expanded", "false");
@@ -2288,7 +2340,7 @@ function renderShareStatus(st) {
   sh.stop.hidden = !running;
   sh.dot.hidden = state !== "online";
   if (state === "online") setStatus("ready", "Running offline · shared online");
-  else if (baseUrl) setStatus("ready", "Running offline");
+  else if (baseUrl) setStatus("ready", engine.asleep ? ASLEEP_TEXT : "Running offline");
 }
 
 async function openShare() {
@@ -3087,6 +3139,7 @@ els.form.addEventListener("submit", async (e) => {
   send(text);
 });
 els.prompt.addEventListener("input", () => {
+  if (els.prompt.value.trim()) wakeEngine();
   els.prompt.style.height = "auto";
   els.prompt.style.height = Math.min(els.prompt.scrollHeight, 200) + "px";
   updateSend();

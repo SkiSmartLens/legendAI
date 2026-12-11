@@ -24,12 +24,14 @@ mod docs;
 mod enginekey;
 mod folders;
 mod idle;
+mod movemac;
 mod fsretry;
 mod mcp;
 mod models;
 mod preview;
 mod quit;
 mod sampling;
+mod tabsbridge;
 mod share;
 mod starters;
 mod store;
@@ -874,7 +876,15 @@ fn terminal_set_cwd(app: AppHandle, path: String) -> Result<String, String> {
 /// The browser New Horizon would use, or null if none is installed.
 #[tauri::command(async)] // runs off the window's thread, so the first screen doesn't wait (n-perf)
 fn chrome_available() -> Option<String> {
+    if tabsbridge::bridge().connected() { return Some("your browser".to_string()); }
     chrome::available()
+}
+
+/// Where the Chrome tools work now: "yours" (your own Chrome through the extension), "window" (a
+/// separate Chrome window) or "none".
+#[tauri::command]
+fn chrome_mode() -> &'static str {
+    chrome::mode()
 }
 
 /// One Chrome step for the AI. Opening, clicking and typing are approved in the UI first.
@@ -1061,19 +1071,25 @@ async fn save_text_file(app: AppHandle, name: String, text: String) -> Result<bo
 /// in the default browser with a one-time pairing code.
 #[tauri::command]
 fn extension_page_open(app: AppHandle) -> Result<String, String> {
-    let mut s = api::load_settings(&app);
+    let link = connect_page_link(&app)?;
+    #[allow(deprecated)]
+    app.shell().open(link.clone(), None).map_err(|e| e.to_string())?;
+    Ok(link.split('#').next().unwrap_or(&link).to_string())
+}
+
+/// Turns the local API on and returns a connect-page address with a fresh pairing code.
+fn connect_page_link(app: &AppHandle) -> Result<String, String> {
+    let mut s = api::load_settings(app);
     if !s.enabled {
         s.enabled = true;
-        api::save_settings(&app, &s)?;
+        api::save_settings(app, &s)?;
     }
     let wanted = format!("http://127.0.0.1:{}/v1", s.port);
-    if api::status(&app).url.as_deref() != Some(wanted.as_str()) {
-        api::start(&app, api_ctx(&app))?;
+    if api::status(app).url.as_deref() != Some(wanted.as_str()) {
+        api::start(app, api_ctx(app))?;
     }
     let code = app.state::<api::Api>().pairing.new_code();
-    #[allow(deprecated)]
-    app.shell().open(format!("http://127.0.0.1:{}/#pair={code}", s.port), None).map_err(|e| e.to_string())?;
-    Ok(format!("http://127.0.0.1:{}/", s.port))
+    Ok(format!("http://127.0.0.1:{}/#pair={code}", s.port))
 }
 
 /// Writes the browser extension to the Downloads folder and shows it.
@@ -1088,8 +1104,17 @@ fn extension_save(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn extension_setup(app: AppHandle) -> Result<Value, String> {
     let root = extension::save_to_downloads(&app)?;
+    // 0.6: open the extensions page and the connect page together in the person's own
+    // Chrome (or Edge or Brave), so the extension is added and connected in the same browser.
+    if let Some(exe) = chrome::find_browser() {
+        let (_, page) = chrome::browser_kind(&exe);
+        let link = connect_page_link(&app)?;
+        if let Some(name) = chrome::open_in_your_browser(&[link, page.to_string()]) {
+            return Ok(json!({ "folder": root.display().to_string(), "browser": name, "extensions_page": page, "opened": true }));
+        }
+    }
     let url = extension_page_open(app)?;
-    Ok(json!({ "folder": root.display().to_string(), "url": url }))
+    Ok(json!({ "folder": root.display().to_string(), "url": url, "opened": false }))
 }
 
 #[tauri::command]
@@ -1268,6 +1293,7 @@ pub fn run() {
             chrome_available,
             chrome_call,
             chrome_close,
+            chrome_mode,
             mcp_get_config,
             mcp_save_config,
             mcp::mcp_start,
@@ -1359,6 +1385,7 @@ pub fn run() {
             preview::setup(&handle);
             kill_stale_engine(&handle);
             licence::init(&handle);
+            load_idle_minutes(&handle); // before the engine thread reads it (idle.rs)
             // Start the engine beside the window instead of before it (the window says "Starting the AI...";
             // on a Mac, a model downloaded by an old version is checked and rearranged first, which takes time).
             let h = handle.clone();
@@ -1379,10 +1406,10 @@ pub fn run() {
                 }
                 engine_changed(&h);
             });
-            load_idle_minutes(&handle);
             let h = handle.clone();
             idle::set_waker(Box::new(move |pictures| ensure_engine(&h, pictures)));
             start_idle_watch(&handle);
+            movemac::offer(&handle);
             if api::load_settings(&handle).enabled {
                 let _ = api::start(&handle, api_ctx(&handle));
             }

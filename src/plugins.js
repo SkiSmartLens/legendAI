@@ -143,7 +143,7 @@ function plRenderReady() {
   list.append(
     plItem("Terminal", `Runs commands and shows them in a terminal you can watch. Asks first. ${on(toolPrefs.terminal)}.`),
     plItem("Chrome", chromeName === null ? "Install Google Chrome or Microsoft Edge to use this."
-      : `Opens and reads web pages in a separate Chrome window, without your logins. Asks before opening, clicking or typing. ${on(toolPrefs.chrome)}.`),
+      : `${chromeToolText()} ${on(toolPrefs.chrome)}.`),
     plItem("Files", `Reads and writes files in a folder you choose. Asks before writing. ${on(filesTool)}.`),
     plItem("Ask a folder", "Answers from your notes, PDFs, Word files and code. In the Tools menu."),
   );

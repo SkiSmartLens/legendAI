@@ -23,6 +23,7 @@
     setup: byId("ext-setup"), folder: byId("ext-folder"), connect: byId("ext-connect"), connectMsg: byId("ext-connect-msg"),
   };
   let extData = null;
+  let extFolder = "";
   let poll = null;
 
   /** "just now", "5 minutes ago", "2 hours ago": when the extension last checked in (seconds ago). */
@@ -66,12 +67,22 @@
     ext.msg.textContent = "Setting up…";
     try {
       const r = await call("extension_setup");
-      ext.connectMsg.textContent = `Saved to ${r.folder}. The connect page opened in your browser.`;
+      extFolder = r.folder;
+      const copied = await copy(r.folder);
+      ext.connectMsg.textContent = r.opened
+        ? `${r.browser} opened its extensions page${copied ? ", and the folder location is copied" : ""}. Follow steps 2 and 3.`
+        : `Saved to ${r.folder}${copied ? " (location copied)" : ""}. Open chrome://extensions (Edge: edge://extensions) in your browser, then follow steps 2 and 3.`;
       const dot = byId("api-dot");
       if (dot) dot.hidden = false;
     } catch (e) { ext.err.textContent = String(e); }
     ext.setup.disabled = false;
     await refreshExt();
+  };
+  const copyPath = byId("ext-copy-path");
+  if (copyPath) copyPath.onclick = async (e) => {
+    const path = extFolder || extData?.folder || "";
+    if (!path) { ext.err.textContent = "Press Set up first."; return; }
+    flashBtn(e.currentTarget, await copy(path), "Copy location again");
   };
   ext.folder.onclick = async () => {
     ext.err.textContent = "";

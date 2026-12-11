@@ -355,6 +355,31 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
             }
             _ => plain(401, json!({ "error": "Connect again from the New Horizon app: Use in browser." })),
         },
+        // 0.6 (tabsbridge.rs): the extension asks for steps to do in your browser, and sends back what happened.
+        (tiny_http::Method::Get, "/nh/tabs/next") => match key_from(&req) {
+            Some(k) if same(&k, &ctx.key.lock().unwrap()) && header_value(&req, "X-NH-Extension").is_some() => {
+                pairing.mark_seen();
+                let b = crate::tabsbridge::bridge();
+                match b.next(crate::tabsbridge::POLL) {
+                    Some((id, step)) => plain(200, crate::tabsbridge::step_json(id, &step)),
+                    None => plain(200, json!({ "id": null })),
+                }
+            }
+            _ => plain(401, json!({ "error": "Connect again from the New Horizon app: Use in browser." })),
+        },
+        (tiny_http::Method::Post, "/nh/tabs/result") => match key_from(&req) {
+            Some(k) if same(&k, &ctx.key.lock().unwrap()) && header_value(&req, "X-NH-Extension").is_some() => {
+                let mut body = String::new();
+                let _ = req.as_reader().take(2_000_000).read_to_string(&mut body);
+                let v: Value = serde_json::from_str(&body).unwrap_or_default();
+                if crate::tabsbridge::bridge().answer_json(&v) {
+                    plain(200, json!({ "ok": true }))
+                } else {
+                    plain(400, json!({ "error": "No step id." }))
+                }
+            }
+            _ => plain(401, json!({ "error": "Connect again from the New Horizon app: Use in browser." })),
+        },
         (tiny_http::Method::Get, "/info") => json_resp(
             200,
             json!({ "name": "New Horizon API", "base_url": "/v1", "help": "OpenAI-compatible. Send Authorization: Bearer <your key>." }),

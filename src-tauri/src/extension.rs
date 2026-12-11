@@ -30,6 +30,7 @@ pub const EXTENSION_FILES: &[(&str, &[u8])] = &[
     ("connect.js", include_bytes!("../../browser/extension/connect.js")),
     ("sidepanel.html", include_bytes!("../../browser/extension/sidepanel.html")),
     ("sidepanel.js", include_bytes!("../../browser/extension/sidepanel.js")),
+    ("pagefns.js", include_bytes!("../../browser/extension/pagefns.js")),
     ("chat.js", include_bytes!("../../browser/extension/chat.js")),
     ("chat.css", include_bytes!("../../browser/extension/chat.css")),
     ("icons/16.png", include_bytes!("../../browser/extension/icons/16.png")),
