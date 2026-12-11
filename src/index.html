@@ -441,6 +441,12 @@
 
     <label class="switch-row"><input id="api-enabled" type="checkbox"> <span><strong>Turn on the API</strong> (starts with the app)</span></label>
 
+    <ol class="api-steps">
+      <li>In the other app, pick an "OpenAI-compatible" or "custom" provider.</li>
+      <li>Press <strong>Copy setup</strong> and paste the base URL, key and model name into it.</li>
+    </ol>
+    <div class="row"><button id="api-copy-setup" type="button" class="btn-primary small">Copy setup</button><span id="api-copied" class="m-sub" aria-live="polite"></span></div>
+
     <label class="field-label" for="api-url">Base URL</label>
     <div class="row">
       <input id="api-url" class="text-input mono" readonly>
@@ -467,11 +473,7 @@
       <label class="field-label">Local port<input id="api-port" class="text-input" type="number" min="1024" max="65535"></label>
     </details>
 
-    <div class="row">
-      <span id="api-err" class="m-warn"></span>
-      <span class="grow"></span>
-      <button id="api-save" type="button" class="btn-primary">Save</button>
-    </div>
+    <p id="api-err" class="m-warn"></p>
   </div>
 </div>
 

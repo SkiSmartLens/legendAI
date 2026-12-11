@@ -2329,7 +2329,7 @@ const ap = {
   panel: $("api-panel"), state: $("api-state"), stateText: $("api-state-text"), msg: $("api-msg"),
   enabled: $("api-enabled"), url: $("api-url"), key: $("api-key"), show: $("api-show"), newKey: $("api-new"),
   online: $("api-online"), onlineUrl: $("api-online-url"), py: $("api-py"), curl: $("api-curl"),
-  port: $("api-port"), err: $("api-err"), save: $("api-save"), dot: $("api-dot"),
+  port: $("api-port"), err: $("api-err"), dot: $("api-dot"), copySetup: $("api-copy-setup"), copied: $("api-copied"),
 };
 let apiData = null;
 
@@ -2341,7 +2341,7 @@ function renderApi() {
   ap.state.className = "share-state " + (running ? "online" : st.error ? "error" : "off");
   ap.stateText.textContent = running ? "API is on" : st.error ? "Problem" : "API is off";
   const n = st.requests || 0;
-  ap.msg.textContent = st.error || (running ? `${n} request${n === 1 ? "" : "s"} answered since the app started.` : "Turn it on below, then press Save.");
+  ap.msg.textContent = st.error || (running ? `${n} request${n === 1 ? "" : "s"} answered since the app started.` : "Turn it on below, or press Copy setup to turn it on and copy what another app needs.");
   ap.dot.hidden = !running;
   ap.url.value = apiBase();
   const pub = share.state === "online" && share.url ? share.url.replace(/\/$/, "") + "/v1" : null;
@@ -2376,7 +2376,7 @@ async function openApi() {
   const s = apiData.settings;
   ap.enabled.checked = s.enabled; ap.online.checked = s.online;
   ap.port.value = s.port; ap.key.value = s.key; ap.key.type = "password"; ap.show.textContent = "Show";
-  ap.err.textContent = "";
+  ap.err.textContent = ""; ap.copied.textContent = "";
   renderApi();
   ap.panel.hidden = false;
 }
@@ -2395,7 +2395,8 @@ ap.newKey.onclick = async () => {
     renderApi();
   } catch (err) { ap.err.textContent = String(err); }
 };
-ap.save.onclick = async () => {
+/** Every change saves at once: there's no Save button to forget. */
+async function saveApi() {
   ap.err.textContent = "";
   try {
     const settings = readApiForm();
@@ -2404,8 +2405,23 @@ ap.save.onclick = async () => {
   } catch (err) {
     ap.err.textContent = String(err);
     apiData = await invoke("api_get");
+    ap.enabled.checked = apiData.settings.enabled; ap.online.checked = apiData.settings.online; ap.port.value = apiData.settings.port;
   }
   renderApi();
+}
+ap.enabled.addEventListener("change", saveApi);
+ap.online.addEventListener("change", saveApi);
+ap.port.addEventListener("change", saveApi);
+/** The model name to give other apps: the API answers with the active model whatever name they send. */
+function apiModelId() { return !engine?.model || engine.model === "legend" ? "legend-ai" : `legend-ai-${engine.model}`; }
+/** One press: turns the API on if it's off, then copies all three things another app asks for. */
+ap.copySetup.onclick = async () => {
+  ap.copied.textContent = "";
+  const was = ap.enabled.checked;
+  if (!was) { ap.enabled.checked = true; await saveApi(); if (!apiData.settings.enabled) return; }
+  const text = `Base URL: ${apiBase()}\nAPI key: ${apiData.settings.key}\nModel: ${apiModelId()}`;
+  const done = await copyText(text);
+  ap.copied.textContent = done ? (was ? "Copied." : "Turned the API on and copied.") : "Couldn't copy. Copy the base URL and key one at a time below.";
 };
 $("api-open-share").onclick = (e) => { e.preventDefault(); ap.panel.hidden = true; openShare(); };
 document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => {

@@ -19,6 +19,14 @@ models. See README.md for features and build steps.
 - delete_model refuses to remove the only installed model.
 - Website: sizes under 1 GB show in MB (site.js bytes()); copy says the model downloads the first time.
 
+## Easier API key setup (0.5.7)
+- The user asked for setting up the API key to be easier. The API keys panel (main.js `openApi`) had a
+  separate Save button that turning the API on needed.
+- Now the switches and the port save as soon as they change (`saveApi`), and there's no Save button.
+- **Copy setup** turns the API on if it's off and copies "Base URL / API key / Model" in one block.
+  The model name is the active model's API id (`apiModelId`); the API answers with the active model anyway.
+- Two short steps in the panel say where to paste it. Test: jsd-063/apikey.
+
 ## Send says why it's off (0.5.7)
 - A user typed into Workspace mode with New Horizon Coder and Send stayed dimmed with no reason given
   (no folder chosen yet, or the model still starting).

@@ -226,6 +226,8 @@ button { cursor: pointer; }
 .round-btn:disabled { opacity: .35; cursor: default; }
 .round-btn.stop { background: var(--ink); color: var(--bg); }
 .hint { margin: 8px 0 0; text-align: center; color: var(--faint); font-size: 12px; }
+.api-steps { margin: 10px 0 8px; padding-left: 20px; color: var(--soft); font-size: 13.5px; line-height: 1.5; }
+#api-err:empty { display: none; }
 .hint.why { color: var(--ink); font-weight: 500; }
 
 /* model and effort menu */

@@ -184,7 +184,8 @@ Workspace, plugins and model downloads stay in the app. Browser chats are kept b
 It can turn on with the app, and **Make a new private link** stops old links working.
 
 **API keys** (sidebar → More): an OpenAI-compatible API for your own programs at
-`http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
+`http://127.0.0.1:8788/v1`, protected by a key. **Copy setup** turns it on and copies the base URL, key and
+model name for another app. Optionally reachable through Share online.
 
 **Use in browser** (sidebar → More, or Tools menu): one **Set up** button saves a Chrome/Edge/Brave side panel
 extension to Downloads, turns on the local API and opens a connect page; load the folder with
