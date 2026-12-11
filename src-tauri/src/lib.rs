@@ -116,19 +116,40 @@ fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
-/// Threads for the engine: the real cores (not hyper-threads), like llama.cpp's own default. On most
-/// Intel/AMD computers a second thread per core makes answers no faster and the computer sluggish.
-fn thread_count() -> usize {
+/// Threads for the engine: (writing the answer, reading the question). llama.cpp runs best with one
+/// thread per physical core: on a 4-core/8-thread laptop, 7 threads fight over 4 cores and answers get
+/// slower. On Apple Silicon only the performance cores count, because the fast cores would wait for the
+/// slow efficiency cores at every step. Writing is limited by memory speed, so more than 8 threads gains
+/// nothing; reading the question is pure arithmetic and may use up to 16.
+fn thread_count() -> (usize, usize) {
     let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
-    let physical = sysinfo::System::new().physical_core_count().unwrap_or(logical);
-    threads_for(physical, logical)
+    engine_threads(performance_cores(), logical)
 }
 
-fn threads_for(physical: usize, logical: usize) -> usize {
-    let cores = physical.clamp(1, logical.max(1));
-    // Leave one core for the computer when there are few real cores but hyper-threads to spare.
-    let n = if cores == logical { cores.saturating_sub(1) } else { cores };
-    n.clamp(1, 8)
+/// Pure part of `thread_count` (unit tested). `cores`: physical (or performance) cores if known.
+fn engine_threads(cores: Option<usize>, logical: usize) -> (usize, usize) {
+    let n = match cores {
+        // Without hyperthreading every core is busy with the AI: leave one for the app and the system.
+        Some(c) if c >= logical && c > 2 => c - 1,
+        Some(c) if c > 0 => c,
+        // Unknown: as before 0.5.5, all but one logical processor.
+        _ => logical.saturating_sub(1),
+    };
+    (n.clamp(1, 8), n.clamp(1, 16))
+}
+
+/// Physical cores; on a Mac the performance cores only (`hw.perflevel0.physicalcpu`).
+fn performance_cores() -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.perflevel0.physicalcpu"]).output();
+        if let Some(n) = out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<usize>().ok()) {
+            if n > 0 {
+                return Some(n);
+            }
+        }
+    }
+    sysinfo::System::new().physical_core_count()
 }
 
 /// Memory settings for the llama.cpp engine (Pro, Ultra, Titan, Coder):
@@ -169,6 +190,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
     armpack::ensure(&path, m)?;
     let port = free_port().map_err(|e| format!("No free local port: {e}"))?;
+    let threads = thread_count();
     let mut args: Vec<String> = vec![
         "-m".into(),
         path.to_string_lossy().into(),
@@ -179,7 +201,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         "-c".into(),
         m.context.to_string(),
         "-t".into(),
-        thread_count().to_string(),
+        threads.0.to_string(),
+        "-tb".into(),
+        threads.1.to_string(),
         // The name programs see through the API (instead of the file's path).
         "--alias".into(),
         api::model_id(id),
@@ -1113,16 +1137,6 @@ mod setup_tests {
     use super::*;
 
     #[test]
-    fn threads_use_real_cores() {
-        assert_eq!(threads_for(4, 8), 4); // hyper-threaded laptop: one thread per real core
-        assert_eq!(threads_for(8, 8), 7); // no hyper-threads (Apple Silicon): leave one core free
-        assert_eq!(threads_for(2, 4), 2);
-        assert_eq!(threads_for(1, 1), 1);
-        assert_eq!(threads_for(16, 32), 8);
-        assert_eq!(threads_for(0, 4), 1);
-    }
-
-    #[test]
     fn engine_memory_is_capped_by_the_computer() {
         let mb = |ram| engine_memory_args(ram)[1].parse::<u64>().unwrap();
         assert_eq!((mb(0), mb(8), mb(16), mb(32), mb(128)), (512, 512, 1024, 2048, 2048));
@@ -1138,5 +1152,22 @@ mod setup_tests {
         assert!(engine_stopped(None, Some(9)).contains("ran out of memory"));
         assert!(engine_stopped(None, Some(11)).contains("Restart the AI"));
         assert!(engine_missing("x").contains("Reinstalling"));
+    }
+
+    #[test]
+    fn threads_follow_physical_cores() {
+        // 4 cores / 8 threads laptop: 4, not 7.
+        assert_eq!(engine_threads(Some(4), 8), (4, 4));
+        // 8 performance cores on a Mac with 12 logical (8P + 4E): all 8 P cores.
+        assert_eq!(engine_threads(Some(8), 12), (8, 8));
+        // No hyperthreading: leave one core for the app.
+        assert_eq!(engine_threads(Some(4), 4), (3, 3));
+        assert_eq!(engine_threads(Some(2), 2), (2, 2));
+        // Big desktop: writing stops at 8, reading the question may use 16.
+        assert_eq!(engine_threads(Some(24), 48), (8, 16));
+        // Unknown core count: as before.
+        assert_eq!(engine_threads(None, 8), (7, 7));
+        assert_eq!(engine_threads(None, 1), (1, 1));
+        assert_eq!(engine_threads(Some(0), 1), (1, 1));
     }
 }

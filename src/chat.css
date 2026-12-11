@@ -1,0 +1,28 @@
+/* Answers: tables, quotes, links, math and code colours (chat.js). Code blocks are dark in both themes. */
+.msg.ai .bubble .table-wrap { overflow-x: auto; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 10px; }
+.msg.ai .bubble table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.45; }
+.msg.ai .bubble th, .msg.ai .bubble td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.msg.ai .bubble th { background: var(--surface-2); font-weight: 600; color: var(--soft); }
+.msg.ai .bubble tbody tr:last-child td { border-bottom: none; }
+.msg.ai .bubble blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); color: var(--soft); }
+.msg.ai .bubble blockquote > :last-child { margin-bottom: 0; }
+.msg.ai .bubble hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
+.msg.ai .bubble li > ul, .msg.ai .bubble li > ol { margin: 3px 0 0; }
+.msg.ai .bubble li > pre.code-block { margin: 6px 0; }
+.msg.ai .bubble del { opacity: .7; }
+.msg.ai .bubble a.md-link { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; word-break: break-word; }
+.msg.ai .bubble .link-host { color: var(--faint); font-size: 12.5px; }
+.msg.ai .bubble .math { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 1.05em; white-space: nowrap; }
+.msg.ai .bubble .math-block { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 1.1em; text-align: center;
+  margin: 4px 0 12px; overflow-x: auto; }
+.msg.ai .bubble .math-box { border: 1.5px solid var(--brand); border-radius: 6px; padding: 0 6px; font-weight: 600; }
+.msg.ai .bubble pre.code-block.wrap code { white-space: pre-wrap; word-break: break-word; }
+.code-tools .code-wrap[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }
+.tk-k { color: #8AB4FF; }
+.tk-s { color: #9BE3B0; }
+.tk-c { color: #7C8DB8; font-style: italic; }
+.tk-n { color: #F5C27A; }
+.tk-a { color: #E3B6FF; }
+.cut-note { color: var(--muted); }
+.msg.ai .bubble .al-right { text-align: right; }
+.msg.ai .bubble .al-center { text-align: center; }
