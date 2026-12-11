@@ -10,9 +10,11 @@
   const NO_BODY = [101, 103, 204, 205, 304];
   // Request ids start at a random number, so a reloaded window never reuses one the app may still know.
   let seq = Math.floor(Math.random() * 1e9);
-  // When this page started. A reload (or a new page) tells the app, which stops any answer the old page
+  // This page's id. A reload (or a new page) tells the app, which stops any answer the old page
   // was still getting, so the engine is free again (n-quitmac). Every request names its page too.
-  const PAGE = Date.now();
+  // The page's id is random, not the time: a clock that went back must not make a new page look older.
+  // The app orders pages by when it first hears from them (n-fixes3).
+  const PAGE = 1 + Math.floor(Math.random() * (Number.MAX_SAFE_INTEGER - 1));
   if (T?.invoke && T.Channel) T.invoke("engine_page_started", { page: PAGE }).catch(() => {});
   const stopped = () => new DOMException("The request was stopped.", "AbortError");
 
