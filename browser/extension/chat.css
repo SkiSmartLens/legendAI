@@ -132,3 +132,4 @@ details.thought div { white-space: pre-wrap; margin-top: 4px; }
 .banner[hidden] { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.loop-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }

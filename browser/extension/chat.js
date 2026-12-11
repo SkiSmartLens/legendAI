@@ -9,8 +9,11 @@
     "You are New Horizon, a helpful assistant running fully offline on the user's computer. " +
     "Answer clearly and concisely. If you are not sure, say so.";
   // Context sizes of the app's models (tokens). Unknown models get the smallest.
-  const CONTEXT = { "legend-ai": 4096, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384 };
-  const NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra" };
+  const CONTEXT = { "legend-ai": 4096, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384, "legend-ai-titan": 32768, "legend-ai-coder": 16384 };
+  const NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder" };
+  // The Qwen-based models (llama.cpp engine), and those of them that think at three depths.
+  const QWEN = ["legend-ai-pro", "legend-ai-ultra", "legend-ai-titan", "legend-ai-coder"];
+  const DEPTH = ["legend-ai-ultra", "legend-ai-titan", "legend-ai-coder"];
   // The same five effort levels as the app (src/main.js EFFORTS).
   const EFFORTS = {
     low: { label: "Low", max: 512, temp: 0.4, think: false, note: "Answer briefly, in a few sentences at most." },
@@ -20,7 +23,7 @@
     max: { label: "Max", max: 8192, temp: 0.6, think: true, note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
   };
   // Models that can call tools (OpenAI-style). Used when the app is too old to say so in /nh/info.
-  const TOOLS = { "legend-ai-pro": true, "legend-ai-ultra": true };
+  const TOOLS = { "legend-ai-pro": true, "legend-ai-ultra": true, "legend-ai-titan": true, "legend-ai-coder": true };
   const MAX_CHATS = 40;
   // Acting on the page (the same sizes as the app's own Chrome tools, src-tauri/src/chrome.rs).
   const TEXT_PART = 2500; // characters of page text per view
@@ -135,19 +138,58 @@
     while (out.length && out[0].role !== "user") out.shift();
     // The small models ignore system messages, so the effort note rides on the last question.
     const last = out[out.length - 1];
-    const thinker = modelId === "legend-ai-pro" || modelId === "legend-ai-ultra";
+    const thinker = QWEN.includes(modelId);
     if (e.note && !thinker && last?.role === "user") last.content += `\n\n(${e.note})`;
-    const body = { messages: [{ role: "system", content: SYSTEM }, ...out], stream: true, max_tokens: maxTokens, temperature: e.temp };
+    const body = { messages: [{ role: "system", content: SYSTEM }, ...out], stream: true, max_tokens: maxTokens, temperature: e.temp,
+      ...repeatOptions(modelId, thinker && e.think) };
     if (thinker) body.chat_template_kwargs = { enable_thinking: e.think };
     // Pro and Ultra (Qwen models): Qwen's recommended sampling, and Ultra thinks at three depths (same as the app).
     if (thinker) {
       const depth = { high: "low", xhigh: "medium", max: "xhigh" }[effortId];
-      if (depth && modelId === "legend-ai-ultra") body.chat_template_kwargs.reasoning_effort = depth;
+      if (depth && DEPTH.includes(modelId)) body.chat_template_kwargs.reasoning_effort = depth;
       Object.assign(body, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
     }
     if (modelId === "legend-ai") body.stop = ["User:", "<|eot_id|>"];
     return body;
   }
+
+  // ---------------- answers that repeat themselves (the app's src/repeat.js, in short) ----------------
+
+  /** Settings against repeats: DRY for the llama.cpp models, the classic repeat penalty for BitNet ones. */
+  function repeatOptions(modelId, thinking) {
+    if (modelId === "legend-ai" || modelId === "legend-ai-plus") return { repeat_penalty: 1.1, repeat_last_n: 64 };
+    return { dry_multiplier: 0.8, dry_base: 1.75, dry_allowed_length: 12, dry_penalty_last_n: 1024, repeat_penalty: 1.0, presence_penalty: thinking ? 0 : 1.5 };
+  }
+
+  /** Where a text that keeps repeating itself should be cut (after the first copy), or -1. The same piece
+   * of 20+ characters (or a shorter one filling 300+) back to back more than 4 times, or the same line. */
+  function loopCut(text) {
+    if (!text || text.length < 60) return -1;
+    const off = Math.max(0, text.length - 6000);
+    const t = text.slice(off);
+    let best = -1;
+    for (let L = 1; L <= t.length / 2; L++) {
+      let k = 0;
+      while (k < t.length - L && t.charCodeAt(t.length - 1 - k) === t.charCodeAt(t.length - 1 - k - L)) k++;
+      const run = k + L, unit = t.slice(t.length - L);
+      if (run < 5 * L) continue;
+      if (L >= 20 ? new Set(unit.replace(/\s/g, "")).size >= 6 : run >= 300 && /[\p{L}\p{N}]/u.test(unit)) { best = off + t.length - run + L; break; }
+    }
+    const lines = t.split("\n");
+    lines.pop();
+    let pos = off, same = 0, prev = null, firstEnd = -1;
+    for (const line of lines) {
+      const s = line.trim(), end = pos + line.length;
+      if (s) {
+        if (s === prev) {
+          if (++same >= 5 && s.length >= 20 && /[\p{L}\p{N}]/u.test(s)) { best = best < 0 ? firstEnd : Math.min(best, firstEnd); break; }
+        } else { prev = s; same = 1; firstEnd = end; }
+      }
+      pos = end + 1;
+    }
+    return best;
+  }
+  const LOOP_NOTE = "Stopped because it started repeating itself.";
 
   // ---------------- long pages: read in parts ----------------
 
@@ -185,7 +227,8 @@
       stream: false, max_tokens: noteTokens, temperature: 0.3,
     };
     if (modelId === "legend-ai") body.stop = ["User:", "<|eot_id|>"];
-    if (modelId === "legend-ai-pro" || modelId === "legend-ai-ultra") body.chat_template_kwargs = { enable_thinking: false };
+    if (QWEN.includes(modelId)) body.chat_template_kwargs = { enable_thinking: false };
+    Object.assign(body, repeatOptions(modelId, false));
     return body;
   }
 
@@ -496,6 +539,12 @@
         b.className = "bubble";
         row.appendChild(b);
         setAnswer(b, it.content, it.thinking);
+        if (it.looped) {
+          const n = document.createElement("p");
+          n.className = "loop-note";
+          n.textContent = LOOP_NOTE + (isLast ? " Press Try again to ask again." : "");
+          row.appendChild(n);
+        }
         const actions = document.createElement("div");
         actions.className = "actions";
         if (it.allow) {
@@ -671,7 +720,7 @@
       log.scrollTop = log.scrollHeight;
       setBusy(true);
       abort = new AbortController();
-      let reply = "", thought = "", error = false;
+      let reply = "", thought = "", error = false, looped = false, seen = 0;
       try {
         await readLongPages(current.items, (text) => { bubble.innerHTML = `<span class="waiting"><i></i>${esc(text)}</span>`; }, abort.signal);
         bubble.innerHTML = '<span class="waiting"><i></i>Thinking…</span>';
@@ -711,6 +760,18 @@
               }
             } catch { /* partial line */ }
           }
+          // Stop an answer that keeps repeating itself, and keep its first copy.
+          if (reply.length + thought.length - seen >= 24) {
+            seen = reply.length + thought.length;
+            if (loopCut(reply) >= 0 || loopCut(thought) >= 0) {
+              looped = true;
+              Promise.resolve().then(() => reader.cancel()).catch(() => {});
+              const a = loopCut(reply), b = loopCut(thought);
+              if (a >= 0) reply = reply.slice(0, a).trimEnd();
+              if (b >= 0) thought = thought.slice(0, b).trimEnd();
+              break;
+            }
+          }
         }
       } catch (err) {
         if (err.name !== "AbortError") {
@@ -720,7 +781,7 @@
       }
       abort = null;
       setBusy(false);
-      current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, error: error || undefined });
+      current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, error: error || undefined, looped: looped || undefined });
       current.updated = Date.now();
       render();
       await saveChats();

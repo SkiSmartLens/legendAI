@@ -128,12 +128,11 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
 }
 
-fn restart_if_running(app: &AppHandle, ids: &[&str]) -> Result<(), String> {
+/// Is one of these models running? Its engine then needs a restart to pick up the change. The app
+/// restarts it once no answer is being written (src/faster.js), so a chat is never cut off.
+fn running_one_of(app: &AppHandle, ids: &[&str]) -> bool {
     let running = app.state::<crate::AppState>().model.lock().unwrap().clone();
-    match running {
-        Some(r) if ids.contains(&r.as_str()) => crate::start_engine(app, &r),
-        _ => Ok(()),
-    }
+    running.is_some_and(|r| ids.contains(&r.as_str()))
 }
 
 /// Models that use the same draft file as `id` (Ultra and Coder share theirs).
@@ -142,30 +141,35 @@ fn same_draft(id: &str) -> Vec<&'static str> {
     models::CATALOG.iter().filter(|m| file.is_some() && m.draft.map(|d| d.file) == file).map(|m| m.id).collect()
 }
 
-/// Turns "Faster answers" on or off for a model; restarts its engine if it is running.
+/// Turns "Faster answers" on or off for a model. Returns true if that model is running (restart it).
 #[tauri::command]
-pub async fn faster_set(app: AppHandle, model: String, on: bool) -> Result<(), String> {
+pub fn faster_set(app: AppHandle, model: String, on: bool) -> Result<bool, String> {
     models::spec(&model).and_then(|m| m.draft).ok_or("This model has no faster answers.")?;
     let mut s = settings(&app);
     s[model.as_str()] = json!(on);
     let file = settings_file(&app).ok_or("No settings folder")?;
     std::fs::write(file, s.to_string()).map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || restart_if_running(&app, &[model.as_str()]))
-        .await
-        .map_err(|e| e.to_string())?
+    Ok(running_one_of(&app, &[model.as_str()]))
 }
 
 /// Downloads a model's draft (progress as "download-progress" events with id "<model>-draft";
-/// cancel with cancel_download and the same id), switches it on, and restarts the engine if a model
-/// using it is running.
+/// cancel with cancel_download and the same id) and switches it on. Returns true if a model using it is
+/// running (restart it to use the draft).
 #[tauri::command]
-pub async fn faster_download(app: AppHandle, state: State<'_, crate::AppState>, model: String) -> Result<(), String> {
+pub async fn faster_download(app: AppHandle, state: State<'_, crate::AppState>, model: String) -> Result<bool, String> {
     let d = models::spec(&model).and_then(|m| m.draft).ok_or("This model has no faster answers.")?;
     let event_id = format!("{model}-draft");
     let dest = path(&app, d)?;
     if !installed(&app, d) {
         let cancel = Arc::new(AtomicBool::new(false));
-        state.downloads.lock().unwrap().insert(event_id.clone(), cancel.clone());
+        {
+            // Ultra and Coder share their draft: one download of it at a time.
+            let mut dl = state.downloads.lock().unwrap();
+            if same_draft(&model).iter().any(|o| dl.contains_key(&format!("{o}-draft"))) {
+                return Err("Faster answers is already downloading.".into());
+            }
+            dl.insert(event_id.clone(), cancel.clone());
+        }
         let result = models::fetch_checked(&app, &event_id, d.url, &dest, d.size, d.sha256, cancel).await;
         state.downloads.lock().unwrap().remove(&event_id);
         let joined = result?;
@@ -179,8 +183,7 @@ pub async fn faster_download(app: AppHandle, state: State<'_, crate::AppState>, 
     if let Some(file) = settings_file(&app) {
         let _ = std::fs::write(file, s.to_string());
     }
-    let ids = same_draft(&model);
-    tauri::async_runtime::spawn_blocking(move || restart_if_running(&app, &ids)).await.map_err(|e| e.to_string())?
+    Ok(running_one_of(&app, &same_draft(&model)))
 }
 
 /// Did the engine stop because of the draft? (llama-server's own messages; lib.rs also turns the

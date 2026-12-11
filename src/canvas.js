@@ -102,14 +102,14 @@ async function canvasChange(request) {
   canvasNote(`${modelName()} is changing it…`);
   let note = "";
   try {
-    const { text } = await nhAsk(msgs, { max, temperature: canvas.code ? 0.2 : 0.6, onText: (t) => { cv.text.value = canvasClean(t, canvas.code); } });
+    const { text, looped } = await nhAsk(msgs, { max, copy: true, temperature: canvas.code ? 0.2 : 0.6, onText: (t) => { cv.text.value = canvasClean(t, canvas.code); } });
     const next = canvasClean(text, canvas.code);
     if (!next) { cv.text.value = before; note = "No new version came back. Try asking in a different way."; }
     else {
       canvas.history.push(before);
       if (canvas.history.length > 30) canvas.history.shift();
       cv.text.value = next;
-      note = "Changed. Press Undo to go back.";
+      note = looped ? `${NHRepeat.NOTE} Press Undo to go back, or ask again.` : "Changed. Press Undo to go back.";
     }
   } catch (err) {
     cv.text.value = before;

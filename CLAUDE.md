@@ -112,6 +112,42 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: jsdom harness (outside the repo) drives Study, Memory, Canvas and the sources list;
   `cargo test --lib websearch` for the parser, page text and address checks.
 
+## Models, repeats, Faster answers, downloads (branch f-models, 0.5.5)
+- Repeat protection (an 0.5.4 answer repeated one line ~200 times). Two layers. Engine defaults in lib.rs
+  `repeat_guard`: gguf-server (llama.cpp v1.1.1) `--dry-multiplier 0.8 --dry-base 1.75 --dry-allowed-length 12
+  --dry-penalty-last-n 1024 -n 12288`; bitnet-server has NO DRY (checked in its source), so
+  `--repeat-penalty 1.1 --repeat-last-n 64 -n 4096`. These cover the API, extension and shared links.
+  Per request, src/repeat.js `NHRepeat.options()` (merged into main.js effortOptions and assist.js nhAsk):
+  DRY for llama.cpp models (dry_multiplier 0 for Canvas, `copy: true`), presence_penalty 1.5 when not
+  thinking / 0 when thinking or JSON (Qwen cards), repeat_penalty 1.1 for BitNet. Plus a stream watch
+  (`NHRepeat.watcher`): same line (20+ chars) or same piece (20+ chars, 6+ different characters) more than
+  4 times in a row, or a shorter piece filling 300+ characters, stops the request (reader.cancel), keeps the
+  first copy and stores `looped: true`; a decorator shows "Stopped because it started repeating itself." with
+  Try again. Also in sendChat's tool loop (trim only), Canvas (note), Search, and a copy in
+  browser/extension/chat.js. Tested in jsdom with a fake stream (never against a real model).
+- `--parallel 1` for gguf-server (one conversation at a time; it used to make 4 slots).
+- Ultra: 4-bit conversation memory (`kv4`: `-ctk/-ctv q4_0`), stepping to q8_0 (AppState.kv8) and then
+  16-bit (plain_kv) if the engine refuses. uses_gb 9.0 -> 8.7 (arithmetic in models.rs). A smaller Ultra
+  file was NOT possible: PrismML's 1.6-bit file is PTQ1_0 (their fork only), no stock TQ1_0 published.
+- New Horizon Titan (`titan`, 32 GB computers): Qwen3.8-27B, unsloth/Qwen3.8-27B-GGUF `UD-Q4_K_M`
+  pinned to 4af51b35, 16,564,259,744 bytes, SHA-256 1bce504d…c529; context 32K, 8-bit memory; picture
+  reader `mmproj-F16.gguf` (927,607,488, cbb841a9…3e3e). Chosen from published benchmarks (GPQA 89.2,
+  LiveCodeBench v6 90.3, SWE-bench Pro 61.7 on the Qwen card).
+- New Horizon Coder (`coder`, `coder: true` in list_models and engine_info): Ultra's own file (Ternary
+  Bonsai 2.5 27B, SWE-bench Verified 75.6 / Terminal-Bench 2.1 60.1 on PrismML's card) set up for code:
+  `models::sharing` makes Ultra and Coder one download, one picture reader, one draft; delete refuses while
+  either runs; `recommended()` never picks Coder. Its own system prompt belongs to the f-agent work.
+- Faster answers (speed.rs, src/faster.js): speculative decoding, optional download per model, a line on
+  the model's card in the Models panel (download, then a switch; settings in app data `faster.json`).
+  Ultra/Coder: Ternary Bonsai 2 2B Q2_0 (546,689,504 bytes, same Qwen3.5/3.8 tokenizer) with
+  `--spec-type draft-simple`; Titan: Unsloth's MTP head (1,369,590,656 bytes) with `draft-mtp`. Args:
+  `-md <file> --spec-draft-n-max 4 --spec-draft-n-min 0 --spec-draft-p-min 0.5` (+ q8_0 draft memory, -ngld 99
+  on Mac). If an engine using a draft stops, lib.rs restarts it without the draft for the session. Not for
+  Pro (PrismML's drafters need their fork), not for BitNet models. Speed-up never measured (no model runs).
+  Commands return "restart needed"; faster.js restarts the engine only when no answer is being written.
+- Downloads: 8 ranged connections as before; a server without Range support (probe: GET bytes=0-0 not 206)
+  falls back to one connection (no resume). The download line (#dl-box) shows MB/s and time left (faster.js).
+
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).
   Internal names stay Legend so nobody loses data or updates: identifier `ai.legend.desktop`
@@ -190,7 +226,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   High and up turn on thinking for Gemma via `chat_template_kwargs.enable_thinking`
   (reasoning streams as `reasoning_content`, shown folded); BitNet models get a note on the last
   user message (their template ignores system messages). New Horizon uses stop ["User:", "<|eot_id|>"].
-- Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB; Ultra 9.5 is an estimate) and `full_gb`
+- Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB; Ultra 8.7 and Titan 18.5 are estimates) and `full_gb`
   (uncompressed: parameters x 2 bytes + the same working memory; params counted by scripts/gguf_info.py).
   Picker shows "Memory: ~~full_gb~~ uses_gb compressed", or the real RSS (`engine_memory`) once measured.
   Under each name, in lighter gray: `base · params` ("Ternary Bonsai 2 (Qwen3.5) · 9B").

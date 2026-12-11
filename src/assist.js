@@ -10,7 +10,9 @@ function nhTokens(text) { return Math.ceil((text || "").length / 3.2); }
 /**
  * Ask the model and stream the answer. Returns { text, thought }.
  * opts: max (tokens), temperature, json (a JSON schema the engine may use to keep the answer valid JSON),
- * effort (true: use the chosen effort, with thinking for Pro and Ultra), onText(text), onThink(text).
+ * effort (true: use the chosen effort, with thinking for Pro and Ultra), onText(text), onThink(text),
+ * copy (true: the answer copies text it was given, so repeat protection is gentler; Canvas).
+ * An answer that starts repeating itself is stopped and cut (repeat.js): the result then has looped: true.
  */
 async function nhAsk(messages, opts = {}) {
   let body;
@@ -20,7 +22,9 @@ async function nhAsk(messages, opts = {}) {
     if (engine.tools) body.chat_template_kwargs = { enable_thinking: false };
     if (isQwen()) Object.assign(body, { top_p: 0.8, top_k: 20, min_p: 0 });
     if (engine.model === "legend") body.stop = ["User:", "<|eot_id|>"];
+    body = { ...(window.NHRepeat?.options({ copy: opts.copy, json: !!opts.json }) || {}), ...body };
   }
+  if (opts.effort && opts.copy && window.NHRepeat) Object.assign(body, NHRepeat.options({ copy: true }));
   if (opts.json) body.response_format = { type: "json_object", schema: opts.json };
   const post = () => fetch(`${baseUrl}/v1/chat/completions`, {
     method: "POST", headers: engineHeaders(), body: JSON.stringify(body), signal: abort?.signal,
@@ -34,7 +38,8 @@ async function nhAsk(messages, opts = {}) {
   if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "", text = "", thought = "";
+  let buffer = "", text = "", thought = "", looped = false;
+  const loopA = window.NHRepeat?.watcher(), loopT = window.NHRepeat?.watcher();
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -51,8 +56,19 @@ async function nhAsk(messages, opts = {}) {
         if (d.content) { text += d.content; opts.onText?.(text); }
       } catch { /* partial line */ }
     }
+    if (loopA?.check(text) || loopT?.check(thought)) {
+      looped = true;
+      Promise.resolve().then(() => reader.cancel()).catch(() => {});
+      break;
+    }
   }
-  return { text, thought };
+  if (looped) {
+    text = NHRepeat.trim(text);
+    thought = NHRepeat.trim(thought);
+    opts.onText?.(text);
+    if (thought) opts.onThink?.(thought);
+  }
+  return { text, thought, looped };
 }
 
 // ---------------- "for the next message" modes (Study, Search the web) ----------------

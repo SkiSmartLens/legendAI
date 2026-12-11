@@ -42,11 +42,26 @@ PrismML Ternary Bonsai 2 9B model and its picture reader (vision projector,
   (https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE).
 
 PrismML Ternary Bonsai 2.5 27B model and its picture reader (vision projector,
-"Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf") (downloaded on request as "New Horizon Ultra")
+"Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf") (downloaded on request as "New Horizon Ultra" and
+"New Horizon Coder", which use the same file)
   https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF
   A ternary (1.58-bit) version of Qwen3.8-27B by the Qwen team (Alibaba Cloud).
   License: Apache License 2.0. Copyright 2026-present Prism ML, Inc. Created using Bonsai by Prism ML.
   Built from Qwen3.8-27B, Copyright Alibaba Cloud, Apache License 2.0.
+
+PrismML Ternary Bonsai 2 2B model (downloaded on request as the "Faster answers" helper of
+New Horizon Ultra and New Horizon Coder)
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf
+  A ternary (1.58-bit) version of Qwen3.5-2B by the Qwen team (Alibaba Cloud).
+  License: Apache License 2.0. Copyright 2026-present Prism ML, Inc. Created using Bonsai by Prism ML.
+  Built from Qwen3.5-2B, Copyright 2026 Alibaba Cloud, Apache License 2.0.
+
+Qwen3.8-27B model, its picture reader ("mmproj-F16.gguf") and its multi-token-prediction head
+("mtp-Qwen3.8-27B-Q4_0.gguf", the "Faster answers" helper) (downloaded on request as "New Horizon Titan")
+  https://huggingface.co/Qwen/Qwen3.8-27B by the Qwen team (Alibaba Cloud).
+  License: Apache License 2.0. Copyright Alibaba Cloud.
+  GGUF files (4-bit "UD-Q4_K_M") from https://huggingface.co/unsloth/Qwen3.8-27B-GGUF,
+  converted by Unsloth AI, Apache License 2.0.
 
 Tauri application framework
   https://tauri.app  License: MIT or Apache 2.0.

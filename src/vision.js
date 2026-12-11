@@ -13,7 +13,7 @@
   const MAX_BYTES = 40 * 1024 * 1024;
   const IMG_TYPE = /^image\/(png|jpe?g|webp|gif|bmp)$/i;
   const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp)$/i;
-  const NAMES = { pro: "New Horizon Pro", ultra: "New Horizon Ultra" };
+  const NAMES = { pro: "New Horizon Pro", ultra: "New Horizon Ultra", titan: "New Horizon Titan", coder: "New Horizon Coder" };
 
   let pending = [];                   // [{id, name, thumb}] waiting to be sent
   const full = new Map();             // id -> resized picture (data URL), kept for this session only
@@ -191,7 +191,7 @@
       return box;
     }
     // A model that can't see pictures: suggest the best one that can.
-    const able = models.filter((m) => projector(m.id));
+    const able = models.filter((m) => projector(m.id) && !m.coder); // Coder is for code: not suggested for pictures
     const fits = (m) => !ramGb || m.min_ram_gb <= ramGb;
     const target = [...able].reverse().find((m) => m.installed && fits(m))
       || able.find((m) => m.id === window.nhRecommended)

@@ -27,10 +27,11 @@ const EFFORTS = {
   max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
     note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
 };
-// New Horizon Pro and Ultra (Ternary Bonsai 2 9B and 2.5 27B, Qwen3.5 and Qwen3.8 models): room for
-// thinking plus the answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking:
-// temp 0.7, top_p 0.8), and for Ultra how deep it thinks (its template's reasoning_effort: low, medium, xhigh).
-const QWEN_MODELS = ["pro", "ultra"];
+// New Horizon Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
+// answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8),
+// and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
+const QWEN_MODELS = ["pro", "ultra", "titan", "coder"];
+const DEPTH_MODELS = ["ultra", "titan", "coder"];
 const QWEN = {
   low: { max: 768 },
   medium: { max: 2000 },
@@ -758,11 +759,12 @@ function effortOptions() {
   if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro and Ultra
   if (isQwen()) {
     const u = QWEN[effort];
-    if (u.depth && engine.model === "ultra") opts.chat_template_kwargs.reasoning_effort = u.depth;
+    if (u.depth && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = u.depth;
     Object.assign(opts, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
   }
   if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
-  return opts;
+  // Against answers that repeat themselves (repeat.js).
+  return Object.assign(window.NHRepeat?.options({ think: e.think && engine.tools }) || {}, opts);
 }
 
 /** BitNet models ignore system messages, so the effort note rides on the last question. */
@@ -813,6 +815,9 @@ async function sendChat(text, opts = {}) {
   let reply = "";
   let thought = "";
   let thinkBox = null;
+  // Stops an answer that starts repeating itself (repeat.js).
+  const loopA = window.NHRepeat?.watcher(), loopT = window.NHRepeat?.watcher();
+  let looped = false;
   try {
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
@@ -851,6 +856,11 @@ async function sendChat(text, opts = {}) {
           }
         } catch { /* partial line */ }
       }
+      if (loopA?.check(reply) || loopT?.check(thought)) {
+        looped = true;
+        Promise.resolve().then(() => reader.cancel()).catch(() => {});
+        break;
+      }
     }
   } catch (err) {
     if (err.name !== "AbortError") {
@@ -860,10 +870,16 @@ async function sendChat(text, opts = {}) {
       addRestart(bubble, text);
     }
   }
+  if (looped) {
+    reply = NHRepeat.trim(reply);
+    thought = NHRepeat.trim(thought);
+    if (thinkBox) thinkBox.lastChild.textContent = thought;
+    setAnswer(bubble, reply || "(stopped)");
+  }
   bubble.classList.remove("cursor", "waiting");
   row.classList.remove("live");
   if (!reply.trim()) setAnswer(bubble, "(stopped)");
-  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who });
+  current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, looped: looped || undefined });
 }
 
 // ---------------- workspace mode (tools + plugins) ----------------
@@ -1054,9 +1070,12 @@ async function toolLoop(context, defs, maxResult, retryText) {
       context.push({ role: "assistant", content: msg.content || "", tool_calls: calls.length ? calls : undefined });
       if (!calls.length) {
         thinkingRow.remove();
-        const answer = (msg.content || "").trim() || "(no answer)";
+        let answer = (msg.content || "").trim() || "(no answer)";
+        // An answer that repeated itself (repeat.js): keep the first copy, with a note.
+        const looped = !!window.NHRepeat && NHRepeat.loopCut(answer) >= 0;
+        if (looped) answer = NHRepeat.trim(answer);
         addBubble("assistant", answer, null, { enter: true, model: who });
-        current.items.push({ role: "assistant", content: answer, model: who });
+        current.items.push({ role: "assistant", content: answer, model: who, looped: looped || undefined });
         return;
       }
       for (const call of calls) {
@@ -1304,8 +1323,11 @@ async function loadModels() {
   freeBytes = data.free_bytes || 0;
 }
 
-const isDownloading = (id) => activeDownload === id || queue.includes(id);
-const missing = () => models.filter((m) => m.downloadable && !m.installed);
+// Some models are one file (Coder is Ultra's): downloading one downloads both.
+const sameFile = (id) => [id, ...(models.find((m) => m.id === id)?.shares || [])];
+const isDownloading = (id) => sameFile(id).some((x) => activeDownload === x || queue.includes(x));
+const missing = () => models.filter((m, i) => m.downloadable && !m.installed
+  && !models.slice(0, i).some((o) => (m.shares || []).includes(o.id) && o.downloadable && !o.installed));
 const missingBytes = () => missing().reduce((t, m) => t + m.size - (m.partial || 0), 0);
 
 function refreshModelViews() {
@@ -1332,7 +1354,8 @@ function renderDownloadBox() {
   box.hidden = false;
   const pct = Math.min(100, Math.round((d.received / d.total) * 100));
   const more = queue.length ? ` · ${queue.length} more waiting` : "";
-  $("dl-text").textContent = d.stage === "checking" ? `Checking ${m?.name}…` : `Downloading ${m?.name} · ${pct}%${more}`;
+  const speed = window.NHFaster?.rateText(activeDownload) || ""; // " · 40 MB/s · 6 min left" (faster.js)
+  $("dl-text").textContent = d.stage === "checking" ? `Checking ${m?.name}…` : `Downloading ${m?.name} · ${pct}%${speed}${more}`;
   $("dl-bar").style.width = pct + "%";
 }
 
@@ -1494,6 +1517,7 @@ function renderModels() {
     info.querySelector(".m-name").after(baseLine(m, "m-base"));
     info.querySelector(".m-sub").textContent = `${m.detail} · ${fmtGB(m.size)} download · for computers with ${m.min_ram_gb} GB or more`;
     info.appendChild(memoryLine(m));
+    window.NHFaster?.cardLine(info, m); // Faster answers (faster.js)
     window.NHRecommend?.badge(info.querySelector(".m-name"), m.id);
     if (ramGb && m.min_ram_gb > ramGb) {
       const w = document.createElement("p");

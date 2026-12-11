@@ -8,10 +8,21 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | **New Horizon Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
 | **New Horizon Pro** | PrismML Ternary Bonsai 2 9B (Qwen3.5 9B), 1.58-bit ternary (Apache 2.0) | 2.6 GB | 8 GB | Download in the app |
 | **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
+| **New Horizon Coder** | The same file as Ultra, set up for writing and fixing code | (Ultra's) | 16 GB | Download in the app |
+| **New Horizon Titan** | Qwen3.8 27B, 4-bit (Unsloth UD-Q4_K_M GGUF, Apache 2.0) | 16.6 GB | 32 GB | Download in the app |
 
 Switch models from the menu at the top of the app (one click for downloaded models). **Download all**
 gets every model in one go, one after another in the background, over 6 parallel connections per
 file (~40 MB/s measured), with pause/resume and a SHA-256 check.
+Servers without ranged downloads fall back to one connection. The small download line shows speed and time left.
+
+**Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
+Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
+(speculative decoding). A switch on the model's card in the Models panel.
+
+**Repeat protection:** every request carries settings against loops (llama.cpp's DRY sampling, or the
+repeat penalty for the BitNet models), the engines start with the same defaults, and an answer that starts
+repeating itself is stopped, trimmed to its first copy and shown with "Try again".
 
 **Modes**
 - **Chat:** ask anything, attach a text file. Works with both models.

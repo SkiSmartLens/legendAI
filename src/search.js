@@ -145,7 +145,7 @@ async function wsSend(text, fresh) {
       `My question: ${last.content}`,
   };
   fitContext(msgs);
-  let reply = "", thought = "", thinkBox = null;
+  let reply = "", thought = "", thinkBox = null, looped = false;
   try {
     const r = await nhAsk(msgs, {
       effort: true,
@@ -162,6 +162,7 @@ async function wsSend(text, fresh) {
       },
     });
     reply = r.text;
+    looped = !!r.looped;
   } catch (err) {
     if (err.name !== "AbortError") {
       a.bubble.classList.add("error");
@@ -172,7 +173,7 @@ async function wsSend(text, fresh) {
   reply = reply.trim() || "(stopped)";
   setAnswer(a.bubble, reply);
   current.items.push({
-    role: "assistant", content: reply, model: a.who, thinking: thought || undefined,
+    role: "assistant", content: reply, model: a.who, thinking: thought || undefined, looped: looped || undefined,
     sources: results.map((r) => ({ title: r.title, url: r.url })),
   });
 }
