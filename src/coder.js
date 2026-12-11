@@ -411,7 +411,10 @@ async function coderCommand(command, label, turn) {
     return { text: CODER_SAID_NO, ok: false, denied: true };
   }
   let out;
+  const stop = () => invoke("terminal_stop"); // Stop also stops a running command
+  abort?.signal.addEventListener("abort", stop);
   try { out = await termRun(command, "ai"); } catch (e) { out = "Error: " + e; }
+  abort?.signal.removeEventListener("abort", stop);
   const m = /\[exit code (-?\d+)\]\n\[folder now/.exec(out);
   const ok = !!m && m[1] === "0";
   coderShow(card, out);
