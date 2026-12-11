@@ -165,13 +165,36 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   right-click selection / summarize. Gets the key from the page's "Connect the extension"
   button (connect.js on loopback pages only, background.js checks the sender). The app writes it
   to Downloads/"New Horizon browser extension" for Load unpacked; files are built into the app
-  (extension.rs EXTENSION_FILES: add new files there). Chrome Web Store publishing = owner's account.
-- Keep browser/extension/manifest.json "version" with the app version.
-- Page text sent to the model is cut to fit: ~5,600 characters for the 4K-context models.
+  (extension.rs EXTENSION_FILES: add new files there). No Chrome Web Store listing (owner's choice).
+- The written manifest.json gets the app's version (CARGO_PKG_VERSION) when the app writes the folder, plus
+  a build.json {version, build} (build = 12 hex of SHA-256 over the files). The repo's manifest "version"
+  doesn't matter any more.
+- One-step setup (since f-browser): src/browserpanel.js (the Use in browser panel; opened from the
+  sidebar or Tools menu → Use in browser). Commands extension_setup (API on + write to Downloads +
+  open `/#pair=`), extension_status (one status line), extension_show. Where it was written is kept in
+  app data `extension.json` {folder, connected_once}; on start `extension::refresh_saved` rewrites that
+  folder if its build.json differs. The private-link chat (browser.rs) sits under "More".
+- `/nh/info` on the API port (key required, no CORS): model, name, tools, context, ready, version and
+  `extension` {version, build}. A request with header `X-NH-Extension` marks the extension as seen
+  (Pairing::mark_seen → "Connected"). A new API key forgets it.
+- The extension: background.js injects connect.js into already open 127.0.0.1 tabs on install (so the
+  setup page connects it without a reload), checks in on start/after pairing, and reloads itself once
+  per app build when its build.json differs (chrome.storage "nh-reloaded-for" stops loops; then the
+  panel shows "Update the extension"). page.html auto-connects when it paired in this page load.
+- Side panel acting on the page (chat.js `agent`, sidepanel.js `pageTools`): nhSnapshot is chrome.rs
+  PAGE_JS ported (TEXT_PART 2500, MAX_ITEMS 60, `data-nh-id`). Click/type/open need an approval card;
+  read/scroll don't. nhInspect + nhType refuse password and card fields. Models with tools (info.tools:
+  Pro, Ultra) get OpenAI tools (read_page, click, type_text, scroll, open_address); others get a
+  ```json {"action": ...}``` prompt in the user message (BitNet ignores system messages). 15 steps max.
+- Long pages: when a page is longer than its share of the context, chat.js splits it (piecePlan:
+  ~2.6 chars/token), asks for notes on each part (max 8 parts, "Reading page part N of M"), and the
+  final question uses the notes.
+- Reconnect: checkConnection tries the saved base then the default 8788, backoff 2 s → 30 s.
+- Page text sent to the model fits its context: ~5,600 characters for the 4K-context models; longer pages are read in parts.
 - Fully in-browser models (WebGPU) were ruled out: no browser runtime runs BitNet i2_s, and each
   browser would download 1.5-6.7 GB.
-- Tests: `cargo test --lib` (pairing, host check, page) and tests/browser/run.sh (WebKitGTK +
-  WebKitWebDriver, fake engine, side panel with a stand-in chrome API). Run cargo tests with
+- Tests: `cargo test --lib` (pairing, host check, page, /nh/info, refresh) and tests/browser/run.sh (WebKitGTK +
+  WebKitWebDriver, fake engine, side panel with a stand-in chrome API, long page in parts, an approved click). Run cargo tests with
   the HTTP(S)_PROXY variables unset in proxied sandboxes, or ureq sends 127.0.0.1 to the proxy.
   Not yet tried in real Chrome (no Chrome in the test VM).
 

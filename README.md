@@ -63,10 +63,13 @@ It can turn on with the app, and **Make a new private link** stops old links wor
 **API keys** (sidebar): an OpenAI-compatible API for your own programs at
 `http://127.0.0.1:8788/v1`, protected by a key. Optionally reachable through Share online.
 
-**Use in browser** (sidebar): chat with the AI from any browser on the same computer.
-*Open in my browser* opens New Horizon's chat page (served by the app at `http://127.0.0.1:8788/`).
-*Get the extension* saves a Chrome/Edge/Brave extension to Downloads: a side panel that can
-summarize or answer questions about the page you're on, plus right-click "Ask New Horizon".
+**Use in browser** (sidebar, or Tools menu): one **Set up** button saves a Chrome/Edge/Brave side panel
+extension to Downloads, turns on the local API and opens a connect page; load the folder with
+chrome://extensions → Developer mode → Load unpacked and it connects by itself. The side panel can
+summarize or answer questions about the page you're on (long pages are read in parts), and can click,
+type, scroll and open addresses for you, with an Allow / Don't allow card before each step (never in
+password or card fields). It reconnects by itself and updates itself when the app updates.
+The private-link chat page is under **More** in the same panel.
 Details: docs/BROWSER.md.
 
 **Updates:** from 0.4.0 the app downloads new versions by itself and installs them when it closes
