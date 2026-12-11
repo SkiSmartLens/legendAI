@@ -1510,6 +1510,7 @@ function updateMode() {
     ? `${engine.tools ? modelName() : "New Horizon Pro or Ultra"} can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything.`
     : "Everything runs on this computer, and nothing you type leaves it. Start with an idea below, or ask anything.";
   els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready` : "";
+  if (work && typeof nhNext !== "undefined" && nhNext.mode) nhDisarm(); // assist.js: Study and Search chips are for chats
   updateToolsButton();
   renderGetMore();
   updateSend();
