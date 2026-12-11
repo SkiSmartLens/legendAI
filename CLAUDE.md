@@ -583,3 +583,18 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   preview-frame.html or vendor/). A new `<script>` in index.html is served without listing it anywhere.
   Tests read src/ from the disk.
 - Tests: jsdom harness /home/claude/jsd-n-data/n-data (outside the repo); `cargo test --lib store mcp extension browser`.
+## Tidy window (branch n-polish, after 0.5.5)
+- src/polish.js + polish.css, loaded LAST (after setup.js; both in browser.rs `asset`). Adds no feature; arranges.
+- Sidebar: Projects, Models, Settings, then "More" (`#side-more-btn` / `#side-more`: Plugins, Use in browser, Share
+  online, API keys; open state in localStorage `nh-side-more`; `#more-dot` shows when a status dot inside shows;
+  hidden when all its links are hidden, as in the browser version). The theme button is the small icon in `.brand`
+  (ids `theme-btn`/`theme-label` kept; label is sr-only; CSS shows a moon, sun or half circle by data-theme).
+- Settings: static groups `#set-general|models|speed|voice|tools|updates|more|about` (`.set-group`, title
+  `.set-group-title`). polish.js moves every other direct child of the settings `.panel` into a group (now and via a
+  MutationObserver): by `data-group`, known ids/classes (voice-settings, coder-box, pv-settings, updates-box,
+  licence-line, memory-box, websearch-box), or words in its heading; else "More". New settings sections can set
+  `data-group`. A section title equal to its group title gets `.same-as-group` (hidden). Groups with nothing shown
+  hide. Rows: `.set-row` > `.set-row-text` (strong + span) + one button/select. Theme select `#set-theme` calls
+  main.js `applyTheme`. MutationObservers here must only write values that differ (same value = endless loop).
+- Tests: /home/claude/jsd-n-polish/polish/test.mjs (every way in still opens its page, groups, web mode, no em
+  dashes); all harnesses there load polish.js too. Audit: /home/claude/audit/polish.md.

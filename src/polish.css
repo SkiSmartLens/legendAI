@@ -1,0 +1,78 @@
+/* New Horizon: a tidy window (polish.js). Same colors and parts as styles.css; loaded last so these
+   small fixes win. Nothing here adds a feature. */
+
+/* ---------- sidebar: the theme button next to the name ---------- */
+.theme-btn { margin-left: auto; width: 34px; height: 34px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 10px; border: 1px solid var(--side-line); background: transparent; color: var(--side-ink); transition: background-color .15s, color .15s; }
+.theme-btn:hover { background: var(--side-hover); color: #fff; }
+.theme-btn .ti { display: none; }
+:root[data-theme=dark] .theme-btn .ti-dark, :root[data-theme=light] .theme-btn .ti-light, :root[data-theme=system] .theme-btn .ti-system { display: block; }
+
+/* ---------- sidebar: "More" holds Plugins, Use in browser, Share online and API keys ---------- */
+.side-more .share-dot { margin-left: auto; }
+.side-more .side-chev { margin-left: auto; flex-shrink: 0; transition: transform .2s ease; }
+.side-more .share-dot:not([hidden]) + .side-chev { margin-left: 8px; }
+.side-more[aria-expanded="true"] .side-chev { transform: rotate(180deg); }
+.side-more-list { display: flex; flex-direction: column; gap: 2px; margin-left: 17px; padding-left: 6px; border-left: 1px solid var(--side-line);
+  animation: up .2s cubic-bezier(.2,.8,.2,1) both; }
+
+/* ---------- short windows (about 600 px tall): the chat list keeps its room ---------- */
+@media (max-height: 700px) {
+  .sidebar { gap: 8px; padding-top: 12px; padding-bottom: 10px; }
+  .brand { padding-bottom: 4px; }
+  .new-chat { min-height: 40px; }
+  .find input { min-height: 36px; }
+  .side-link { min-height: 32px; }
+  .status-box { padding-top: 8px; }
+  .app-version { margin-top: 4px; }
+  .empty { gap: 14px; }
+  .hero { max-height: 84px; }
+  .empty h1 { font-size: clamp(26px, 4vw, 36px); }
+}
+
+/* ---------- the message box: a long model name is cut with "…" (the full name is in its tooltip) ---------- */
+.model-button { min-width: 0; max-width: 100%; }
+#model-name { min-width: 0; max-width: 15em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort-name { white-space: nowrap; }
+@media (max-width: 560px) { #model-name { max-width: 9em; } }
+
+/* ---------- the model menu: effort and style read as short lines ---------- */
+#effort-items .menu-item, #style-items .menu-item { padding-top: 7px; padding-bottom: 7px; }
+#effort-items .mi-text, #style-items .mi-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+#effort-items .mi-sub, #style-items .mi-sub { margin: 0; }
+
+/* ---------- the Tools menu: its three buttons fit (two, then one) instead of running off the edge ---------- */
+.tools-menu .menu-foot { flex-wrap: wrap; }
+.tools-menu .menu-foot button { flex: 1 1 140px; }
+
+/* ---------- the folder bar wraps on narrow windows ---------- */
+.workbar { flex-wrap: wrap; row-gap: 4px; }
+#work-folder { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Settings: groups, each row laid out the same way ---------- */
+.set-group { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.panel-head + .set-group { margin-top: 16px; }
+.set-group-title { margin: 0; font-family: var(--display); font-size: 17px; font-weight: 700; letter-spacing: -.2px; }
+.set-group > .in-group { margin-top: 12px; }
+.set-group .set-section { margin-top: 14px; padding-top: 0; border-top: 0; }
+.set-group .set-head, .set-group .browser-h { margin: 0 0 2px; font-family: var(--body); font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.set-group .set-head label { cursor: pointer; }
+.set-group .set-head + .switch-row { margin-top: 6px; }
+.set-group .same-as-group { display: none; }
+.set-group .m-sub { margin-top: 2px; }
+.set-group .licence-line { margin-top: 10px; padding-top: 0; border-top: 0; }
+#set-about > p.m-sub { margin-top: 8px; }
+.set-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.set-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.set-row-text strong { color: var(--ink); font-size: 14.5px; font-weight: 600; }
+label.set-row-text { cursor: pointer; }
+.set-row > button, .set-row > select { flex-shrink: 0; }
+.set-select { min-height: 34px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 600; }
+.set-select:hover { border-color: var(--brand); }
+
+/* ---------- dark theme: white text on the deeper blue, like the other buttons ---------- */
+:root[data-theme=dark] .coder-badge { background: var(--brand-2); }
+@media (prefers-color-scheme: dark) { :root[data-theme=system] .coder-badge { background: var(--brand-2); } }
+/* The recording microphone keeps a strong red in both themes, so its white icon stays clear. */
+.mic-btn.recording { background: #DC2626; }

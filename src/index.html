@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="coder.css">
 <link rel="stylesheet" href="imagine.css">
 <link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="polish.css">
 </head>
 <body>
 <!-- New Horizon mark: a white sun rising over a still blue horizon, its light reflected below -->
@@ -43,6 +44,12 @@
     <div class="brand">
       <svg class="logo" width="34" height="34" aria-hidden="true"><use href="#nh-logo"/></svg>
       <span>New Horizon</span>
+      <button id="theme-btn" class="theme-btn" type="button" title="Theme: Dark">
+        <svg class="ti ti-dark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="ti ti-light" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <svg class="ti ti-system" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>
+        <span id="theme-label" class="sr-only">Theme: Dark</span>
+      </button>
     </div>
     <button id="new-chat" class="new-chat" type="button" title="New chat (Ctrl+N)">
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
@@ -69,30 +76,33 @@
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         Models
       </button>
-      <button id="open-browser" class="side-link" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        Use in browser <span id="browser-dot" class="share-dot" hidden></span>
-      </button>
-      <button id="open-share" class="side-link" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-        Share online <span id="share-dot" class="share-dot" hidden></span>
-      </button>
-      <button id="open-plugins" class="side-link" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v4M15 3v4M7 7h10v5a5 5 0 0 1-10 0zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        Plugins
-      </button>
-      <button id="open-api" class="side-link" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M18 12v4M21 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        API keys <span id="api-dot" class="share-dot" hidden></span>
-      </button>
       <button id="open-settings" class="side-link" type="button">
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         Settings
       </button>
-      <button id="theme-btn" class="side-link" type="button">
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span id="theme-label">Theme: Dark</span>
+      <button id="side-more-btn" class="side-link side-more" type="button" aria-expanded="false" aria-controls="side-more">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18" cy="12" r="1.7" fill="currentColor"/></svg>
+        More <span id="more-dot" class="share-dot" hidden></span>
+        <svg class="side-chev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+      <div id="side-more" class="side-more-list" hidden>
+        <button id="open-plugins" class="side-link" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v4M15 3v4M7 7h10v5a5 5 0 0 1-10 0zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          Plugins
+        </button>
+        <button id="open-browser" class="side-link" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          Use in browser <span id="browser-dot" class="share-dot" hidden></span>
+        </button>
+        <button id="open-share" class="side-link" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          Share online <span id="share-dot" class="share-dot" hidden></span>
+        </button>
+        <button id="open-api" class="side-link" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M18 12v4M21 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          API keys <span id="api-dot" class="share-dot" hidden></span>
+        </button>
+      </div>
     </div>
     <div id="update-box" class="update-box" hidden>
       <p><strong id="update-title">Update available</strong><br><span id="update-text"></span></p>
@@ -147,7 +157,7 @@
 
     <section id="messages" class="messages" aria-live="polite">
       <div id="empty" class="empty">
-        <svg class="hero" viewBox="0 0 740 132" aria-hidden="true" focusable="false">
+        <svg class="hero" viewBox="0 0 740 132" preserveAspectRatio="xMinYMax meet" aria-hidden="true" focusable="false">
           <defs>
             <clipPath id="hero-sky"><rect width="740" height="96"/></clipPath>
             <linearGradient id="hero-line" x1="0" x2="1"><stop offset="0" stop-color="#38BDF8"/><stop offset=".4" style="stop-color:var(--brand)"/><stop offset="1" style="stop-color:var(--brand);stop-opacity:0"/></linearGradient>
@@ -194,14 +204,14 @@
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </label>
           <div class="picker tools-picker" id="tools-picker">
-            <button id="tools-button" class="icon-btn tools-button" type="button" aria-haspopup="menu" aria-expanded="false" title="Tools: study, web search, terminal, Chrome and plugins" aria-label="Tools">
+            <button id="tools-button" class="icon-btn tools-button" type="button" aria-haspopup="menu" aria-expanded="false" title="Tools: study, folders, web search, pictures, terminal, Chrome and plugins" aria-label="Tools">
               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5a1.4 1.4 0 0 0 2 2l5.8-5.8a4 4 0 0 0 5.4-5.4l-2.4 2.4-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
               <span id="tools-count" class="tools-count" hidden></span>
             </button>
             <div id="tools-menu" class="menu tools-menu" role="menu" aria-label="Tools" hidden>
               <div id="assist-items"></div>
               <div id="tools-pro">
-              <p class="menu-label">Tools <span>New Horizon Pro and Ultra can use these</span></p>
+              <p class="menu-label">Tools <span>New Horizon Pro and bigger models use these</span></p>
               <p id="tools-note" class="menu-note" hidden></p>
               <div id="tools-items"></div>
               <div class="menu-foot">
@@ -293,7 +303,7 @@
       </div>
       <button id="canvas-undo" type="button" class="btn-outline small" disabled>Undo</button>
       <button id="canvas-copy" type="button" class="btn-outline small">Copy</button>
-      <button id="canvas-save" type="button" class="btn-outline small">Download</button>
+      <button id="canvas-save" type="button" class="btn-outline small" title="Save to a file">Save</button>
       <button id="canvas-close" type="button" class="close" aria-label="Close canvas">×</button>
     </div>
     <div id="pv-bar" class="pv-bar" hidden>
@@ -322,7 +332,7 @@
       <h2 id="models-title">Models</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <p class="panel-sub">Your computer has <strong id="ram">?</strong> of memory and <strong id="disk">?</strong> free for models. Bigger models are smarter but need more memory. Download them once, then switch any time from the menu under the message box.</p>
+    <p class="panel-sub">Your computer has <strong id="ram">…</strong> of memory and <strong id="disk">…</strong> free for models. Bigger models are smarter but need more memory. Download them once, then switch any time from the menu under the message box.</p>
     <div class="row all-row">
       <span id="all-text" class="m-sub"></span>
       <span class="grow"></span>
@@ -340,7 +350,7 @@
       <h2 id="plugins-title">Plugins (local MCP servers)</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <p class="panel-sub">Plugins give New Horizon Pro and Ultra extra tools, such as browsing a notes folder, reading a database or using GitHub. Turn them on in the Tools menu under the message box to use them in chats too. They use MCP, an open standard many AI apps share, and run on this computer. Only add plugins you trust.</p>
+    <p class="panel-sub">Plugins give New Horizon Pro and the bigger models extra tools, such as browsing a notes folder, reading a database or using GitHub. Turn them on in the Tools menu under the message box to use them in chats too. They use MCP, an open standard many AI apps share, and run on this computer. Only add plugins you trust.</p>
     <label for="mcp-text" class="field-label">Plugin settings (<span id="mcp-path"></span>)</label>
     <textarea id="mcp-text" class="code" spellcheck="false" rows="10"></textarea>
     <div class="row">
@@ -497,17 +507,68 @@
       <h2 id="settings-title">Settings</h2>
       <button type="button" class="close" data-close aria-label="Close">×</button>
     </div>
-    <label class="field-label" for="prefs-text"><strong>Personal preferences</strong>: what should New Horizon know about you, and how should it answer? It follows this in every chat.</label>
-    <textarea id="prefs-text" class="text-input" rows="5" maxlength="1500" placeholder="I'm in 10th grade. Explain things simply, and use examples from sports when you can."></textarea>
-    <p class="m-sub">Kept on this computer only. Short preferences work best with the smaller models.</p>
-    <div class="row">
-      <button id="open-shortcuts" type="button" class="btn-outline small">Keyboard shortcuts</button>
-      <span id="prefs-msg" class="m-sub"></span>
-      <span class="grow"></span>
-      <button id="prefs-save" type="button" class="btn-primary">Save</button>
-    </div>
-    <div id="memory-box" class="set-section"></div>
-    <div id="websearch-box" class="set-section" hidden></div>
+    <!-- Settings come in groups (src/polish.js moves the sections other scripts add into their group) -->
+    <section id="set-general" class="set-group" aria-labelledby="set-general-title">
+      <h3 id="set-general-title" class="set-group-title">General</h3>
+      <div id="prefs-box" class="set-section">
+        <h4 class="set-head"><label for="prefs-text">Personal preferences</label></h4>
+        <p class="m-sub">What should New Horizon know about you, and how should it answer? It follows this in every chat. Kept on this computer only. Short preferences work best with the smaller models.</p>
+        <textarea id="prefs-text" class="text-input" rows="4" maxlength="1500" placeholder="I'm in 10th grade. Explain things simply, and use examples from sports when you can."></textarea>
+        <div class="row">
+          <span id="prefs-msg" class="m-sub" role="status"></span>
+          <span class="grow"></span>
+          <button id="prefs-save" type="button" class="btn-primary small">Save</button>
+        </div>
+      </div>
+      <div id="set-theme-row" class="set-row">
+        <label class="set-row-text" for="set-theme"><strong>Theme</strong><span>Dark blue, light, or the same as your computer.</span></label>
+        <select id="set-theme" class="set-select">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="system">Match computer</option>
+        </select>
+      </div>
+      <div id="set-keys-row" class="set-row">
+        <span class="set-row-text"><strong>Keyboard shortcuts</strong><span>Keys for new chats, search, panels and text size.</span></span>
+        <button id="open-shortcuts" type="button" class="btn-outline small">Show shortcuts</button>
+      </div>
+    </section>
+    <section id="set-models" class="set-group" aria-labelledby="set-models-title">
+      <h3 id="set-models-title" class="set-group-title">Models</h3>
+      <div id="set-models-row" class="set-row">
+        <span class="set-row-text"><span>Download, switch or delete models. Each one shows how much memory it needs.</span></span>
+        <button id="set-open-models" type="button" class="btn-outline small">Manage models</button>
+      </div>
+    </section>
+    <section id="set-speed" class="set-group" aria-labelledby="set-speed-title">
+      <h3 id="set-speed-title" class="set-group-title">Speed and memory</h3>
+      <div id="set-faster-row" class="set-row">
+        <span class="set-row-text"><strong>Faster answers</strong><span>A small extra download that helps the bigger models write faster. Turn it on for each model on its card in Models.</span></span>
+      </div>
+      <div id="memory-box" class="set-section"></div>
+    </section>
+    <section id="set-voice" class="set-group" aria-labelledby="set-voice-title">
+      <h3 id="set-voice-title" class="set-group-title">Voice</h3>
+    </section>
+    <section id="set-tools" class="set-group" aria-labelledby="set-tools-title">
+      <h3 id="set-tools-title" class="set-group-title">Tools and plugins</h3>
+      <div id="set-plugins-row" class="set-row">
+        <span class="set-row-text"><strong>Plugins</strong><span>Extra tools for New Horizon Pro and the bigger models. Switch each one on in the Tools menu.</span></span>
+        <button id="set-open-plugins" type="button" class="btn-outline small">Manage plugins</button>
+      </div>
+      <div id="websearch-box" class="set-section" hidden></div>
+    </section>
+    <section id="set-updates" class="set-group" aria-labelledby="set-updates-title">
+      <h3 id="set-updates-title" class="set-group-title">Updates</h3>
+    </section>
+    <section id="set-more" class="set-group" aria-labelledby="set-more-title">
+      <h3 id="set-more-title" class="set-group-title">More</h3>
+    </section>
+    <section id="set-about" class="set-group" aria-labelledby="set-about-title">
+      <h3 id="set-about-title" class="set-group-title">About</h3>
+      <p id="set-about-version" class="m-sub"></p>
+      <p id="set-notices" class="m-sub">New Horizon is built with open-source software and models, including Microsoft BitNet, llama.cpp, whisper.cpp, stable-diffusion.cpp, React, Mermaid, PrismML's Bonsai and Qwen. Their licences and notices come with the app in THIRD-PARTY-NOTICES.txt.</p>
+    </section>
   </div>
 </div>
 
@@ -597,5 +658,6 @@
 <script src="imagine.js"></script>
 <script src="a11y.js"></script>
 <script src="setup.js"></script>
+<script src="polish.js"></script>
 </body>
 </html>

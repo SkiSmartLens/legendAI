@@ -113,7 +113,7 @@ function fdRenderList() {
   if (!fd.list.length) {
     const p = document.createElement("p");
     p.className = "m-sub";
-    p.textContent = "No folders yet.";
+    p.textContent = "No folders yet. Press Add a folder to pick one.";
     box.appendChild(p);
   }
   for (const f of fd.list) {
