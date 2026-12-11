@@ -197,6 +197,10 @@ Details: docs/BROWSER.md.
 (or press Restart now). The update is saved to disk (resumable), not kept in memory. **Settings → Updates**
 shows the last check and has Check now. Setup for the owner: docs/UPDATES.md.
 
+**Nothing lost when it closes:** closing the window, Cmd+Q, Quit in the Dock, Alt+F4 or an update restart
+first saves the last change. Settings, memory facts, a message you haven't sent and an open canvas come back
+after a restart or a crash; the app's own settings files keep a backup copy like the chats.
+
 **Share online** (sidebar → More): one button puts the AI on the internet through Cloudflare, with no
 terminal. The app runs a small chat page with limits (questions per visitor per hour, answer
 length, a waiting line), downloads Cloudflare's connector the first time, and shows the public

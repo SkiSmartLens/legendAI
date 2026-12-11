@@ -28,6 +28,7 @@
     } catch { /* full or blocked: nothing else to do */ }
   };
   const canvasOpen = () => !!panel && !panel.hidden;
+  let canvasKept = false; // the canvas was opened or changed since the start
 
   function keepDraft() {
     const t = box.value;
@@ -65,8 +66,6 @@
     // Saved with the chat now (written before the copy of localStorage): no need to put it back.
     if (keepAnswering()) put(SENDING_KEY, null);
   };
-  let canvasKept = false;
-
   box.addEventListener("input", keepSoon);
   // Sending empties the box without an input event. The question is kept apart until its answer is
   // done, in case the app crashes meanwhile.
