@@ -1056,6 +1056,7 @@ mod tests {
             .block_on(fetch_checked(&handle, "t", url, &dest, body.len() as u64, &sha, Arc::new(AtomicBool::new(false))))
             .unwrap();
         assert_eq!(std::fs::read(&joined).unwrap(), body);
+        std::fs::rename(&joined, &dest).unwrap(); // as download() does
         assert_eq!(partial_bytes(&dest, body.len() as u64), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }

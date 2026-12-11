@@ -365,6 +365,30 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   rollback; an edited file counts as ended). Gates: main.js send/submit/edit hooks call `nhLicence.blocked()`,
   api.rs and share.rs answer 402 via `licence::chat_allowed()`. The engine port itself is not gated.
 
+## Setup, downloads, updates, memory (branch f-aud-setup)
+- Audit list: /home/claude/audit/setup.md (outside the repo). Frontend in src/setup.js (`window.NHSetup`, loaded
+  last, listed in browser.rs `asset`); main.js only calls its hooks (fits, getMore, stoppedBox, stopped, discard,
+  removeText, allText, loadingText, installFailed).
+- models.rs downloads: 30 s with no data = dropped (`next_chunk`, also used by voice.rs and updates.rs), 8 tries
+  with 2-30 s waits (count resets when data flows), 429/408/5xx retried, plain messages (`net_error`,
+  `http_error`, `io_error`; connection messages contain "internet connection", which setup.js uses to resume on
+  the `online` event). Free space checked first (`space_needed` = rest + one piece + 200 MB). Joining deletes each
+  piece once it's in `<file>.gguf.joining` (fsync first); a cut-off join keeps its whole pieces and carries on
+  (`joined_pieces`, counted in `partial_bytes`, removed by `remove_partial`). "checking" events now count the
+  bytes checked (0..size). The first real error wins over the pauses it causes in the other pieces.
+- `free_space` returns None when unknown; list_models sends null and `recommended` treats unknown as enough.
+- lib.rs: engine threads = real cores (`threads_for`); gguf-server gets `--cache-ram` (64 MB per GB of RAM,
+  512-2048) and `--sleep-idle-seconds 900` (llama.cpp server unloads the model after 15 idle minutes, reloads
+  on the next request; /health doesn't wake it; flags checked in the v1.1.1 server README, never run). One
+  engine start at a time (`ENGINE_START`); the start at launch and the extension refresh run on threads so the
+  window doesn't wait. Plain engine messages (`engine_stopped`, `engine_missing`).
+- updates.rs: the update goes to app cache `update/New-Horizon-<v>.update` (`.part` while downloading, Range
+  resume, stall rule), signature checked after download and at install; retry 30 min after a failure, 6 h after
+  success, `update_check_now` (Settings → Updates → Check now, and on `online`). On quit, Windows installs
+  without reopening (`restart_after_install(false)`). Install errors in plain words (Mac disk image, non-AppImage
+  Linux, permissions); the page then switches the box to Download (manual installer).
+- Tests: `cargo test --lib models updates setup_tests`; jsdom setup-test.mjs (outside the repo).
+
 ## Known gaps
 - Intel Macs not built. Installers unsigned. No payments; licence keys built but switched off. A live Cloudflare tunnel is still untested (test VM).
 
