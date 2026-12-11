@@ -272,42 +272,45 @@ function coderPathOf(call, result) {
   if (r) return { wrote: r[1].split(", ") };
   return {};
 }
-/** Shortcuts that are always worth it: a read of a file that changed afterwards is out of date (kept
- *  with a warning while recent, then dropped), and results from many steps ago only need their start. */
-const coderStale = new WeakSet();
-const CODER_MOVED = "(This file changed after this read: line numbers may be off.)\n";
+/** Shortcuts for a long session: a read of a file that changed afterwards is out of date, and results
+ *  from many steps ago only need their start. Changing an old message makes the engine read the
+ *  conversation again from there, so this runs in one go when the conversation gets big (coderFit),
+ *  not a little at every step: the engine's cache stays useful in between. */
 function coderCompact(ctx) {
   const calls = new Map();
   const reads = new Map(); // path -> tool results that read it
+  const stale = new Set();
   for (let i = 1; i < ctx.length; i++) {
     const m = ctx[i];
     for (const c of m.tool_calls || []) calls.set(c.id, c);
     if (m.role !== "tool" || m.content === CODER_STALE) continue;
-    const at = coderPathOf(calls.get(m.tool_call_id), m.content.replace(CODER_MOVED, ""));
+    const at = coderPathOf(calls.get(m.tool_call_id), m.content);
     if (at.read) (reads.get(at.read) || reads.set(at.read, []).get(at.read)).push(m);
     for (const p of at.wrote || []) {
-      for (const r of reads.get(p) || []) coderStale.add(r);
+      for (const r of reads.get(p) || []) stale.add(r);
       reads.delete(p);
     }
   }
   const recent = ctx.length - CODER_KEEP_RECENT;
   ctx.forEach((m, i) => {
-    if (m.role !== "tool") return;
-    if (coderStale.has(m) && m.content !== CODER_STALE) {
-      if (i < recent) m.content = CODER_STALE;
-      else if (!m.content.startsWith(CODER_MOVED)) m.content = CODER_MOVED + m.content;
-    }
-    if (i > 0 && i < recent && m.content.length > CODER_OLD_MAX) {
+    if (m.role !== "tool" || i === 0 || i >= recent) return;
+    if (stale.has(m)) m.content = CODER_STALE;
+    else if (m.content.length > CODER_OLD_MAX) {
       m.content = m.content.slice(0, CODER_OLD_MAX - 300) + `\n…(older output shortened: ${m.content.length} characters. Run the step again if you need all of it.)`;
     }
   });
 }
+const coderCompacted = new WeakMap(); // conversation -> its length at the last compaction
 /** Make the conversation fit: shorten old results and written files first, then drop the oldest steps. */
 function coderFit(ctx) {
-  coderCompact(ctx);
   const room = nhContext() - coderMax() - 300;
   const tok = (m) => nhTokens(m.content) + (m.tool_calls ? nhTokens(JSON.stringify(m.tool_calls)) : 0) + 8;
   const total = () => ctx.reduce((t, m) => t + tok(m), 0);
+  // In batches (every few steps at most), so most steps reuse the engine's cache.
+  if (total() > room * 0.6 && ctx.length >= (coderCompacted.get(ctx) || 0) + 6) {
+    coderCompact(ctx);
+    coderCompacted.set(ctx, ctx.length);
+  }
   if (total() <= room) return ctx;
   const keep = ctx.length - 4;
   for (let i = 1; i < keep && total() > room; i++) {
