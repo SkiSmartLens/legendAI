@@ -4,6 +4,7 @@ file) and print what the model picker needs: architecture, parameter count, the 
 weights would have at 16 bits (uncompressed), and optionally the chat template.
 
 Usage:  python scripts/gguf_info.py <file or https URL> [--template] [--json]
+(arch_meta: the architecture's layer and head counts, for memory estimates)
 """
 import json
 import struct
@@ -119,6 +120,8 @@ def info(src):
         "uncompressed_16bit_bytes": params * 2,
         "chat_template": meta.get("tokenizer.chat_template"),
         "hadamard": {k: v for k, v in meta.items() if k.startswith("prism.")},
+        # The architecture's own numbers (layers, heads, ...), for working out memory use.
+        "arch_meta": {k: v for k, v in meta.items() if k.startswith(f"{arch}.")},
     }
 
 
