@@ -39,6 +39,7 @@
   }
 
   const SLICE_MS = 8;
+  let hurry = 0; // flushes running: a save in slices finishes without giving the page back
   const yieldNow = () => new Promise((r) => setTimeout(r, 0));
   /** make()'s answer as UTF-8 bytes: a string, or { list, each } (JSON of list.map(each), exactly as
    *  JSON.stringify writes it), built in slices of about 8 ms unless `now`. */
@@ -49,7 +50,9 @@
     for (let i = 0; i < made.list.length; i++) {
       if (i) parts.push(COMMA);
       parts.push(enc.encode(JSON.stringify(made.each(made.list[i])) ?? "null"));
-      if (!now && performance.now() - t0 > SLICE_MS) { await yieldNow(); t0 = performance.now(); }
+      // Not while a flush waits for it (a quit), nor in a hidden window, where browsers run the timer
+      // between slices only about once a second (n-review2).
+      if (!now && !hurry && !document.hidden && performance.now() - t0 > SLICE_MS) { await yieldNow(); t0 = performance.now(); }
     }
     parts.push(enc.encode("]"));
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -132,13 +135,16 @@
   /** Writes everything waiting now (quitting, the page hidden, an update, tests). The beforeFlush
    *  hooks run first, so text kept a moment later (the unsent message) is written too. */
   async function flush() {
-    for (const f of api.beforeFlush) { try { f(); } catch (e) { console.error(e); } }
-    // The copy of localStorage last: what it says was saved (keep.js) is in the chats by then.
-    const names = Object.keys(slots).sort((a, b) => (a === "settings") - (b === "settings"));
-    for (const name of names) {
-      const s = slots[name];
-      for (let i = 0; i < 5 && (s.make || s.writing); i++) await (s.writing || run(name, true));
-    }
+    hurry++;
+    try {
+      for (const f of api.beforeFlush) { try { f(); } catch (e) { console.error(e); } }
+      // The copy of localStorage last: what it says was saved (keep.js) is in the chats by then.
+      const names = Object.keys(slots).sort((a, b) => (a === "settings") - (b === "settings"));
+      for (const name of names) {
+        const s = slots[name];
+        for (let i = 0; i < 5 && (s.make || s.writing); i++) await (s.writing || run(name, true));
+      }
+    } finally { hurry--; }
   }
 
   // ---------- a copy of localStorage in the app's files ----------
@@ -212,6 +218,9 @@
   window.NHStore = api;
 
   if (file) {
+    // A page that went away with a change waiting (a reload) never said "all written": start clean, or
+    // every later Mac quit or log out would be held for nothing (quit.rs; n-review2).
+    call("store_dirty", { dirty: false }).catch(() => {});
     if (ls && origSet && origRemove && origClear) {
       // Every change to localStorage (this page's scripts write it directly) updates the copy.
       proto.setItem = function (k, v) {

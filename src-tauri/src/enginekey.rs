@@ -639,7 +639,12 @@ mod tests {
             let mut buf = [0u8; 4096];
             let _ = s.read(&mut buf);
             let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
-            std::thread::sleep(Duration::from_secs(20));
+            // As llama-server does (it checks while it waits for words): when the app hangs up, close too.
+            // On Windows that is what ends the app's read; Linux and macOS end it at the stop already.
+            let _ = s.set_read_timeout(Some(Duration::from_secs(20)));
+            let _ = s.read(&mut buf);
+            drop(s);
+            std::thread::sleep(Duration::from_secs(20)); // still listening for the next request below
         });
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1090,6 +1095,8 @@ mod tests {
         });
         assert!(r.unwrap_err().starts_with("The AI engine didn't answer"));
         assert_eq!(sent, 0);
-        assert!(start.elapsed() < Duration::from_secs(2));
+        // Windows tries a refused connection again for about 2 seconds (so does fetch there).
+        let quick = if cfg!(windows) { Duration::from_secs(4) } else { Duration::from_secs(2) };
+        assert!(start.elapsed() < quick, "took {:?}", start.elapsed());
     }
 }
