@@ -1004,6 +1004,10 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Terminal on Windows: the folder line comes from `cmd /U` as UTF-16, where a letter can hold the byte "\n"
   (上 is 0A 4E, ਕ is 15 0A). The reader split at every "\n" byte, so C:\Users\上海 was cut in two and the
   terminal lost its folder. `winpath::read_line` ends a UTF-16 line only at "\n\0"; terminal.rs reads with it.
+- Terminal on Windows: output whose last line has no line end (`type notes.txt`, `set /p`) ran into the marker
+  (`echo __NH_CWD__` has no line end before it there, unlike Unix's `echo`), so the marker was missed: it and
+  the folder showed in the output and a `cd` wasn't followed. `take_line` now finds the marker at a line's end
+  and keeps the text before it as its own line.
 - Restart the AI (main.js `addRestart`): opening another chat while the AI restarted removed that chat's last
   answer and sent the failed question there. The question is asked again only if its own chat is still open.
 - Checked and left as they are: store.rs locks (FILES then FELL_BACK in both paths, no lock order clash) and

@@ -128,6 +128,22 @@ pub(crate) fn kill(child: &mut Child) {
     let _ = child.kill();
 }
 
+/// Adds one output line, noting where our marker is. `echo {MARK} & cd` in the command prompt prints the
+/// space before `&` too, and on Windows output whose last line has no line end (`type notes.txt`,
+/// `set /p`) runs into the marker: that text stays a line of its own (n-review3; before, the marker
+/// was missed, so it and the folder showed in the output and a `cd` wasn't followed).
+fn take_line(lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool)) {
+    if marker.is_none() && !item.1 {
+        if let Some(before) = item.0.trim_end().strip_suffix(MARK) {
+            if !before.is_empty() {
+                lines.push((before.to_string(), false));
+            }
+            *marker = Some(lines.len());
+        }
+    }
+    lines.push(item);
+}
+
 /// Run one command and stream its output through `on_line`. Blocks until it ends or times out.
 pub fn run_with(
     running: &Arc<Mutex<Option<Child>>>,
@@ -180,13 +196,7 @@ pub fn run_with(
     let mut sent = 0;
     let mut timed_out = false;
     let mut code = None;
-    let take = |lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool)| {
-        // `echo {MARK} & cd` in the command prompt prints the space before `&` too.
-        if marker.is_none() && !item.1 && item.0.trim_end() == MARK {
-            *marker = Some(lines.len());
-        }
-        lines.push(item);
-    };
+    let take = take_line;
     loop {
         if let Ok(item) = rx.recv_timeout(Duration::from_millis(100)) {
             take(&mut lines, &mut marker, item);
@@ -350,6 +360,22 @@ mod tests {
         assert!(running.lock().unwrap().is_none());
     }
 
+    #[test]
+    fn marker_after_output_without_a_line_end() {
+        let (mut lines, mut marker) = (Vec::new(), None);
+        let glued = format!("last line{MARK} ");
+        for l in ["a", glued.as_str(), "/x"] {
+            take_line(&mut lines, &mut marker, (l.to_string(), false));
+        }
+        assert_eq!(marker, Some(2), "{lines:?}");
+        assert_eq!(lines[1], ("last line".to_string(), false));
+        // The marker alone, with the space the command prompt adds; error lines never count.
+        let (mut lines, mut marker) = (Vec::new(), None);
+        take_line(&mut lines, &mut marker, (MARK.to_string(), true));
+        take_line(&mut lines, &mut marker, (format!("{MARK} "), false));
+        assert_eq!((marker, lines.len()), (Some(1), 2));
+    }
+
     /// A folder named with non-English letters (C:\Users\Иван): commands run there and `cd` is followed.
     /// 上 (0A 4E in UTF-16) holds the byte "\n", which used to cut the folder line in two (n-review3).
     #[cfg(windows)]
@@ -363,6 +389,10 @@ mod tests {
         assert!(d.output.contains("hello") && !d.output.contains(MARK), "{}", d.output);
         let raw = shell(&script(&dir, "cd \"Ünï 子\"")).output().unwrap();
         assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.join("Ünï 子").as_path()), "{}\nraw: {:?}\nerr: {:?}", d.output, raw.stdout, String::from_utf8_lossy(&raw.stderr));
+        // Output whose last line has no line end runs into the marker: it still shows, and the folder is read.
+        let (d, cwd) = run_with(&running, &dir, "set /p =no line end <nul", Duration::from_secs(20), |_, _| {}).unwrap();
+        assert!(d.output.contains("no line end") && !d.output.contains(MARK), "{}", d.output);
+        assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.as_path()), "{}", d.output);
         // Letters in the console's code page come through (é is in every Western one).
         let (d, _) = run_with(&running, &dir, "echo José", Duration::from_secs(20), |_, _| {}).unwrap();
         assert!(d.output.contains("José"), "{}", d.output);
