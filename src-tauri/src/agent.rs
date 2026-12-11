@@ -243,7 +243,7 @@ pub async fn coder_starter(app: AppHandle, kind: String, folder: Option<String>,
         for (rel, body) in files {
             let full = coder::inside(&root, &rel)?;
             if full.exists() {
-                return Err(format!("{rel} is already there. Give a new folder name (folder: "my-game"), or change the existing files instead."));
+                return Err(format!("{rel} is already there. Give a new folder name (folder: \"my-game\"), or change the existing files instead."));
             }
             let (bytes, copied) = match body {
                 Ok(text) => (text.into_bytes(), false),

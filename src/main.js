@@ -301,7 +301,7 @@ function render() {
   els.empty.hidden = current.items.length > 0;
   let lastAi = null;
   current.items.forEach((it, i) => {
-    if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied);
+    if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied, it);
     else {
       const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
       if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
@@ -684,7 +684,7 @@ function addThinking(bubble, text, open) {
   return box;
 }
 
-function addToolCard(label, detail, result, denied) {
+function addToolCard(label, detail, result, denied, item) {
   const card = document.createElement("div");
   card.className = "tool" + (denied ? " denied" : "");
   const head = document.createElement("div");
@@ -700,7 +700,7 @@ function addToolCard(label, detail, result, denied) {
     pre.textContent = result;
     card.appendChild(pre);
   }
-  window.nhToolCard?.(card, label, result); // coder.js: colors file changes
+  window.nhToolCard?.(card, label, result, item); // coder.js: colors file changes, keeps Undo
   els.messages.appendChild(card);
   els.empty.hidden = true;
   return card;
