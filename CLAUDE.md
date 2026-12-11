@@ -591,7 +591,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   `nhWithText` (the words may sit in a text part next to pictures). Engine errors are saved with
   `failed: true` in every sender (Search, folders, Study, Coder). Restart the AI asks again with
   `{ reuse: true }` in chats, so the question keeps its pictures, files, Study, web search or picture making.
-  Pictures from the make_image tool remember their chat (`IMG.pending` holds `{ chat, picture }`).
+  Pictures from the make_image tool go into the chat that asked as soon as they are made (n-fixes: `imgLand`).
   coderEnter waits for whenIdle like setMode. renderList leaves the list alone while a chat is being renamed;
   startTurn lists a new chat at once so it can be opened again while it answers. askApproval (main.js) answers
   "stop" when the answer is stopped, and run_command in the chat/Workspace tool loop stops the terminal on
@@ -829,6 +829,30 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   rest are not run (checked before each call, as coder.js does). Before, the next one that needs approval
   showed Allow/Deny that Stop could no longer end (the answer stayed busy), and one already allowed for the
   session (Always allow) ran after Stop. Tested in jsdom (jsd-n-review/review, outside the repo).
+## Leftover bugs from the review (branch n-fixes)
+- imagine.js: a picture from the make_image tool goes into the chat that asked (captured before it's made) as
+  soon as it is made, and is saved (`imgLand`, one timer tick later so it sits under the "Made a picture"
+  step, above the answer). It used to wait in `IMG.pending` for nhAfterSend, which send() skips after an
+  answer stopped by opening another chat, so the picture was lost.
+- main.js loadStored: chats and projects load on their own (`chatStore`, `projectStore`). A projects file that
+  can't be read (an error that isn't "damaged") no longer sends chats back to localStorage, which store.js
+  had already emptied when it moved them into the file (empty chat list for that session).
+- main.js `nhCloseTurn(context, why)` (toolLoop's and coder.js coderLoop's catch): after Stop or a failed answer,
+  tool calls without a result get "Stopped by you." (or "Not finished: something went wrong.") and the turn
+  ends with a short assistant message, so the next request never has a call without a result or two
+  questions in a row. toolLoop's "stopped after N steps" answer goes into the context too.
+- main.js streaming loop: only the new piece is searched for line ends (the unfinished line waits in `buffer`);
+  a 1.1 MB answer without line breaks went from ~90 MB searched to ~3 MB.
+- Restart the AI: render() keeps the button while it restarts (`_nhBusy`), instead of putting a fresh
+  "Restart the AI" next to the running one.
+- mcp.rs: each plugin's process sits behind its own lock (`Server.conn`); `call()` locks the plugin list only
+  to find the plugin, so a slow tool doesn't hold up other plugins or listing/starting/stopping them. A plugin
+  removed while its tool runs stops when that call ends. Test: `cargo test --lib a_slow_plugin`.
+- folders.rs runs_as_program: dots and spaces at the end of a name are dropped first (Windows opens "a.exe."
+  and "a.exe " as a.exe), on every system.
+- Tests: jsdom /home/claude/jsd-n-fixes/fixes/test.mjs and store.mjs (outside the repo; each check failed on
+  nh-056 first, run with NH_SRC=<old src/> to see), `cargo test --lib mcp`, `cargo test --lib folders`.
+
 ## Nothing lost on quit, close, crash or sleep (branch n-quit)
 
 - Every way of quitting asks the page first (quit.rs): emit `nh-store-flush` to "main", wait for

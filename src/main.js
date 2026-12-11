@@ -255,8 +255,10 @@ function addRestart(bubble, text) {
   b.onclick = async () => {
     b.disabled = true;
     b.textContent = "Restarting…";
-    try { await invoke("restart_engine"); } catch (e) { b.textContent = String(e); return; }
+    b._nhBusy = true; // render() keeps this button while it works (n-fixes)
+    try { await invoke("restart_engine"); } catch (e) { b.textContent = String(e); b._nhBusy = false; return; }
     await waitForEngine();
+    b._nhBusy = false;
     b.textContent = "Restarted";
     if (text && baseUrl && !busy) {
       bubble.closest(".msg").remove();
@@ -284,6 +286,7 @@ function addRestart(bubble, text) {
 // Saved as files in the app's data folder (store.js, store.rs); localStorage in the browser version,
 // and in the app until the files are loaded ("loading": saves wait for that).
 let chatStore = window.NHStore?.file ? "loading" : "local";
+let projectStore = chatStore; // loaded on their own: one file that can't be read doesn't move the other (n-fixes)
 let storeWaiting = { chats: false, projects: false };
 function cleanChats(v) {
   // A damaged save must not stop the page: keep only chats that look like chats.
@@ -299,18 +302,25 @@ function loadChats() {
 /** App: chats and projects from their files (moving the localStorage copy over the first time). */
 async function loadStored() {
   if (chatStore !== "loading") return;
-  let c = null, p = null;
-  try { [c, p] = await Promise.all([NHStore.load("chats", STORE_KEY), NHStore.load("projects", PROJECTS_KEY)]); } catch (e) { console.error(e); }
-  if (!c || !p) chatStore = "local";
-  else {
+  const load = (name, key) => NHStore.load(name, key).catch((e) => { console.error(e); return null; });
+  const [c, p] = await Promise.all([load("chats", STORE_KEY), load("projects", PROJECTS_KEY)]);
+  // Each list from its file, or (an app that can't keep that file) from localStorage as before. The
+  // chats file moves the localStorage copy over and removes it, so falling back for both lists when
+  // only the projects file failed showed an empty chat list.
+  if (c) {
     // Chats started before the files were read stay; one open now keeps its object.
     const loaded = cleanChats(c.list).map((x) => (current && x.id === current.id ? current : x));
     chats = [...chats.filter((x) => !loaded.some((y) => y.id === x.id)), ...loaded];
+  }
+  if (p) {
     const ps = p.list.filter((x) => x && typeof x === "object" && x.id);
     projects = [...projects.filter((x) => !ps.some((y) => y.id === x.id)), ...ps];
-    chatStore = "file";
+  }
+  chatStore = c ? "file" : "local";
+  projectStore = p ? "file" : "local";
+  if (c || p) {
     NHStore.onError = (what, err) => setToast(`Couldn't save your ${what}: ${err}`, 9000);
-    if (c.damaged || p.damaged) setToast("Your saved chats couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.", 12000);
+    if (c?.damaged || p?.damaged) setToast("Your saved chats couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.", 12000);
   }
   if (storeWaiting.chats) saveChats();
   if (storeWaiting.projects) saveProjects();
@@ -488,7 +498,7 @@ function render() {
     const bubble = lastRow.querySelector(".bubble");
     const failed = bubble.classList.contains("error");
     const extra = busy ? "" : failed ? "restart" : current.mode !== "work" ? "again" : "";
-    const intact = (lastRow._nhExtras || []).every((b) => lastRow.contains(b) && !b.disabled && b.textContent === b._nhLabel);
+    const intact = (lastRow._nhExtras || []).every((b) => lastRow.contains(b) && (b._nhBusy || (!b.disabled && b.textContent === b._nhLabel)));
     if (lastRow._nhExtra !== extra || !intact) {
       dropExtras(lastRow);
       let made = [];
@@ -1178,9 +1188,16 @@ async function sendChat(text, opts = {}) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
+      // Only the new piece is searched for line ends; the unfinished line waits in `buffer` (splitting the
+      // whole buffer for every piece took about 90 ms for a 1.1 MB answer without line breaks).
+      const piece = decoder.decode(value, { stream: true });
+      const end = piece.lastIndexOf("\n");
+      let lines = [];
+      if (end < 0) buffer += piece;
+      else {
+        lines = (buffer + piece.slice(0, end)).split("\n");
+        buffer = piece.slice(end + 1);
+      }
       for (const line of lines) {
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();
@@ -1454,6 +1471,27 @@ async function sendToolChat(text, opts) {
   await toolLoop(msgs, chatToolDefs(), 3000, text);
 }
 
+/**
+ * After Stop (or a failed answer) in the middle of tool steps (n-fixes): tool calls the model asked for
+ * that got no result get `why` as their result, and the turn ends with a short answer. The next question
+ * then follows an answer, as every chat template expects; a call with no result, or two questions in a
+ * row, make some templates refuse the request.
+ */
+function nhCloseTurn(context, why) {
+  for (let i = context.length - 1; i >= 0; i--) {
+    const m = context[i];
+    if (m.role !== "assistant" || !m.tool_calls?.length) continue;
+    let at = i + 1;
+    while (at < context.length && context[at].role === "tool") at++;
+    const answered = new Set(context.slice(i + 1, at).map((x) => x.tool_call_id));
+    const missing = m.tool_calls.filter((c) => !answered.has(c.id));
+    context.splice(at, 0, ...missing.map((c) => ({ role: "tool", tool_call_id: c.id, content: why })));
+    break; // only the newest call can be unfinished
+  }
+  const last = context[context.length - 1];
+  if (last && !(last.role === "assistant" && !last.tool_calls?.length)) context.push({ role: "assistant", content: `(${why})` });
+}
+
 /** Ask the model, run the tools it calls (with approval), repeat until it answers. */
 async function toolLoop(context, defs, maxResult, retryText) {
   const who = modelName();
@@ -1499,8 +1537,10 @@ async function toolLoop(context, defs, maxResult, retryText) {
     const stopped = "I stopped after " + MAX_STEPS + " steps. Tell me how to continue.";
     addBubble("assistant", stopped, null, { model: who });
     current.items.push({ role: "assistant", content: stopped, model: who });
+    context.push({ role: "assistant", content: stopped });
   } catch (err) {
     thinkingRow.remove();
+    nhCloseTurn(context, err.name === "AbortError" ? "Stopped by you." : "Not finished: something went wrong.");
     if (err.name !== "AbortError") {
       const why = await explainFailure(err);
       const b = addBubble("assistant", why);
@@ -2511,8 +2551,8 @@ function setStyle(id) {
 
 // ---------------- projects ----------------
 function saveProjects() {
-  if (chatStore === "loading") { storeWaiting.projects = true; return true; }
-  if (chatStore === "file") { NHStore.save("projects", () => JSON.stringify(projects)); return true; }
+  if (projectStore === "loading") { storeWaiting.projects = true; return true; }
+  if (projectStore === "file") { NHStore.save("projects", () => JSON.stringify(projects)); return true; }
   try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects)); return true; } catch { return false; }
 }
 function enterProject(id) {
