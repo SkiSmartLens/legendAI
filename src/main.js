@@ -159,7 +159,7 @@ async function refreshEngine() {
       const res = await fetch("/nh/info", { headers: engineHeaders() });
       const d = await res.json();
       engine = res.ok
-        ? { model: d.model, port: d.ready ? "web" : null, error: d.error || null, tools: !!d.tools, context: d.context, name: d.name, version: d.version }
+        ? { model: d.model, port: d.ready ? "web" : null, error: d.error || null, tools: !!d.tools, vision: !!d.vision, context: d.context, name: d.name, version: d.version }
         : { model: null, port: null, error: d.error || "New Horizon didn't accept this page.", tools: false };
     }
   }
@@ -595,6 +595,7 @@ function addBubble(role, text, file, opts = {}) {
     bubble.appendChild(chip);
   }
   if (role === "user") {
+    window.NHVision?.decorate(bubble, opts.index); // pictures sent with the question (vision.js)
     row.appendChild(bubble);
     const i = opts.index;
     if (i !== undefined) row.appendChild(userActions(row, i, text));
@@ -705,6 +706,7 @@ function startTurn(text, files) {
   if (!chats.includes(current)) chats.unshift(current);
   const item = { role: "user", content: text };
   if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
+  window.NHVision?.attach(item); // attached pictures go with the question (vision.js)
   current.items.push(item);
   addBubble("user", text, item.file, { enter: true, index: current.items.length - 1 });
   els.title.textContent = current.title;
@@ -736,7 +738,7 @@ function fileBlock(files) {
 function fitContext(msgs) {
   const ctx = engine.context || (engine.tools ? 8192 : 4096);
   const room = ctx - Math.min(maxTokens(), Math.floor(ctx / 3));
-  const tokens = (m) => Math.ceil((m.content || "").length / 3.2) + 6;
+  const tokens = (m) => Math.ceil((m.content || "").length / 3.2) + 6 + (m.images?.length || 0) * 1100; // a picture: ~1,000 tokens
   const total = () => msgs.reduce((t, m) => t + tokens(m), 0);
   while (msgs.length > 2 && total() > room) msgs.splice(1, 1);
   while (msgs.length > 2 && msgs[1].role !== "user") msgs.splice(1, 1);
@@ -781,7 +783,7 @@ function chatMessages() {
     let content = it.content;
     const files = it.files || (it.fileText ? [{ name: it.file, text: it.fileText }] : []);
     if (files.length) content = `${fileBlock(files)}\n\n---\n\n${content}`;
-    msgs.push({ role: it.role, content });
+    msgs.push({ role: it.role, content, images: it.images });
   }
   while (msgs.length > 13) msgs.splice(1, 1);
   if (!engine.tools && (notes.length || ref)) {
@@ -789,7 +791,8 @@ function chatMessages() {
     const before = (ref ? `Reference files for this project:\n\n${ref}\n\n---\n\n` : "") + (notes.length ? `(${notes.join(" ")})\n\n` : "");
     if (last?.role === "user") msgs[msgs.length - 1] = { ...last, content: before + last.content };
   }
-  return fitContext(withEffortNote(msgs));
+  if (!window.NHVision) return fitContext(withEffortNote(msgs));
+  return NHVision.toParts(fitContext(withEffortNote(NHVision.prepare(msgs)))); // pictures as image_url parts
 }
 
 async function sendChat(text, opts = {}) {
@@ -1210,7 +1213,7 @@ $("term-close").onclick = closeTerm;
 // ---------------- sending ----------------
 function updateSend() {
   const needFolder = mode === "work" && !folder;
-  els.send.disabled = busy || !baseUrl || !els.prompt.value.trim() || needFolder;
+  els.send.disabled = busy || !baseUrl || !els.prompt.value.trim() || needFolder || !!window.NHVision?.blocks();
   els.stop.hidden = !busy;
   els.send.hidden = busy;
 }
@@ -1282,6 +1285,7 @@ async function loadModels() {
   const data = await invoke("list_models");
   models = data.models;
   ramGb = data.ram_gb;
+  window.nhRecommended = data.recommended || null; // strongest model that fits this computer (models.rs)
   freeBytes = data.free_bytes || 0;
 }
 
@@ -1299,6 +1303,7 @@ function refreshModelViews() {
 }
 
 function renderGetMore() {
+  if (window.NHRecommend?.render()) { $("get-more").hidden = true; return; } // first-run card (recommend.js)
   const left = missing().filter((m) => !isDownloading(m.id));
   $("get-more").hidden = !invoke || mode !== "chat" || left.length === 0;
   $("get-more-size").textContent = fmtGB(left.reduce((t, m) => t + m.size, 0));
@@ -1341,6 +1346,7 @@ function renderMenu() {
     b.querySelector(".mi-name").after(baseLine(m, "mi-base"));
     b.querySelector(".mi-sub").textContent = m.detail;
     b.querySelector(".mi-text").appendChild(memoryLine(m));
+    window.NHRecommend?.badge(b.querySelector(".mi-name"), m.id);
     b.querySelector(".mi-tag").textContent = tag;
     if (current || isDownloading(m.id)) b.disabled = current;
     b.onclick = () => {
@@ -1473,6 +1479,7 @@ function renderModels() {
     info.querySelector(".m-name").after(baseLine(m, "m-base"));
     info.querySelector(".m-sub").textContent = `${m.detail} · ${fmtGB(m.size)} download · for computers with ${m.min_ram_gb} GB or more`;
     info.appendChild(memoryLine(m));
+    window.NHRecommend?.badge(info.querySelector(".m-name"), m.id);
     if (ramGb && m.min_ram_gb > ramGb) {
       const w = document.createElement("p");
       w.className = "m-warn";
@@ -1849,7 +1856,7 @@ $("open-api").onclick = openApi;
 window.__TAURI__?.app?.getVersion?.().then((v) => { $("app-version").textContent = "New Horizon " + v; }).catch(() => {});
 if (invoke) invoke("api_get").then((d) => { ap.dot.hidden = !d.status.running; }).catch(() => {});
 
-// ---------------- attachments: several text or code files, dropped, picked or pasted ----------------
+// ---------------- attachments: several text or code files (and pictures, vision.js), dropped, picked or pasted ----------------
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|html?|css|m?js|tsx?|jsx|py|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|swift|sh|bat|ps1|ya?ml|xml|sql|log|ini|toml|tex|svg|srt|cfg|conf|env\.example|gitignore|dockerfile)$/i;
 function looksBinary(text) {
   const sample = text.slice(0, 4000);
@@ -1904,9 +1911,11 @@ function renderAttachments(note) {
     p.textContent = note;
     box.appendChild(p);
   }
+  window.NHVision?.chips(box); // attached pictures (vision.js)
 }
 async function addAttachments(fileList) {
   if (mode === "work") return;
+  if (window.NHVision) fileList = await NHVision.take(fileList); // pictures are handled by vision.js
   const list = [...fileList].slice(0, Math.max(0, MAX_FILES - attachments.length));
   const extra = fileList.length - list.length;
   const { files, note } = await readTextFiles(list, roomLeft());
@@ -1916,6 +1925,7 @@ async function addAttachments(fileList) {
 }
 function clearAttachment() {
   attachments = [];
+  window.NHVision?.clear();
   renderAttachments();
   els.file.value = "";
 }

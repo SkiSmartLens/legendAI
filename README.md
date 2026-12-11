@@ -47,6 +47,20 @@ HTML, SVG and Markdown show a preview there (scripts never run). Long answers ge
 **Attachments:** up to 5 text or code files per message (8,000 characters in all), by the + button or by
 dropping them on the chat. A long paste becomes an attachment by itself.
 
+**Pictures** (New Horizon Pro and Ultra): attach up to 4 pictures (a screenshot, a photo of homework) with the
++ button, by dropping them or by pasting a screenshot, and ask about them. The app makes each one smaller
+(at most 1280 pixels and about a megapixel, JPEG) before sending it. The first time, the model's picture
+reader (its vision projector, `*-mmproj-Q8_0.gguf`, about 0.6 GB, pinned and SHA-256 checked) is
+downloaded; the engine then starts with `--mmproj` (src-tauri/src/vision.rs, src/vision.js). If the model
+in use can't see pictures, the box says which one can and offers to switch (or download it). Only small
+thumbnails are saved with the chat; the full pictures are kept until the app closes.
+
+**Recommended for this computer:** the app reads the total memory and free disk space and suggests the
+strongest model that runs comfortably (needs no more memory than the computer has, uses at most 60% of
+it, and fits on the drive with 2 GB to spare; models.rs `recommended`). On first start a small card on
+the start screen offers it ("Use this model" downloads it if needed and switches; nothing downloads
+before that press), and the model menu and Models panel show a "Recommended for this computer" badge.
+
 **Chat menu (⋯):** export the chat as Markdown, copy the whole chat, move it to a project, delete it.
 Answers use only as much of the chat as the model can see, dropping the oldest messages first.
 

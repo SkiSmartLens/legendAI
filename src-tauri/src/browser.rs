@@ -33,6 +33,8 @@ fn asset(path: &str) -> Option<(&'static str, Vec<u8>)> {
         "/web.js" => ("text/javascript; charset=utf-8", WEB_JS.as_bytes().to_vec()),
         "/theme.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/theme.js").to_vec()),
         "/main.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/main.js").to_vec()),
+        "/vision.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/vision.js").to_vec()),
+        "/recommend.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/recommend.js").to_vec()),
         "/styles.css" => ("text/css; charset=utf-8", include_bytes!("../../src/styles.css").to_vec()),
         "/fonts/figtree.woff2" => ("font/woff2", include_bytes!("../../src/fonts/figtree.woff2").to_vec()),
         "/fonts/bricolage.woff2" => ("font/woff2", include_bytes!("../../src/fonts/bricolage.woff2").to_vec()),
@@ -177,11 +179,13 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                 let resp = if key_ok(&req, &key) {
                     let model = (info.model)();
                     let spec = model.as_deref().and_then(crate::models::spec);
+                    let vision = (info.engine_port)().is_some() && crate::vision::active(model.as_deref());
                     json_resp(200, json!({
                         "model": model,
                         "name": spec.map(|m| m.name),
                         "tools": spec.map(|m| m.tools).unwrap_or(false),
                         "context": spec.map(|m| m.context),
+                        "vision": vision,
                         "ready": (info.engine_port)().is_some(),
                         "error": (info.error)(),
                         "version": env!("CARGO_PKG_VERSION"),

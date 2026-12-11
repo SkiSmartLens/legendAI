@@ -18,6 +18,7 @@ mod share;
 mod terminal;
 mod tools;
 mod updates;
+mod vision;
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -154,6 +155,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             "gguf-server"
         }
     };
+    // Pictures: the model's vision projector, once downloaded (see vision.rs).
+    args.extend(vision::engine_args(app, id));
 
     let (mut rx, child) = app
         .shell()
@@ -199,6 +202,18 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                 };
                 if refused && *state.port.lock().unwrap() == Some(port) {
                     state.plain_kv.store(true, Ordering::Relaxed);
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
+                // If the engine couldn't load the picture reader, start it again without it.
+                if vision::active(Some(&model_id))
+                    && vision::load_failed(log.lock().unwrap().iter())
+                    && *state.port.lock().unwrap() == Some(port)
+                {
+                    vision::disable();
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -252,6 +267,8 @@ struct EngineInfo {
     tools: bool,
     /// How many tokens the model can see at once.
     context: Option<u32>,
+    /// The engine was started with a vision projector: it can read pictures.
+    vision: bool,
 }
 
 #[tauri::command]
@@ -274,7 +291,9 @@ fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     let spec = model.as_deref().and_then(models::spec);
     let tools = spec.map(|m| m.tools).unwrap_or(false);
     let context = spec.map(|m| m.context);
-    EngineInfo { model, port: *state.port.lock().unwrap(), error: state.error.lock().unwrap().clone(), tools, context }
+    let port = *state.port.lock().unwrap();
+    let vision = port.is_some() && vision::active(model.as_deref());
+    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision }
 }
 
 /// Free space on the drive that holds downloaded models.
@@ -306,7 +325,9 @@ fn engine_memory(state: State<'_, AppState>) -> Value {
 
 #[tauri::command]
 fn list_models(app: AppHandle) -> Value {
-    json!({ "models": models::list(&app), "ram_gb": models::total_ram_gb(), "free_bytes": free_bytes(&app) })
+    let (ram_gb, free) = (models::total_ram_gb(), free_bytes(&app));
+    let recommended = models::recommended(ram_gb, free, |m| models::installed(&app, m));
+    json!({ "models": models::list(&app), "ram_gb": ram_gb, "free_bytes": free, "recommended": recommended })
 }
 
 #[tauri::command]
@@ -344,6 +365,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     let path = models::model_path(&app, m)?;
     models::remove_partial(&path, m.size);
     let _ = std::fs::remove_file(armpack::marker(&path));
+    vision::remove(&app, &id);
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
     }
@@ -753,6 +775,8 @@ pub fn run() {
             download_model,
             cancel_download,
             delete_model,
+            vision::vision_info,
+            vision::vision_download,
             choose_workspace,
             run_tool,
             terminal_cwd,
