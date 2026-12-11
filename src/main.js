@@ -696,6 +696,7 @@ function addToolCard(label, detail, result, denied) {
     pre.textContent = result;
     card.appendChild(pre);
   }
+  window.nhToolCard?.(card, label, result); // coder.js: colors file changes
   els.messages.appendChild(card);
   els.empty.hidden = true;
   return card;
@@ -920,13 +921,13 @@ function chatToolDefs() {
   if (!invoke || !engine.tools) return [];
   const defs = [];
   if (toolPrefs.terminal) defs.push({ type: "function", function: TERMINAL_TOOL });
-  if (toolPrefs.chrome) for (const t of CHROME_TOOLS) defs.push({ type: "function", function: t });
+  if (toolPrefs.chrome && chromeName !== null) for (const t of CHROME_TOOLS) defs.push({ type: "function", function: t });
   for (const p of pluginTools) if (toolPrefs.plugins[p.server]) defs.push({ type: "function", function: p.def });
   for (const t of window.nhExtraTools?.() || []) defs.push({ type: "function", function: t }); // search.js
   return defs;
 }
 function toolsOnCount() {
-  return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome ? 1 : 0) + pluginServers().filter((s) => toolPrefs.plugins[s]).length + (window.nhExtraTools?.().length || 0);
+  return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome && chromeName !== null ? 1 : 0) + pluginServers().filter((s) => toolPrefs.plugins[s]).length + (window.nhExtraTools?.().length || 0);
 }
 
 function describeCall(name, args) {
@@ -1026,7 +1027,7 @@ async function sendToolChat(text, opts) {
     clearAttachment();
   }
   const msgs = chatMessages();
-  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", window.nhExtraTools?.().length && "web search"].filter(Boolean);
+  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && chromeName !== null && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", ...(window.nhExtraTools?.() || []).map((t) => t.name.replace(/_/g, " "))].filter(Boolean);
   msgs[0] = { ...msgs[0], content: msgs[0].content + "\n\nYou can use tools (" + names.join(", ") + ") when they help answer. " +
     "Answer directly when no tool is needed. " + TOOL_RULES };
   await toolLoop(msgs, chatToolDefs(), 3000, text);
@@ -1188,7 +1189,7 @@ async function termRun(command, who) {
   $("term-stop").hidden = false;
   termAppend("$ " + command, "cmd" + (who === "ai" ? " ai" : ""));
   try {
-    const d = await invoke("terminal_run", { id, command, timeout: who === "ai" ? 120 : 600 });
+    const d = await invoke("terminal_run", { id, command, timeout: who === "ai" ? 120 : 600, ai: who === "ai" }); // ai: commands that delete outside the folder are blocked
     if (d.timed_out) termAppend("[stopped: it took too long]", "meta");
     else if (d.code !== 0) termAppend(`[exit code ${d.code ?? "none, stopped"}]`, "meta");
     termFolder(d.cwd);
@@ -1234,7 +1235,7 @@ async function send(text, opts = {}) {
   busy = true;
   abort = new AbortController();
   updateSend();
-  const special = mode !== "work" && window.nhPickSender?.(text, opts); // study.js, search.js
+  const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
   if (special) await special();
   else if (mode === "work") await sendWork(text);
   else if (chatToolDefs().length) await sendToolChat(text, opts);
@@ -1266,6 +1267,7 @@ function updateMode() {
   updateToolsButton();
   renderGetMore();
   updateSend();
+  window.nhAfterMode?.(); // coder.js: New Horizon Coder rides on Workspace mode
 }
 
 async function setMode(next) {
