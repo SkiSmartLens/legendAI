@@ -162,7 +162,7 @@ pub async fn vision_download(app: AppHandle, state: State<'_, crate::AppState>, 
     let result = crate::models::fetch_checked(&app, &event_id, p.url, &dest, p.size, p.sha256, cancel).await;
     state.downloads.lock().unwrap().remove(&event_id);
     let joined = result?;
-    tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+    crate::fsretry::rename_download(&joined, &dest).await.map_err(|e| e.to_string())?;
     crate::verify::remember(&dest, p.sha256); // checked while joining
     let _ = app.emit("download-progress", json!({ "id": event_id, "received": p.size, "total": p.size, "stage": "done" }));
     let running = app.state::<crate::AppState>().model.lock().unwrap().clone();

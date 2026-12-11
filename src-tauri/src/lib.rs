@@ -22,6 +22,7 @@ mod coder;
 mod docs;
 mod enginekey;
 mod folders;
+mod fsretry;
 mod mcp;
 mod models;
 mod preview;

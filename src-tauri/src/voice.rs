@@ -264,7 +264,7 @@ async fn fetch<R: Runtime>(app: &AppHandle<R>, dest: &std::path::Path, cancel: &
         let _ = tokio::fs::remove_file(&part).await;
         return Err(crate::verify::DAMAGED.into());
     }
-    tokio::fs::rename(&part, &dest).await.map_err(|e| e.to_string())?;
+    crate::fsretry::rename_download(&part, &dest).await.map_err(|e| e.to_string())?;
     crate::verify::remember(&dest, MODEL_SHA256);
     Ok(())
 }
