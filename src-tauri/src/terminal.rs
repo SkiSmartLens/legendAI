@@ -5,7 +5,7 @@
 //! as `terminal-line` events, and a command that runs too long is stopped.
 //! The AI's commands are approved in the UI before they get here; the person can type their own.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -157,7 +157,8 @@ pub fn run_with(
         std::thread::spawn(move || {
             let mut r = BufReader::new(r);
             let mut buf = Vec::new();
-            while let Ok(n) = r.read_until(b'\n', &mut buf) {
+            // UTF-16 lines (the folder from `cmd /U`) end with "\n\0", not at a "\n" byte inside a letter.
+            while let Ok(n) = crate::winpath::read_line(&mut r, &mut buf) {
                 if n == 0 {
                     break;
                 }
