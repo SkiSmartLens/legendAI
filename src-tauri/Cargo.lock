@@ -2347,7 +2347,7 @@ dependencies = [
 
 [[package]]
 name = "legend-ai"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "data-encoding",
  "dunce",

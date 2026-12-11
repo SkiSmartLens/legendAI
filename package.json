@@ -1,7 +1,7 @@
 {
   "name": "legend-ai",
   "private": true,
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "New Horizon: a private, offline AI desktop app",
   "scripts": {
     "tauri": "tauri",
