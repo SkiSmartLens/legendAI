@@ -120,7 +120,7 @@ const els = {
   newChat: $("new-chat"), modelButton: $("model-button"), modelName: $("model-name"), modelMenu: $("model-menu"),
   effortName: $("effort-name"),
   modeChat: $("mode-chat"), modeWork: $("mode-work"), workbar: $("workbar"), workFolder: $("work-folder"),
-  chooseFolder: $("choose-folder"), workNote: $("work-note"),
+  chooseFolder: $("choose-folder"), workNote: $("work-note"), hint: $("hint"),
   modelsPanel: $("models-panel"), modelList: $("model-list"), ram: $("ram"),
   pluginsPanel: $("plugins-panel"), mcpText: $("mcp-text"), mcpPath: $("mcp-path"), mcpMsg: $("mcp-msg"),
   mcpList: $("mcp-list"), mcpSave: $("mcp-save"), mcpExample: $("mcp-example"),
@@ -1696,9 +1696,22 @@ $("term-clear").onclick = () => { term.out.innerHTML = ""; };
 $("term-close").onclick = closeTerm;
 
 // ---------------- sending ----------------
+const HINT = "New Horizon can make mistakes. Check important information.";
+/** Why a typed message can't go yet, in plain words ("" when it can, or nothing is typed).
+ *  Shown under the box and on the Send button, so Send is never dimmed without a reason. */
+function sendBlocker() {
+  if (busy || !(els.prompt.value.trim() || window.nhCanSendEmpty?.())) return "";
+  if (!baseUrl) return engine.error ? "Send is off because the AI isn't running." : `Send turns on when ${modelName()} has finished starting. Big models take a minute.`;
+  if (window.NHVision?.blocks()) return `${modelName()} can't read pictures. Remove the picture, or pick a model that can.`;
+  if (mode === "work" && !folder) return "Choose a folder to work in. Pressing Send asks for one first.";
+  return "";
+}
 function updateSend() {
-  const needFolder = mode === "work" && !folder;
-  els.send.disabled = busy || !baseUrl || !(els.prompt.value.trim() || window.nhCanSendEmpty?.()) || needFolder || !!window.NHVision?.blocks();
+  // No folder yet in Workspace mode keeps Send on: pressing it asks for the folder, then sends.
+  els.send.disabled = busy || !baseUrl || !(els.prompt.value.trim() || window.nhCanSendEmpty?.()) || !!window.NHVision?.blocks();
+  const why = sendBlocker();
+  if (els.hint && els.hint.textContent !== (why || HINT)) { els.hint.textContent = why || HINT; els.hint.classList.toggle("why", !!why); } // a live region: say each change once
+  els.send.title = why || "Send (Enter)";
   els.stop.hidden = !busy;
   els.send.hidden = busy;
 }
@@ -3037,8 +3050,12 @@ window.nhUpdateStatus = invoke ? invoke("update_status") : null;
 window.nhUpdateStatus?.then(renderUpdate).catch(() => {});
 
 // ---------------- events ----------------
-els.form.addEventListener("submit", (e) => {
+els.form.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (mode === "work" && !folder && !busy && !els.send.disabled) {
+    try { await els.chooseFolder.onclick(); } catch { /* cancelled */ }
+    if (!folder) { setToast("Choose a folder to work in, then press Send."); return; }
+  }
   const text = els.prompt.value.trim();
   if ((!text && !window.nhCanSendEmpty?.()) || els.send.disabled) return;
   if (window.nhLicence?.blocked()) return; // trial ended (licence.js; off in this release)

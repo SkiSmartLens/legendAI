@@ -226,6 +226,7 @@ button { cursor: pointer; }
 .round-btn:disabled { opacity: .35; cursor: default; }
 .round-btn.stop { background: var(--ink); color: var(--bg); }
 .hint { margin: 8px 0 0; text-align: center; color: var(--faint); font-size: 12px; }
+.hint.why { color: var(--ink); font-weight: 500; }
 
 /* model and effort menu */
 .menu { position: absolute; right: 0; bottom: 44px; width: 380px; max-height: min(620px, calc(100vh - 120px)); overflow-y: auto; z-index: 15; background: var(--surface);

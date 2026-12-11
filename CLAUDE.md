@@ -19,6 +19,15 @@ models. See README.md for features and build steps.
 - delete_model refuses to remove the only installed model.
 - Website: sizes under 1 GB show in MB (site.js bytes()); copy says the model downloads the first time.
 
+## Send says why it's off (0.5.7)
+- A user typed into Workspace mode with New Horizon Coder and Send stayed dimmed with no reason given
+  (no folder chosen yet, or the model still starting).
+- `sendBlocker()` in main.js gives the reason in plain words; `updateSend()` shows it in the line under
+  the box (`#hint`, a live region, set only when it changes) and as the Send button's title.
+- Workspace mode with no folder no longer dims Send: pressing it opens the folder picker, then sends.
+  Closing the picker keeps the message in the box and shows a toast.
+- Test: jsd-063/sendwhy.
+
 ## Smaller models: Mini and Lite (0.5.7)
 - `mini` (New Horizon Mini, Ternary Bonsai 2 2B Q2_0, 0.55 GB) and `lite` (New Horizon Lite, Ternary Bonsai 2 4B
   Q2_0, 1.21 GB): PrismML, Apache 2.0, the same family and settings as Pro (llama.cpp engine, thinks by default,
