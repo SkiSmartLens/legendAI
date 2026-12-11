@@ -394,6 +394,7 @@ function deleteChat(id) {
   const c = chats.find((x) => x.id === id);
   if (!c || !confirm(`Delete "${c.title}"?`)) return;
   chats = chats.filter((x) => x.id !== id);
+  window.NHChatCache?.drop(c);
   saveChats();
   if (current.id === id) newChat(); else renderList(); // the open chat stays as it is
 }
@@ -402,6 +403,7 @@ function deleteChat(id) {
 // are kept (n-render): each row remembers what it was made from (rowKey), and only new or changed
 // messages get a new row, so the redraw at the end of an answer no longer rebuilds a long chat.
 let shownRows = new Map(); // item -> its row on the page now
+let shownChat = null; // the chat shownRows belongs to (chatcache.js keeps the last chats' rows)
 /** What a message's row is made from: the item (other versions only by their count, attached files by
  *  name and size), its place, the chat's mode, and for the notes under the newest answer, being last. */
 function rowKey(it, i, n) {
@@ -432,6 +434,11 @@ function dropExtras(row) {
   row._nhExtra = undefined;
 }
 function render() {
+  if (shownChat !== current) { // another chat: keep this one's rows, take that one's (chatcache.js)
+    window.NHChatCache?.leave(shownChat, shownRows);
+    shownRows = window.NHChatCache?.take(current) || new Map();
+    shownChat = current;
+  }
   els.title.textContent = current.title;
   els.empty.hidden = current.items.length > 0;
   const n = current.items.length;
@@ -442,11 +449,13 @@ function render() {
     let row = shownRows.get(it);
     // Rows whose look depends on things outside the item are always made again.
     const fresh = it.imagineOffer || (it.kind === "tool" && it.label === "Start server");
-    if (!row || fresh || row._nhKey !== key || row.parentNode !== els.messages || !sameShape(row._nhShape, rowShape(row))) {
+    const away = row && row.parentNode !== els.messages && !(row._nhCached && !row.parentNode); // kept by chatcache.js: off the page
+    if (!row || fresh || row._nhKey !== key || away || !sameShape(row._nhShape, rowShape(row))) {
       row = makeRow(it, i);
       row._nhKey = key;
       row._nhShape = rowShape(row);
     }
+    row._nhCached = false;
     kept.set(it, row);
     rows.push(row);
   });
@@ -1019,11 +1028,11 @@ function msgTokens(m) {
 function fitContext(msgs) {
   const ctx = engine.context || (engine.tools ? 8192 : 4096);
   const room = ctx - Math.min(maxTokens(), Math.floor(ctx / 3));
-  const total = () => msgs.reduce((t, m) => t + msgTokens(m), 0);
+  let total = msgs.reduce((t, m) => t + msgTokens(m), 0); // kept up to date as turns go (not added up again each time)
   let dropped = 0;
-  if (msgs.length > 2 && total() > room) {
+  if (msgs.length > 2 && total > room) {
     const target = Math.floor(room * 0.67);
-    while (msgs.length > 2 && total() > target) { msgs.splice(1, 1); dropped++; }
+    while (msgs.length > 2 && total > target) { total -= msgTokens(msgs[1]); msgs.splice(1, 1); dropped++; }
   }
   while (msgs.length > 2 && msgs[1].role !== "user") { msgs.splice(1, 1); dropped++; }
   if (dropped && current) {

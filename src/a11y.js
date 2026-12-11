@@ -109,12 +109,15 @@
     items[next].focus();
   });
   // Tab out of an open menu (focus lands outside the menu and its button): close it.
+  // Only menus with a close function can be closed here, so only those are looked at, by id
+  // (no search through the whole page on every focus: that took about 24 ms with a long chat).
   document.addEventListener("focusin", (e) => {
-    document.querySelectorAll('[role="menu"]').forEach((menu) => {
-      if (menu.hidden || menu.contains(e.target) || openers.get(menu) === e.target) return;
+    for (const id in CLOSERS) {
+      const menu = document.getElementById(id);
+      if (!isMenu(menu) || menu.hidden || menu.contains(e.target) || openers.get(menu) === e.target) continue;
       const close = window[CLOSERS[menu.id]];
       if (typeof close === "function") { openers.delete(menu); close(); }
-    });
+    }
   });
   // A menu that is re-drawn while open (the model menu updates its memory figures) keeps the focus place.
   const lastIndex = new WeakMap();
@@ -212,6 +215,14 @@
   say.setAttribute("role", "status");
   say.setAttribute("aria-live", "polite");
   document.body.appendChild(say);
+  /** The last ".msg.ai .bubble" in the chat, looking from the newest row back (not at every answer). */
+  function lastAnswer() {
+    for (let row = messages?.lastElementChild; row; row = row.previousElementSibling) {
+      const found = row.matches(".msg.ai") ? row.querySelectorAll(".bubble") : row.querySelectorAll(".msg.ai .bubble");
+      if (found.length) return found[found.length - 1];
+    }
+    return null;
+  }
   function announce(text) {
     say.textContent = "";
     // A new text node a moment later, so the same words twice are read twice.
@@ -225,7 +236,7 @@
     },
     answered() {
       messages?.removeAttribute("aria-busy");
-      const last = [...(messages?.querySelectorAll(".msg.ai .bubble") || [])].pop();
+      const last = lastAnswer();
       const text = (last?.textContent || "").replace(/\s+/g, " ").trim();
       if (!text) return;
       announce(text.length > 1500 ? text.slice(0, 1500) + "… (the rest is on screen)" : text);
