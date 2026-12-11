@@ -375,12 +375,18 @@ pub async fn image_generate(
         if running.is_some() {
             return Err("A picture is already being made.".into());
         }
-        let (rx, child) = app
+        // Windows user folders with non-English letters (C:\Users\José): see winpath.rs.
+        let plan = crate::winpath::for_engine(args)?;
+        let mut command = app
             .shell()
             .sidecar("sd-cli")
             .map_err(|e| format!("The picture engine is missing: {e}"))?
-            .args(args)
-            .set_raw_out(true) // progress lines end in \r, not \n
+            .args(plan.args)
+            .set_raw_out(true); // progress lines end in \r, not \n
+        if let Some(dir) = &plan.cwd {
+            command = command.current_dir(dir);
+        }
+        let (rx, child) = command
             .spawn()
             .map_err(|e| format!("The picture engine failed to start: {e}"))?;
         STOPPED.store(false, Ordering::Relaxed);

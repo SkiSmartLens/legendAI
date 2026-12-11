@@ -326,7 +326,9 @@ fn transcribe(path: &std::path::Path, mut audio: Vec<f32>) -> Result<String, Str
     let mut guard = CONTEXT.lock().map_err(|_| "The speech engine is busy.".to_string())?;
     if guard.is_none() {
         whisper_rs::install_logging_hooks(); // keep whisper.cpp's own messages out of the log
-        let ctx = WhisperContext::new_with_params(path, WhisperContextParameters::default())
+        // whisper.cpp can't take letters above U+FFFF in a Windows path (winpath.rs).
+        let path = crate::winpath::for_library(path)?;
+        let ctx = WhisperContext::new_with_params(&path, WhisperContextParameters::default())
             .map_err(|e| format!("Couldn't load the speech model ({e}). Try deleting it in Settings and getting it again."))?;
         *guard = Some(ctx);
     }

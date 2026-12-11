@@ -505,7 +505,8 @@ pub fn io_error(e: &std::io::Error) -> String {
 
 /// Free space on the drive that holds `dir` (None when the app can't tell).
 pub fn free_space(dir: &std::path::Path) -> Option<u64> {
-    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    // dunce: on Windows plain canonicalize gives "\\?\C:\...", which never starts with the disk's "C:\".
+    let dir = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let disks = sysinfo::Disks::new_with_refreshed_list();
     disks
         .list()

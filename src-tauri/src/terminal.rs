@@ -79,7 +79,9 @@ pub fn script(dir: &Path, command: &str) -> String {
     let dir = dunce::simplified(dir);
     if cfg!(windows) {
         // `cmd /C` runs the whole line; `&` keeps going after a failed command so the folder is still printed.
-        format!("cd /d {} && ({}) & echo {MARK} & cd", quoted(dir), command)
+        // The folder comes from `cmd /U`, which writes it as UTF-16: the command prompt's own output is in
+        // the old code page otherwise, where a folder like C:\Users\Иван becomes "?" and is lost.
+        format!("cd /d {} && ({}) & echo {MARK} & %ComSpec% /D /U /C cd", quoted(dir), command)
     } else {
         format!("cd {} || exit 1\n{}\n__nh_code=$?\necho\necho {MARK}\npwd\nexit $__nh_code", quoted(dir), command)
     }
@@ -88,12 +90,17 @@ pub fn script(dir: &Path, command: &str) -> String {
 fn shell(script: &str) -> Command {
     if cfg!(windows) {
         let mut c = Command::new("cmd");
-        c.args(["/D", "/S", "/C", script]);
+        c.args(["/D", "/S", "/C"]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
+            // As is, in one pair of quotes that /S takes off. Through `arg`, Rust would write the quotes
+            // around the folder as \", which cmd doesn't understand, so `cd /d` failed and nothing ran.
+            c.raw_arg(format!("\"{script}\""));
             c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
+        #[cfg(not(windows))]
+        c.arg(script);
         c
     } else {
         let mut c = Command::new("sh");
@@ -154,7 +161,8 @@ pub fn run_with(
                 if n == 0 {
                     break;
                 }
-                let line = String::from_utf8_lossy(&buf).trim_end_matches(['\n', '\r']).to_string();
+                // Windows programs may write in the console's old code page (winpath.rs).
+                let line = crate::winpath::decode_line(&buf).trim_end_matches(['\n', '\r']).to_string();
                 buf.clear();
                 if tx.send((line, is_err)).is_err() {
                     break;
@@ -172,7 +180,8 @@ pub fn run_with(
     let mut timed_out = false;
     let mut code = None;
     let take = |lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool)| {
-        if marker.is_none() && !item.1 && item.0 == MARK {
+        // `echo {MARK} & cd` in the command prompt prints the space before `&` too.
+        if marker.is_none() && !item.1 && item.0.trim_end() == MARK {
             *marker = Some(lines.len());
         }
         lines.push(item);
@@ -316,6 +325,7 @@ pub fn stop<R: Runtime>(app: &AppHandle<R>) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)] // shell commands; Windows has its own test below
     #[test]
     fn runs_keeps_folder_and_stops_slow_commands() {
         let dir = std::env::temp_dir().join(format!("nh-term-{}", std::process::id()));
@@ -337,5 +347,23 @@ mod tests {
         assert!(d.timed_out && d.output.contains("start") && !d.output.contains("never"));
         assert!(t.elapsed() < Duration::from_secs(6));
         assert!(running.lock().unwrap().is_none());
+    }
+
+    /// A folder named with non-English letters (C:\Users\Иван): commands run there and `cd` is followed.
+    #[cfg(windows)]
+    #[test]
+    fn windows_folder_with_non_english_letters() {
+        let dir = std::env::temp_dir().join(format!("nh-term-{}", std::process::id())).join("José Иван 张伟");
+        std::fs::create_dir_all(dir.join("Ünï 子")).unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
+        let running = Arc::new(Mutex::new(None));
+        let (d, cwd) = run_with(&running, &dir, "echo hello & cd \"Ünï 子\"", Duration::from_secs(20), |_, _| {}).unwrap();
+        assert!(d.output.contains("hello") && !d.output.contains(MARK), "{}", d.output);
+        let raw = shell(&script(&dir, "cd \"Ünï 子\"")).output().unwrap();
+        assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.join("Ünï 子").as_path()), "{}\nraw: {:?}\nerr: {:?}", d.output, raw.stdout, String::from_utf8_lossy(&raw.stderr));
+        // Letters in the console's code page come through (é is in every Western one).
+        let (d, _) = run_with(&running, &dir, "echo José", Duration::from_secs(20), |_, _| {}).unwrap();
+        assert!(d.output.contains("José"), "{}", d.output);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 }

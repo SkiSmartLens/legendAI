@@ -922,3 +922,37 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   store` (settings files and settings copy survive a crash). jsdom /home/claude/jsd-n-quit/n-quit/test.mjs
   (every quit path within 300 ms of a change, slow disk, store_dirty, pagehide/blur/hidden, update restart,
   question mid-answer, localStorage put back / newer / damaged, unsent message and canvas, web mode).
+
+## Windows user folders with non-English letters (branch n-winpath)
+- Problem: on Windows every model path holds the user's folder name (downloads in app data, the bundled model in
+  %LOCALAPPDATA%\Programs because the installer is per-user). Read in the engines' source (no model run):
+  bitnet-server (BitNet's llama.cpp fork 1f86f058) has `main(argc, argv)` (ANSI code page) but opens files with
+  `ggml_fopen` (UTF-8 -> `_wfopen`), so ANY non-English letter broke New Horizon, even é. gguf-server (llama.cpp
+  v1.1.1) embeds common/win-app.manifest (activeCodePage UTF-8): fine on Windows 10 1903+, not older. sd-cli
+  (master-1218) reads args with GetCommandLineW and opens with u8path: fine. whisper.cpp (in the app) converts
+  UTF-8 to UTF-16 with codecvt_utf8 (letters above U+FFFF throw). cloudflared (Go), Python, Node, plugins: UTF-16
+  through CreateProcessW, fine.
+- Fix, src-tauri/src/winpath.rs (Windows only; macOS/Linux unchanged): `for_engine(args)` (used by start_engine
+  and imagegen) starts the engine in the folder of the first non-ASCII path and passes every path after a file
+  flag (`-m --mmproj -md --diffusion-model --llm --vae -o`, list PATH_FLAGS) relative to it. The user-name part
+  is shared, so it drops out ("model.gguf", "..\pictures\1.png"). If a relative path still has other letters
+  (app installed in such a folder), the 8.3 short name (GetShortPathNameW) is used when it's plain letters; with
+  short names off, a plain message asks to install in an English-named folder. Not chosen: moving models to
+  ProgramData (multi-GB moves, shared-folder rights) or patching engine source. `for_library` (voice.rs): short
+  name or message for letters above U+FFFF, so whisper can't take the app down.
+- Terminal (Windows): the command line goes to cmd with `raw_arg` inside one pair of quotes (`/S` takes them
+  off). Through `arg`, Rust wrote the folder's quotes as \" which cmd doesn't understand, so `cd /d` failed and
+  NO command ever ran on Windows (the base CI's terminal test showed it). The folder after `__NH_CWD__` comes from
+  `%ComSpec% /D /U /C cd` (UTF-16, so C:\Users\Иван survives; cmd's own output is in the OEM code page, and
+  `chcp 65001` inside the line did not change that), and the marker is matched after trim_end (cmd's
+  `echo X & cd` prints "X "). Lines go through `winpath::decode_line`: UTF-16 lines (zeros in every other byte),
+  else UTF-8, else the OEM code page. Built-in output with letters outside the OEM code page (echo/dir of
+  Cyrillic or Chinese on a Western Windows) still shows "?"; `cmd /U` for everything would make `echo x > file`
+  write UTF-16 files, so it's only used for the folder. coder.rs run_quiet reads bytes + decode_line
+  (read_to_string dropped non-UTF-8 output), Python checks run with `-X utf8`. models.rs free_space uses
+  dunce::canonicalize (plain canonicalize gave "\\?\C:\..." which never matched the disk "C:\", so the free-space
+  check before downloads never ran on Windows).
+- Tests: `cargo test --lib winpath` (path choice for José/Иван/张伟/Zoë/Ελένη/محمد/emoji, bundled + downloads,
+  sd-cli output, short-name fallback, message; all platforms) and Windows-only tests (real folder "José Иван 张伟":
+  relative open, cmd `type`, `cd` decoding, short names, free space; terminal `cd` into "Ünï 子" and `echo José`).
+  Not run on a real Windows PC with such a user name; GitHub's Windows runner only.
