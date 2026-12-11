@@ -652,7 +652,9 @@ fn chrome_close(app: AppHandle) {
 fn mcp_get_config(app: AppHandle) -> Result<Value, String> {
     let path = config_file(&app, "mcp.json")?;
     let text = store::read_file(&path).unwrap_or_else(|| mcp::EXAMPLE_CONFIG.to_string());
-    Ok(json!({ "path": path.to_string_lossy(), "text": text }))
+    // A hand-edited file that couldn't be read: one calm line in the Plugins settings (store.rs).
+    let note = store::fell_back_note(&path);
+    Ok(json!({ "path": path.to_string_lossy(), "text": text, "note": note }))
 }
 
 #[tauri::command]
@@ -985,6 +987,7 @@ pub fn run() {
             restart_engine,
             enginekey::engine_fetch,
             enginekey::engine_fetch_cancel,
+            enginekey::engine_page_started,
             engine_memory,
             check_update,
             open_update,

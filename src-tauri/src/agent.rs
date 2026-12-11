@@ -640,7 +640,7 @@ pub fn folder_open_file(path: String, rel: String) -> Result<(), String> {
 /// whether it is already added (and switched on).
 #[tauri::command]
 pub fn mcp_presets(app: AppHandle) -> Result<Value, String> {
-    let text = std::fs::read_to_string(crate::config_file(&app, "mcp.json")?).unwrap_or_default();
+    let text = crate::store::read_file(&crate::config_file(&app, "mcp.json")?).unwrap_or_default();
     let cfg: mcp::Config = serde_json::from_str(&text).unwrap_or_default();
     let mut runners: HashMap<&str, bool> = HashMap::new();
     let list: Vec<Value> = mcp::PRESETS
@@ -662,15 +662,15 @@ pub fn mcp_presets(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 pub fn mcp_add_preset(app: AppHandle, id: String, folder: Option<String>) -> Result<(), String> {
     let path = crate::config_file(&app, "mcp.json")?;
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = crate::store::read_file(&path).unwrap_or_default();
     let next = mcp::add_preset(&text, &id, folder.as_deref())?;
-    std::fs::write(path, next).map_err(|e| e.to_string())
+    crate::store::write_file(&path, next.as_bytes(), false).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn mcp_set_enabled(app: AppHandle, server: String, enabled: bool) -> Result<(), String> {
     let path = crate::config_file(&app, "mcp.json")?;
-    let text = std::fs::read_to_string(&path).map_err(|_| "There are no plugin settings yet.".to_string())?;
+    let text = crate::store::read_file(&path).ok_or_else(|| "There are no plugin settings yet.".to_string())?;
     let next = mcp::set_disabled(&text, &server, !enabled)?;
-    std::fs::write(path, next).map_err(|e| e.to_string())
+    crate::store::write_file(&path, next.as_bytes(), false).map_err(|e| e.to_string())
 }

@@ -106,16 +106,28 @@ const QUICK: Duration = Duration::from_secs(30);
 
 // ---------------- the app window's engine requests ----------------
 
+/// Which page a request came from: the window's label and the time its page started (ms, from
+/// src/enginelink.js). After a reload the old page's requests have nobody to read them, but its channel
+/// still takes messages, so they would keep the engine's single slot busy until the answer ended: the
+/// new page's first word (`engine_page_started`, or its first request) stops them (n-quitmac).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    pub window: String,
+    pub started: u64,
+}
+
 /// The window's requests the app knows of, by request id (`engine_fetch_cancel`).
 struct Requests {
-    /// Requests running now, with their connection. A `None` connection is a stop that came before its
-    /// request started (kept for `STOP_EARLY_FOR`).
-    open: Vec<(u32, Option<TcpStream>, Instant)>,
+    /// Requests running now, with their connection and page. A `None` connection is a stop that came
+    /// before its request started (kept for `STOP_EARLY_FOR`).
+    open: Vec<(u32, Option<TcpStream>, Instant, Option<Page>)>,
     /// The last requests that finished: a stop for one of them comes too late and is ignored (it must not
     /// stop a later request that happens to get the same id, as after the window reloads).
     done: VecDeque<u32>,
+    /// The page each window shows now (its newest).
+    pages: Vec<Page>,
 }
-static REQUESTS: Mutex<Requests> = Mutex::new(Requests { open: Vec::new(), done: VecDeque::new() });
+static REQUESTS: Mutex<Requests> = Mutex::new(Requests { open: Vec::new(), done: VecDeque::new(), pages: Vec::new() });
 /// A stop that comes before its request waits this long for it (it comes within milliseconds).
 const STOP_EARLY_FOR: Duration = Duration::from_secs(30);
 
@@ -125,23 +137,63 @@ fn requests() -> std::sync::MutexGuard<'static, Requests> {
 
 impl Requests {
     fn forget_old_stops(&mut self) {
-        self.open.retain(|(_, s, at)| s.is_some() || at.elapsed() < STOP_EARLY_FOR);
-        while self.open.iter().filter(|(_, s, _)| s.is_none()).count() > 64 {
-            let i = self.open.iter().position(|(_, s, _)| s.is_none()).unwrap();
+        self.open.retain(|(_, s, at, _)| s.is_some() || at.elapsed() < STOP_EARLY_FOR);
+        while self.open.iter().filter(|(_, s, _, _)| s.is_none()).count() > 64 {
+            let i = self.open.iter().position(|(_, s, _, _)| s.is_none()).unwrap();
             self.open.remove(i);
         }
     }
+
+    /// Is `page` the window's page now? A newer page (or, with `started`, any other page: it says it has
+    /// just loaded) takes over and stops every request of the window's older page. False: the request
+    /// comes from a page that has gone (it was on its way when the window reloaded).
+    fn see_page(&mut self, page: &Page, started: bool) -> bool {
+        let now = match self.pages.iter_mut().find(|p| p.window == page.window) {
+            Some(p) if p.started == page.started => return true,
+            Some(p) if started || page.started > p.started => {
+                p.started = page.started;
+                true
+            }
+            Some(_) => return false,
+            None => {
+                self.pages.push(page.clone());
+                true
+            }
+        };
+        // Stop the window's requests from any other page: closing the connection stops the engine too.
+        self.open.retain(|(_, s, _, from)| match (s, from) {
+            (Some(s), Some(f)) if f.window == page.window && f.started != page.started => {
+                let _ = s.shutdown(Shutdown::Both);
+                false
+            }
+            _ => true,
+        });
+        now
+    }
+
+    fn is_current(&self, page: &Page) -> bool {
+        self.pages.iter().any(|p| *p == *page)
+    }
 }
 
-fn register(id: u32, stream: &TcpStream) -> bool {
+/// A new page loaded in `window` (src/enginelink.js at start): stop the requests the window's last page
+/// left running.
+pub fn page_started(page: &Page) {
+    requests().see_page(page, true);
+}
+
+fn register(id: u32, stream: &TcpStream, page: Option<&Page>) -> bool {
     let mut r = requests();
     r.forget_old_stops();
-    if let Some(i) = r.open.iter().position(|(x, s, _)| *x == id && s.is_none()) {
+    if let Some(i) = r.open.iter().position(|(x, s, _, _)| *x == id && s.is_none()) {
         r.open.remove(i);
         return false; // stopped already
     }
+    if page.is_some_and(|p| !r.is_current(p)) {
+        return false; // its page went away while it connected
+    }
     if let Ok(clone) = stream.try_clone() {
-        r.open.push((id, Some(clone), Instant::now()));
+        r.open.push((id, Some(clone), Instant::now(), page.cloned()));
     }
     true
 }
@@ -149,7 +201,7 @@ fn register(id: u32, stream: &TcpStream) -> bool {
 /// The request is over (answered, failed or never started).
 fn finish(id: u32) {
     let mut r = requests();
-    r.open.retain(|(x, s, _)| *x != id || s.is_none());
+    r.open.retain(|(x, s, _, _)| *x != id || s.is_none());
     r.done.retain(|x| *x != id);
     r.done.push_back(id);
     if r.done.len() > 64 {
@@ -160,15 +212,15 @@ fn finish(id: u32) {
 /// Stop a request: closing its connection also tells the engine to stop writing.
 pub fn cancel(id: u32) {
     let mut r = requests();
-    match r.open.iter().position(|(x, s, _)| *x == id && s.is_some()) {
+    match r.open.iter().position(|(x, s, _, _)| *x == id && s.is_some()) {
         Some(i) => {
-            if let (_, Some(s), _) = r.open.remove(i) {
+            if let (_, Some(s), _, _) = r.open.remove(i) {
                 let _ = s.shutdown(Shutdown::Both);
             }
         }
         None if r.done.contains(&id) => {} // it finished already
         None => {
-            r.open.push((id, None, Instant::now()));
+            r.open.push((id, None, Instant::now(), None));
             r.forget_old_stops();
         }
     }
@@ -240,7 +292,24 @@ pub const PIECE_MAX: usize = 6 * 1024;
 /// they pour in, see `FLUSH_EVERY`), then `{"end": true}` (or `{"error"}` if the answer broke off).
 /// An Err means the engine couldn't be reached and nothing was sent.
 /// `send` returns false when the window no longer listens; the request then stops.
+#[cfg_attr(not(test), allow(dead_code))] // the window uses relay_from
 pub fn relay(
+    port: u16,
+    id: u32,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    key: Option<&str>,
+    send: impl FnMut(Value) -> bool,
+) -> Result<(), String> {
+    relay_from(None, port, id, method, path, body, key, send)
+}
+
+/// `relay` for a request from `page`: a newer page in the same window stops it (see `Page`), and a
+/// request from a page that has gone already doesn't start.
+#[allow(clippy::too_many_arguments)]
+pub fn relay_from(
+    page: Option<&Page>,
     port: u16,
     id: u32,
     method: &str,
@@ -250,12 +319,15 @@ pub fn relay(
     mut send: impl FnMut(Value) -> bool,
 ) -> Result<(), String> {
     let result = (|| {
+        if page.is_some_and(|p| !requests().see_page(p, false)) {
+            return Err("Stopped.".to_string());
+        }
         let request = request_text(port, method, path, body, key)?;
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
         let stream =
             TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| format!("The AI engine didn't answer ({e})."))?;
         let _ = stream.set_nodelay(true);
-        if !register(id, &stream) {
+        if !register(id, &stream, page) {
             return Err("Stopped.".to_string());
         }
         relay_on(stream, &request, &mut send)
@@ -465,22 +537,30 @@ fn split_text(text: &str, max: usize) -> Vec<&str> {
 }
 
 /// The window's requests to the engine (src/enginelink.js): the app adds the key, so the page never has it.
+/// `page`: when the page started (ms; src/enginelink.js), so a reload stops the old page's requests.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn engine_fetch(
     app: AppHandle,
+    window: tauri::Window,
     id: u32,
     method: String,
     path: String,
     body: Option<String>,
+    page: Option<u64>,
     on_event: Channel<Value>,
 ) -> Result<(), String> {
+    let page = page.map(|started| Page { window: window.label().to_string(), started });
     let Some(port) = *app.state::<crate::AppState>().port.lock().unwrap() else {
+        if let Some(p) = &page {
+            requests().see_page(p, false);
+        }
         finish(id);
         return Err("The AI engine isn't running.".into());
     };
     let key = current();
     tauri::async_runtime::spawn_blocking(move || {
-        relay(port, id, &method, &path, body.as_deref(), key.as_deref(), |v| on_event.send(v).is_ok())
+        relay_from(page.as_ref(), port, id, &method, &path, body.as_deref(), key.as_deref(), |v| on_event.send(v).is_ok())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -490,6 +570,13 @@ pub async fn engine_fetch(
 #[tauri::command]
 pub fn engine_fetch_cancel(id: u32) {
     cancel(id);
+}
+
+/// A new page loaded in the window (src/enginelink.js, at start): an answer the old page was still
+/// getting (the window reloaded mid-answer) stops, so the engine is free for the new page.
+#[tauri::command(async)]
+pub fn engine_page_started(window: tauri::Window, page: u64) {
+    page_started(&Page { window: window.label().to_string(), started: page });
 }
 
 #[cfg(test)]
@@ -1053,6 +1140,98 @@ mod tests {
 
     /// The window stops listening (closed, reloaded): the relay ends and closes the connection, so the
     /// engine stops writing.
+    /// The window reloaded mid-answer (n-quitmac): the old page's request stops when the new page
+    /// starts (its channel still takes messages, so nothing else would end it and the engine's single
+    /// slot stayed busy), a request of the old page that comes late doesn't start, and the new page's
+    /// requests, and another window's, go on.
+    #[test]
+    fn a_reload_stops_the_old_pages_answer() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (closed_tx, closed_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for s in l.incoming().take(3) {
+                let mut s = s.unwrap();
+                let closed = closed_tx.clone();
+                std::thread::spawn(move || {
+                    let mut got = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match s.read(&mut buf) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => got.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    let long = String::from_utf8_lossy(&got).starts_with("POST /long");
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+                    let start = Instant::now();
+                    let mut n = 0;
+                    while start.elapsed() < Duration::from_secs(6) && (long || n < 3) {
+                        if s.write_all(b"9\r\ndata: x\n\n\r\n").is_err() {
+                            let _ = closed.send(());
+                            return;
+                        }
+                        n += 1;
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    let _ = s.write_all(b"0\r\n\r\n");
+                });
+            }
+        });
+        let page = |window: &str, started: u64| Page { window: window.to_string(), started };
+        let (old, new, other) = (page("reload-test", 1_000), page("reload-test", 2_000), page("reload-other", 1_000));
+        let run = move |p: Page, id: u32, path: &'static str| {
+            std::thread::spawn(move || {
+                let mut out = Vec::new();
+                let r = relay_from(Some(&p), port, id, "POST", path, Some("{}"), None, |v| {
+                    out.push(v);
+                    true
+                });
+                (r, out)
+            })
+        };
+        let a = run(old.clone(), 6001, "/long");
+        let b = run(other.clone(), 6002, "/long");
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(!a.is_finished(), "the old page's answer is still coming");
+        let start = Instant::now();
+        page_started(&new); // the reloaded page says hello
+        let (_, out) = a.join().unwrap();
+        assert!(start.elapsed() < Duration::from_secs(3), "stopped at once: {:?}", start.elapsed());
+        assert_eq!(out[0]["status"], 200);
+        assert!(out.last().unwrap().get("end").is_none(), "cut short, not finished: {:?}", out.last());
+        assert!(closed_rx.recv_timeout(Duration::from_secs(5)).is_ok(), "the engine saw the old page hang up");
+        // A request the old page sent just before it went away arrives late: it doesn't start.
+        let (r, out) = run(old.clone(), 6003, "/short").join().unwrap();
+        assert_eq!((r, out.len()), (Err("Stopped.".to_string()), 0));
+        // The new page's requests work.
+        let (r, out) = run(new.clone(), 6004, "/short").join().unwrap();
+        assert!(r.is_ok());
+        assert_eq!(out.last().unwrap(), &json!({ "end": true }));
+        // Another window's answer was left alone.
+        assert!(!b.is_finished(), "another window's answer goes on");
+        cancel(6002);
+        let (_, out) = b.join().unwrap();
+        assert!(out.iter().filter(|v| v.get("data").is_some()).count() > 10);
+    }
+
+    #[test]
+    fn the_newest_page_of_a_window_wins() {
+        let mut r = Requests { open: Vec::new(), done: VecDeque::new(), pages: Vec::new() };
+        let page = |started: u64| Page { window: "main".into(), started };
+        assert!(r.see_page(&page(5), false), "the first page seen");
+        assert!(r.see_page(&page(5), false));
+        assert!(r.see_page(&page(9), false), "a newer page's first request takes over");
+        assert!(r.is_current(&page(9)) && !r.is_current(&page(5)));
+        assert!(!r.see_page(&page(5), false), "the old page's late request is refused");
+        // A page that says it has just started always takes over (even if the clock went back).
+        assert!(r.see_page(&page(3), true));
+        assert!(r.is_current(&page(3)));
+        // Windows are apart.
+        assert!(r.see_page(&Page { window: "other".into(), started: 1 }, false));
+        assert!(r.is_current(&page(3)));
+    }
+
     #[test]
     fn a_window_that_stops_listening_ends_the_request() {
         let (tx, rx) = mpsc::channel();

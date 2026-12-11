@@ -10,6 +10,10 @@
   const NO_BODY = [101, 103, 204, 205, 304];
   // Request ids start at a random number, so a reloaded window never reuses one the app may still know.
   let seq = Math.floor(Math.random() * 1e9);
+  // When this page started. A reload (or a new page) tells the app, which stops any answer the old page
+  // was still getting, so the engine is free again (n-quitmac). Every request names its page too.
+  const PAGE = Date.now();
+  if (T?.invoke && T.Channel) T.invoke("engine_page_started", { page: PAGE }).catch(() => {});
   const stopped = () => new DOMException("The request was stopped.", "AbortError");
 
   /** fetch() for the engine: same arguments, and a Response whose body streams. */
@@ -56,7 +60,7 @@
           done();
         }
       };
-      T.invoke("engine_fetch", { id, method, path: m[1], body: init.body == null ? null : String(init.body), onEvent: ch })
+      T.invoke("engine_fetch", { id, method, path: m[1], body: init.body == null ? null : String(init.body), page: PAGE, onEvent: ch })
         .catch((e) => {
           const err = signal?.aborted ? stopped() : new TypeError(String(e?.message || e || "The AI engine didn't answer."));
           if (!answered) { answered = true; reject(err); }
@@ -66,5 +70,5 @@
     });
   }
 
-  window.NHEngine = { fetch: engineFetch };
+  window.NHEngine = { fetch: engineFetch, page: PAGE };
 })();

@@ -853,6 +853,29 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: jsdom /home/claude/jsd-n-fixes/fixes/test.mjs and store.mjs (outside the repo; each check failed on
   nh-056 first, run with NH_SRC=<old src/> to see), `cargo test --lib mcp`, `cargo test --lib folders`.
 
+## Leftovers from the second review (branch n-quitmac)
+- macOS quit / log out / shut down (quit.rs): `applicationShouldTerminate:` answers NSTerminateLater (2) while
+  changes wait, never NSTerminateCancel; once the page has written (or after `WAIT`) `[NSApp
+  replyToApplicationShouldTerminate:YES]` runs on the main thread (GCD main queue, `dispatch_async_f`: AppKit
+  runs the main run loop in its modal panel mode meanwhile, which serves that queue), and macOS then quits as
+  usual (tao's `RunEvent::Exit`). The decision is `quit::mac_answer` (plain Rust, `hold_with(.., join)`: a Mac
+  quit that comes while a close is already waiting gets its yes when that wait ends, or macOS would wait
+  forever). Tests: `cargo test --lib quit::tests::mac_` (run on Linux); the macOS job only compiles it.
+- Engine slot after a reload (enginekey.rs, src/enginelink.js): each page has an id (`Date.now()` at load).
+  It calls `engine_page_started {page}` at load and sends `page` with every `engine_fetch`. The app keeps the
+  newest page per window (`Page`); a new page (that call, or a newer page's first request) shuts the old
+  page's relays (their channel still took messages, so they ran on and kept the engine's one slot busy), and a
+  late request from the old page doesn't start. Tests: `a_reload_stops_the_old_pages_answer`,
+  `the_newest_page_of_a_window_wins`; jsdom enginekey/test.mjs (page id sent).
+- store.rs `read_file`: when a settings file can't be read (hand-edited mcp.json with a mistake) the last good
+  copy is still used, but the user's file is renamed to `<name>.broken-<YYYYMMDD-HHMMSS>` (UTC, `-2`... if
+  taken), the good copy is put back in place, and `store::fell_back(path)` / `fell_back_note(path)` remember
+  it for the session (cleared by the next `write_file`). A deleted file restored from its .bak is noted too; a
+  crash's `.tmp` isn't. `mcp_get_config` returns `note`, which the Plugins panel shows in `#mcp-msg`.
+  agent.rs `mcp_presets` / `mcp_add_preset` / `mcp_set_enabled` now read and write mcp.json through
+  store.rs too (they used raw fs, so they saw the broken file while the plugins ran from the .bak). Test:
+  `store::tests::a_broken_settings_file_is_kept_and_noted`; jsdom polish/test.mjs (the line shows).
+
 ## Second review: n-verify, n-enginekey, n-axe, n-stream, n-quit (branch n-review2)
 - store.rs `write_file` has its own lock (`FILES`), not the chats' `LOCK`: the settings commands (web search,
   Faster answers, plugins, API, Share, browser page) are sync commands on the window's thread and froze the
@@ -876,9 +899,10 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   `RunEvent::ExitRequested` (last window, `app.exit`) -> `on_exit_requested` (a restart code can't be held);
   macOS Cmd+Q / Dock Quit / log out: tao never sends ExitRequested for `terminate:` (only `RunEvent::Exit`, too
   late), so `quit::mac::install` (setup) adds `applicationShouldTerminate:` to tao's delegate class (objc2
-  `class_addMethod`, then `setDelegate:` again so AppKit notices). It cancels the terminate only while the page
-  said it has unwritten changes (`store_dirty`), lets the page write, then `app.exit(0)` (tao's exit stops the
-  run loop and doesn't ask again); with nothing waiting it answers TerminateNow, so log out is never held up.
+  `class_addMethod`, then `setDelegate:` again so AppKit notices). It holds the terminate only while the page
+  said it has unwritten changes (`store_dirty`): answers TerminateLater, lets the page write, then says yes
+  (since n-quitmac; before, it cancelled, which also cancelled a log out or shut down); with nothing waiting it
+  answers TerminateNow, so log out is never held up.
   Update: the Restart now button awaits `NHStore.flush()` before `update_install_now` (`restart()` on the main
   thread skips the exit events). Not covered: Windows log off/shutdown (WM_ENDSESSION isn't passed on by tao),
   SIGTERM on Linux, a crash: there the page's own flushes (below) and the .bak copies are what's left.

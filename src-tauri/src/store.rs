@@ -164,12 +164,20 @@ pub fn write_file(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<(
         let _ = d.sync_all();
     }
     let _ = private;
+    // Saved anew: the note about using the last good copy no longer applies.
+    FELL_BACK.lock().unwrap_or_else(|e| e.into_inner()).retain(|f| f.file != path);
     Ok(())
 }
 
 /// A settings file written by `write_file`: the file itself when it is whole JSON, else a complete
 /// `.tmp` (a crash between the renames), else the `.bak`, else whatever the file holds (None when
 /// there is none: the caller uses its defaults).
+///
+/// When a copy is used instead of the file (n-quitmac): a file that couldn't be read (hand-edited
+/// JSON with a mistake, say) is kept as `<file>.broken-<date>-<time>` (UTC) instead of being written
+/// over later, the copy is put back in its place, and `fell_back` says so for the rest of the session,
+/// so the app can tell the user in one calm line. A missing file that comes back from its `.bak` is
+/// noted too; a `.tmp` put in place of a missing file is a crash's leftover and needs no note.
 pub fn read_file(path: &Path) -> Option<String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -179,12 +187,97 @@ pub fn read_file(path: &Path) -> Option<String> {
             return String::from_utf8(b.clone()).ok();
         }
     }
-    for other in [dir.join(format!("{name}.tmp")), dir.join(format!("{name}.bak"))] {
-        if let Some(b) = fs::read(&other).ok().filter(|b| valid(b)) {
-            return String::from_utf8(b).ok();
+    for (other, crash) in [(dir.join(format!("{name}.tmp")), true), (dir.join(format!("{name}.bak")), false)] {
+        if let Some(text) = fs::read(&other).ok().filter(|b| valid(b)).and_then(|b| String::from_utf8(b).ok()) {
+            put_back(path, &other, crash, main.is_some());
+            return Some(text);
         }
     }
     main.and_then(|b| String::from_utf8(b).ok())
+}
+
+/// A settings file that couldn't be read this session, so its last good copy is in use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FellBack {
+    pub file: PathBuf,
+    /// The name the user's own (unreadable) file was kept as; None: there was no file.
+    pub kept_as: Option<String>,
+}
+static FELL_BACK: Mutex<Vec<FellBack>> = Mutex::new(Vec::new());
+
+/// Did reading `path` this session have to use its last good copy?
+pub fn fell_back(path: &Path) -> Option<FellBack> {
+    FELL_BACK.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.file == path).cloned()
+}
+
+/// The one calm line for `fell_back` (the Plugins settings show it for mcp.json).
+pub fn fell_back_note(path: &Path) -> Option<String> {
+    let f = fell_back(path)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    Some(match f.kept_as {
+        Some(k) => format!("Your {name} couldn't be read, so the last good copy is in use. Your file was kept as {k} in the same folder."),
+        None => format!("Your {name} was missing, so the last good copy is in use."),
+    })
+}
+
+/// "20261211-093005" for now, in UTC (a file name: no colons).
+fn stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
+    // Days since 1970-01-01 to a calendar date (H. Hinnant's civil_from_days).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rest / 3600, rest / 60 % 60, rest % 60)
+}
+
+/// `read_file` used `from` (a `.tmp` or the `.bak`) because `path` was unreadable (`had_file`) or
+/// missing: keep the user's file aside, put the good copy in its place, remember it for the note.
+fn put_back(path: &Path, from: &Path, crash: bool, had_file: bool) {
+    let _guard = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut kept_as = None;
+    if had_file {
+        // Another read may have done this a moment ago: then the file is whole again.
+        if fs::read(path).map(|b| valid(&b)).unwrap_or(false) {
+            return;
+        }
+        let base = format!("{name}.broken-{}", stamp());
+        let mut kept = base.clone();
+        let mut n = 1;
+        while dir.join(&kept).exists() {
+            n += 1;
+            kept = format!("{base}-{n}");
+        }
+        if rename(path, &dir.join(&kept)).is_err() {
+            return; // left as it is: the copy is used and the user's file isn't touched
+        }
+        kept_as = Some(kept);
+    } else if path.exists() {
+        return; // written meanwhile
+    }
+    // The good copy goes back in place (a .bak through a .tmp, so a crash now leaves both whole;
+    // copying keeps a private file private).
+    let tmp = dir.join(format!("{name}.tmp"));
+    let _ = if crash {
+        rename(from, path)
+    } else {
+        fs::copy(from, &tmp)
+            .and_then(|_| fs::OpenOptions::new().write(true).open(&tmp)?.sync_all())
+            .and_then(|_| rename(&tmp, path))
+    };
+    if had_file || !crash {
+        let mut list = FELL_BACK.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|f| f.file != path);
+        list.push(FellBack { file: path.to_path_buf(), kept_as });
+    }
 }
 
 fn dir_of<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -342,6 +435,63 @@ mod tests {
             assert_eq!(read_file(&k).unwrap(), r#"{"key":"new"}"#);
         }
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A hand-edited settings file with a mistake (or deleted): the last good copy is used as before,
+    /// but the user's file is kept aside instead of being written over, and the app can say so (n-quitmac).
+    #[test]
+    fn a_broken_settings_file_is_kept_and_noted() {
+        let d = temp_dir("broken");
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("mcp.json");
+        write_file(&f, br#"{"servers":{"a":1}}"#, false).unwrap();
+        write_file(&f, br#"{"servers":{"b":2}}"#, false).unwrap();
+        assert_eq!(fell_back(&f), None);
+        // A comma too many, by hand.
+        fs::write(&f, br#"{"servers":{"b":2,"mine":{"command":"x"},}}"#).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#, "the last good copy is used");
+        let note = fell_back(&f).expect("noted");
+        let kept = note.kept_as.clone().expect("the user's file was kept");
+        assert!(kept.starts_with("mcp.json.broken-20") && !kept.contains(':'), "{kept}");
+        assert_eq!(fs::read(d.join(&kept)).unwrap(), br#"{"servers":{"b":2,"mine":{"command":"x"},}}"#);
+        assert_eq!(fs::read(&f).unwrap(), br#"{"servers":{"a":1}}"#, "the good copy is back in place");
+        let line = fell_back_note(&f).unwrap();
+        assert!(line.contains("mcp.json couldn't be read") && line.contains(&kept) && !line.contains('\u{2014}'), "{line}");
+        // Reading again changes nothing more; the note stays for the session.
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        assert_eq!(fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("broken")).count(), 1);
+        assert_eq!(fell_back(&f).unwrap().kept_as, Some(kept.clone()));
+        // A second mistake in the same second gets its own name.
+        fs::write(&f, b"{oops").unwrap();
+        read_file(&f).unwrap();
+        let kept2 = fell_back(&f).unwrap().kept_as.unwrap();
+        assert_ne!(kept2, kept);
+        assert_eq!(fs::read(d.join(&kept2)).unwrap(), b"{oops");
+        // Saving anew ends the note.
+        write_file(&f, br#"{"servers":{"c":3}}"#, false).unwrap();
+        assert_eq!(fell_back(&f), None);
+        // Deleted by hand: the .bak is used and put back, and that is noted too (no file to keep).
+        fs::remove_file(&f).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        assert_eq!(fell_back(&f), Some(FellBack { file: f.clone(), kept_as: None }));
+        assert!(fell_back_note(&f).unwrap().contains("was missing"));
+        assert!(f.exists());
+        // A crash's .tmp put in place of a missing file needs no note.
+        let g = d.join("websearch.json");
+        fs::write(d.join("websearch.json.tmp"), br#"{"enabled":true}"#).unwrap();
+        assert_eq!(read_file(&g).unwrap(), r#"{"enabled":true}"#);
+        assert_eq!(fell_back(&g), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn stamps_are_dates() {
+        let s = stamp();
+        assert_eq!(s.len(), 15, "{s}");
+        assert!(s.starts_with("20") && s.as_bytes()[8] == b'-' && s.bytes().filter(|b| b.is_ascii_digit()).count() == 14, "{s}");
+        let month: u32 = s[4..6].parse().unwrap();
+        let day: u32 = s[6..8].parse().unwrap();
+        assert!((1..=12).contains(&month) && (1..=31).contains(&day));
     }
 
     /// Settings files are written by commands on the window's thread (web search, Faster answers,
