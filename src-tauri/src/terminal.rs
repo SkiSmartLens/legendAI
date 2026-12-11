@@ -81,7 +81,7 @@ pub fn script(dir: &Path, command: &str) -> String {
         // `cmd /C` runs the whole line; `&` keeps going after a failed command so the folder is still printed.
         // UTF-8 first (only in this hidden console), so `cd` prints a folder like C:\Users\Иван as it is,
         // not as "?" in the old code page, and the terminal keeps track of it.
-        format!("chcp 65001 >nul & cd /d {} && ({}) & echo {MARK} & cd", quoted(dir), command)
+        format!("%SystemRoot%\\System32\\chcp.com 65001 >nul & cd /d {} && ({}) & echo {MARK} & cd", quoted(dir), command)
     } else {
         format!("cd {} || exit 1\n{}\n__nh_code=$?\necho\necho {MARK}\npwd\nexit $__nh_code", quoted(dir), command)
     }
@@ -90,12 +90,17 @@ pub fn script(dir: &Path, command: &str) -> String {
 fn shell(script: &str) -> Command {
     if cfg!(windows) {
         let mut c = Command::new("cmd");
-        c.args(["/D", "/S", "/C", script]);
+        c.args(["/D", "/S", "/C"]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
+            // As is, in one pair of quotes that /S takes off. Through `arg`, Rust would write the quotes
+            // around the folder as \", which cmd doesn't understand, so `cd /d` failed and nothing ran.
+            c.raw_arg(format!("\"{script}\""));
             c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
+        #[cfg(not(windows))]
+        c.arg(script);
         c
     } else {
         let mut c = Command::new("sh");

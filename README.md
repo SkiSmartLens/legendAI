@@ -210,6 +210,13 @@ tunnel token from the Cloudflare dashboard. Visitors use whichever model is acti
 **Built with:** Tauri 2 (app shell), two local engines run as hidden sidecars on `127.0.0.1`:
 `bitnet-server` (microsoft/BitNet, pinned) and `gguf-server` (llama.cpp v1.1.1, Metal GPU on Mac).
 
+## Windows accounts with non-English letters
+
+Windows user folders like C:\Users\José, C:\Users\Иван or C:\Users\张伟 work with every model. The BitNet
+engine can't read such letters in a file path, so on Windows New Horizon starts each engine in the model's
+folder and passes plain relative file names (short 8.3 names as a fallback). Details in CLAUDE.md
+("Windows user folders with non-English letters") and src-tauri/src/winpath.rs.
+
 ## Get installers (no building on your computer)
 
 1. Create a GitHub repository and upload this folder.
@@ -291,6 +298,7 @@ src-tauri/src/lib.rs         engines, model switching, commands for the UI
 src-tauri/src/enginekey.rs, src/enginelink.js  the engine's private key (new each start); the window's engine requests go through the app (answers stream on in batches of at most 8 ms)
 src-tauri/src/models.rs      model catalog, resumable download with SHA-256 check
 src-tauri/src/verify.rs      download checks: size + SHA-256 before use, one retry, checks remembered in verified.json
+src-tauri/src/winpath.rs     Windows: engines start in the model folder with plain relative paths (user folders like C:\Users\José)
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/coder.rs       New Horizon Coder's checks: paths and symlinks, blocked commands, edits, diffs, project overview
