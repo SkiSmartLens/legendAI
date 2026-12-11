@@ -217,7 +217,13 @@ pub fn handle(mut req: tiny_http::Request, ctx: &Ctx) {
         (tiny_http::Method::Post, "/v1/chat/completions" | "/v1/completions") if !crate::licence::chat_allowed() => {
             error(402, "trial_ended", crate::licence::ENDED_MESSAGE)
         }
-        (tiny_http::Method::Post, p @ ("/v1/chat/completions" | "/v1/completions")) => forward(&mut req, p, ctx, current),
+        (tiny_http::Method::Post, p @ ("/v1/chat/completions" | "/v1/completions")) => {
+            // The model stays loaded until the whole answer is sent (idle.rs).
+            let _busy = crate::idle::Busy::new();
+            let resp = forward(&mut req, p, ctx, current);
+            let _ = req.respond(resp);
+            return;
+        }
         _ => error(404, "not_found", "Not found. Use /v1/chat/completions, /v1/completions or /v1/models."),
     };
     let _ = req.respond(resp);
@@ -232,7 +238,8 @@ fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<St
         Ok(v @ Value::Object(_)) => v,
         _ => return error(400, "invalid_request_error", "The request body must be a JSON object."),
     };
-    let Some(port) = (ctx.engine_port)() else {
+    // 0.6 (idle.rs): the model loads first if it was unloaded to save memory.
+    let Some(port) = crate::idle::port(&*ctx.engine_port, crate::idle::has_pictures(&body)) else {
         return error(503, "engine_unavailable", "The AI is starting, switching models or stopped. Try again in a moment.");
     };
     // Answer with whichever model is active, and say so in the reply.
@@ -366,7 +373,8 @@ pub fn info(ctx: &Ctx) -> Value {
         "name": spec.map(|m| m.name),
         "tools": spec.map(|m| m.tools).unwrap_or(false),
         "context": spec.map(crate::sampling::context),
-        "ready": (ctx.engine_port)().is_some(),
+        // Unloaded to save memory still counts as ready: it loads with the next question (idle.rs).
+        "ready": (ctx.engine_port)().is_some() || crate::idle::asleep(),
         "version": env!("CARGO_PKG_VERSION"),
         "extension": crate::extension::version_info(),
     })

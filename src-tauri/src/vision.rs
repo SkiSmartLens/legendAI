@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 pub struct Projector {
     /// The catalog model it belongs to.
@@ -89,13 +89,51 @@ fn path<R: Runtime>(app: &AppHandle<R>, p: &Projector) -> Result<PathBuf, String
     Ok(crate::models::models_dir(app)?.join(p.file))
 }
 
-/// Extra engine arguments for this model (`--mmproj <file>` when its projector is downloaded),
-/// and remembers whether the engine being started can see pictures.
+/// 0.6: the picture reader is loaded only once a picture is sent to `model` (idle.rs): until then the
+/// engine starts without it, which saves 0.4 to 0.9 GB of memory. Cleared when the model is unloaded.
+static WANTED: Mutex<Option<String>> = Mutex::new(None);
+/// Models whose picture reader was seen downloaded, for the API's /nh/info (no app handle there).
+static USABLE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The next start of `model` loads its picture reader.
+pub fn want(model: &str) {
+    *WANTED.lock().unwrap() = Some(model.to_string());
+}
+
+/// The model was unloaded: its next start is without the picture reader again.
+pub fn forget() {
+    *WANTED.lock().unwrap() = None;
+}
+
+/// Can `model` read pictures on this computer: its picture reader is downloaded whole (the full check
+/// runs when it's loaded) and wasn't turned off this session. Loaded or not.
+pub fn can_see<R: Runtime>(app: &AppHandle<R>, model: &str) -> bool {
+    let ok = projector(model)
+        .filter(|_| !DISABLED.load(Ordering::Relaxed))
+        .and_then(|p| path(app, p).ok().map(|f| (p, f)))
+        .is_some_and(|(p, f)| std::fs::metadata(f).is_ok_and(|m| m.len() == p.size));
+    let mut usable = USABLE.lock().unwrap();
+    usable.retain(|m| m != model);
+    if ok {
+        usable.push(model.to_string());
+    }
+    ok
+}
+
+/// `active` or `can_see` as last seen: pictures can be sent (they load the reader if needed).
+pub fn ready_for(model: Option<&str>) -> bool {
+    active(model)
+        || (!DISABLED.load(Ordering::Relaxed) && model.is_some_and(|m| USABLE.lock().unwrap().iter().any(|x| x == m)))
+}
+
+/// Extra engine arguments for this model (`--mmproj <file>` when its projector is downloaded and a
+/// picture was sent), and remembers whether the engine being started can see pictures.
 pub fn engine_args<R: Runtime>(app: &AppHandle<R>, model: &str) -> Vec<String> {
     // n-verify: only a projector that matches its pinned size and SHA-256 (checked once, then remembered);
     // a damaged one is deleted, so pictures ask for it to be downloaded again.
+    let wanted = WANTED.lock().unwrap().as_deref() == Some(model);
     let file = projector(model)
-        .filter(|_| !DISABLED.load(Ordering::Relaxed))
+        .filter(|_| wanted && !DISABLED.load(Ordering::Relaxed))
         .and_then(|p| path(app, p).ok().map(|f| (p, f)))
         .filter(|(p, f)| f.exists() && crate::verify::usable(f, p.size, p.sha256))
         .map(|(_, f)| f);
@@ -165,8 +203,8 @@ pub fn vision_info(app: AppHandle) -> Value {
 }
 
 /// Downloads a model's projector (progress as "download-progress" events with id "<model>-vision";
-/// cancel with cancel_download and the same id). If that model is running, its engine restarts
-/// with the projector so it can see pictures straight away.
+/// cancel with cancel_download and the same id). Since 0.6 the engine isn't restarted: the picture
+/// reader loads with the first picture sent (idle.rs), so it uses no memory until then.
 #[tauri::command]
 pub async fn vision_download(app: AppHandle, state: State<'_, crate::AppState>, model: String) -> Result<(), String> {
     let p = projector(&model).ok_or("This model can't read pictures.")?;
@@ -180,15 +218,6 @@ pub async fn vision_download(app: AppHandle, state: State<'_, crate::AppState>, 
     crate::fsretry::rename_download(&joined, &dest).await.map_err(|e| e.to_string())?;
     crate::verify::remember(&dest, p.sha256); // checked while joining
     let _ = app.emit("download-progress", json!({ "id": event_id, "received": p.size, "total": p.size, "stage": "done" }));
-    let running = app.state::<crate::AppState>().model.lock().unwrap().clone();
-    // Restart whichever running model uses this file (Ultra and Coder share one).
-    let uses = |r: &str| projector(r).is_some_and(|o| o.file == p.file);
-    if let Some(r) = running.filter(|r| uses(r.as_str())) {
-        if !DISABLED.load(Ordering::Relaxed) {
-            let h = app.clone();
-            tauri::async_runtime::spawn_blocking(move || crate::start_engine(&h, &r)).await.map_err(|e| e.to_string())??;
-        }
-    }
     Ok(())
 }
 

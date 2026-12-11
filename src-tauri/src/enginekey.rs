@@ -563,15 +563,23 @@ pub async fn engine_fetch(
     on_event: Channel<Value>,
 ) -> Result<(), String> {
     let page = page.map(|started| Page { window: window.label().to_string(), started });
-    let Some(port) = *app.state::<crate::AppState>().port.lock().unwrap() else {
-        if let Some(p) = &page {
-            requests().see_page(p, false);
-        }
-        finish(id);
-        return Err("The AI engine isn't running.".into());
-    };
-    let key = current();
+    let h = app.clone();
+    let peek = move || *h.state::<crate::AppState>().port.lock().unwrap();
+    // 0.6 (idle.rs): a question loads the model first if it was unloaded to save memory (and its picture
+    // reader when the question has pictures). /health only looks: it never loads the model.
+    let wake = path != "/health";
+    let pictures = wake && body.as_deref().is_some_and(crate::idle::has_pictures);
     tauri::async_runtime::spawn_blocking(move || {
+        let _busy = wake.then(crate::idle::Busy::new);
+        let port = if wake { crate::idle::port(&peek, pictures) } else { peek() };
+        let Some(port) = port else {
+            if let Some(p) = &page {
+                requests().see_page(p, false);
+            }
+            finish(id);
+            return Err("The AI engine isn't running.".into());
+        };
+        let key = current();
         relay_from(page.as_ref(), port, id, &method, &path, body.as_deref(), key.as_deref(), |v| on_event.send(v).is_ok())
     })
     .await

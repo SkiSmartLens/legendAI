@@ -250,14 +250,15 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                 let resp = if key_ok(&req, &key) {
                     let model = (info.model)();
                     let spec = model.as_deref().and_then(crate::models::spec);
-                    let vision = (info.engine_port)().is_some() && crate::vision::active(model.as_deref());
+                    let up = (info.engine_port)().is_some() || crate::idle::asleep();
+                    let vision = up && crate::vision::ready_for(model.as_deref());
                     json_resp(200, json!({
                         "model": model,
                         "name": spec.map(|m| m.name),
                         "tools": spec.map(|m| m.tools).unwrap_or(false),
                         "context": spec.map(crate::sampling::context),
                         "vision": vision,
-                        "ready": (info.engine_port)().is_some(),
+                        "ready": up,
                         "error": (info.error)(),
                         "version": env!("CARGO_PKG_VERSION"),
                     }))

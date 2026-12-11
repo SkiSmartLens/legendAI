@@ -102,6 +102,13 @@ fn args_for(d: &Draft, file: &str, kv8: bool) -> Vec<String> {
     a
 }
 
+/// Would `id` start with its draft (downloaded, switched on, not turned off this session)? For the
+/// window while the model is unloaded to save memory (idle.rs).
+pub fn chosen<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    !DISABLED.load(Ordering::Relaxed)
+        && models::spec(id).and_then(|m| m.draft).is_some_and(|d| installed(app, d) && switched_on(app, id))
+}
+
 /// True if the engine for `model` was started with a draft.
 pub fn active(model: Option<&str>) -> bool {
     model.is_some() && ACTIVE.lock().unwrap().as_deref() == model

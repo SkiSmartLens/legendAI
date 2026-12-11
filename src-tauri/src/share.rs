@@ -238,7 +238,8 @@ fn handle_chat(
         *busy = true;
     }
     let result = (|| -> Result<String, String> {
-        let port = engine_port().ok_or("The AI is starting or switched off. Please try again shortly.")?;
+        let _busy = crate::idle::Busy::new();
+        let port = crate::idle::port(engine_port, false).ok_or("The AI is starting or switched off. Please try again shortly.")?;
         // No thinking (it would use the small answer budget up), the model's own settings, and only the latest
         // messages that fit what it can see (sampling.rs). cache_prompt: the BitNet engine's llama.cpp re-reads
         // the whole conversation without it (off by default there).

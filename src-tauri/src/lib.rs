@@ -23,6 +23,7 @@ mod cpu;
 mod docs;
 mod enginekey;
 mod folders;
+mod idle;
 mod fsretry;
 mod mcp;
 mod models;
@@ -50,7 +51,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -189,14 +190,13 @@ fn performance_cores() -> Option<usize> {
 /// Memory settings for the llama.cpp engine (Pro, Ultra, Titan, Coder):
 /// - `--cache-ram`: llama-server keeps earlier conversations in RAM so switching back is quick, up to
 ///   8 GB by default. Capped by the computer's memory: 512 MB on 8 GB, 1 GB on 16 GB, 2 GB from 32 GB.
-/// - `--sleep-idle-seconds`: after 15 minutes without a question the engine lets go of the model (and
-///   its conversation memory) and loads it again with the next question (llama.cpp server's own
-///   "Sleeping on idle", PR 18228; /health does not wake it).
+///
+/// Letting go of the model when nobody asks anything is the app's job since 0.6 (idle.rs): the whole
+/// engine stops, for every model, after the minutes chosen in Settings.
 fn engine_memory_args(ram_gb: u64) -> Vec<String> {
     let cache_mb = (ram_gb.max(8) * 64).min(2048);
-    vec!["--cache-ram".into(), cache_mb.to_string(), "--sleep-idle-seconds".into(), IDLE_SLEEP_SECS.to_string()]
+    vec!["--cache-ram".into(), cache_mb.to_string()]
 }
-const IDLE_SLEEP_SECS: u64 = 15 * 60;
 
 /// One engine start at a time (the start at launch runs beside the window, and a model switch could
 /// otherwise start a second engine whose process would be left running).
@@ -211,6 +211,131 @@ fn stop_engine(app: &AppHandle) {
     if let Some(p) = data_file(app, "engine.pid") {
         let _ = std::fs::remove_file(p);
     }
+}
+
+// ---------------- 0.6: the model is loaded only while it's used (idle.rs) ----------------
+
+/// One wake or unload at a time.
+static WAKE: Mutex<()> = Mutex::new(());
+
+/// The window hears this when the model is loaded or unloaded (src/main.js).
+fn engine_changed(app: &AppHandle) {
+    let _ = app.emit("engine-state", ());
+}
+
+/// The model the app would load now: the one chosen, else the first one on this computer.
+fn chosen_model(app: &AppHandle) -> Option<String> {
+    let current = app.state::<AppState>().model.lock().unwrap().clone();
+    current.or_else(|| first_model(app))
+}
+
+/// Make sure the engine is running and ready for a question, and return its port. Loads the model
+/// when it was unloaded to save memory, and starts it again with its picture reader when `pictures`
+/// asks for one it was started without. Waits until the engine answers /health (loading can take a
+/// minute on a slow disk); several requests at once wait for the same load.
+fn ensure_engine(app: &AppHandle, pictures: bool) -> Result<u16, String> {
+    let _one = WAKE.lock().unwrap_or_else(|e| e.into_inner());
+    let state = app.state::<AppState>();
+    let Some(id) = chosen_model(app) else {
+        return Err(needs_model_text());
+    };
+    let running = *state.port.lock().unwrap();
+    let add_pictures = pictures && !vision::active(Some(&id)) && vision::can_see(app, &id);
+    match running {
+        Some(port) if !add_pictures => {
+            idle::touch();
+            return wait_ready(app, port);
+        }
+        None if !idle::asleep() => {
+            // Stopped by itself, or never started: say why rather than loop on a crash.
+            if let Some(e) = state.error.lock().unwrap().clone() {
+                return Err(e);
+            }
+        }
+        _ => {}
+    }
+    if add_pictures {
+        vision::want(&id);
+    }
+    engine_changed(app);
+    let result = start_engine(app, &id);
+    if let Err(e) = &result {
+        *state.error.lock().unwrap() = Some(e.clone());
+        idle::set_asleep(false);
+    }
+    engine_changed(app);
+    result?;
+    let port = state.port.lock().unwrap().ok_or("The AI engine stopped while loading.")?;
+    wait_ready(app, port)
+}
+
+/// Wait until the engine answers /health with 200 (it answers 503 while it loads the model). Follows
+/// a restart on a new port (the engine steps down to a build or setting it can run, lib.rs above).
+fn wait_ready(app: &AppHandle, mut port: u16) -> Result<u16, String> {
+    let state = app.state::<AppState>();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    loop {
+        if health_ok(port) {
+            return Ok(port);
+        }
+        if std::time::Instant::now() > until {
+            return Err("The AI is taking too long to load. Press Restart the AI to try again.".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        match *state.port.lock().unwrap() {
+            Some(p) => port = p,
+            None => {
+                let e = state.error.lock().unwrap().clone();
+                return Err(e.unwrap_or_else(|| "The AI engine stopped while loading.".into()));
+            }
+        }
+    }
+}
+
+/// GET /health on the local engine: true only for 200 (loaded).
+fn health_ok(port: u16) -> bool {
+    let mut req = ureq::get(&format!("http://127.0.0.1:{port}/health")).timeout(std::time::Duration::from_secs(2));
+    if let Some(b) = enginekey::bearer() {
+        req = req.set("Authorization", &b);
+    }
+    matches!(req.call(), Ok(r) if r.status() == 200)
+}
+
+/// Unload the model to free its memory (after the chosen minutes, or Free memory now). The model stays
+/// chosen: the next question loads it again.
+fn unload_engine(app: &AppHandle) {
+    let _one = WAKE.lock().unwrap_or_else(|e| e.into_inner());
+    if app.state::<AppState>().port.lock().unwrap().is_none() {
+        return;
+    }
+    stop_engine(app);
+    idle::set_asleep(true);
+    vision::forget();
+    engine_changed(app);
+}
+
+/// Every 15 seconds: unload the model once nobody has used it for the chosen minutes.
+fn start_idle_watch(app: &AppHandle) {
+    let h = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let loaded = h.state::<AppState>().port.lock().unwrap().is_some();
+        if loaded && idle::time_to_sleep() {
+            // A load in progress holds WAKE: try again next time rather than wait for it.
+            if WAKE.try_lock().is_ok() {
+                unload_engine(&h);
+            }
+        }
+    });
+}
+
+/// The minutes before the model is unloaded, kept in memory.json.
+fn load_idle_minutes(app: &AppHandle) {
+    let saved = data_file(app, "memory.json")
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v["idle_minutes"].as_u64());
+    idle::set_minutes(saved.unwrap_or(idle::DEFAULT_MINUTES));
 }
 
 fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
@@ -312,6 +437,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     let state = app.state::<AppState>();
     *state.port.lock().unwrap() = Some(port);
     *state.error.lock().unwrap() = None;
+    idle::set_asleep(false); // and counts as a use, so a new engine isn't unloaded right away
     *state.model.lock().unwrap() = Some(id.to_string());
     *state.child.lock().unwrap() = Some(child);
     save_model(app, id);
@@ -482,7 +608,7 @@ fn api_ctx(app: &AppHandle) -> api::Ctx {
     let h = app.clone();
     let model: Arc<dyn Fn() -> Option<String> + Send + Sync> = Arc::new(move || {
         let state = h.state::<AppState>();
-        let running = state.port.lock().unwrap().is_some();
+        let running = state.port.lock().unwrap().is_some() || idle::asleep();
         running.then(|| state.model.lock().unwrap().clone()).flatten()
     });
     api::ctx(app, engine_port_fn(app), model)
@@ -512,6 +638,8 @@ struct EngineInfo {
     needs_model: bool,
     /// The starter model for this processor: New Horizon, or Mini without AVX2 (cpu.rs).
     starter: &'static str,
+    /// The model is unloaded to save memory and loads with the next question (idle.rs).
+    asleep: bool,
 }
 
 #[tauri::command]
@@ -535,11 +663,55 @@ fn engine_info(app: AppHandle, state: State<'_, AppState>) -> EngineInfo {
     let tools = spec.map(|m| m.tools).unwrap_or(false);
     let context = spec.map(sampling::context);
     let port = *state.port.lock().unwrap();
-    let vision = port.is_some() && vision::active(model.as_deref());
+    let asleep = port.is_none() && idle::asleep() && model.is_some();
+    // Pictures can be sent when the picture reader is loaded or downloaded: it loads with the first picture.
+    let vision = (port.is_some() || asleep)
+        && model.as_deref().is_some_and(|m| vision::active(Some(m)) || vision::can_see(&app, m));
     let coder = spec.map(|m| m.coder).unwrap_or(false);
-    let faster = port.is_some() && speed::active(model.as_deref());
+    let faster = (port.is_some() && speed::active(model.as_deref())) || (asleep && model.as_deref().is_some_and(|m| speed::chosen(&app, m)));
     let needs_model = port.is_none() && models::none_installed(&app);
-    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model, starter: cpu::starter() }
+    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model, starter: cpu::starter(), asleep }
+}
+
+/// Load the model now (the person started typing), without waiting for it.
+#[tauri::command]
+fn engine_wake(app: AppHandle) {
+    let asleep = idle::asleep() && app.state::<AppState>().port.lock().unwrap().is_none();
+    if asleep {
+        std::thread::spawn(move || {
+            let _ = ensure_engine(&app, false);
+        });
+    } else {
+        idle::touch();
+    }
+}
+
+/// Free memory now: unload the model (it loads again with the next question).
+#[tauri::command(async)]
+fn engine_sleep(app: AppHandle) {
+    unload_engine(&app);
+}
+
+/// Something in the window is still using the model (a long Coder task between requests).
+#[tauri::command]
+fn engine_touch() {
+    idle::touch();
+}
+
+/// Settings: minutes without a question before the model is unloaded (0 = never) and the choices.
+#[tauri::command]
+fn memory_settings() -> Value {
+    json!({ "minutes": idle::minutes(), "choices": idle::CHOICES })
+}
+
+#[tauri::command]
+fn memory_settings_save(app: AppHandle, minutes: u64) -> Value {
+    let m = idle::set_minutes(minutes);
+    idle::touch(); // the new time counts from now
+    if let Some(p) = data_file(&app, "memory.json") {
+        let _ = std::fs::write(p, json!({ "idle_minutes": m }).to_string());
+    }
+    memory_settings()
 }
 
 /// Free space on the drive that holds downloaded models (None when the app can't tell).
@@ -1061,6 +1233,11 @@ pub fn run() {
             enginekey::engine_fetch_cancel,
             enginekey::engine_page_started,
             engine_memory,
+            engine_wake,
+            engine_sleep,
+            engine_touch,
+            memory_settings,
+            memory_settings_save,
             check_update,
             open_update,
             update_status,
@@ -1193,10 +1370,19 @@ pub fn run() {
                     *h.state::<AppState>().error.lock().unwrap() = Some(needs_model_text());
                     return;
                 };
-                if let Err(message) = start_engine(&h, &id) {
-                    *h.state::<AppState>().error.lock().unwrap() = Some(message);
+                // 0.6: the model isn't loaded when the app opens, only when the person starts typing or
+                // a question arrives (idle.rs). "Never" in Settings keeps the old way: load it now.
+                *h.state::<AppState>().model.lock().unwrap() = Some(id);
+                idle::set_asleep(true);
+                if idle::minutes() == 0 {
+                    let _ = ensure_engine(&h, false);
                 }
+                engine_changed(&h);
             });
+            load_idle_minutes(&handle);
+            let h = handle.clone();
+            idle::set_waker(Box::new(move |pictures| ensure_engine(&h, pictures)));
+            start_idle_watch(&handle);
             if api::load_settings(&handle).enabled {
                 let _ = api::start(&handle, api_ctx(&handle));
             }
@@ -1243,7 +1429,8 @@ mod setup_tests {
         assert_eq!((mb(0), mb(8), mb(16), mb(32), mb(128)), (512, 512, 1024, 2048, 2048));
         let a = engine_memory_args(16);
         assert_eq!(a[0], "--cache-ram");
-        assert_eq!(a[2..], ["--sleep-idle-seconds".to_string(), "900".to_string()]);
+        // 0.6: unloading after idle minutes is the app's (idle.rs), not the engine's own sleep.
+        assert_eq!(a.len(), 2);
     }
 
     #[test]
