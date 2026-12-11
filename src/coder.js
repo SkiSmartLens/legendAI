@@ -568,9 +568,14 @@ async function coderChange(name, args, turn) {
   const quick = coderQuick(card, done?.check, pre.rel, turn, it);
   if (!pre.outside) turn.changed.add(pre.rel);
   turn.changedSinceRun = true;
+  // Browser features that don't exist, the same mistake again, and the page's first error (coderfix.js).
+  let extra = "";
+  if (!pre.outside && window.NHCoderFix) {
+    try { extra = await NHCoderFix.changed({ rel: pre.rel, diff: pre.diff, created: pre.created, card, it, turn, quickOk: !done?.check || done.check.ok }); } catch { /* a check that can't run says nothing */ }
+  }
   // A small change goes back as its diff, so the model sees the result without reading the file again.
   const diff = !pre.created && pre.diff.length <= 1200 ? "\n" + pre.diff.split("\n").slice(2).join("\n").trim() : "";
-  return `${pre.created ? "Created" : "Changed"} ${pre.rel} (+${pre.added} −${pre.removed} lines).${quick}${diff}`;
+  return `${pre.created ? "Created" : "Changed"} ${pre.rel} (+${pre.added} −${pre.removed} lines).${quick}${extra}${diff}`;
 }
 
 /** Many files at once (a rename or a starter): preview, ask, apply with the count the person saw. */
@@ -752,8 +757,14 @@ async function coderTool(name, args, turn) {
       const q = String(args.query || args.topic || args.text || "");
       return simple("Looked up", q, () => invoke("coder_docs", { query: q, maxChars: Math.min(4000, room) }));
     }
-    case "write_file": case "edit_file": case "edit_symbol": case "insert_code":
-      return coderChange(name, args, turn);
+    case "write_file": case "edit_file": case "edit_symbol": case "insert_code": {
+      // The same change again isn't run again (coderfix.js).
+      const again = window.NHCoderFix?.repeated(name, args, turn);
+      if (again) return again;
+      const out = await coderChange(name, args, turn);
+      window.NHCoderFix?.remember(name, args, turn, out);
+      return out;
+    }
     case "rename_symbol": {
       const o = String(args.old || args.old_name || args.from || ""), n = String(args.new || args.new_name || args.to || "");
       return coderMany("Rename", "coder_rename", { old: o, new: n, glob: args.files || args.glob || null }, turn,
@@ -809,6 +820,96 @@ function coderErrors(text, max) {
 }
 
 // ---------------- one turn ----------------
+/**
+ * One request to the engine, streamed so that an answer that starts repeating itself (in its text, its
+ * thinking or a tool call's arguments) can be stopped by repeat.js's watch instead of running to the
+ * token limit, which takes very long for a big local model. Returns { message: { content, tool_calls },
+ * finish_reason, looped: null | "content" | "thinking" | "call", unit: the repeated text }.
+ */
+async function coderRequest(context, turn) {
+  const body = { messages: context, tools: coderDefs(), ...coderOptions(), stream: true };
+  if (turn.noThink) { // it went round in circles while thinking: this step without thinking
+    body.chat_template_kwargs = { ...(body.chat_template_kwargs || {}), enable_thinking: false };
+    turn.noThink = false;
+  }
+  const post = (b) => fetch(`${baseUrl}/v1/chat/completions`, { method: "POST", headers: engineHeaders(), body: JSON.stringify(b), signal: abort.signal });
+  const plain = async (res) => {
+    const c = (await res.json()).choices[0];
+    return { message: c.message || {}, finish_reason: c.finish_reason, looped: null };
+  };
+  const res = await post(body);
+  if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.body?.getReader) return plain(res);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const R = window.NHRepeat;
+  const watch = { content: R?.watcher(), thinking: R?.watcher(), call: R?.watcher() };
+  let buffer = "", raw = "", content = "", thought = "", finish = null, looped = null, sse = false;
+  const calls = [];
+  const argsText = () => calls.map((c) => c.function.arguments).join("\n");
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const chunk = decoder.decode(value, { stream: true });
+    if (!sse && raw.length < 2e6) raw += chunk;
+    buffer += chunk;
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      sse = true;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      let c;
+      try { c = JSON.parse(data).choices?.[0]; } catch { continue; }
+      if (!c) continue;
+      const d = c.delta || {};
+      if (d.reasoning_content) thought += d.reasoning_content;
+      if (d.content) content += d.content;
+      for (const t of d.tool_calls || []) {
+        const i = Number.isInteger(t.index) ? t.index : calls.length;
+        const call = (calls[i] ||= { id: t.id || "call_" + i, type: "function", function: { name: "", arguments: "" } });
+        if (t.id) call.id = t.id;
+        if (t.function?.name) call.function.name += t.function.name;
+        if (t.function?.arguments) call.function.arguments += typeof t.function.arguments === "string" ? t.function.arguments : JSON.stringify(t.function.arguments);
+      }
+      if (c.finish_reason) finish = c.finish_reason;
+    }
+    if (watch.thinking?.check(thought)) looped = "thinking";
+    else if (watch.content?.check(content)) looped = "content";
+    else if (watch.call?.check(argsText())) looped = "call";
+    if (looped) {
+      Promise.resolve().then(() => reader.cancel()).catch(() => {});
+      break;
+    }
+  }
+  if (!sse) { // an engine that answered with plain JSON after all
+    try { const c = JSON.parse(raw).choices[0]; return { message: c.message || {}, finish_reason: c.finish_reason, looped: null }; } catch { /* fall through */ }
+  }
+  if (looped) {
+    const text = looped === "thinking" ? thought : looped === "content" ? content : argsText().replace(/\\n/g, "\n").replace(/\\"/g, '"');
+    const cut = R.loopCut(text);
+    const unit = cut >= 0 ? (text.slice(cut).split("\n").find((l) => l.trim()) || text.slice(cut, cut + 120)) : "";
+    return { message: { content: looped === "content" ? R.trim(content) : content }, finish_reason: "stop", looped, unit };
+  }
+  // Nothing came through the stream (an engine that can't stream tool calls): ask again without streaming.
+  if (!content && !thought && !calls.length) return plain(await post({ ...body, stream: false }));
+  const list = calls.filter(Boolean).filter((c) => c.function.name);
+  return { message: { content, tool_calls: list.length ? list : undefined }, finish_reason: finish, looped: null };
+}
+
+/** The same mistake came back three times: say so calmly, with what was tried, and end the turn. */
+function coderStopped(turn, a) {
+  const s = window.NHCoderFix?.stop(turn);
+  if (!s) return false;
+  a.row.remove();
+  const text = NHCoderFix.stopText(s);
+  addBubble("assistant", text, null, { enter: true, model: a.who });
+  current.items.push({ role: "assistant", content: text, model: a.who });
+  scrollDown();
+  return true;
+}
+
 /** Ask, run the tools it calls, repeat until it answers. Returns the answer, or null if it stopped. */
 async function coderLoop(context, turn) {
   const a = nhStartAnswer("Working…");
@@ -816,15 +917,19 @@ async function coderLoop(context, turn) {
   try {
     for (let step = 0; step < CODER_MAX_STEPS; step++) {
       coderFit(context);
-      const res = await fetch(`${baseUrl}/v1/chat/completions`, {
-        method: "POST",
-        headers: engineHeaders(),
-        body: JSON.stringify({ messages: context, tools: coderDefs(), ...coderOptions() }),
-        signal: abort.signal,
-      });
-      if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      const choice = (await res.json()).choices[0];
+      const choice = await coderRequest(context, turn);
       const msg = choice.message || {};
+      if (choice.looped) {
+        // It started repeating itself (repeat.js's watch stopped it): keep what came before the
+        // repeats, tell it, and count it (the third time stops the turn).
+        const content = coderStrip(msg.content);
+        context.push({ role: "assistant", content: content || "(cut off)" });
+        const say = window.NHCoderFix ? NHCoderFix.looped(turn, choice.looped, choice.unit) : "Your reply started repeating itself, so it was cut off. Carry on with the next step.";
+        context.push({ role: "user", content: say });
+        if (choice.looped === "thinking") turn.noThink = true; // the next step goes without thinking
+        if (coderStopped(turn, a)) return null;
+        continue;
+      }
       let calls = msg.tool_calls || [];
       let content = coderStrip(msg.content);
       if (!calls.length) {
@@ -853,10 +958,11 @@ async function coderLoop(context, turn) {
             : `The arguments for ${call.function?.name} were not valid JSON (${e.message}). Try again with valid JSON.`;
           if (++badJson > 4) throw new Error("The model kept sending broken tool calls.");
         }
-        if (!result) result = await coderTool(call.function?.name || "", args, turn);
+        if (!result) result = window.NHCoderFix?.stop(turn) ? "Not run: stopped." : await coderTool(call.function?.name || "", args, turn);
         context.push({ role: "tool", tool_call_id: call.id, content: String(result) + coderUndoneNote() });
         if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
       }
+      if (coderStopped(turn, a)) return null;
       els.messages.appendChild(a.row);
       scrollDown();
     }
@@ -976,7 +1082,7 @@ async function coderSelfCheck(turn) {
 
 async function coderSend(text) {
   startTurn(text);
-  const turn = { changed: new Set(), lastRun: null, changedSinceRun: false };
+  const turn = { changed: new Set(), lastRun: null, changedSinceRun: false, chat: current };
   try { await invoke("terminal_set_cwd", { path: folder }); } catch { /* the terminal keeps its folder */ }
   if (!current.context.length) {
     const ov = await coderOverview(text);
@@ -988,6 +1094,11 @@ async function coderSend(text) {
   if (!(await coderPlan(current.context, text))) return;
   if ((await coderLoop(current.context, turn)) === null) return;
   await coderSelfCheck(turn);
+  // The page still showed an error the last time it was opened (coderfix.js): say so plainly.
+  const pageErr = window.NHCoderFix?.pageError(turn);
+  if (pageErr && !abort?.signal.aborted && !window.NHCoderFix.stop(turn)) {
+    coderVerdict(`The page still shows an error when it opens: ${pageErr.text}` + (pageErr.file ? ` (${pageErr.file}${pageErr.line ? ", line " + pageErr.line : ""})` : "") + ".", true);
+  }
 }
 window.nhWorkSender = (text) => (coder.on && invoke && folder ? () => coderSend(text) : null);
 
