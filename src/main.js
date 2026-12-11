@@ -258,6 +258,8 @@ function addRestart(bubble, text) {
       bubble.closest(".msg").remove();
       current.items = current.items.filter((it, i, all) => !(i === all.length - 1 && it.role === "assistant"));
       const last = current.items[current.items.length - 1];
+      // The same question again, as it was asked (its pictures, files, Study, web search or picture making).
+      if (current.mode !== "work" && last?.role === "user" && last.content === text) return send(text, { reuse: true });
       if (last?.role === "user" && last.content === text) current.items.pop();
       els.messages.lastElementChild?.classList.contains("user") && els.messages.lastElementChild.remove();
       send(text);
