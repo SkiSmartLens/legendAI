@@ -361,10 +361,21 @@ mod tests {
         let page = ureq::get(&format!("{base}/")).call().unwrap().into_string().unwrap();
         assert!(page.contains("web.js") && page.contains("New Horizon"));
         assert!(ureq::get(&format!("{base}/main.js")).call().unwrap().into_string().unwrap().contains("NH_WEB"));
-        // Every script and style sheet the page loads is served.
-        for file in ["theme.js", "styles.css", "assist.css", "assist.js", "study.js", "memory.js", "canvas.js", "search.js", "speed.css", "repeat.js", "faster.js", "preview.js", "preview.css", "coder.js", "folders.js", "plugins.js", "coder.css", "imagine.js", "imagine.css"] {
-            assert!(page.contains(file), "{file} not in the page");
-            assert!(ureq::get(&format!("{base}/{file}")).call().is_ok(), "{file} not served");
+        // Every script, style sheet and font the page loads is served (read from index.html and the
+        // style sheets themselves, so a new file someone forgets to add to `asset` fails here, not in a browser).
+        let files = local_files(&page);
+        for must in ["main.js", "theme.js", "web.js", "styles.css", "imagine.js"] {
+            assert!(files.iter().any(|f| f == must), "{must} not found in the page: {files:?}");
+        }
+        for file in &files {
+            let r = ureq::get(&format!("{base}/{file}")).call();
+            assert!(r.is_ok(), "{file} is loaded by the page but not served");
+            if file.ends_with(".css") {
+                let css = r.unwrap().into_string().unwrap();
+                for font in css_files(&css) {
+                    assert!(ureq::get(&format!("{base}/{font}")).call().is_ok(), "{font} (from {file}) not served");
+                }
+            }
         }
 
         // The preview frame has its own policy, kept to /frame/ on this server.
@@ -397,6 +408,88 @@ mod tests {
         ));
         stop.store(true, Ordering::Relaxed);
         server.unblock();
+    }
+
+    /// The page's own files: every local `src="…"` and `href="…"` in the HTML.
+    fn local_files(html: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for attr in ["src=\"", "href=\""] {
+            let mut rest = html;
+            while let Some(i) = rest.find(attr) {
+                rest = &rest[i + attr.len()..];
+                let Some(end) = rest.find('"') else { break };
+                let v = &rest[..end];
+                let local = !v.is_empty() && !v.contains(':') && !v.starts_with('#') && !v.starts_with("//") && !v.contains("${");
+                if local && !out.iter().any(|x| x == v) {
+                    out.push(v.trim_start_matches('/').to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// Local files named by `url("…")` in a style sheet (fonts).
+    fn css_files(css: &str) -> Vec<String> {
+        css.split("url(")
+            .skip(1)
+            .filter_map(|r| r.split(')').next())
+            .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+            .filter(|v| !v.is_empty() && !v.contains(':') && !v.starts_with('#'))
+            .collect()
+    }
+
+    #[test]
+    fn finds_the_pages_files() {
+        let f = local_files(r#"<link rel="stylesheet" href="a.css"><script src="b.js"></script><a href="https://x.example/">x</a><a href="#top">t</a><img src="data:image/png;base64,AA">"#);
+        assert_eq!(f, vec!["b.js".to_string(), "a.css".to_string()]);
+        assert_eq!(css_files(r#"@font-face { src: url("fonts/a.woff2") } .x { background: url(data:image/svg+xml,abc) }"#), vec!["fonts/a.woff2"]);
+    }
+
+    /// The public website's model cards and "What your computer needs" table say the same as the
+    /// catalog (download size, memory, uncompressed memory, computer memory, base model), so the
+    /// website can't drift from the app again (it said "3 models" and "Download all: 11 GB" for a while).
+    #[test]
+    fn website_matches_the_models() {
+        let site = include_str!("../../website/index.html");
+        let block = |attr: &str, id: &str, end: &str| -> String {
+            let tag = format!("{attr}=\"{id}\"");
+            let i = site.find(&tag).unwrap_or_else(|| panic!("website/index.html has no {tag}"));
+            let rest = &site[i..];
+            rest[..rest.find(end).unwrap()].to_string()
+        };
+        let gb = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
+        let mut seen_files: Vec<&str> = Vec::new();
+        let (mut all, mut download_all) = (0u64, 0u64);
+        for m in crate::models::CATALOG {
+            let row = block("data-model", m.id, "</tr>");
+            let shared = seen_files.contains(&m.file);
+            assert!(row.contains(&format!("<s>{:.1} GB</s>about {:.1} GB", m.full_gb, m.uses_gb)), "{}: memory in {row}", m.id);
+            assert!(row.contains(&format!("<td>{} GB+</td>", m.min_ram_gb)), "{}: computer memory in {row}", m.id);
+            let disk = if shared { "none extra".to_string() } else if m.url.is_none() { format!("{} (included)", gb(m.size)) } else { gb(m.size) };
+            assert!(row.contains(&format!("<td>{disk}")), "{}: disk {disk} in {row}", m.id);
+            if !shared {
+                all += m.size;
+                if m.url.is_some() {
+                    download_all += m.size;
+                }
+                // A card for each model with its own file (Coder is described on Ultra's card).
+                let card = block("data-card", m.id, "</article>");
+                assert!(card.contains(m.base) && card.contains(m.params) && card.contains(&gb(m.size)), "{}: card {card}", m.id);
+                assert!(card.contains(&format!("{} GB+", m.min_ram_gb)), "{}: card memory {card}", m.id);
+                assert!(card.contains(&format!("<s>{:.1} GB</s>{:.1} GB", m.full_gb, m.uses_gb)), "{}: card memory {card}", m.id);
+            }
+            seen_files.push(m.file);
+        }
+        // New Horizon Imagine.
+        let row = block("data-model", crate::imagegen::ID, "</tr>");
+        assert!(row.contains(&format!("<s>{:.1} GB</s>about {:.1} GB", crate::imagegen::FULL_GB, crate::imagegen::USES_GB)), "imagine: {row}");
+        assert!(row.contains(&format!("<td>{} GB+</td>", crate::imagegen::MIN_RAM_GB)) && row.contains(&format!("<td>{}</td>", gb(crate::imagegen::total_size()))), "imagine: {row}");
+        let card = block("data-card", crate::imagegen::ID, "</article>");
+        assert!(card.contains(crate::imagegen::BASE) && card.contains(crate::imagegen::PARAMS) && card.contains(&gb(crate::imagegen::total_size())), "imagine card: {card}");
+        // Totals, rounded to whole GB.
+        assert!(site.contains(&format!("data-total=\"download-all\">{} GB<", (download_all as f64 / 1e9).round())), "Download all total ({download_all} bytes)");
+        assert!(site.contains(&format!("data-total=\"chat\">{} GB<", (all as f64 / 1e9).round())), "all chat models total ({all} bytes)");
+        assert!(site.contains(&format!("data-count=\"{}\" id=\"chat-model-count\"", crate::models::CATALOG.len())), "model count");
     }
 
     #[test]

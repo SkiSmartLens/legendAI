@@ -126,9 +126,9 @@
 
   // ---------- the hero's app preview: a looping, typed conversation ----------
   var script = [
-    { title: "Trip packing list", model: "New Horizon · Balanced", q: "Make me a packing list for 3 days of skiing.", a: "Here's a light list:\n• Base layers ×3, ski socks ×3\n• Jacket, pants, gloves, goggles\n• Sunscreen and lip balm\n• Charger and a small snack bag" },
-    { title: "Email to landlord", model: "New Horizon Plus · Balanced", q: "Rewrite this to sound polite: \"the heater is broken again, fix it\"", a: "Hi Sam,\n\nThe heater has stopped working again. Could you have someone take a look this week? Thank you!" },
-    { title: "Lease summary", model: "New Horizon Pro · Thorough", q: "Summarize lease.pdf in three bullet points.", a: "• 12-month term, then month to month\n• Rent due on the 1st, 5-day grace period\n• 60 days' notice before moving out" }
+    { title: "Trip packing list", model: "New Horizon · Medium", q: "Make me a packing list for 3 days of skiing.", a: "Here's a light list:\n• Base layers ×3, ski socks ×3\n• Jacket, pants, gloves, goggles\n• Sunscreen and lip balm\n• Charger and a small snack bag" },
+    { title: "Email to landlord", model: "New Horizon Plus · Medium", q: "Rewrite this to sound polite: \"the heater is broken again, fix it\"", a: "Hi Sam,\n\nThe heater has stopped working again. Could you have someone take a look this week? Thank you!" },
+    { title: "Lease summary", model: "New Horizon Pro · High", q: "Summarize lease.pdf in three bullet points.", a: "• 12-month term, then month to month\n• Rent due on the 1st, 5-day grace period\n• 60 days' notice before moving out" }
   ];
   var msgs = $("mock-msgs"), titleEl = $("mock-title"), modelEl = $("mock-model");
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -165,40 +165,87 @@
 
   // ---------- download buttons ----------
   // Point each button at the newest release that actually has that file, highlight the
-  // visitor's own system and show sizes. The links in the HTML are the fallback.
+  // visitor's own system (never on phones or computers the app can't run on) and show the
+  // version and sizes. The links in the HTML are the fallback.
   var files = { windows: "LegendAI-Windows-Setup.exe", mac: "LegendAI-Mac-AppleSilicon.dmg", linux: "LegendAI-Linux.AppImage" };
-  var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || "";
-  var mine = /win/i.test(ua) ? "windows" : /mac/i.test(ua) ? "mac" : /linux|x11/i.test(ua) && !/android/i.test(ua) ? "linux" : null;
+  var repo = "https://api.github.com/repos/SkiSmartLens/legendAI/releases";
+  var nav = window.navigator, uad = nav.userAgentData || null;
+  var ua = nav.userAgent || "", plat = (uad && uad.platform) || nav.platform || "";
+  // Phones and tablets first: an iPhone or iPad says "Mac OS X" and Android says "Linux".
+  var phone = (uad && uad.mobile) || /iPhone|iPad|iPod|Android|Mobile/i.test(ua) ||
+    (/Mac/i.test(plat) && nav.maxTouchPoints > 1); // an iPad asking for the desktop site
+  var mine = phone ? null : /win/i.test(plat) || /Windows/i.test(ua) ? "windows" : /mac/i.test(plat) || /Macintosh/i.test(ua) ? "mac" :
+    /linux|x11/i.test(plat + " " + ua) && !/android|cros/i.test(ua) ? "linux" : null;
+  var note = $("dl-note");
+  function say(text) { if (note) { note.textContent = text; note.hidden = !text; } }
   function mark() {
     document.querySelectorAll(".dl-btn").forEach(function (b) {
-      if (b.dataset.os === mine && !b.classList.contains("soon")) { b.classList.add("primary"); b.parentNode.prepend(b); }
+      var me = b.dataset.os === mine && !b.classList.contains("soon");
+      b.classList.toggle("primary", me);
+      if (me) b.parentNode.prepend(b);
     });
   }
+  if (phone) say("New Horizon is an app for Windows, Mac and Linux computers. Open this page on your computer to download it. You can try the chat above on this device.");
   mark();
-  fetch("https://api.github.com/repos/SkiSmartLens/legendAI/releases?per_page=15")
-    .then(function (r) { return r.ok ? r.json() : []; })
-    .then(function (releases) {
-      // Prefer the permanent "downloads" release, then the newest versions.
-      releases.sort(function (a, b) { return (b.tag_name === "downloads") - (a.tag_name === "downloads"); });
-      var found = {}, systems = [];
+
+  /** "arm", "x86" or "" (unknown). Chrome and Edge say it; Safari and Firefox only through the graphics chip's name. */
+  function chipKind() {
+    var gpu = "";
+    try {
+      var gl = document.createElement("canvas").getContext("webgl");
+      var ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "") : "";
+    } catch (e) { gpu = ""; }
+    if (/Apple (M\d|GPU)/i.test(gpu)) return Promise.resolve("arm");
+    var fromGpu = /Intel|AMD|Radeon|NVIDIA|GeForce/i.test(gpu) ? "x86" : "";
+    if (!uad || !uad.getHighEntropyValues) return Promise.resolve(fromGpu);
+    return uad.getHighEntropyValues(["architecture"]).then(function (v) {
+      return /arm/i.test(v.architecture || "") ? "arm" : /x86/i.test(v.architecture || "") ? "x86" : fromGpu;
+    }, function () { return fromGpu; });
+  }
+  if (mine) chipKind().then(function (chip) {
+    if (mine === "mac" && chip === "x86") {
+      mine = null; // don't push the Apple-chip download on an Intel Mac
+      say("This Mac seems to have an Intel processor. New Horizon needs a Mac with an Apple chip (M1 or newer) for now, so it won't open on this one. If this Mac does have an Apple chip, the Mac download is the right one.");
+    } else if (mine === "windows" && chip === "arm") {
+      say("This PC seems to have an Arm processor. The Windows download is made for Intel and AMD processors, so on this PC it may run slowly or not at all.");
+    } else if (mine === "linux" && chip === "arm") {
+      mine = null;
+      say("This computer seems to have an Arm processor. The Linux download is made for 64-bit Intel and AMD processors only.");
+    }
+    mark();
+  });
+
+  function getJSON(url) { return fetch(url).then(function (r) { return r.ok ? r.json() : null; }); }
+  function versionOf(asset, release) {
+    var m = (asset.label && /v\d+\.\d+\.\d+/.exec(asset.label)) || (release && /^v\d+\.\d+\.\d+$/.test(release.tag_name) && [release.tag_name]);
+    return m ? m[0] : "";
+  }
+  // The permanent "downloads" release first (asked for by name: it is the oldest release, so a
+  // list of the newest ones soon leaves it out), then the newest versions.
+  Promise.all([getJSON(repo + "/tags/downloads").catch(function () { return null; }), getJSON(repo + "?per_page=10").catch(function () { return null; })])
+    .then(function (res) {
+      var releases = (res[0] ? [res[0]] : []).concat((res[1] || []).filter(function (r) { return r.tag_name !== "downloads" && !r.draft; }));
+      var found = {}, systems = [], versions = [];
       Object.keys(files).forEach(function (os) {
         for (var i = 0; i < releases.length; i++) {
           var a = (releases[i].assets || []).find(function (x) { return x.name === files[os] && x.state === "uploaded"; });
-          if (a) { found[os] = a; break; }
+          if (a) { found[os] = { asset: a, version: versionOf(a, releases[i]) }; break; }
         }
       });
       document.querySelectorAll(".dl-btn").forEach(function (b) {
-        var a = found[b.dataset.os];
-        if (!a) return;
-        b.href = a.browser_download_url;
+        var f = found[b.dataset.os];
+        if (!f) return;
+        b.href = f.asset.browser_download_url;
         b.classList.remove("soon"); b.removeAttribute("aria-disabled");
         var small = b.querySelector("small");
-        var label = { windows: "Windows 10 or 11", mac: "M1 or newer", linux: ".AppImage" }[b.dataset.os];
-        var ver = (a.label && /v\d+\.\d+\.\d+/.exec(a.label)) || null;
-        small.textContent = label + " · " + (a.size / 1e9).toFixed(1) + " GB" + (ver ? " · " + ver[0] : "");
+        var label = { windows: "Windows 10 or 11", mac: "M1 or newer", linux: ".AppImage · x86-64" }[b.dataset.os];
+        small.textContent = label + " · " + (f.asset.size / 1e9).toFixed(1) + " GB" + (f.version ? " · " + f.version : "");
+        if (f.version && versions.indexOf(f.version) < 0) versions.push(f.version);
       });
       ["windows", "mac", "linux"].forEach(function (os) { if (found[os]) systems.push({ windows: "Windows", mac: "Mac", linux: "Linux" }[os]); });
       if (systems.length) $("hero-systems").textContent = systems.join(", ").replace(/, ([^,]*)$/, " and $1");
+      if (versions.length === 1 && $("dl-ver")) $("dl-ver").textContent = "Version " + versions[0].slice(1) + " · about 1 GB download";
       mark();
     })
     .catch(function () {});

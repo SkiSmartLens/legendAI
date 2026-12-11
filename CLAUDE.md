@@ -345,6 +345,11 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   ~2.6 chars/token), asks for notes on each part (max 8 parts, "Reading page part N of M"), and the
   final question uses the notes.
 - Reconnect: checkConnection tries the saved base then the default 8788, backoff 2 s → 30 s.
+- An answer is pushed into the chat it was asked in (`const chat = current` in answer/agent), even if
+  another chat is opened meanwhile. Empty answers become notes (`note: true`: "Stopped.", "It used all
+  its room thinking…") that buildMessages leaves out. Markdown tables render (escaped cells).
+- Web mode (main.js WEB block): `webCheck` re-reads /nh/info every 30 s and when the tab is shown, so a
+  model switch or a closed app shows up. The API's CORS answers carry Access-Control-Allow-Private-Network.
 - Page text sent to the model fits its context: ~5,600 characters for the 4K-context models; longer pages are read in parts.
 - Fully in-browser models (WebGPU) were ruled out: no browser runtime runs BitNet i2_s, and each
   browser would download 1.5-6.7 GB.
@@ -381,6 +386,12 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   script asks the GitHub API for the newest release holding each file (preferring the permanent
   `downloads` release that release.yml updates only after an upload finishes). A missing file
   shows "Coming soon" (the Mac button turns on by itself once a .dmg exists).
+- Website checks (f-aud-web): `browser::tests::website_matches_the_models` compares the model cards
+  (`data-card="<id>"`) and the requirements rows (`data-model="<id>"`: `<s>full_gb</s>about uses_gb`,
+  `min_ram_gb GB+`, download size) and the totals (`data-total`) with models.rs/imagegen.rs: change the
+  site when the catalog changes. Fonts are served from website/fonts (the app's copies, OFL), not Google.
+  site.js asks for the `downloads` release by tag first (it is the oldest release), detects phones,
+  Intel Macs (UA-CH architecture, else the WebGL renderer name) and Arm PCs and only shows a note.
 - Never point the website at `releases/latest/download/...`: a new release becomes "latest" before
   its files finish uploading, and the links 404 (this happened with v0.2.5).
 - GitHub's macOS arm64 runners often have no capacity ("job was not acquired by Runner"); the Mac
