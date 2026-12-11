@@ -285,6 +285,7 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
 src/                         UI (index.html, styles.css, main.js)
 src-tauri/src/lib.rs         engines, model switching, commands for the UI
 src-tauri/src/models.rs      model catalog, resumable download with SHA-256 check
+src-tauri/src/verify.rs      download checks: size + SHA-256 before use, one retry, checks remembered in verified.json
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/coder.rs       New Horizon Coder's checks: paths and symlinks, blocked commands, edits, diffs, project overview

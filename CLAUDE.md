@@ -746,3 +746,26 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Tests: /home/claude/jsd-n-chatcache/perf/test.mjs ("n-chatcache:" block: reuse, change while away, touched rows,
   2-chat / 600-row limits, delete, replaced chats, answer finished while away, Workspace mode, menu close on focus,
   announcer, fitContext same as before in 60 random chats; each compared with a full redraw).
+## Download checks (branch n-verify, after 0.5.5)
+- verify.rs: `DAMAGED` ("The download came through damaged. Try again, or check your internet connection."),
+  `check(path, size, sha)` (size, then the record, else hash once and remember), `ensure` (before loading: a file
+  that fails is deleted, plain message), `usable` (extras: delete and leave out), `remember`/`forget`, and
+  `Running` (SHA-256 as bytes arrive; `resume(part)` hashes a partial file first). The record is `verified.json`
+  next to the files (file name -> size, modified time in ns, SHA-256), so later starts only stat the file.
+- models.rs `fetch_checked` = `fetch_once` + one retry: a size or SHA-256 mismatch at the join (still hashed while
+  joining) deletes the copy and pieces and downloads again, then errors with DAMAGED. Every caller (download,
+  vision_download, faster_download, imagegen download_all) `verify::remember`s the file after its rename.
+- Before loading: lib.rs start_engine calls `models::check_on_disk` after armpack::ensure (bundled models skipped;
+  Mac-rearranged BitNet files only size-checked, armpack checked them before rearranging and now remembers them);
+  vision/speed `engine_args` use `verify::usable`; imagegen `image_generate` and voice `voice_transcribe` use
+  `verify::ensure`. Files from older versions are hashed once on their first load (the window says Starting the AI).
+- voice.rs hashes while downloading (resume hashes the .part first), one retry, then DAMAGED.
+- share.rs: cloudflared pinned to 2026.12.0 (`CLOUDFLARED_VERSION`, per-platform `Connector` with the release
+  file's and the program's size + SHA-256; Windows on ARM uses the x64 file, the release has no ARM one). The
+  download is capped at the pinned size + 1, checked, unpacked, the program checked, one retry. A cloudflared in
+  app data that isn't the pinned one (earlier versions took "latest") is replaced once. One on PATH is used as is.
+- mcp.rs PRESETS pinned: server-filesystem@2.4.2, server-memory@2.2.3, server-sequential-thinking@2.2.1 (npm),
+  mcp-server-fetch/time/git@2026.12.5 (PyPI), the latest on Dec 11, 2026. Already-added plugins keep their settings.
+- Tests: verify::tests (hash, remembered check with set_modified, removal, resumed hash), models::tests
+  a_damaged_download_is_fetched_once_more / a_damaged_model_on_disk_is_never_loaded, share::tests connector_*,
+  mcp::tests presets_are_pinned.
