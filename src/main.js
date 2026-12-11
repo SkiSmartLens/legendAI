@@ -1215,7 +1215,12 @@ async function runToolCall(name, args) {
   try {
     if (plugin) result = await invoke("mcp_call", { server: plugin.server, tool: plugin.tool, args });
     else if (window.nhToolHandlers?.[name]) result = await window.nhToolHandlers[name].run(args);
-    else if (name === "run_command" && invoke) result = await termRun(args.command || "", "ai");
+    else if (name === "run_command" && invoke) {
+      const stop = () => invoke("terminal_stop").catch(() => {}); // Stop also stops the command (as in coder.js)
+      const signal = abort?.signal;
+      signal?.addEventListener("abort", stop);
+      try { result = await termRun(args.command || "", "ai"); } finally { signal?.removeEventListener("abort", stop); }
+    }
     else if (name.startsWith("browser_") && invoke) result = await invoke("chrome_call", { tool: name, args });
     else if (invoke) result = await invoke("run_tool", { name, args });
     else result = await window.__testTool(name, args); // browser testing only
