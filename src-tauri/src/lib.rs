@@ -16,6 +16,7 @@ mod chrome;
 mod docs;
 mod mcp;
 mod models;
+mod preview;
 mod share;
 mod terminal;
 mod tools;
@@ -586,6 +587,10 @@ fn browser_info(app: &AppHandle) -> browser::Info {
         engine_port: engine_port_fn(app),
         model: Arc::new(move || h1.state::<AppState>().model.lock().unwrap().clone()),
         error: Arc::new(move || h2.state::<AppState>().error.lock().unwrap().clone()),
+        frame: {
+            let h3 = app.clone();
+            Arc::new(move |p: &str| preview::file(&h3, p))
+        },
     }
 }
 
@@ -792,6 +797,11 @@ pub fn run() {
         .manage(browser::Browser::default())
         .manage(terminal::Terminal::default())
         .manage(chrome::Chrome::default())
+        // The locked preview frame and its files (preview.rs): nhframe://localhost/...
+        .register_asynchronous_uri_scheme_protocol(preview::SCHEME, |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            std::thread::spawn(move || responder.respond(preview::protocol(&app, req)));
+        })
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_log,
@@ -851,7 +861,14 @@ pub fn run() {
             websearch::web_open,
             licence::licence_status,
             licence::licence_enter,
-            licence::licence_buy
+            licence::licence_buy,
+            preview::preview_vendor,
+            preview::preview_open,
+            preview::preview_save_image,
+            preview::pyodide_info,
+            preview::pyodide_download,
+            preview::pyodide_cancel,
+            preview::pyodide_delete
         ])
         // The microphone (for talking to New Horizon) is the only device permission the app's own
         // page uses. WebKitGTK refuses unhandled requests, so allow it here; the OS may still ask.
@@ -862,6 +879,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             voice::enable_microphone(&handle);
+            preview::setup(&handle);
             kill_stale_engine(&handle);
             licence::init(&handle);
             let mut id = saved_model(&handle);

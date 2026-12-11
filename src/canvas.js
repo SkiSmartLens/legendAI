@@ -2,12 +2,24 @@
 // ("Open in canvas" under the answer) as an editable page: change it by hand, copy it, download it,
 // or ask New Horizon to change it (the new version replaces the old one, with Undo).
 // Closing it gives the chat its full width back; on narrow windows it covers the chat, with a back button.
+// It is also the Code tab of the preview panel (preview.js): web pages, pictures, diagrams and Python
+// show in its Preview tab, and changes made here update the preview.
 
 const cv = { panel: $("canvas-panel"), text: $("canvas-text"), title: $("canvas-title"), undo: $("canvas-undo"), msg: $("canvas-msg"), ask: $("canvas-ask"), go: $("canvas-go") };
 let canvas = null; // { code: bool, lang, history: [earlier texts] }
 
 /** Under an answer: "Open in canvas" for long answers and answers with code. */
 window.nhAnswerActions = (actions, bubble, text) => {
+  const shows = window.NHPreview?.blocks(bubble.dataset.raw || text || "") || [];
+  if (shows.length) {
+    const p = document.createElement("button");
+    p.type = "button";
+    p.textContent = "Open preview";
+    p.title = "See it working beside the chat, and change it";
+    p.onclick = () => NHPreview.open(shows[shows.length - 1]);
+    actions.appendChild(p);
+    return;
+  }
   if (!text || (text.length < 400 && !text.includes("```"))) return;
   const b = document.createElement("button");
   b.type = "button";
@@ -47,11 +59,13 @@ function openCanvas(c) {
   cv.text.focus();
   cv.text.setSelectionRange(0, 0);
   cv.text.scrollTop = 0;
+  window.NHPreview?.opened(c); // preview.js: tabs, and the preview itself
 }
 window.closeCanvas = () => {
   if (cv.panel.hidden) return;
   if (canvas?.busy) abort?.abort();
   cv.panel.hidden = true;
+  window.NHPreview?.closed();
   els.app.classList.remove("canvas-open");
   if ($("doc-panel").hidden && $("term-panel").hidden) els.app.classList.remove("doc-open");
 };
@@ -109,6 +123,7 @@ async function canvasChange(request) {
       canvas.history.push(before);
       if (canvas.history.length > 30) canvas.history.shift();
       cv.text.value = next;
+      window.NHPreview?.changed();
       note = "Changed. Press Undo to go back.";
     }
   } catch (err) {
@@ -134,12 +149,14 @@ $("canvas-form").onsubmit = (e) => {
 cv.undo.onclick = () => {
   if (!canvas?.history.length || canvas.busy) return;
   cv.text.value = canvas.history.pop();
+  window.NHPreview?.changed();
   canvasNote(canvas.history.length ? "Went back one version." : "Back to the first version.");
   canvasButtons();
 };
 $("canvas-copy").onclick = async (e) => flash(e.currentTarget, await copyText(cv.text.value));
-$("canvas-save").onclick = async () => {
+$("canvas-save").onclick = async (e) => {
   if (!canvas) return;
+  if (window.NHPreview?.download(e.currentTarget)) return; // the right file type for previews
   const name = canvas.code
     ? `${(current.title || "code").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "code"}.${EXT[canvas.lang] || "txt"}`
     : fileNameFor(current.title, "md");

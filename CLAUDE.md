@@ -19,7 +19,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   plus `/web.js` (sets `window.NH_WEB`), `/nh/info` and `/v1/*` (api::handle with the browser key) on
   127.0.0.1:8789. Settings in app data `browser.json` (chmod 600). main.js reads the key from `#key=`,
   keeps it in localStorage `nh-web-key`, and clears the address bar. The page checks the Host header.
-- Previews in the side panel use `iframe srcdoc` with `sandbox=""`, so scripts and forms never run.
+- Markdown previews use `iframe srcdoc` with `sandbox=""` (no scripts). Live previews: see "Live preview" below.
 - Tests: `node` + jsdom harness (not in the repo) drove the UI in app and browser modes;
   `cargo test --lib browser`. In a sandbox with HTTPS_PROXY set, ureq goes through the proxy and
   local tests get 405: run them with `env -u HTTPS_PROXY -u https_proxy`.
@@ -311,3 +311,27 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   publishes them (tag pushes from Claude sessions are refused, so releases are triggered this way).
   Keep the version in package.json, src-tauri/Cargo.toml and tauri.conf.json the same
   (and browser/extension/manifest.json).
+
+## Live preview, Python and run_code (branch f-preview)
+- src/preview.js + preview.css (loaded last), src/preview-frame.html, src/vendor/ (React 18.3.1 + ReactDOM UMD,
+  Babel standalone 7.29.18, Mermaid 11.17.2; MIT, LICENSES.txt; 6.9 MB raw), src-tauri/src/preview.rs.
+  One side panel: the canvas (`#canvas-panel`) gained tabs Preview/Code (`#canvas-tabs`), `#pv-bar`, `#pv-view`.
+  canvas.js calls `NHPreview.opened/closed/changed/download/blocks/open`; main.js calls `nhOpenPanel` (openDoc)
+  and `nhPreviewNote` (guidance). `window.NHPreview.showImage(src, name)` is for image builders.
+- Why not srcdoc: a srcdoc frame inherits the app's CSP (no inline scripts, Tauri adds nonces), so previews
+  load `frame.html` from the custom scheme `nhframe://localhost/` (Windows `http://nhframe.localhost/`), which
+  has its own CSP (`preview::frame_csp`: inline/eval/wasm allowed, no network, only nhframe sources). The
+  shell gets the document by postMessage and document.write()s it. iframe `sandbox="allow-scripts"`, never
+  allow-same-origin (opaque origin). App CSP `frame-src` allows only nhframe. Web mode: browser.rs `/frame/`.
+- Code (Python, and JS that doesn't touch the page) runs in a blob Worker in the frame so a time limit can
+  terminate it: preview 10 s JS / 30 s Python, run_code the same, output cap 50,000 / 4,000 chars. Page-type
+  previews (HTML, React) run on the frame's main thread: an endless loop there can still hang the view.
+- Python: Pyodide 314.0.8 core from jsDelivr's npm copy, wheels (numpy, matplotlib + deps, no pandas) from
+  cdn.jsdelivr.net/pyodide/v314.0.8/full/, each pinned by SHA-256 in `PY_FILES`, into app data
+  `python/314.0.8/`, about 28 MB. Commands pyodide_info/download/cancel/delete, event `pyodide-progress`.
+  Served at nhframe `/py/<pinned name>` only. Linux registers the scheme as CORS-enabled (module import).
+- run_code tool (tools models, Tools menu "Run code", localStorage `legend-ai-preview` {auto, runTool}): offered
+  only for questions that look like math/data (`pvWantsCode`), because any extra tool makes chats non-streaming.
+- Auto-open: chat mode, windows wider than 860px, the last html/svg/react/mermaid/python block, once per answer.
+- Tests: jsdom harness asserts detection, tabs, sandbox attributes, no http(s) in built pages, the setting;
+  `cargo test --lib preview`. Never tried in a real webview from the build VM.
