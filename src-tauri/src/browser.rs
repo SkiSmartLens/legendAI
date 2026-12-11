@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn finds_the_pages_files() {
-        let f = local_files(r#"<link rel="stylesheet" href="a.css"><script src="b.js"></script><a href="https://x.example/">x</a><a href="#top">t</a><img src="data:image/png;base64,AA">"#);
+        let f = local_files(r##"<link rel="stylesheet" href="a.css"><script src="b.js"></script><a href="https://x.example/">x</a><a href="#top">t</a><img src="data:image/png;base64,AA">"##);
         assert_eq!(f, vec!["b.js".to_string(), "a.css".to_string()]);
         assert_eq!(css_files(r#"@font-face { src: url("fonts/a.woff2") } .x { background: url(data:image/svg+xml,abc) }"#), vec!["fonts/a.woff2"]);
     }
