@@ -479,6 +479,13 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   site when the catalog changes. Fonts are served from website/fonts (the app's copies, OFL), not Google.
   site.js asks for the `downloads` release by tag first (it is the oldest release), detects phones,
   Intel Macs (UA-CH architecture, else the WebGL renderer name) and Arm PCs and only shows a note.
+- Download box (n-site): the detected system's button goes first with "For this computer" and an
+  "Other systems" label (`#dl-others`) before the rest; `.install-help details[data-help=windows|mac|linux]`
+  hold the first-time warning steps (unsigned installers) and the visitor's one opens by itself. The
+  `.dl-ram li[data-ram]` memory list must match the requirements table (jsdom website test; don't use
+  `data-model`/`data-card` outside the models/requirements sections, browser.rs finds the first match).
+  Head has og:type/site_name/image size and twitter:card; og:image is relative because the repo doesn't
+  record the site's public address. Bump `?v=` on site.css/site.js (both pages) when they change.
 - Never point the website at `releases/latest/download/...`: a new release becomes "latest" before
   its files finish uploading, and the links 404 (this happened with v0.2.5).
 - GitHub's macOS arm64 runners often have no capacity ("job was not acquired by Runner"); the Mac

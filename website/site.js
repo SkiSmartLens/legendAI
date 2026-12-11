@@ -178,11 +178,28 @@
     /linux|x11/i.test(plat + " " + ua) && !/android|cros/i.test(ua) ? "linux" : null;
   var note = $("dl-note");
   function say(text) { if (note) { note.textContent = text; note.hidden = !text; } }
+  // The visitor's own system goes first, marked "For this computer", with the others under
+  // "Other systems". Its first-time help (the "warns you" steps) opens by itself.
+  var others = $("dl-others");
   function mark() {
+    var picked = null;
     document.querySelectorAll(".dl-btn").forEach(function (b) {
       var me = b.dataset.os === mine && !b.classList.contains("soon");
       b.classList.toggle("primary", me);
-      if (me) b.parentNode.prepend(b);
+      var tag = b.querySelector(".dl-mine");
+      if (me && !tag) {
+        tag = document.createElement("em"); tag.className = "dl-mine"; tag.textContent = "For this computer";
+        b.querySelector("span").appendChild(tag);
+      } else if (!me && tag) tag.remove();
+      if (me) { b.parentNode.prepend(b); picked = b; }
+    });
+    if (others) {
+      others.hidden = !picked;
+      if (picked) picked.after(others);
+    }
+    document.querySelectorAll(".install-help details[data-help]").forEach(function (d) {
+      var auto = d.dataset.help === mine;
+      if (auto) { d.open = true; d.dataset.auto = "1"; } else if (d.dataset.auto) { d.open = false; delete d.dataset.auto; }
     });
   }
   if (phone) say("New Horizon is an app for Windows, Mac and Linux computers. Open this page on your computer to download it. You can try the chat above on this device.");

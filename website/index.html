@@ -8,14 +8,21 @@
 <meta name="theme-color" content="#040A20">
 <meta property="og:title" content="New Horizon – private, offline AI">
 <meta property="og:description" content="A desktop app that runs AI on your own computer. Works offline, even on older laptops.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="New Horizon">
 <meta property="og:image" content="/icon-512.png">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta property="og:image:alt" content="The New Horizon logo">
+<meta name="twitter:card" content="summary">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/site.css?v=7">
+<link rel="stylesheet" href="/site.css?v=8">
 </head>
 <body>
+<a class="skip-link" href="#top">Skip to content</a>
 
 <header class="site-header" id="header">
 <div class="wrap">
@@ -32,7 +39,7 @@
 </div>
 </header>
 
-<main id="top">
+<main id="top" tabindex="-1">
 <section class="hero">
 <div class="sky"></div>
 <canvas id="stars" aria-hidden="true"></canvas>
@@ -51,7 +58,7 @@
 <p class="meta"><span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="hero-systems">Windows, Mac and Linux</span></span><span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Free</span><span><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>No account</span></p>
 </div>
 
-<div class="window" id="hero-window" aria-label="New Horizon app preview">
+<div class="window" id="hero-window" role="img" aria-label="Preview of the New Horizon app answering a question">
 <div class="window-bar"><i></i><i></i><i></i><span class="title">New Horizon</span><span class="status">Offline</span></div>
 <div class="window-body">
 <div class="mini-side" aria-hidden="true">
@@ -197,7 +204,7 @@
 
 <div class="live reveal" style="--d:.1s" id="live">
 <div class="live-top">
-<img src="/favicon.svg" alt="" width="28" height="28">
+<img src="/favicon.svg" alt="" width="28" height="28" loading="lazy" decoding="async">
 <div class="name">New Horizon <small id="live-status">Not started</small></div>
 <div class="seg" role="group" aria-label="Which AI answers">
 <button type="button" id="mode-web" aria-pressed="true">Demo in browser</button>
@@ -285,19 +292,59 @@
 <a data-os="windows" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/downloads/LegendAI-Windows-Setup.exe"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Windows</strong><small>Windows 10 or 11 · 64-bit</small></span></a>
 <a data-os="mac" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/downloads/LegendAI-Mac-AppleSilicon.dmg"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Mac</strong><small>Apple Silicon (M1 or newer)</small></span></a>
 <a data-os="linux" class="dl-btn" href="https://github.com/SkiSmartLens/legendAI/releases/download/downloads/LegendAI-Linux.AppImage"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-5-5m5 5l5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span><strong>Linux</strong><small>.AppImage · x86-64</small></span></a>
+<p class="dl-others" id="dl-others" hidden>Other systems</p>
 </div>
 <p class="dl-note" id="dl-note" role="status" hidden></p>
 <p id="dl-version"><span id="dl-ver">About 1 GB download</span> · works offline after install · <a href="https://github.com/SkiSmartLens/legendAI/releases">All versions</a></p>
 <p class="dl-needs">Windows 10 or 11 (64-bit, Intel or AMD) · macOS 11 or newer on a Mac with an Apple chip (M1 or newer; Intel Macs aren't supported yet) · Linux on 64-bit Intel or AMD, Ubuntu 22.04 or newer or similar. Any processor from about 2013 or newer.</p>
+<div class="dl-ram">
+<h3>How much memory your computer needs</h3>
+<ul>
+<li data-ram="4"><b>4 GB</b><span>New Horizon (built in)</span></li>
+<li data-ram="8"><b>8 GB</b><span>New Horizon Plus, Pro and Imagine</span></li>
+<li data-ram="16"><b>16 GB</b><span>New Horizon Ultra and Coder</span></li>
+<li data-ram="32"><b>32 GB</b><span>New Horizon Titan</span></li>
+</ul>
+<p>To check: on Windows, open Settings, then System, then About and look at "Installed RAM". On a Mac, open the Apple menu, then About This Mac and look at "Memory". The app also suggests the best model for your computer. <a href="#requirements">More details</a></p>
+</div>
 <div class="install-steps">
 <div><p class="num">1</p><h3>Install</h3>
-<p><strong>Windows:</strong> if you see "Windows protected your PC", click <em>More info</em> → <em>Run anyway</em>.</p>
-<p><strong>Mac:</strong> drag New Horizon to Applications and open it. If macOS says it "could not verify" the app, click <em>Done</em>, open <em>System Settings → Privacy &amp; Security</em>, scroll down, click <em>Open Anyway</em> and enter your password. You only do this once.</p>
-<p><strong>Linux:</strong> right-click the file → Properties → allow running as a program.</p></div>
+<p><strong>Windows:</strong> open the file you downloaded and follow the installer.</p>
+<p><strong>Mac:</strong> open the file and drag New Horizon to Applications, then open it from there.</p>
+<p><strong>Linux:</strong> allow the file to run as a program, then open it.</p>
+<p>A warning the first time? <a href="#install-help">See the steps below</a>.</p></div>
 <div><p class="num">2</p><h3>Open New Horizon</h3><p>The built-in model starts on your own computer in a few seconds. No account, no sign-in.</p></div>
 <div><p class="num">3</p><h3>Get more models</h3><p>Click the model name in the app, then <em>Download all</em>. Switch models any time from the same menu.</p></div>
 </div>
-<p class="fine">The warnings appear because New Horizon is new and not yet signed with a paid publisher certificate. The app is open source: <a href="https://github.com/SkiSmartLens/legendAI">see the code</a>.</p>
+<div class="install-help" id="install-help">
+<h3>If your computer warns you the first time</h3>
+<details data-help="windows"><summary>Windows says it's protecting your PC</summary>
+<ol>
+<li>Open the file you downloaded, <em>LegendAI-Windows-Setup.exe</em>.</li>
+<li>If a blue box says "Windows protected your PC", click <em>More info</em>.</li>
+<li>Click <em>Run anyway</em>, then follow the installer.</li>
+</ol>
+<p>If Microsoft Edge says the file "isn't commonly downloaded": point at the download, click the three dots, choose <em>Keep</em>, then <em>Show more</em> and <em>Keep anyway</em>.</p>
+</details>
+<details data-help="mac"><summary>Mac says it can't check the app</summary>
+<ol>
+<li>Open the file you downloaded and drag New Horizon to Applications.</li>
+<li>Open New Horizon from Applications. If macOS says Apple "could not verify" it, click <em>Done</em>.</li>
+<li>Open <em>System Settings</em>, then <em>Privacy &amp; Security</em>, and scroll down.</li>
+<li>Click <em>Open Anyway</em> next to the line about New Horizon, click <em>Open Anyway</em> again and enter your Mac password.</li>
+</ol>
+<p>On macOS 14 or older you can instead hold Control, click New Horizon in Applications, choose <em>Open</em>, then <em>Open</em> again. You only do this once.</p>
+</details>
+<details data-help="linux"><summary>Linux won't open the file</summary>
+<ol>
+<li>Right-click <em>LegendAI-Linux.AppImage</em> and choose <em>Properties</em>.</li>
+<li>Turn on the option to allow running it as a program (the name depends on your system).</li>
+<li>Double-click the file to open New Horizon.</li>
+</ol>
+<p>Or in a terminal: <code>chmod +x LegendAI-Linux.AppImage</code>, then <code>./LegendAI-Linux.AppImage</code>.</p>
+</details>
+<p class="fine">These warnings appear because New Horizon is new and its installers aren't signed with a paid publisher certificate yet. They're not a sign that something is wrong. The app is open source: <a href="https://github.com/SkiSmartLens/legendAI">see the code</a>.</p>
+</div>
 </div>
 </div>
 </section>
@@ -305,7 +352,7 @@
 <section class="section" id="requirements">
 <div class="wrap">
 <div class="section-head reveal"><span class="eyebrow">Requirements</span><h2>What your computer needs</h2></div>
-<div class="table-wrap reveal">
+<div class="table-wrap reveal" tabindex="0" role="region" aria-label="What each model needs">
 <table>
 <thead><tr><th>Model</th><th>Memory it uses</th><th>Best on computers with</th><th>Disk space</th><th>Good for</th></tr></thead>
 <tbody>
@@ -341,7 +388,7 @@
 <details><summary>Does it work on my Mac?</summary><p class="ans">On a Mac with an Apple chip (M1 or newer) and macOS 11 or newer, yes. Macs with an Intel processor aren't supported yet. To check: Apple menu → About This Mac shows "Chip: Apple M…" on a Mac that works.</p></details>
 <details><summary>What is BitNet?</summary><p class="ans">A way of building AI models with weights of only −1, 0 or +1. That makes the model several times smaller than usual, so it fits on ordinary computers.</p></details>
 <details><summary>How do I switch between models?</summary><p class="ans">In the app, click the model name under the message box. Pick a model, and choose how hard it tries: Low, Medium, High, Extra high or Max. From High up, New Horizon Pro, Ultra and Titan think before they answer. Bigger models download from the same menu, or press Download all.</p></details>
-<details><summary>Why does my computer warn me when installing?</summary><p class="ans">Windows and Mac warn about apps that aren't signed with a paid certificate yet. New Horizon is open source, and you can read every line of its code on GitHub.</p></details>
+<details><summary>Why does my computer warn me when installing?</summary><p class="ans">Windows and Mac warn about apps that aren't signed with a paid certificate yet. New Horizon is open source, and you can read every line of its code on GitHub. <a href="#install-help">How to get past the warning</a>.</p></details>
 <details><summary>How do I get updates?</summary><p class="ans">New Horizon updates itself: it downloads new versions in the background and installs them when you close the app (or press Restart now). Your chats and downloaded models stay. If you have a version older than 0.4.1, download it once more from this page.</p></details>
 <details><summary>Can my own programs use it?</summary><p class="ans">Yes. Open API keys in the app and turn on the API. It works like OpenAI's API, with a base URL on your computer and a private key, so most tools that let you set a base URL can use New Horizon. You can also allow it through Share online.</p></details>
 <details><summary>What happens to my data?</summary><p class="ans">It stays on your computer. New Horizon has no account and does not collect what you type. The app only goes online for things you ask for, like downloading a model or searching the web (off until you turn it on). The chat on this page doesn't send what you type to us either. See <a href="/privacy.html">Privacy</a>.</p></details>
@@ -357,7 +404,7 @@
 </div>
 </footer>
 
-<script src="/site.js?v=7" defer></script>
+<script src="/site.js?v=8" defer></script>
 <script type="module" src="/chat.js?v=7"></script>
 </body>
 </html>

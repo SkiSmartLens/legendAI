@@ -12,7 +12,7 @@
   --border-strong: rgba(147, 180, 245, 0.3);
   --text: #EAF0FF;
   --muted: #A3B3DA;
-  --faint: #6F82B3;
+  --faint: #7F92C2; /* 4.5:1 or better on the page and its panels */
   --blue: #3B82F6;
   --blue-2: #2563EB;
   --sky: #93C5FD;
@@ -380,7 +380,25 @@ p { margin: 0; }
 .install-steps p + p { margin-top: 8px; }
 .install-steps strong, .install-steps em { color: var(--ice); }
 .download-box .fine { color: var(--faint); font-size: 13px; margin-top: 20px; }
+.dl-others { flex-basis: 100%; margin: 6px 0 -2px; color: var(--muted); font-size: 14px; }
+.dl-others[hidden] { display: none; }
+.dl-mine { font-style: normal; font-size: 12px; font-weight: 700; color: #fff; letter-spacing: .02em; }
+.dl-ram { margin-top: 28px; }
+.dl-ram h3, .install-help h3 { font-size: 18px; color: var(--text); }
+.dl-ram ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.dl-ram li { display: flex; flex-direction: column; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: rgba(4, 10, 32, .5); font-size: 14px; color: var(--muted); }
+.dl-ram li b { font: 700 18px var(--display); color: var(--text); }
+.dl-ram p { color: var(--muted); font-size: 14px; margin-top: 12px; max-width: 760px; }
+.install-help { margin-top: 28px; }
+.install-help details { margin-top: 10px; border: 1px solid var(--border); border-radius: 14px; background: rgba(4, 10, 32, .5); padding: 0 18px; }
+.install-help summary { cursor: pointer; padding: 14px 0; font-weight: 600; color: var(--text); }
+.install-help ol { margin: 0 0 10px; padding-left: 22px; color: var(--muted); font-size: 15px; display: grid; gap: 6px; }
+.install-help details > p { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+.install-help em { font-style: normal; color: var(--ice); font-weight: 600; }
+.install-help code { font-size: 13px; color: var(--ice); background: rgba(147, 180, 245, .12); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .install-steps { grid-template-columns: 1fr; } .download-box { padding: 32px 22px; } }
+@media (max-width: 760px) { .dl-ram ul { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { .dl-btn { flex: 1 1 100%; } }
 
 /* ---------- requirements ---------- */
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 18px; margin-top: 32px; background: rgba(8, 18, 52, .5); }
@@ -422,4 +440,7 @@ td { color: var(--muted); } td strong { color: var(--text); }
   .grad-text { animation: none; }
 }
 .card.full { grid-column: 1 / -1; }
+.skip-link { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 16px; border-radius: 10px; background: var(--blue-2); color: #fff; font-weight: 600; text-decoration: none; }
+.skip-link:focus { top: 12px; color: #fff; }
+main:focus { outline: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

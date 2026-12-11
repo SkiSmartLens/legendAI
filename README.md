@@ -216,6 +216,9 @@ tunnel token from the Cloudflare dashboard. Visitors use whichever model is acti
    by name first), so its buttons never point at a file that is still uploading. It shows the version,
    highlights the visitor's system, and warns phones, Intel Macs and Arm PCs. Its model cards and
    requirements table are checked against models.rs by `cargo test --lib browser`.
+   The visitor's system goes first ("For this computer", the rest under "Other systems") and its
+   first-time warning steps open by themselves; the memory list in the download box follows the
+   requirements table (checked by the website jsdom test). Cloudflare publishes `website/` on every push to main.
 
 ## Build on your own computer
 
