@@ -253,6 +253,7 @@ function addRestart(bubble, text) {
   b.textContent = "Restart the AI";
   b.className = "restart";
   b.onclick = async () => {
+    const chat = current; // asked again only in this chat: another one may be open once the AI is back (n-review3)
     b.disabled = true;
     b.textContent = "Restarting…";
     b._nhBusy = true; // render() keeps this button while it works (n-fixes)
@@ -260,7 +261,7 @@ function addRestart(bubble, text) {
     await waitForEngine();
     b._nhBusy = false;
     b.textContent = "Restarted";
-    if (text && baseUrl && !busy) {
+    if (text && baseUrl && !busy && chat === current) {
       bubble.closest(".msg").remove();
       current.items = current.items.filter((it, i, all) => !(i === all.length - 1 && it.role === "assistant"));
       const last = current.items[current.items.length - 1];
