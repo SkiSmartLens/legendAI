@@ -527,7 +527,11 @@ const RUNS_AS_PROGRAM: &[&str] = &[
 ];
 
 pub fn runs_as_program(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    // Windows drops dots and spaces at the end of a name, so "a.exe." and "a.exe " open as "a.exe".
+    // Trimmed on every system: elsewhere it only makes the check a little more careful.
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = name.trim_end_matches(['.', ' ']);
+    let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if RUNS_AS_PROGRAM.contains(&ext.as_str()) {
         return true;
     }
@@ -563,6 +567,14 @@ mod tests {
         for name in ["setup.EXE", "run.bat", "tool.ps1", "a.js", "x.hta", "go.command", "s.sh", "app.desktop", "link.lnk", "t.py"] {
             std::fs::write(d.join(name), "x").unwrap();
             assert!(runs_as_program(&d.join(name)), "{name}");
+        }
+        // Windows opens these as "a.exe" and "run.bat" (it drops dots and spaces at the end of a name).
+        // Not written to the disk: Windows can't make such names, and the check reads only the name here.
+        for name in ["a.exe.", "a.exe ", "run.bat. .", "a.EXE...", "s.cmd  "] {
+            assert!(runs_as_program(&d.join(name)), "{name:?}");
+        }
+        for name in ["notes.md.", "report.pdf ", "a.exe.txt."] {
+            assert!(!runs_as_program(&d.join(name)), "{name:?}");
         }
         #[cfg(unix)]
         {
