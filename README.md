@@ -306,6 +306,7 @@ src/chat.js, chat.css        how answers look (Markdown, code colours, links, ma
 src/polish.js, polish.css    tidy window: sidebar More, theme button, Settings groups, small layout fixes
 src/tidy.js, tidy.css        Chat options → Rename, the Models panel in groups like Settings
 src/perf.js                  speed with long answers and big chats: only the part still being written is redrawn
+src/chatcache.js             going back to one of the last 2 chats you left reuses its messages instead of drawing them again
 src-tauri/src/sampling.rs, src/sampling.js  each model's published settings (engine, API, shared links, page) and context
                              (main.js render()/renderList() keep the rows of messages and chats that didn't change)
 src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search

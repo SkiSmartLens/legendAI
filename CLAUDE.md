@@ -731,3 +731,18 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - main.js `showHidden` writes invisible/bidi characters as ⟨U+XXXX⟩ in approval cards (coder.js too); long plugin
   arguments and browser_type text are shown in full before Allow. background.js nh-connect needs base == sender origin.
 - Tests: /home/claude/jsd-n-security/security/test.mjs and ext.mjs, coder2/coder-test.mjs (hidden-character card).
+## Going back to a chat is quick (branch n-chatcache, after 0.5.5)
+- src/chatcache.js (loaded after perf.js, last): `NHChatCache.leave(chat, rows)` / `take(chat)` / `drop(chat)`.
+  main.js `render()` tracks `shownChat`; when `current` is another chat it hands the old chat's `shownRows` to
+  leave() and starts from take(current). Kept: the last 2 chats left, at most 600 rows in all (a bigger chat is
+  not kept); kept rows carry `_nhCached` so render accepts them although they are off the page, and each is still
+  checked by `rowKey`/`rowShape` like any kept row (no chat-level stamp needed: the per-message key is exact).
+  A row the person clicked, toggled or typed in (`_nhTouched`, capture listeners on #messages) is not kept, so it
+  comes back fresh as before (Thinking closed, no Wrap). deleteChat calls drop(); chats no longer in `chats`
+  (project deleted, file read again) lose theirs. `shownRows = new Map(); render()` is still a full redraw.
+- a11y.js: the Tab-out-of-a-menu focusin handler looks up only the menus it can close (CLOSERS, by id) instead of
+  `querySelectorAll('[role="menu"]')` on every focus; `answered()` finds the newest answer from the last row back.
+- main.js `fitContext` keeps a running total while it drops old turns (was adding up every message per drop).
+- Tests: /home/claude/jsd-n-chatcache/perf/test.mjs ("n-chatcache:" block: reuse, change while away, touched rows,
+  2-chat / 600-row limits, delete, replaced chats, answer finished while away, Workspace mode, menu close on focus,
+  announcer, fitContext same as before in 60 random chats; each compared with a full redraw).
