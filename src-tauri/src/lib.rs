@@ -15,6 +15,8 @@ mod extension;
 mod imagegen;
 mod licence;
 mod chrome;
+mod codedocs;
+mod codeindex;
 mod coder;
 mod docs;
 mod folders;
@@ -22,6 +24,7 @@ mod mcp;
 mod models;
 mod preview;
 mod share;
+mod starters;
 mod speed;
 mod terminal;
 mod tools;
@@ -932,6 +935,14 @@ pub fn run() {
             agent::coder_overview,
             agent::coder_read,
             agent::coder_change,
+            agent::coder_undo,
+            agent::coder_search,
+            agent::coder_find_symbol,
+            agent::coder_read_symbol,
+            agent::coder_rename,
+            agent::coder_starter,
+            agent::coder_docs,
+            agent::coder_starters,
             agent::coder_checks,
             agent::coder_command_check,
             agent::coder_server_start,

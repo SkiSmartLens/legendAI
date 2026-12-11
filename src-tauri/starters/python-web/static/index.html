@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 16px; }
+    form { display: flex; gap: 8px; }
+    input { flex: 1; padding: 8px; }
+  </style>
+</head>
+<body>
+  <h1>{{TITLE}}</h1>
+  <form id="add">
+    <input id="text" placeholder="Add an item" autocomplete="off">
+    <button type="submit">Add</button>
+  </form>
+  <ul id="items"></ul>
+  <script src="app.js"></script>
+</body>
+</html>

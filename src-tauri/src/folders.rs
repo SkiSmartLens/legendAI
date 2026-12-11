@@ -30,12 +30,12 @@ const TEXT_EXT: &[&str] = &[
     "ex", "exs", "zig", "pl", "jl", "gradle", "properties", "env.example", "adoc", "wiki", "log",
 ];
 const DOC_EXT: &[&str] = &["pdf", "docx", "odt", "rtf"];
-const BINARY_EXT: &[&str] = &[
+pub(crate) const BINARY_EXT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "icns", "tiff", "psd", "zip", "gz", "tgz", "xz", "7z", "rar", "tar", "exe", "dll", "so",
     "dylib", "bin", "o", "a", "lib", "class", "jar", "wasm", "mp3", "mp4", "mov", "avi", "mkv", "wav", "flac", "ogg", "woff", "woff2", "ttf",
     "otf", "eot", "gguf", "safetensors", "onnx", "pt", "db", "sqlite", "doc", "xls", "xlsx", "ppt", "pptx", "dmg", "iso", "msi", "pyc", "map",
 ];
-const SKIP_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock", "composer.lock", "Gemfile.lock"];
+pub(crate) const SKIP_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock", "composer.lock", "Gemfile.lock"];
 const STOP: &[&str] = &[
     "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was", "one", "our", "out", "has", "him", "his", "how",
     "its", "may", "who", "did", "get", "let", "she", "too", "use", "that", "with", "have", "this", "will", "your", "from", "they", "been",

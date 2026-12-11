@@ -1,12 +1,13 @@
-//! Commands for New Horizon Coder (coder.rs), Ask a folder (folders.rs) and one-click plugins
-//! (mcp.rs presets). The logic lives in those files; this one connects it to the app window.
+//! Commands for New Horizon Coder (coder.rs, codeindex.rs, starters.rs, codedocs.rs), Ask a folder
+//! (folders.rs) and one-click plugins (mcp.rs presets). The logic lives in those files; this one
+//! connects it to the app window and keeps the per-session state (symbol indexes, undo).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,8 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::coder::{self, Edit};
+use crate::codeindex::{self, SearchOpts, SymIndex};
+use crate::coder::{self, Edit, How, Op, UndoFile};
 use crate::folders;
 use crate::mcp;
 
@@ -24,6 +26,23 @@ pub struct Agent {
     server: Mutex<Option<Running>>,
     indexes: Mutex<HashMap<String, Arc<folders::Index>>>,
     indexing: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Definitions per project folder (kept on disk too, refreshed for changed files only).
+    symbols: Mutex<HashMap<String, SymIndex>>,
+    /// Changes that can be undone this session: (id, files), newest last.
+    undo: Mutex<Vec<(u64, Vec<UndoFile>)>>,
+    undo_next: AtomicU64,
+}
+
+const UNDO_KEEP: usize = 80;
+
+fn remember_undo(app: &AppHandle, files: Vec<UndoFile>) -> u64 {
+    let agent = app.state::<Agent>();
+    let id = agent.undo_next.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut list = agent.undo.lock().unwrap();
+    list.push((id, files));
+    let extra = list.len().saturating_sub(UNDO_KEEP);
+    list.drain(..extra);
+    id
 }
 
 struct Running {
@@ -53,18 +72,241 @@ pub async fn coder_read(app: AppHandle, path: String, start_line: Option<usize>,
     blocking(move || coder::read_lines(&root, &path, start_line, end_line)).await
 }
 
-/// Preview (apply = false) or make (apply = true) a change to one file. See coder::change.
+/// Preview (apply = false) or make (apply = true) a change to one file: the whole `content`,
+/// search/replace `edits`, or a targeted `op` (one definition by name, or code inserted). Once
+/// written it can be undone, and the file gets a quick syntax check. See coder::change_with.
 #[tauri::command]
 pub async fn coder_change(
     app: AppHandle,
     path: String,
     content: Option<String>,
     edits: Option<Vec<Edit>>,
+    op: Option<Op>,
     apply: bool,
     allow_outside: Option<String>,
 ) -> Result<coder::Change, String> {
     let root = project(&app)?;
-    blocking(move || coder::change(&root, &path, content, edits, apply, allow_outside.as_deref())).await
+    let app2 = app.clone();
+    blocking(move || {
+        let how = match (content, edits, op) {
+            (Some(c), _, _) => How::Content(c),
+            (None, Some(e), _) => How::Edits(e),
+            (None, None, Some(o)) => How::Op(o),
+            _ => return Err("Give the file's new content, the edits to make, or the code for one definition.".into()),
+        };
+        let mut c = coder::change_with(&root, &path, how, apply, allow_outside.as_deref())?;
+        if apply {
+            c.undo = Some(remember_undo(&app2, vec![UndoFile { full: c.full.clone(), before: c.before.clone(), after: c.after.clone() }]));
+            if !c.outside {
+                c.check = coder::quick_check(&root, &c.rel);
+            }
+        }
+        Ok(c)
+    })
+    .await
+}
+
+/// Put back the files of one change (refused if they changed again since).
+#[tauri::command]
+pub async fn coder_undo(app: AppHandle, id: u64) -> Result<Vec<String>, String> {
+    let root = project(&app).ok();
+    let files = {
+        let agent = app.state::<Agent>();
+        let list = agent.undo.lock().unwrap();
+        list.iter().find(|(i, _)| *i == id).map(|(_, f)| f.clone()).ok_or("That change can't be undone any more (only changes made since New Horizon started can be).")?
+    };
+    let done = blocking(move || coder::undo(&files)).await?;
+    app.state::<Agent>().undo.lock().unwrap().retain(|(i, _)| *i != id);
+    Ok(done.iter().map(|p| root.as_ref().map(|r| coder::rel(r, p)).unwrap_or_else(|| p.to_string_lossy().to_string())).collect())
+}
+
+/// Code search (plain text or regex, file filter, case, context lines), grouped per file.
+#[tauri::command]
+pub async fn coder_search(app: AppHandle, opts: SearchOpts) -> Result<codeindex::SearchOut, String> {
+    let root = project(&app)?;
+    blocking(move || codeindex::search(&root, &opts)).await
+}
+
+fn index_file(app: &AppHandle, root: &Path) -> Option<PathBuf> {
+    let d = app.path().app_data_dir().ok()?.join("coder-index");
+    std::fs::create_dir_all(&d).ok()?;
+    Some(d.join(folders::store_name(root)))
+}
+
+/// The project's definitions, brought up to date (only changed files are read again).
+fn symbols_for(app: &AppHandle, root: &Path) -> Result<SymIndex, String> {
+    let key = root.to_string_lossy().to_string();
+    let agent = app.state::<Agent>();
+    let old = agent.symbols.lock().unwrap().get(&key).cloned().or_else(|| {
+        let f = index_file(app, root)?;
+        serde_json::from_slice::<SymIndex>(&std::fs::read(f).ok()?).ok().filter(|i| i.version == codeindex::INDEX_VERSION)
+    });
+    let (idx, read) = codeindex::refresh(root, old)?;
+    if read > 0 {
+        if let Some(f) = index_file(app, root) {
+            let _ = std::fs::write(f, serde_json::to_vec(&idx).unwrap_or_default());
+        }
+    }
+    agent.symbols.lock().unwrap().insert(key, idx.clone());
+    Ok(idx)
+}
+
+/// Where a function, class or other name is defined and where it is used.
+#[tauri::command]
+pub async fn coder_find_symbol(app: AppHandle, name: String) -> Result<String, String> {
+    let root = project(&app)?;
+    blocking(move || {
+        let idx = symbols_for(&app, &root)?;
+        Ok(codeindex::find_symbol(&root, &idx, &name))
+    })
+    .await
+}
+
+/// One definition's code with line numbers.
+#[tauri::command]
+pub async fn coder_read_symbol(app: AppHandle, name: String, path: Option<String>) -> Result<String, String> {
+    let root = project(&app)?;
+    blocking(move || {
+        let idx = symbols_for(&app, &root)?;
+        codeindex::read_symbol(&root, &idx, &name, path.as_deref())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct ManyChange {
+    files: Vec<Value>,
+    diff: String,
+    added: usize,
+    removed: usize,
+    count: usize,
+    applied: bool,
+    undo: Option<u64>,
+    note: String,
+    checks: Vec<coder::QuickCheck>,
+}
+
+/// Rename a name across the project's code files. Preview first (apply = false); `expect` is the
+/// number of replacements the person saw, so nothing different is written.
+#[tauri::command]
+pub async fn coder_rename(app: AppHandle, old: String, new: String, glob: Option<String>, apply: bool, expect: Option<usize>) -> Result<ManyChange, String> {
+    let root = project(&app)?;
+    let app2 = app.clone();
+    blocking(move || {
+        let plan = codeindex::rename_plan(&root, &old, &new, glob.as_deref())?;
+        let count: usize = plan.iter().map(|p| p.count).sum();
+        if apply && expect.is_some_and(|e| e != count) {
+            return Err("The files changed since the preview. Preview the rename again.".into());
+        }
+        let mut diff = String::new();
+        let (mut added, mut removed) = (0, 0);
+        for p in &plan {
+            let d = coder::diff(&p.rel, &p.old_text, &p.new_text);
+            added += d.added;
+            removed += d.removed;
+            if diff.len() < 40_000 {
+                diff.push_str(&d.diff);
+            }
+        }
+        let files: Vec<Value> = plan.iter().map(|p| json!({ "rel": p.rel, "count": p.count })).collect();
+        let mut undo = None;
+        let mut checks = vec![];
+        if apply {
+            let mut written = vec![];
+            for p in &plan {
+                let full = coder::inside(&root, &p.rel)?;
+                if let Err(e) = std::fs::write(&full, &p.new_text) {
+                    // Put back what was already written.
+                    let _ = coder::undo(&written);
+                    return Err(format!("Couldn't write {}: {e}. Nothing was changed.", p.rel));
+                }
+                written.push(UndoFile { full, before: Some(p.old_text.clone()), after: p.new_text.clone() });
+            }
+            undo = Some(remember_undo(&app2, written));
+            checks = plan.iter().filter_map(|p| coder::quick_check(&root, &p.rel)).filter(|c| !c.ok).collect();
+        }
+        Ok(ManyChange { note: format!("{old} -> {new}: {count} place{} in {} file{}", if count == 1 { "" } else { "s" }, plan.len(), if plan.len() == 1 { "" } else { "s" }), files, diff, added, removed, count, applied: apply, undo, checks })
+    })
+    .await
+}
+
+/// Create a starter project (web page, canvas game, React page, Python script, Node tool, Python
+/// web app) in one step. Preview first; never writes over a file that is already there.
+#[tauri::command]
+pub async fn coder_starter(app: AppHandle, kind: String, folder: Option<String>, title: Option<String>, apply: bool) -> Result<ManyChange, String> {
+    let root = project(&app)?;
+    let app2 = app.clone();
+    blocking(move || {
+        let title = title.unwrap_or_default();
+        let (starter, files) = crate::starters::plan(&kind, folder.as_deref().unwrap_or(""), &title)?;
+        let mut resolved: Vec<(String, PathBuf, Vec<u8>, bool)> = vec![];
+        for (rel, body) in files {
+            let full = coder::inside(&root, &rel)?;
+            if full.exists() {
+                return Err(format!("{rel} is already there. Give a new folder name (folder: "my-game"), or change the existing files instead."));
+            }
+            let (bytes, copied) = match body {
+                Ok(text) => (text.into_bytes(), false),
+                Err(name) => {
+                    let asset = app2.asset_resolver().get(name.to_string()).ok_or_else(|| format!("{name} is missing from this build of New Horizon."))?;
+                    (asset.bytes, true)
+                }
+            };
+            resolved.push((rel, full, bytes, copied));
+        }
+        let mut diff = String::new();
+        let mut added = 0;
+        let mut list = vec![];
+        for (rel, _, bytes, copied) in &resolved {
+            list.push(json!({ "rel": rel, "copied": copied }));
+            if *copied {
+                diff.push_str(&format!("--- /dev/null\n+++ b/{rel}\n+(copied from New Horizon, {} KB)\n", bytes.len() / 1000));
+                continue;
+            }
+            let d = coder::diff(rel, "", &String::from_utf8_lossy(bytes));
+            added += d.added;
+            diff.push_str(&d.diff);
+        }
+        let mut undo = None;
+        let mut checks = vec![];
+        if apply {
+            let mut written: Vec<UndoFile> = vec![];
+            for (rel, full, bytes, _) in &resolved {
+                let res = full.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::write(full, bytes));
+                if let Err(e) = res {
+                    let _ = coder::undo(&written);
+                    return Err(format!("Couldn't write {rel}: {e}. Nothing was kept."));
+                }
+                written.push(UndoFile { full: full.clone(), before: None, after: String::from_utf8_lossy(bytes).to_string() });
+            }
+            undo = Some(remember_undo(&app2, written));
+            checks = resolved.iter().filter(|r| !r.3).filter_map(|r| coder::quick_check(&root, &r.0)).filter(|c| !c.ok).collect();
+        }
+        // What the model needs next: the files and their main definitions.
+        let mut note = format!("Starter {} ({}). Run: {}\n", starter.id, starter.about, starter.run);
+        for (rel, _, bytes, copied) in &resolved {
+            if *copied {
+                continue;
+            }
+            let syms = codeindex::outline(rel, &String::from_utf8_lossy(bytes));
+            let names: Vec<&str> = syms.iter().filter(|s| !matches!(s.kind.as_str(), "selector" | "const")).map(|s| s.name.as_str()).take(16).collect();
+            note.push_str(&format!("{rel}{}\n", if names.is_empty() { String::new() } else { format!(": {}", names.join(", ")) }));
+        }
+        Ok(ManyChange { files: list, diff, added, removed: 0, count: resolved.len(), applied: apply, undo, note, checks })
+    })
+    .await
+}
+
+/// The built-in notes on HTML/CSS, the DOM, canvas, React, Python and Node.
+#[tauri::command]
+pub fn coder_docs(query: String, max_chars: Option<usize>) -> String {
+    crate::codedocs::lookup(&query, max_chars.unwrap_or(3000).clamp(500, 8000))
+}
+
+/// The starters, for the tool description.
+#[tauri::command]
+pub fn coder_starters() -> String {
+    crate::starters::list()
 }
 
 /// The check to run after files changed: tests, build or a syntax check.

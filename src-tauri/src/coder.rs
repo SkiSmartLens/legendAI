@@ -471,11 +471,40 @@ pub fn edit_text(original: &str, edits: &[Edit]) -> Result<String, String> {
     let crlf = original.contains("\r\n");
     let mut text = original.replace("\r\n", "\n");
     for (i, e) in edits.iter().enumerate() {
-        let search = e.search.replace("\r\n", "\n");
-        let replace = e.replace.replace("\r\n", "\n");
+        let mut search = e.search.replace("\r\n", "\n");
+        let mut replace = e.replace.replace("\r\n", "\n");
+        // Copied from read_file with its "12| " line numbers: drop them (unless the file has them).
+        if !text.contains(&search) {
+            if let Some(s) = strip_line_numbers(&search) {
+                search = s;
+                replace = strip_line_numbers(&replace).unwrap_or(replace);
+            }
+        }
         text = apply_one(&text, &search, &replace).map_err(|m| if edits.len() > 1 { format!("Edit {}: {m}", i + 1) } else { m })?;
     }
     Ok(if crlf { text.replace('\n', "\r\n") } else { text })
+}
+
+/// "12| code" lines (as read_file shows them) without the numbers; None if any line lacks one.
+fn strip_line_numbers(s: &str) -> Option<String> {
+    let mut out = vec![];
+    let mut any = false;
+    for l in s.split('\n') {
+        if l.trim().is_empty() {
+            out.push(String::new());
+            continue;
+        }
+        let t = l.trim_start();
+        let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+        let rest = &t[digits..];
+        if digits == 0 || !rest.starts_with('|') {
+            return None;
+        }
+        any = true;
+        let rest = &rest[1..];
+        out.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+    }
+    any.then(|| out.join("\n"))
 }
 
 fn indent_of(s: &str) -> &str {
@@ -723,12 +752,24 @@ fn words_of(q: &str) -> Vec<String> {
         .collect()
 }
 
-#[derive(Serialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct Check {
     pub command: String,
     pub why: String,
     /// Seconds before it is stopped.
     pub timeout: u64,
+    /// Not run, and why ("pytest isn't installed"). Nothing is ever installed to run a check.
+    pub skip: Option<String>,
+    /// A formatter's check: a failure is mentioned, not sent back to be fixed.
+    pub soft: bool,
+}
+
+fn check(command: impl Into<String>, why: &str, timeout: u64) -> Check {
+    Check { command: command.into(), why: why.into(), timeout, ..Default::default() }
+}
+
+fn skipped_check(why: &str, reason: impl Into<String>) -> Check {
+    Check { why: why.into(), skip: Some(reason.into()), ..Default::default() }
 }
 
 #[derive(Serialize, Debug)]
@@ -879,60 +920,141 @@ pub fn quote(s: &str) -> String {
     }
 }
 
-/// The check to run after the AI changed `changed` (paths inside the folder): the project's tests
-/// or build when it has them, otherwise a syntax check of the changed files, and for one small
-/// script that doesn't wait for input or start a server, running it.
+fn has_any(root: &Path, names: &[&str]) -> bool {
+    names.iter().any(|n| root.join(n).exists())
+}
+
+/// The project's own Python (its .venv) if it has one, else python3 / python.
+fn project_python(root: &Path) -> String {
+    for v in [".venv", "venv"] {
+        let rel = if cfg!(windows) { format!("{v}\\Scripts\\python.exe") } else { format!("{v}/bin/python") };
+        if root.join(&rel).is_file() {
+            return quote(&rel);
+        }
+    }
+    python().to_string()
+}
+
+/// The checks to run after the AI changed `changed` (paths inside the folder), in order: the type
+/// checker and linter the project already has (tsc, eslint, ruff, mypy, go vet), then its tests or
+/// build, otherwise a syntax check of the changed files, and for one small script that doesn't wait
+/// for input or start a server, running it. Formatters (prettier, black, cargo fmt) are checked only
+/// when the project has set them up, and only softly. Nothing is installed: a check whose tool isn't
+/// there comes back with `skip` saying so.
 pub fn check_plan(root: &Path, changed: &[String]) -> Vec<Check> {
     let mut out = vec![];
     let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+    let changed_with = |exts: &[&str]| -> Vec<String> { changed.iter().filter(|c| exts.contains(&ext(c).as_str())).map(|c| quote(c)).collect() };
+    let mut main = false; // tests or a build were found
     if root.join("package.json").is_file() {
         let pkg: serde_json::Value = serde_json::from_str(&read("package.json")).unwrap_or_default();
         let scripts = &pkg["scripts"];
         let test = scripts["test"].as_str().unwrap_or("");
         let installed = root.join("node_modules").is_dir();
         let has_deps = pkg["dependencies"].as_object().map(|o| !o.is_empty()).unwrap_or(false) || pkg["devDependencies"].as_object().map(|o| !o.is_empty()).unwrap_or(false);
-        let pre = if has_deps && !installed { "npm install && " } else { "" };
-        if !test.is_empty() && !test.contains("no test specified") {
-            out.push(Check { command: format!("{pre}npm test"), why: "the project's tests".into(), timeout: 300 });
-        } else if scripts["build"].is_string() {
-            out.push(Check { command: format!("{pre}npm run build"), why: "the project's build".into(), timeout: 300 });
+        let bin = |n: &str| root.join("node_modules").join(".bin").join(if cfg!(windows) { format!("{n}.cmd") } else { n.to_string() }).is_file();
+        let js = changed_with(&["js", "mjs", "cjs", "jsx", "ts", "tsx", "mts", "cts", "vue"]);
+        if root.join("tsconfig.json").is_file() {
+            if bin("tsc") {
+                out.push(check("npx --no -- tsc --noEmit", "the type checker (tsc)", 300));
+            } else {
+                out.push(skipped_check("the type checker", "tsc isn't installed in this project"));
+            }
+        }
+        let eslint_cfg = has_any(root, &["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"]) || pkg["eslintConfig"].is_object();
+        if eslint_cfg && !js.is_empty() {
+            if bin("eslint") {
+                out.push(check(format!("npx --no -- eslint {}", js.join(" ")), "the linter (eslint)", 180));
+            } else {
+                out.push(skipped_check("the linter", "eslint isn't installed in this project"));
+            }
+        }
+        let prettier_cfg = has_any(root, &[".prettierrc", ".prettierrc.json", ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.yml", ".prettierrc.yaml", "prettier.config.js", "prettier.config.cjs", "prettier.config.mjs"]) || pkg["prettier"].is_object();
+        let fmt_files = changed_with(&["js", "mjs", "cjs", "jsx", "ts", "tsx", "css", "scss", "html", "json", "md", "vue"]);
+        if prettier_cfg && bin("prettier") && !fmt_files.is_empty() {
+            out.push(Check { soft: true, ..check(format!("npx --no -- prettier --check {}", fmt_files.join(" ")), "the formatter (prettier)", 120) });
+        }
+        let runner = if test.is_empty() || test.contains("no test specified") { scripts["build"].is_string().then_some(("npm run build", "the project's build")) } else { Some(("npm test", "the project's tests")) };
+        if let Some((cmd, why)) = runner {
+            main = true;
+            if has_deps && !installed {
+                out.push(skipped_check(why, format!("{cmd} needs the project's packages, which aren't installed yet (npm install)")));
+            } else {
+                out.push(check(cmd, why, 300));
+            }
         }
     }
-    if out.is_empty() && root.join("Cargo.toml").is_file() {
-        let has_tests = root.join("tests").is_dir()
-            || walk(root, 3000).iter().any(|f| ext(&f.rel) == "rs" && std::fs::read_to_string(root.join(&f.rel)).map(|t| t.contains("#[test]")).unwrap_or(false));
-        out.push(if has_tests {
-            Check { command: "cargo test".into(), why: "the project's tests".into(), timeout: 600 }
+    if root.join("Cargo.toml").is_file() {
+        if find_program(root, "cargo").is_none() {
+            out.push(skipped_check("the Rust build", "cargo isn't installed"));
         } else {
-            Check { command: "cargo check".into(), why: "a build check".into(), timeout: 600 }
-        });
+            let has_tests = root.join("tests").is_dir()
+                || walk(root, 3000).iter().any(|f| ext(&f.rel) == "rs" && std::fs::read_to_string(root.join(&f.rel)).map(|t| t.contains("#[test]")).unwrap_or(false));
+            if has_any(root, &["rustfmt.toml", ".rustfmt.toml"]) && find_program(root, "rustfmt").is_some() {
+                out.push(Check { soft: true, ..check("cargo fmt --check", "the formatter (cargo fmt)", 120) });
+            }
+            out.push(if has_tests { check("cargo test", "the project's tests", 600) } else { check("cargo check", "a build check", 600) });
+        }
+        main = true;
     }
-    if out.is_empty() && root.join("go.mod").is_file() {
-        let tests = walk(root, 3000).iter().any(|f| f.rel.ends_with("_test.go"));
-        out.push(Check { command: if tests { "go test ./...".into() } else { "go build ./...".into() }, why: "the project's build and tests".into(), timeout: 300 });
+    if root.join("go.mod").is_file() {
+        if find_program(root, "go").is_none() {
+            out.push(skipped_check("the Go build", "Go isn't installed"));
+        } else {
+            let tests = walk(root, 3000).iter().any(|f| f.rel.ends_with("_test.go"));
+            out.push(check("go vet ./...", "go vet", 300));
+            out.push(check(if tests { "go test ./..." } else { "go build ./..." }, "the project's build and tests", 300));
+        }
+        main = true;
     }
-    if out.is_empty() {
+    let py = changed_with(&["py"]);
+    let pyproject = read("pyproject.toml");
+    let setup_cfg = read("setup.cfg");
+    if !py.is_empty() {
+        if find_program(root, "ruff").is_some() {
+            out.push(check(format!("ruff check {}", py.join(" ")), "the linter (ruff)", 120));
+        }
+        let mypy_cfg = pyproject.contains("[tool.mypy]") || root.join("mypy.ini").is_file() || setup_cfg.contains("[mypy");
+        if mypy_cfg {
+            if find_program(root, "mypy").is_some() {
+                out.push(check(format!("mypy {}", py.join(" ")), "the type checker (mypy)", 300));
+            } else {
+                out.push(skipped_check("the type checker", "mypy isn't installed"));
+            }
+        }
+        if pyproject.contains("[tool.black]") && find_program(root, "black").is_some() {
+            out.push(Check { soft: true, ..check(format!("black --check {}", py.join(" ")), "the formatter (black)", 120) });
+        }
+    }
+    if !main {
         let files = walk(root, 3000);
         let py_tests = files.iter().any(|f| {
             let n = Path::new(&f.rel).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             ext(&f.rel) == "py" && (n.starts_with("test_") || n.ends_with("_test.py"))
         });
-        if py_tests && (read("requirements.txt").contains("pytest") || read("pyproject.toml").contains("pytest") || root.join("pytest.ini").is_file() || root.join("conftest.py").is_file()) {
-            out.push(Check { command: format!("{} -m pytest -q", python()), why: "the project's tests".into(), timeout: 300 });
+        let wants_pytest = read("requirements.txt").contains("pytest") || pyproject.contains("pytest") || root.join("pytest.ini").is_file() || root.join("conftest.py").is_file();
+        if py_tests && wants_pytest {
+            main = true;
+            if find_program(root, "pytest").is_some() {
+                out.push(check(format!("{} -m pytest -q", project_python(root)), "the project's tests", 300));
+            } else {
+                out.push(skipped_check("the project's tests", "pytest isn't installed"));
+            }
         } else if py_tests {
-            out.push(Check { command: format!("{} -m unittest", python()), why: "the project's tests".into(), timeout: 300 });
+            main = true;
+            out.push(check(format!("{} -m unittest", project_python(root)), "the project's tests", 300));
         }
     }
-    if !out.is_empty() || changed.is_empty() {
+    if main || changed.is_empty() {
         return out;
     }
     // No tests or build: check the changed files themselves.
     let mut syntax = vec![];
-    let mut py = vec![];
+    let mut pyc = vec![];
     for c in changed {
         let q = quote(c);
         match ext(c).as_str() {
-            "py" => py.push(q),
+            "py" => pyc.push(q),
             "js" | "mjs" | "cjs" => syntax.push(format!("node --check {q}")),
             "sh" => syntax.push(format!("bash -n {q}")),
             "php" => syntax.push(format!("php -l {q}")),
@@ -940,23 +1062,23 @@ pub fn check_plan(root: &Path, changed: &[String]) -> Vec<Check> {
             _ => {}
         }
     }
-    if !py.is_empty() {
-        syntax.insert(0, format!("{} -m py_compile {}", python(), py.join(" ")));
+    if !pyc.is_empty() {
+        syntax.insert(0, format!("{} -m py_compile {}", python(), pyc.join(" ")));
     }
     if !syntax.is_empty() {
-        out.push(Check { command: syntax.join(" && "), why: "a syntax check of the changed files".into(), timeout: 60 });
+        out.push(check(syntax.join(" && "), "a syntax check of the changed files", 60));
     }
     // One small script that runs and ends by itself: run it.
     let scripts: Vec<&String> = changed.iter().filter(|c| matches!(ext(c).as_str(), "py" | "js" | "mjs")).collect();
     if scripts.len() == 1 {
         let s = scripts[0];
         let body = read(s);
-        let waits = ["input(", "readline", "prompt(", "process.stdin", "sys.stdin", "listen(", "app.run(", "serve_forever", "http.server", "createserver", "uvicorn", "flask", "express(", "while true", "while (true)", "setinterval(", "tkinter", "pygame", "turtle"];
+        let waits = ["input(", "readline", "prompt(", "process.stdin", "sys.stdin", "listen(", "app.run(", "serve_forever", "http.server", "createserver", "uvicorn", "flask", "express(", "while true", "while (true)", "setinterval(", "tkinter", "pygame", "turtle", "argparse", "sys.argv", "process.argv"];
         let lower = body.to_lowercase();
         let is_module = lower.contains("module.exports") || lower.contains("export ") || (ext(s) == "py" && !lower.contains("__main__") && !lower.lines().any(|l| l.starts_with("print(")));
         if body.len() < 100_000 && !waits.iter().any(|w| lower.contains(w)) && !is_module {
             let run = if ext(s) == "py" { format!("{} {}", python(), quote(s)) } else { format!("node {}", quote(s)) };
-            out.push(Check { command: run, why: "running the script".into(), timeout: 30 });
+            out.push(check(run, "running the script", 30));
         }
     }
     out
@@ -1009,12 +1131,49 @@ pub struct Change {
     pub created: bool,
     pub outside: bool,
     pub applied: bool,
+    /// Set once written: the number to pass to undo.
+    pub undo: Option<u64>,
+    /// Set once written: a quick syntax check of the new file.
+    pub check: Option<QuickCheck>,
+    #[serde(skip)]
+    pub full: PathBuf,
+    #[serde(skip)]
+    pub before: Option<String>,
+    #[serde(skip)]
+    pub after: String,
+}
+
+/// A small, targeted change (codeindex.rs works out the new text).
+#[derive(Deserialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Op {
+    /// Replace one function, class or other definition by name.
+    Symbol { name: String, code: String },
+    /// Add code after a line (0 = the top), after a definition, or at the end.
+    Insert { code: String, after_line: Option<usize>, after_symbol: Option<String> },
+}
+
+/// How a file changes.
+pub enum How {
+    Content(String),
+    Edits(Vec<Edit>),
+    Op(Op),
 }
 
 /// Work out a change to one file: the whole new `content`, or search/replace `edits` to an existing
 /// file. With `apply` it is written; a path outside the folder is only written when
 /// `allow_outside` is that exact path (the person approved that path by name).
+#[cfg(test)]
 pub fn change(root: &Path, path: &str, content: Option<String>, edits: Option<Vec<Edit>>, apply: bool, allow_outside: Option<&str>) -> Result<Change, String> {
+    let how = match (content, edits) {
+        (Some(c), _) => How::Content(c),
+        (None, Some(e)) => How::Edits(e),
+        _ => return Err("Give the file's new content, or the edits to make.".into()),
+    };
+    change_with(root, path, how, apply, allow_outside)
+}
+
+pub fn change_with(root: &Path, path: &str, how: How, apply: bool, allow_outside: Option<&str>) -> Result<Change, String> {
     let (full, outside) = match locate(root, path)? {
         Place::Inside(p) => (p, false),
         Place::Outside(p) => (p, true),
@@ -1035,14 +1194,15 @@ pub fn change(root: &Path, path: &str, content: Option<String>, edits: Option<Ve
     } else {
         None
     };
-    let new = match (content, edits) {
-        (Some(c), _) => {
+    let rel_name = if outside { shown.clone() } else { rel(root, &full) };
+    let new = match how {
+        How::Content(c) => {
             if let Some(line) = lazy_placeholder(&c) {
                 return Err(format!("The new content leaves code out with a placeholder (\"{line}\"). Write the complete file, with every line."));
             }
             c
         }
-        (None, Some(e)) => {
+        How::Edits(e) => {
             let Some(o) = old.as_ref() else {
                 return Err(format!("{path} doesn't exist yet. Use write_file to create it with its full content."));
             };
@@ -1053,12 +1213,25 @@ pub fn change(root: &Path, path: &str, content: Option<String>, edits: Option<Ve
             }
             edit_text(o, &e)?
         }
-        _ => return Err("Give the file's new content, or the edits to make.".into()),
+        How::Op(op) => {
+            let Some(o) = old.as_ref() else {
+                return Err(format!("{path} doesn't exist yet. Use write_file to create it with its full content."));
+            };
+            let code = match &op {
+                Op::Symbol { code, .. } | Op::Insert { code, .. } => code,
+            };
+            if let Some(line) = lazy_placeholder(code) {
+                return Err(format!("The new code leaves code out with a placeholder (\"{line}\"). Write every line."));
+            }
+            match op {
+                Op::Symbol { name, code } => crate::codeindex::replace_symbol(&rel_name, o, &name, &code)?,
+                Op::Insert { code, after_line, after_symbol } => crate::codeindex::insert_code(&rel_name, o, &code, after_line, after_symbol.as_deref())?,
+            }
+        }
     };
     if old.as_deref() == Some(new.as_str()) {
         return Err(format!("That wouldn't change anything in {path}: it already has that content."));
     }
-    let rel_name = if outside { shown.clone() } else { rel(root, &full) };
     let d = diff(&rel_name, old.as_deref().unwrap_or(""), &new);
     if apply {
         // Check again right before writing, in case a link appeared on the way.
@@ -1072,10 +1245,299 @@ pub fn change(root: &Path, path: &str, content: Option<String>, edits: Option<Ve
         }
         std::fs::write(&full, &new).map_err(|e| format!("Can't write {path}: {e}"))?;
     }
-    Ok(Change { path: shown, rel: rel_name, diff: d.diff, added: d.added, removed: d.removed, created: old.is_none(), outside, applied: apply })
+    Ok(Change {
+        path: shown,
+        rel: rel_name,
+        diff: d.diff,
+        added: d.added,
+        removed: d.removed,
+        created: old.is_none(),
+        outside,
+        applied: apply,
+        undo: None,
+        check: None,
+        full,
+        before: old,
+        after: new,
+    })
 }
 
-/// Lines `start..=end` of a text file inside the folder (1-based; at most 400 lines at a time).
+// ---------------- undo ----------------
+
+/// A file as it was before a change, and as the change left it.
+#[derive(Clone, Debug)]
+pub struct UndoFile {
+    pub full: PathBuf,
+    /// None: the change created the file (undo deletes it).
+    pub before: Option<String>,
+    pub after: String,
+}
+
+/// Put files back as they were. Refused (nothing touched) if any of them changed again since,
+/// so undo never throws away later work.
+pub fn undo(files: &[UndoFile]) -> Result<Vec<PathBuf>, String> {
+    for f in files {
+        let now = std::fs::read(&f.full).ok().map(|b| String::from_utf8_lossy(&b).to_string());
+        if now.as_deref() != Some(f.after.as_str()) {
+            return Err(format!("{} changed after that, so it can't be undone safely. Change it back by hand or with a new edit.", f.full.display()));
+        }
+    }
+    let mut done = vec![];
+    for f in files {
+        match &f.before {
+            Some(b) => std::fs::write(&f.full, b).map_err(|e| format!("Couldn't put back {}: {e}", f.full.display()))?,
+            None => std::fs::remove_file(&f.full).map_err(|e| format!("Couldn't remove {}: {e}", f.full.display()))?,
+        }
+        done.push(f.full.clone());
+    }
+    Ok(done)
+}
+
+// ---------------- quick checks after each change ----------------
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct QuickCheck {
+    pub ok: bool,
+    /// What ran ("node --check game.js"), or why nothing could run.
+    pub what: String,
+    /// The first errors, short.
+    pub output: String,
+    pub skipped: bool,
+}
+
+/// A program on PATH, or in the project's own .venv / venv / node_modules/.bin.
+pub fn find_program(root: &Path, name: &str) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd"), format!("{name}.bat"), name.to_string()] } else { vec![name.to_string()] };
+    let mut dirs: Vec<PathBuf> = vec![];
+    for v in [".venv", "venv", "env"] {
+        dirs.push(root.join(v).join(if cfg!(windows) { "Scripts" } else { "bin" }));
+    }
+    dirs.push(root.join("node_modules").join(".bin"));
+    if let Some(p) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&p));
+    }
+    for d in dirs {
+        for n in &names {
+            let f = d.join(n);
+            if f.is_file() {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+/// Run a program for at most `secs` seconds. (exit ok, stdout + stderr)
+fn run_quiet(cmd: &mut std::process::Command, secs: u64) -> Option<(bool, String)> {
+    use std::io::Read;
+    use std::process::Stdio;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("NO_COLOR", "1").spawn().ok()?;
+    let mut out_pipe = child.stdout.take()?;
+    let mut err_pipe = child.stderr.take()?;
+    let t1 = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out_pipe.read_to_string(&mut s);
+        s
+    });
+    let t2 = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err_pipe.read_to_string(&mut s);
+        s
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Ok(Some(st)) = child.try_wait() {
+            break Some(st);
+        }
+        if start.elapsed() > std::time::Duration::from_secs(secs) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    };
+    let text = t1.join().unwrap_or_default() + &t2.join().unwrap_or_default();
+    match status {
+        Some(st) => Some((st.success(), text)),
+        None => Some((false, format!("{text}\n(stopped after {secs} seconds)"))),
+    }
+}
+
+/// The lines of tool output that matter: errors first, no stack frames, at most `max_lines`.
+pub fn first_errors(text: &str, max_lines: usize) -> String {
+    let mut out: Vec<&str> = vec![];
+    for l in text.lines() {
+        let t = l.trim();
+        if t.is_empty() || t.starts_with("at ") && (t.contains("node:") || t.contains("(internal") || t.contains(".js:")) || t.starts_with("Node.js v") || t.contains("<frozen ") {
+            continue;
+        }
+        out.push(l.trim_end());
+        if out.len() >= max_lines {
+            break;
+        }
+    }
+    let s = out.join("\n");
+    if s.len() > 1500 {
+        cut(&s, 1500)
+    } else {
+        s
+    }
+}
+
+/// Checks a changed file the moment it is written, without running any of the project's own code:
+/// JSON is parsed here, JavaScript (also the scripts inside an HTML page) goes through
+/// `node --check`, Python through `compile()`, shell scripts through `bash -n`, CSS braces are
+/// counted. None when there is no quick check for the file's type.
+pub fn quick_check(root: &Path, rel_path: &str) -> Option<QuickCheck> {
+    let full = inside(root, rel_path).ok()?;
+    let text = std::fs::read_to_string(&full).ok()?.replace("\r\n", "\n");
+    let name = full.file_name()?.to_string_lossy().to_lowercase();
+    let done = |ok: bool, what: String, output: String| Some(QuickCheck { ok, what, output, skipped: false });
+    let skipped = |what: &str| Some(QuickCheck { ok: true, what: what.to_string(), output: String::new(), skipped: true });
+    let tmp_dir = std::env::temp_dir();
+    match ext(rel_path).as_str() {
+        "json" if !(name.starts_with("tsconfig") || name.starts_with("jsconfig") || name.contains(".vscode") || rel_path.contains(".vscode/")) => {
+            match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(_) => done(true, "JSON check".into(), String::new()),
+                Err(e) => done(false, "JSON check".into(), format!("{rel_path}: {e}")),
+            }
+        }
+        "css" | "scss" | "less" => css_braces(&text).map(|e| QuickCheck { ok: false, what: "brace check".into(), output: format!("{rel_path}: {e}"), skipped: false }).or_else(|| done(true, "brace check".into(), String::new())),
+        "js" | "mjs" | "cjs" => {
+            let Some(node) = find_program(root, "node") else { return skipped("Node.js isn't installed, so the syntax check was skipped") };
+            let (ok, out) = run_quiet(std::process::Command::new(node).arg("--check").arg(&full).current_dir(&tmp_dir), 15)?;
+            let out = out.replace(&full.to_string_lossy().to_string(), rel_path);
+            done(ok, format!("node --check {rel_path}"), if ok { String::new() } else { first_errors(&out, 8) })
+        }
+        "html" | "htm" => {
+            let scripts = inline_scripts(&text);
+            if scripts.iter().all(|s| s.trim().is_empty()) {
+                return None;
+            }
+            let Some(node) = find_program(root, "node") else { return skipped("Node.js isn't installed, so the page's scripts weren't checked") };
+            for (i, src) in scripts.iter().enumerate() {
+                if src.trim().is_empty() {
+                    continue;
+                }
+                let f = tmp_dir.join(format!("nh-check-{}-{i}.{}", std::process::id(), if i == 0 { "js" } else { "mjs" }));
+                std::fs::write(&f, src).ok()?;
+                let r = run_quiet(std::process::Command::new(&node).arg("--check").arg(&f).current_dir(&tmp_dir), 15);
+                let _ = std::fs::remove_file(&f);
+                let (ok, out) = r?;
+                if !ok {
+                    let out = out.replace(&f.to_string_lossy().to_string(), rel_path);
+                    return done(false, format!("node --check on the scripts in {rel_path}"), first_errors(&out, 8));
+                }
+            }
+            done(true, format!("node --check on the scripts in {rel_path}"), String::new())
+        }
+        "py" | "pyw" => {
+            let py = find_program(root, python()).or_else(|| find_program(root, "python"))?;
+            let code = "import sys\nsrc=open(sys.argv[1],encoding='utf-8',errors='replace').read()\ncompile(src,sys.argv[2],'exec',dont_inherit=True)";
+            let (ok, out) = run_quiet(std::process::Command::new(py).arg("-I").arg("-c").arg(code).arg(&full).arg(rel_path).current_dir(&tmp_dir), 15)?;
+            // Keep the last lines of a traceback: where it is and what is wrong.
+            let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
+            let from = lines.iter().position(|l| l.trim_start().starts_with(&format!("File \"{rel_path}\""))).unwrap_or(lines.len().saturating_sub(5));
+            done(ok, format!("Python syntax check of {rel_path}"), if ok { String::new() } else { first_errors(&lines[from..].join("\n"), 8) })
+        }
+        "sh" | "bash" => {
+            let bash = find_program(root, "bash")?;
+            let (ok, out) = run_quiet(std::process::Command::new(bash).arg("-n").arg(&full).current_dir(&tmp_dir), 10)?;
+            done(ok, format!("bash -n {rel_path}"), if ok { String::new() } else { first_errors(&out.replace(&full.to_string_lossy().to_string(), rel_path), 8) })
+        }
+        _ => None,
+    }
+}
+
+/// The JavaScript of an HTML page's own <script> blocks, with the other lines left blank so error
+/// line numbers match the page. Classic scripts first, then modules (checked separately).
+pub fn inline_scripts(html: &str) -> Vec<String> {
+    let lines: Vec<&str> = html.split('\n').collect();
+    let mut classic: Vec<String> = vec![String::new(); lines.len()];
+    let mut module: Vec<String> = vec![String::new(); lines.len()];
+    let lower = html.to_lowercase();
+    let mut from = 0;
+    while let Some(i) = lower[from..].find("<script") {
+        let open_at = from + i;
+        let Some(gt) = lower[open_at..].find('>') else { break };
+        let tag = &lower[open_at..open_at + gt + 1];
+        let body_at = open_at + gt + 1;
+        let Some(close) = lower[body_at..].find("</script") else { break };
+        let body_end = body_at + close;
+        from = body_end + 8;
+        let kind = tag.split("type=").nth(1).map(|t| t.trim_start_matches(['"', '\'']).split(['"', '\'', ' ', '>']).next().unwrap_or("").to_string()).unwrap_or_default();
+        let is_module = kind == "module";
+        if tag.contains(" src=") || !(kind.is_empty() || kind == "text/javascript" || kind == "application/javascript" || is_module) {
+            continue;
+        }
+        let first_line = html[..body_at].matches('\n').count();
+        let target = if is_module { &mut module } else { &mut classic };
+        for (k, l) in html[body_at..body_end].split('\n').enumerate() {
+            if let Some(slot) = target.get_mut(first_line + k) {
+                *slot = l.to_string();
+            }
+        }
+    }
+    vec![classic.join("\n"), module.join("\n")]
+}
+
+/// CSS: a "{" without its "}" (or the other way round), with the line.
+pub fn css_braces(text: &str) -> Option<String> {
+    let mut open: Vec<usize> = vec![];
+    let mut in_comment = false;
+    let mut quote: Option<char> = None;
+    for (n, line) in text.lines().enumerate() {
+        let chars: Vec<char> = line.chars().collect();
+        let mut k = 0;
+        while k < chars.len() {
+            let c = chars[k];
+            if in_comment {
+                if c == '*' && chars.get(k + 1) == Some(&'/') {
+                    in_comment = false;
+                    k += 1;
+                }
+            } else if let Some(q) = quote {
+                if c == '\\' {
+                    k += 1;
+                } else if c == q {
+                    quote = None;
+                }
+            } else {
+                match c {
+                    '/' if chars.get(k + 1) == Some(&'*') => {
+                        in_comment = true;
+                        k += 1;
+                    }
+                    '"' | '\'' => quote = Some(c),
+                    '{' => open.push(n + 1),
+                    '}' => {
+                        if open.pop().is_none() {
+                            return Some(format!("line {}: a \"}}\" closes nothing", n + 1));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            k += 1;
+        }
+        quote = None;
+    }
+    open.last().map(|l| format!("line {l}: this \"{{\" is never closed"))
+}
+
+/// Long files are shown as an outline first (when no lines are asked for).
+const LONG_LINES: usize = 220;
+const LONG_CHARS: usize = 14_000;
+const PART_LINES: usize = 300;
+
+/// Lines `start..=end` of a text file inside the folder (1-based; at most 300 lines at a time),
+/// numbered "12| ". A long file read without a range comes back as an outline of its definitions
+/// (with line ranges) and its first lines, so the AI reads only the part it needs.
 pub fn read_lines(root: &Path, path: &str, start: Option<usize>, end: Option<usize>) -> Result<String, String> {
     let full = inside(root, path)?;
     if full.is_dir() {
@@ -1087,25 +1549,37 @@ pub fn read_lines(root: &Path, path: &str, start: Option<usize>, end: Option<usi
     }
     let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
     let lines: Vec<&str> = text.split('\n').collect();
-    let total = lines.len();
+    let total = if text.ends_with('\n') { lines.len() - 1 } else { lines.len() }.max(1);
+    let name = rel(root, &full);
+    if start.is_none() && end.is_none() && (total > LONG_LINES || text.len() > LONG_CHARS) {
+        let syms = crate::codeindex::outline(&name, &text);
+        if syms.len() >= 3 {
+            let mut out = format!("{name} ({total} lines). It is long, so here is its outline. Read one definition with read_symbol, or lines with start_line and end_line.\n");
+            out.push_str(&crate::codeindex::outline_text(&syms, 150));
+            let head = syms.first().map(|s| (s.start as usize).saturating_sub(1)).unwrap_or(0).min(25);
+            if head > 0 {
+                out.push_str(&format!("First lines:\n{}", crate::codeindex::numbered(&lines, 1, head)));
+            }
+            return Ok(out);
+        }
+    }
     let s = start.unwrap_or(1).max(1);
-    let e = end.unwrap_or(s + 399).min(s + 399).min(total);
     if s > total {
         return Err(format!("{path} has only {total} lines."));
     }
+    let e = end.unwrap_or(s + PART_LINES - 1).min(s + PART_LINES - 1).min(total).max(s);
     let mut out = String::new();
     let mut used = 0;
     let mut last = s - 1;
     for (i, l) in lines[s - 1..e].iter().enumerate() {
-        if used + l.len() > 40_000 {
+        if used + l.len() > 30_000 {
             break;
         }
-        out.push_str(l);
-        out.push('\n');
+        out.push_str(&format!("{}| {l}\n", s + i));
         used += l.len() + 1;
         last = s + i;
     }
-    let mut head = format!("{} ({} lines", rel(root, &full), total);
+    let mut head = format!("{name} ({total} lines");
     if s > 1 || last < total {
         head.push_str(&format!(", showing {s}-{last}"));
     }
@@ -1280,19 +1754,20 @@ mod tests {
         assert!(!o.text.contains("node_modules"), "{}", o.text);
         assert!(o.text.contains("L1: export function addTodo(list, text)"), "{}", o.text);
         assert_eq!(o.files, 4);
-        assert_eq!(o.checks, vec![Check { command: "npm test".into(), why: "the project's tests".into(), timeout: 300 }]);
+        assert_eq!(o.checks, vec![check("npm test", "the project's tests", 300)]);
         assert!(o.kinds.contains(&"Node.js".to_string()));
 
         // No tests: a syntax check, and a small script runs.
         let plain = tmp("plain");
         std::fs::write(plain.join("hello.py"), "print('hi')\n").unwrap();
         std::fs::write(plain.join("ask.py"), "name = input('name? ')\n").unwrap();
-        let c = check_plan(&plain, &["hello.py".into()]);
+        let no_lint = |v: Vec<Check>| -> Vec<Check> { v.into_iter().filter(|c| !c.why.contains("(ruff)")).collect() };
+        let c = no_lint(check_plan(&plain, &["hello.py".into()]));
         assert_eq!(c.len(), 2, "{c:?}");
         assert!(c[0].command.ends_with("-m py_compile hello.py"));
         assert!(c[1].command.ends_with(" hello.py") && c[1].why == "running the script");
         // A script that waits for typing is only syntax checked.
-        let c = check_plan(&plain, &["ask.py".into()]);
+        let c = no_lint(check_plan(&plain, &["ask.py".into()]));
         assert_eq!(c.len(), 1, "{c:?}");
         let c = check_plan(&plain, &["page.html".into()]);
         assert!(c.is_empty());
@@ -1341,9 +1816,98 @@ mod tests {
         let body: String = (1..=500).map(|i| format!("line {i}\n")).collect();
         std::fs::write(root.join("big.txt"), body).unwrap();
         let t = read_lines(&root, "big.txt", None, None).unwrap();
-        assert!(t.starts_with("big.txt (501 lines, showing 1-400)") && t.contains("start_line 401"), "{}", &t[..80]);
+        assert!(t.starts_with("big.txt (500 lines, showing 1-300)\n1| line 1\n") && t.contains("start_line 301"), "{}", &t[..80]);
         let t = read_lines(&root, "big.txt", Some(498), Some(600)).unwrap();
-        assert!(t.contains("line 500") && !t.contains("more below"));
+        assert!(t.contains("500| line 500") && !t.contains("more below"), "{t}");
         assert!(read_lines(&root, "../x", None, None).is_err());
+        // A long code file: its outline first, then only the part asked for.
+        let mut js = String::from("import a from 'a';\nimport b from 'b';\n");
+        for i in 0..60 {
+            js.push_str(&format!("function f{i}(x) {{\n  const y = x + {i};\n  return y;\n}}\n"));
+        }
+        std::fs::write(root.join("long.js"), &js).unwrap();
+        let t = read_lines(&root, "long.js", None, None).unwrap();
+        assert!(t.starts_with("long.js (242 lines). It is long, so here is its outline.") && t.contains("  L3-6 function f0(x)") && t.contains("First lines:\n1| import a"), "{t}");
+        assert!(!t.contains("const y"), "no bodies in the outline");
+        let t = read_lines(&root, "long.js", Some(7), Some(10)).unwrap();
+        assert!(t.contains("7| function f1(x) {") && t.contains("10| }"), "{t}");
+    }
+
+    #[test]
+    fn targeted_changes_and_undo() {
+        let root = tmp("ops");
+        std::fs::write(root.join("game.js"), "function update() {\n  x++;\n}\n\nfunction draw() {\n  paint();\n}\n").unwrap();
+        // One function by name, previewed then written.
+        let op = Op::Symbol { name: "draw".into(), code: "function draw() {\n  paint();\n  score();\n}".into() };
+        let p = change_with(&root, "game.js", How::Op(op.clone()), false, None).unwrap();
+        assert!(!p.applied && p.added == 1 && p.removed == 0, "{}", p.diff);
+        let c = change_with(&root, "game.js", How::Op(op), true, None).unwrap();
+        assert!(std::fs::read_to_string(root.join("game.js")).unwrap().contains("  score();\n}"));
+        // Undo puts it back; a second undo is refused because the file changed since.
+        let files = vec![UndoFile { full: c.full.clone(), before: c.before.clone(), after: c.after.clone() }];
+        undo(&files).unwrap();
+        assert!(!std::fs::read_to_string(root.join("game.js")).unwrap().contains("score"));
+        assert!(undo(&files).unwrap_err().contains("changed after that"));
+        // Insert after a function; placeholders refused; a new file can be undone (deleted).
+        let ins = Op::Insert { code: "function reset() {\n  x = 0;\n}".into(), after_line: None, after_symbol: Some("update".into()) };
+        change_with(&root, "game.js", How::Op(ins), true, None).unwrap();
+        assert!(std::fs::read_to_string(root.join("game.js")).unwrap().contains("}\n\nfunction reset() {\n  x = 0;\n}\n\nfunction draw"));
+        let lazy = Op::Symbol { name: "draw".into(), code: "function draw() {\n  // ... rest of the code\n}".into() };
+        assert!(change_with(&root, "game.js", How::Op(lazy), true, None).is_err());
+        let n = change_with(&root, "new.txt", How::Content("hi".into()), true, None).unwrap();
+        undo(&[UndoFile { full: n.full, before: n.before, after: n.after }]).unwrap();
+        assert!(!root.join("new.txt").exists());
+        // Line numbers copied from read_file are dropped from search text.
+        let e = vec![Edit { search: "2|   x++;".into(), replace: "2|   x += 2;".into() }];
+        change(&root, "game.js", None, Some(e), true, None).unwrap();
+        assert!(std::fs::read_to_string(root.join("game.js")).unwrap().contains("\n  x += 2;\n"));
+    }
+
+    #[test]
+    fn quick_checks() {
+        let root = tmp("quick");
+        std::fs::write(root.join("data.json"), "{\"a\": 1,}").unwrap();
+        let q = quick_check(&root, "data.json").unwrap();
+        assert!(!q.ok && q.output.contains("data.json") && q.output.contains("line 1"), "{q:?}");
+        std::fs::write(root.join("ok.json"), "{\"a\": 1}").unwrap();
+        assert!(quick_check(&root, "ok.json").unwrap().ok);
+        std::fs::write(root.join("tsconfig.json"), "{ // comments are fine here\n}").unwrap();
+        assert!(quick_check(&root, "tsconfig.json").is_none());
+        assert_eq!(css_braces("a { color: red; }\n.b {\n  x: \"}\";\n"), Some("line 2: this \"{\" is never closed".into()));
+        assert_eq!(css_braces("a {}\n}\n"), Some("line 2: a \"}\" closes nothing".into()));
+        assert_eq!(css_braces("/* { */ a { b: c; }"), None);
+        let html = "<html>\n<script src=\"x.js\"></script>\n<script>\nlet a = 1;\n</script>\n<script type=\"module\">import x from './x.js';</script>\n<script type=\"text/babel\">const A = () => <div/>;</script>\n</html>";
+        let s = inline_scripts(html);
+        assert_eq!(s[0].split('\n').nth(3), Some("let a = 1;"), "line numbers kept: {:?}", s[0]);
+        assert!(s[1].contains("import x") && !s[0].contains("babel") && !s[0].contains("<div"), "{s:?}");
+        // Python and Node checks run only when they are installed (CI has both).
+        std::fs::write(root.join("bad.py"), "def f(:\n    pass\n").unwrap();
+        if let Some(q) = quick_check(&root, "bad.py") {
+            assert!(!q.ok && q.output.contains("bad.py") && q.output.contains("SyntaxError"), "{q:?}");
+        }
+        std::fs::write(root.join("bad.js"), "function f( {\n}\n").unwrap();
+        if let Some(q) = quick_check(&root, "bad.js").filter(|q| !q.skipped) {
+            assert!(!q.ok && q.output.contains("bad.js") && q.output.contains("SyntaxError"), "{q:?}");
+        }
+        std::fs::write(root.join("page.html"), "<body>\n<script>\nfunction go() {\n  let = ;\n}\n</script>\n</body>\n").unwrap();
+        if let Some(q) = quick_check(&root, "page.html").filter(|q| !q.skipped) {
+            assert!(!q.ok && q.output.contains("page.html:4"), "{q:?}");
+        }
+        assert!(first_errors("Error: x\n    at foo (node:internal/a:1)\n\nNode.js v22.1.0\n", 5) == "Error: x");
+    }
+
+    #[test]
+    fn checks_never_install() {
+        let root = tmp("checks");
+        std::fs::write(root.join("package.json"), r#"{"scripts":{"test":"jest"},"devDependencies":{"jest":"1"}}"#).unwrap();
+        std::fs::write(root.join("tsconfig.json"), "{}").unwrap();
+        let c = check_plan(&root, &["a.ts".into()]);
+        assert!(c.iter().all(|c| !c.command.contains("install")), "{c:?}");
+        assert!(c.iter().any(|c| c.skip.as_deref() == Some("tsc isn't installed in this project")), "{c:?}");
+        assert!(c.iter().any(|c| c.skip.as_deref().unwrap_or("").contains("aren't installed yet")), "{c:?}");
+        std::fs::create_dir_all(root.join("node_modules/.bin")).unwrap();
+        std::fs::write(root.join("node_modules/.bin/tsc"), "").unwrap();
+        let c = check_plan(&root, &["a.ts".into()]);
+        assert_eq!(c.iter().map(|c| c.command.as_str()).collect::<Vec<_>>(), vec!["npx --no -- tsc --noEmit", "npm test"], "{c:?}");
     }
 }

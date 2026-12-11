@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}}</title>
+  <!-- React, ReactDOM and Babel are copied into vendor/ so the page works offline (no build step). -->
+  <script src="vendor/react.production.min.js"></script>
+  <script src="vendor/react-dom.production.min.js"></script>
+  <script src="vendor/babel.min.js"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
+    .app { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    .row { display: flex; gap: 8px; }
+    input { flex: 1; padding: 8px 10px; font-size: 1rem; border: 1px solid #cbd5e1; border-radius: 8px; }
+    button { padding: 8px 14px; font-size: 1rem; border: 0; border-radius: 8px; background: #2563eb; color: #fff; cursor: pointer; }
+    li { padding: 6px 0; }
+    .done { text-decoration: line-through; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <!-- The app: plain JSX, turned into JavaScript by Babel in the page. -->
+  <script type="text/babel" data-presets="react">
+    const { useState, useEffect } = React;
+
+    function useSaved(key, start) {
+      const [value, setValue] = useState(() => {
+        try { return JSON.parse(localStorage.getItem(key)) ?? start; } catch { return start; }
+      });
+      useEffect(() => { localStorage.setItem(key, JSON.stringify(value)); }, [key, value]);
+      return [value, setValue];
+    }
+
+    function TodoItem({ item, onToggle, onRemove }) {
+      return (
+        <li>
+          <label className={item.done ? "done" : ""}>
+            <input type="checkbox" checked={item.done} onChange={() => onToggle(item.id)} /> {item.text}
+          </label>{" "}
+          <button onClick={() => onRemove(item.id)}>Remove</button>
+        </li>
+      );
+    }
+
+    function App() {
+      const [items, setItems] = useSaved("{{TITLE}}-items", []);
+      const [text, setText] = useState("");
+
+      function add(e) {
+        e.preventDefault();
+        if (!text.trim()) return;
+        setItems([...items, { id: Date.now(), text: text.trim(), done: false }]);
+        setText("");
+      }
+      const toggle = (id) => setItems(items.map((i) => (i.id === id ? { ...i, done: !i.done } : i)));
+      const remove = (id) => setItems(items.filter((i) => i.id !== id));
+
+      return (
+        <div className="app">
+          <h1>{{TITLE}}</h1>
+          <form className="row" onSubmit={add}>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add something" />
+            <button type="submit">Add</button>
+          </form>
+          <ul>
+            {items.map((item) => (
+              <TodoItem key={item.id} item={item} onToggle={toggle} onRemove={remove} />
+            ))}
+          </ul>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
