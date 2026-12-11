@@ -17,6 +17,7 @@ mod docs;
 mod mcp;
 mod models;
 mod share;
+mod speed;
 mod terminal;
 mod tools;
 mod updates;
@@ -51,6 +52,8 @@ struct AppState {
     /// Set if the llama.cpp engine refused the compressed (8-bit) conversation memory; it then
     /// runs with the normal 16-bit memory for the rest of the session.
     plain_kv: AtomicBool,
+    /// Set if the engine refused 4-bit conversation memory (Ultra, Coder): 8-bit from then on.
+    kv8: AtomicBool,
 }
 
 // ---------------- helpers ----------------
@@ -143,6 +146,16 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         "--alias".into(),
         api::model_id(id),
     ];
+    let state = app.state::<AppState>();
+    // Conversation memory type for llama.cpp models: 4-bit where the catalog asks for it, else 8-bit,
+    // stepping down after a refusal (see the Terminated handler below). None = the engine's 16-bit.
+    let kv: Option<&str> = match m.engine {
+        models::Engine::Gguf if !state.plain_kv.load(Ordering::Relaxed) => {
+            Some(if m.kv4 && !state.kv8.load(Ordering::Relaxed) { "q4_0" } else { "q8_0" })
+        }
+        _ => None,
+    };
+    args.extend(repeat_guard(m.engine));
     let sidecar = match m.engine {
         models::Engine::Bitnet => "bitnet-server",
         models::Engine::Gguf => {
@@ -150,12 +163,18 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             if cfg!(target_os = "macos") {
                 args.extend(["-ngl".into(), "99".into()]); // use the Apple Silicon GPU
             }
-            // Conversation memory (KV cache) at 8 bits instead of 16: half the memory, answers
-            // practically unchanged. An 8-bit V cache needs flash attention, which the engine turns on
-            // by itself where it can (CPU and Metal); if it can't, see `plain_kv` below.
-            if !app.state::<AppState>().plain_kv.load(Ordering::Relaxed) {
-                args.extend(["-ctk", "q8_0", "-ctv", "q8_0"].map(String::from));
+            // Conversation memory (KV cache) at 8 bits instead of 16 (4 for Ultra and Coder): half (a
+            // quarter of) the memory, answers practically unchanged. A quantized V cache needs flash
+            // attention, which the engine turns on by itself where it can (CPU and Metal); if it can't,
+            // see `kv8` and `plain_kv` below.
+            if let Some(t) = kv {
+                args.extend(["-ctk", t, "-ctv", t].map(String::from));
             }
+            // One conversation at a time: llama-server otherwise sets up 4 slots, each with its own
+            // copy of the Qwen models' DeltaNet state. Requests from the API or extension just wait.
+            args.extend(["--parallel", "1"].map(String::from));
+            // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
+            args.extend(speed::engine_args(app, id, kv.is_some()));
             "gguf-server"
         }
     };
@@ -180,7 +199,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     *state.child.lock().unwrap() = Some(child);
     save_model(app, id);
 
-    let kv8 = matches!(m.engine, models::Engine::Gguf) && !app.state::<AppState>().plain_kv.load(Ordering::Relaxed);
+    let kv_used = kv.map(String::from);
+    let drafting = speed::active(Some(id));
     let model_id = id.to_string();
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -196,8 +216,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             }
             if let CommandEvent::Terminated(status) = event {
                 let state = handle.state::<AppState>();
-                // If the engine refused the 8-bit conversation memory, start it again without it.
-                let refused = kv8 && {
+                // If the engine refused the compressed conversation memory, start it again with the next
+                // bigger kind (4-bit -> 8-bit -> 16-bit).
+                let refused = kv_used.is_some() && {
                     let l = log.lock().unwrap();
                     l.iter().any(|x| {
                         let x = x.to_lowercase();
@@ -205,7 +226,11 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     })
                 };
                 if refused && *state.port.lock().unwrap() == Some(port) {
-                    state.plain_kv.store(true, Ordering::Relaxed);
+                    if kv_used.as_deref() == Some("q4_0") {
+                        state.kv8.store(true, Ordering::Relaxed);
+                    } else {
+                        state.plain_kv.store(true, Ordering::Relaxed);
+                    }
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -218,6 +243,18 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                 {
                     vision::disable();
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
+                // An engine using a draft (Faster answers) that stops: start it again without the draft for
+                // this session, so a draft the engine can't use never keeps the AI from running.
+                if drafting && *state.port.lock().unwrap() == Some(port) {
+                    let why = if speed::load_failed(log.lock().unwrap().iter()) { "could not use" } else { "stopped with" };
+                    log.lock().unwrap().push_back(format!("New Horizon: the engine {why} the Faster answers draft; it is off until the app restarts."));
+                    speed::disable();
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -240,6 +277,29 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Defaults against answers that repeat themselves, for every request that doesn't set its own (the
+/// app's, the API's, the browser extension's, shared links). Checked against each engine's source:
+/// - llama.cpp (gguf-server, v1.1.1) has DRY sampling: it penalizes continuing a sequence that already
+///   appeared. Newline is one of its default sequence breakers, so only repeats inside a line count, and
+///   allowed length 12 leaves ordinary code (a repeated `document.getElementById(` and the like) alone
+///   while a long line copied over and over is pushed off its loop. Window: the last 1,024 tokens.
+///   Requests that must copy text (Canvas edits) send dry_multiplier 0.
+/// - The BitNet engine (microsoft/BitNet's llama.cpp fork, Jan 2026) has no DRY; it gets llama.cpp's
+///   classic repeat penalty 1.1 over the last 64 tokens.
+/// - `-n`: the longest answer a request gets when it doesn't say (the app always says; see main.js
+///   EFFORTS/QWEN), so nothing can write forever: 4,096 tokens (the BitNet models' whole context) and
+///   12,288 for the llama.cpp models (the app's Max effort).
+fn repeat_guard(engine: models::Engine) -> Vec<String> {
+    let a: &[&str] = match engine {
+        models::Engine::Bitnet => &["--repeat-penalty", "1.1", "--repeat-last-n", "64", "-n", "4096"],
+        models::Engine::Gguf => &[
+            "--dry-multiplier", "0.8", "--dry-base", "1.75", "--dry-allowed-length", "12",
+            "--dry-penalty-last-n", "1024", "-n", "12288",
+        ],
+    };
+    a.iter().map(|s| s.to_string()).collect()
 }
 
 fn engine_port_fn(app: &AppHandle) -> Arc<dyn Fn() -> Option<u16> + Send + Sync> {
@@ -273,6 +333,10 @@ struct EngineInfo {
     context: Option<u32>,
     /// The engine was started with a vision projector: it can read pictures.
     vision: bool,
+    /// The model is made for code (New Horizon Coder).
+    coder: bool,
+    /// The engine runs with a draft (Faster answers).
+    faster: bool,
 }
 
 #[tauri::command]
@@ -297,7 +361,9 @@ fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     let context = spec.map(|m| m.context);
     let port = *state.port.lock().unwrap();
     let vision = port.is_some() && vision::active(model.as_deref());
-    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision }
+    let coder = spec.map(|m| m.coder).unwrap_or(false);
+    let faster = port.is_some() && speed::active(model.as_deref());
+    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster }
 }
 
 /// Free space on the drive that holds downloaded models.
@@ -344,7 +410,14 @@ async fn switch_model(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 async fn download_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
     let cancel = Arc::new(AtomicBool::new(false));
-    state.downloads.lock().unwrap().insert(id.clone(), cancel.clone());
+    {
+        // Coder and Ultra are one file: one download at a time, under either name.
+        let mut d = state.downloads.lock().unwrap();
+        if let Some(o) = models::spec(&id).and_then(|m| models::sharing(m).find(|o| d.contains_key(o.id))) {
+            return Err(format!("This is the same download as {}, which is already downloading.", o.name));
+        }
+        d.insert(id.clone(), cancel.clone());
+    }
     let result = models::download(app.clone(), id.clone(), cancel).await;
     state.downloads.lock().unwrap().remove(&id);
     result
@@ -363,7 +436,9 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     if m.url.is_none() {
         return Err("The built-in model can't be removed.".into());
     }
-    if state.model.lock().unwrap().as_deref() == Some(id.as_str()) {
+    let running = state.model.lock().unwrap().clone();
+    // Coder and Ultra are one file: neither can go while the other is in use.
+    if running.as_deref() == Some(id.as_str()) || models::sharing(m).any(|o| running.as_deref() == Some(o.id)) {
         return Err("Switch to another model before removing this one.".into());
     }
     let path = models::model_path(&app, m)?;
@@ -373,6 +448,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
     }
+    speed::remove(&app, &id);
     Ok(())
 }
 
@@ -808,6 +884,8 @@ pub fn run() {
             delete_model,
             vision::vision_info,
             vision::vision_download,
+            speed::faster_set,
+            speed::faster_download,
             choose_workspace,
             run_tool,
             terminal_cwd,

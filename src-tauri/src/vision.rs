@@ -41,6 +41,24 @@ pub const PROJECTORS: &[Projector] = &[
         size: 629_246_976,
         sha256: "6807ede61d570bb86ba34b756a0fa109edc33668604de867c6ea6d8f1d631903",
     },
+    // Coder is Ultra's model file, so it uses Ultra's projector file too (downloaded once).
+    Projector {
+        model: "coder",
+        file: "ternary-bonsai-2.5-27b-mmproj-q8_0.gguf",
+        url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf",
+        size: 629_246_976,
+        sha256: "6807ede61d570bb86ba34b756a0fa109edc33668604de867c6ea6d8f1d631903",
+    },
+    // Titan (Qwen3.8-27B): Unsloth publishes the projector only at 16 bits (F16, BF16, F32); F16 is
+    // the one llama.cpp's own guides use. Size and SHA-256 from the Hugging Face listing at the
+    // pinned revision, Dec 2026.
+    Projector {
+        model: "titan",
+        file: "qwen3.8-27b-mmproj-f16.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/mmproj-F16.gguf",
+        size: 927_607_488,
+        sha256: "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e",
+    },
 ];
 
 /// The model whose engine was last started with its projector.
@@ -92,6 +110,14 @@ pub fn disable() {
 /// Deletes a model's projector and any unfinished download of it.
 pub fn remove<R: Runtime>(app: &AppHandle<R>, model: &str) {
     if let Some(p) = projector(model) {
+        // Kept while another installed model uses the same file (Ultra and Coder).
+        let still_used = PROJECTORS
+            .iter()
+            .filter(|o| o.model != model && o.file == p.file)
+            .any(|o| crate::models::spec(o.model).is_some_and(|m| crate::models::installed(app, m)));
+        if still_used {
+            return;
+        }
         if let Ok(f) = path(app, p) {
             crate::models::remove_partial(&f, p.size);
             let _ = std::fs::remove_file(f);
@@ -133,9 +159,13 @@ pub async fn vision_download(app: AppHandle, state: State<'_, crate::AppState>, 
     tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
     let _ = app.emit("download-progress", json!({ "id": event_id, "received": p.size, "total": p.size, "stage": "done" }));
     let running = app.state::<crate::AppState>().model.lock().unwrap().clone();
-    if running.as_deref() == Some(model.as_str()) && !DISABLED.load(Ordering::Relaxed) {
-        let h = app.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::start_engine(&h, &model)).await.map_err(|e| e.to_string())??;
+    // Restart whichever running model uses this file (Ultra and Coder share one).
+    let uses = |r: &str| projector(r).is_some_and(|o| o.file == p.file);
+    if let Some(r) = running.filter(|r| uses(r.as_str())) {
+        if !DISABLED.load(Ordering::Relaxed) {
+            let h = app.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::start_engine(&h, &r)).await.map_err(|e| e.to_string())??;
+        }
     }
     Ok(())
 }
@@ -149,13 +179,19 @@ mod tests {
         for p in PROJECTORS {
             let m = crate::models::spec(p.model).expect("projector for a catalog model");
             assert!(matches!(m.engine, crate::models::Engine::Gguf));
-            assert!(p.url.starts_with("https://huggingface.co/prism-ml/"));
-            assert!(p.url.ends_with("-mmproj-Q8_0.gguf"));
+            assert!(p.url.starts_with("https://huggingface.co/prism-ml/") || p.url.starts_with("https://huggingface.co/unsloth/"));
+            assert!(p.url.contains("mmproj-"));
+            // Pinned to a revision (a 40-character commit), never a moving branch.
+            let rev = p.url.split("/resolve/").nth(1).and_then(|r| r.split('/').next()).unwrap();
+            assert_eq!(rev.len(), 40);
             assert_eq!(p.sha256.len(), 64);
             assert!(p.file.ends_with(".gguf"));
         }
         assert!(projector("legend").is_none());
         assert!(projector("plus").is_none());
+        // Coder shares Ultra's file.
+        assert_eq!(projector("coder").unwrap().file, projector("ultra").unwrap().file);
+        assert!(projector("titan").is_some());
     }
 
     #[test]

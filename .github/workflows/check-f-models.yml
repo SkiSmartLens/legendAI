@@ -1,20 +1,15 @@
 name: Check f-models (no model)
 on: { push: { branches: [f-models] } }
 jobs:
-  facts:
+  rust:
     runs-on: ubuntu-latest
     steps:
-      - name: Engine source facts (no model is downloaded or run)
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - working-directory: src-tauri
         run: |
-          git clone -q --depth 1 --branch v1.1.1 https://github.com/ggml-org/llama.cpp.git lc
-          cd lc
-          echo "== describe"; git log -1 --format='%H %cd'
-          echo "== spec names"; sed -n 60,95p common/speculative.cpp
-          echo "== spec select"; sed -n 2985,3070p common/speculative.cpp
-          echo "== spec init"; sed -n 3225,3320p common/speculative.cpp
-          echo "== draft defaults"; grep -n "n_max\|n_min\|p_min" common/common.h | head -20
-          echo "== server spec load"; grep -n -i "speculative\|draft" tools/server/server-context.cpp | head -60
-          echo "== dflash arch"; grep -rn '"dflash' src/llama-arch.cpp | head; grep -n "dflash" common/speculative.cpp | head -20
-          echo "== spec ctk"; grep -n -A6 '"--spec-draft-type-k"' common/arg.cpp | head -10
-          echo "== cache type check fa"; grep -rn -i "quantized v cache\|requires flash\|V cache quantization" src/*.cpp common/*.cpp | head
-          cd ..
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T
+          cargo test --locked 2>&1 | tail -80
+          exit ${PIPESTATUS[0]}
