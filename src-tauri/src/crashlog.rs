@@ -31,7 +31,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
 
 /// One note: "2026-12-11 14:03:22 UTC  New Horizon 0.5.4 (macos aarch64)  thread main at src/x.rs:10: message".
 pub fn note(unix_secs: u64, message: &str, place: &str, thread: &str) -> String {
-    let message: String = message.chars().take(600).collect();
+    let message: String = redact(message).chars().take(600).collect();
     format!(
         "{} UTC  New Horizon {} ({} {})  thread {thread} at {place}: {message}\n",
         utc(unix_secs),
@@ -39,6 +39,40 @@ pub fn note(unix_secs: u64, message: &str, place: &str, thread: &str) -> String 
         std::env::consts::OS,
         std::env::consts::ARCH,
     )
+}
+
+/// A panic message can quote the text it broke on (Rust's "byte index 5 is not a char boundary; it is
+/// inside 'é' (bytes 4..6) of `<the text>`", or a long quoted string in an error): that text may come
+/// from a chat or a file, so it is left out (n-security).
+fn redact(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut rest = message;
+    while let Some(i) = rest.find(['`', '"']) {
+        let q = rest[i..].chars().next().unwrap();
+        out.push_str(&rest[..=i]);
+        let after = &rest[i + 1..];
+        match after.find(q) {
+            Some(j) if q == '`' || after[..j].chars().count() > 40 => {
+                out.push_str("(text left out)");
+                out.push(q);
+                rest = &after[j + 1..];
+            }
+            Some(j) => {
+                out.push_str(&after[..=j]);
+                rest = &after[j + 1..];
+            }
+            None if q == '`' || after.chars().count() > 40 => {
+                out.push_str("(text left out)");
+                rest = "";
+            }
+            None => {
+                out.push_str(after);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Adds a note, keeping the file small. Never panics (it runs while the app is already crashing).
@@ -89,6 +123,18 @@ mod tests {
         assert_eq!(utc(0), "1970-01-01 00:00:00");
         assert_eq!(utc(951_782_400), "2000-02-29 00:00:00");
         assert_eq!(utc(1_797_000_000), "2026-12-11 14:40:00");
+    }
+
+    #[test]
+    fn notes_leave_out_quoted_text() {
+        let m = "byte index 5 is not a char boundary; it is inside 'é' (bytes 4..6) of `my secret chat text`[...]";
+        let n = note(0, m, "src/a.rs:1", "main");
+        assert!(!n.contains("secret") && n.contains("of `(text left out)`[...]"), "{n}");
+        let long = format!("called `Result::unwrap()` on an `Err` value: Custom {{ error: \"{}\" }}", "x".repeat(60));
+        let n = note(0, &long, "a.rs:1", "main");
+        assert!(!n.contains("xxxxx") && n.contains("\"(text left out)\""), "{n}");
+        assert!(note(0, "short \"ok\" text", "a.rs:1", "main").contains("short \"ok\" text"));
+        assert!(!note(0, "cut `off here", "a.rs:1", "main").contains("off here"));
     }
 
     #[test]

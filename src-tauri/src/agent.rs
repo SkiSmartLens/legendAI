@@ -625,6 +625,12 @@ pub fn folder_open_file(path: String, rel: String) -> Result<(), String> {
     if !file.is_file() {
         return Err("That file isn't there any more.".into());
     }
+    // A program or script would run, not open: show it in its folder instead (n-security).
+    if folders::runs_as_program(&file) {
+        let dir = file.parent().unwrap_or(&root);
+        open::that_detached(dir).map_err(|e| format!("Couldn't open its folder: {e}"))?;
+        return Err("This file is a program or script, so New Horizon opened its folder instead of running it.".into());
+    }
     open::that_detached(&file).map_err(|e| format!("Couldn't open it: {e}"))
 }
 

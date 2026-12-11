@@ -333,6 +333,36 @@ const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "fish", "ksh", "python", 
 /// project folder. `cwd` is where the command will run. Everything else is allowed here (and still
 /// shown and approved in the UI).
 pub fn check_command(root: &Path, cwd: &Path, command: &str) -> Result<(), String> {
+    check_command_at(root, cwd, command, 0)
+}
+
+/// The command line a shell or `eval` inside the line runs (`bash -c "…"`, `cmd /c …`,
+/// `powershell -Command …`, `eval …`), so what it runs is checked too (n-security).
+fn inner_command(name: &str, args: &[String]) -> Option<Result<String, String>> {
+    let lower: Vec<String> = args.iter().map(|a| a.to_ascii_lowercase()).collect();
+    match name {
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" | "ash" | "busybox" => {
+            // -c, or -c together with other one-letter options (-lc, -ec, -xc).
+            let i = lower.iter().position(|a| a == "-c" || a == "--command" || (a.starts_with('-') && !a.starts_with("--") && a.contains('c')))?;
+            Some(Ok(args.get(i + 1).cloned().unwrap_or_default()))
+        }
+        "cmd" => {
+            let i = lower.iter().position(|a| a == "/c" || a == "/k" || a == "/r")?;
+            Some(Ok(args[i + 1..].join(" ")))
+        }
+        "powershell" | "pwsh" => {
+            if lower.iter().any(|a| matches!(a.as_str(), "-e" | "-ec" | "-en" | "-enc" | "-encodedcommand") || a.starts_with("-encodedc")) {
+                return Some(Err(blocked("runs a hidden (encoded) command that can't be checked")));
+            }
+            let i = lower.iter().position(|a| a == "-c" || a == "-command" || a == "-commandwithargs")?;
+            Some(Ok(args[i + 1..].join(" ")))
+        }
+        "eval" | "iex" | "invoke-expression" => Some(Ok(args.join(" "))),
+        _ => None,
+    }
+}
+
+fn check_command_at(root: &Path, cwd: &Path, command: &str, depth: usize) -> Result<(), String> {
     let real_root = real_root(root)?;
     let mut cwd = cwd.canonicalize().unwrap_or_else(|_| real_root.clone());
     let flat: String = command.to_ascii_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -352,6 +382,21 @@ pub fn check_command(root: &Path, cwd: &Path, command: &str) -> Result<(), Strin
             continue;
         }
         let lower_args: Vec<String> = args.iter().map(|a| a.to_ascii_lowercase()).collect();
+        // A command line inside the command (bash -c "rm -rf ~", eval "…"): the same checks apply to it.
+        if let Some(inner) = inner_command(&name, &args) {
+            if depth >= 3 {
+                return Err(blocked("hides commands inside commands too deeply to check"));
+            }
+            check_command_at(&real_root, &cwd, &inner?, depth + 1)?;
+        }
+        // Names that only exist while the command runs (from xargs, `…` or $(…)) can't be checked.
+        let removes = |n: &str| DELETERS.contains(&n) || MOVERS.contains(&n);
+        if name == "xargs" && lower_args.iter().any(|a| removes(a.as_str())) {
+            return Err(blocked("deletes or moves files whose names New Horizon can't check (they come from xargs)"));
+        }
+        if removes(name.as_str()) && (command.contains('`') || command.contains("$(")) {
+            return Err(blocked("deletes or moves files whose names New Horizon can't check (they are worked out while it runs)"));
+        }
         if (name == "cd" || name == "pushd") && args.len() == 1 && !args[0].contains('$') && !args[0].starts_with('~') {
             // Follow `cd` so later parts of the line are judged from the right folder.
             let p = Path::new(&args[0]);
@@ -1730,6 +1775,37 @@ mod tests {
             "cat /etc/hostname",
             "npx vite --port 5173",
         ];
+        for c in good {
+            assert!(check_command(&root, &root, c).is_ok(), "should allow: {c} -> {:?}", check_command(&root, &root, c));
+        }
+    }
+
+    /// Commands hidden inside a shell, eval or xargs are checked too (n-security).
+    #[test]
+    fn hidden_commands_are_checked_too() {
+        let root = tmp("cmds-hidden");
+        std::fs::create_dir_all(root.join("build")).unwrap();
+        let bad = [
+            "bash -c 'rm -rf /'",
+            "sh -c \"rm -rf ~\"",
+            "bash -lc 'cd .. && rm -rf *'",
+            "zsh -c 'echo hi > ~/.zshrc'",
+            "eval 'rm -rf /'",
+            "eval \"mv src /tmp/x\"",
+            "cmd /c rd /s /q C:\\",
+            "powershell -Command Remove-Item -Recurse -Force C:\\Users",
+            "pwsh -c \"Remove-Item -Recurse ~\"",
+            "powershell -EncodedCommand ZQBjAGgAbwA=",
+            "eval eval eval eval ls",
+            "echo / | xargs rm -rf",
+            "find . -name x | xargs -0 mv -t /tmp",
+            "rm -rf `pwd`/..",
+            "rm -rf $(pwd)/..",
+        ];
+        for c in bad {
+            assert!(check_command(&root, &root, c).is_err(), "should block: {c}");
+        }
+        let good = ["bash -c 'npm test'", "sh -c \"rm -rf build\"", "eval \"echo hi\"", "bash script.sh", "cmd /c dir", "ls | xargs echo"];
         for c in good {
             assert!(check_command(&root, &root, c).is_ok(), "should allow: {c} -> {:?}", check_command(&root, &root, c));
         }

@@ -516,9 +516,64 @@ pub fn store_name(root: &Path) -> String {
     format!("{}.json", hex::encode(&h[..8]))
 }
 
+/// Files the computer would run, not show, when "opened" (double-clicked): programs, scripts and
+/// shortcuts. A source of an answer is a file in the folder, so opening one of these would run it;
+/// folder_open_file shows its folder instead (n-security).
+const RUNS_AS_PROGRAM: &[&str] = &[
+    "exe", "com", "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msp", "msc",
+    "scr", "pif", "lnk", "url", "reg", "jar", "cpl", "inf", "application", "appref-ms", "gadget", "settingcontent-ms",
+    "sh", "bash", "zsh", "csh", "ksh", "fish", "command", "tool", "app", "desktop", "run", "bin", "appimage", "py", "pyw",
+    "pl", "rb", "php", "applescript", "scpt", "workflow", "terminal", "action", "pkg", "dmg", "deb", "rpm", "mjs", "cjs",
+];
+
+pub fn runs_as_program(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if RUNS_AS_PROGRAM.contains(&ext.as_str()) {
+        return true;
+    }
+    // A file with no extension marked as a program (macOS opens those in Terminal and runs them).
+    #[cfg(unix)]
+    if ext.is_empty() {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_are_not_opened() {
+        let d = tmp("programs");
+        for name in ["notes.md", "report.pdf", "data.csv", "page.html", "README"] {
+            std::fs::write(d.join(name), "x").unwrap();
+            assert!(!runs_as_program(&d.join(name)), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            // Files from a drive that marks everything as a program still open (they have an extension).
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(d.join("notes.md"), std::fs::Permissions::from_mode(0o777)).unwrap();
+            assert!(!runs_as_program(&d.join("notes.md")));
+        }
+        for name in ["setup.EXE", "run.bat", "tool.ps1", "a.js", "x.hta", "go.command", "s.sh", "app.desktop", "link.lnk", "t.py"] {
+            std::fs::write(d.join(name), "x").unwrap();
+            assert!(runs_as_program(&d.join(name)), "{name}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let f = d.join("script");
+            std::fs::write(&f, "#!/bin/sh\necho hi\n").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(runs_as_program(&f));
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn tmp(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("nh-folders-{name}-{}", std::process::id()));

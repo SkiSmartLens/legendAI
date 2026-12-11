@@ -96,7 +96,8 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
         return Err("Use a port between 1024 and 65535.".into());
     }
     let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(settings_path(app)?, text).map_err(|e| e.to_string())
+    // It can hold the tunnel token: only this user may read it (n-security).
+    crate::api::write_private(&settings_path(app)?, text.as_bytes()).map_err(|e| e.to_string())
 }
 
 // ---------------- the share server ----------------
@@ -267,6 +268,16 @@ fn handle_chat(
 
 // ---------------- cloudflared ----------------
 
+/// cloudflared's arguments, and the tunnel token for its TUNNEL_TOKEN variable: a token on the command
+/// line can be read by every program on the computer (the process list); n-security.
+fn tunnel_command(settings: &Settings, local: &str) -> (Vec<String>, Option<String>) {
+    if settings.mode == "token" {
+        (["tunnel", "--no-autoupdate", "run"].map(String::from).to_vec(), Some(settings.token.trim().to_string()))
+    } else {
+        (["tunnel", "--no-autoupdate", "--url", local].map(String::from).to_vec(), None)
+    }
+}
+
 fn cloudflared_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("bin");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -385,10 +396,10 @@ pub fn start<R: Runtime>(
 
     let local = format!("http://127.0.0.1:{}", settings.port);
     let mut cmd = Command::new(exe);
-    if settings.mode == "token" {
-        cmd.args(["tunnel", "--no-autoupdate", "run", "--token", settings.token.trim()]);
-    } else {
-        cmd.args(["tunnel", "--no-autoupdate", "--url", &local]);
+    let (args, token) = tunnel_command(&settings, &local);
+    cmd.args(args);
+    if let Some(t) = token {
+        cmd.env("TUNNEL_TOKEN", t);
     }
     #[cfg(windows)]
     {
@@ -488,6 +499,17 @@ pub fn status<R: Runtime>(app: &AppHandle<R>) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tunnel_token_stays_off_the_command_line() {
+        let s = Settings { mode: "token".into(), token: " eyJsecret ".into(), ..Settings::default() };
+        let (args, token) = tunnel_command(&s, "http://127.0.0.1:8787");
+        assert_eq!(args, ["tunnel", "--no-autoupdate", "run"]);
+        assert_eq!(token.as_deref(), Some("eyJsecret"));
+        let (args, token) = tunnel_command(&Settings::default(), "http://127.0.0.1:8787");
+        assert_eq!(args, ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8787"]);
+        assert!(token.is_none());
+    }
 
     /// Needs a running engine: LEGEND_SHARE_TEST_ENGINE=<port>.
     #[test]

@@ -162,12 +162,7 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
         return Err("Use a port between 1024 and 65535.".into());
     }
     let path = settings_path(app)?;
-    std::fs::write(&path, serde_json::to_string_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    crate::api::write_private(&path, serde_json::to_string_pretty(s).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.to_string())?;
     if let Some(b) = app.try_state::<Browser>() {
         *b.key.lock().unwrap() = s.key.clone();
     }
@@ -208,6 +203,18 @@ fn host_ok(req: &tiny_http::Request, port: u16) -> bool {
     let host = req.headers().iter().find(|h| h.field.equiv("Host")).map(|h| h.value.as_str().to_ascii_lowercase());
     let Some(host) = host else { return false };
     [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")].contains(&host)
+}
+
+/// The preview frame's policy in the browser version: no network but /frame/ (preview::frame_csp), and
+/// always a locked frame of the page on this server. `sandbox` keeps it in a locked box even when it is
+/// opened some other way (another website framing it, or opened as a page of its own), so what it shows
+/// can never read this server's storage (the key, the chats); `frame-ancestors` lets only the New Horizon
+/// page show it (n-security). `host` is one of host_ok's names.
+fn frame_policy(host: &str) -> String {
+    format!(
+        "{}; sandbox allow-scripts; frame-ancestors http://{host}",
+        crate::preview::frame_csp(&format!("http://{host}/frame/"))
+    )
 }
 
 fn key_ok(req: &tiny_http::Request, key: &Mutex<String>) -> bool {
@@ -276,7 +283,7 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                             .with_header(header("X-Content-Type-Options", "nosniff"))
                             .with_header(header("Access-Control-Allow-Origin", "*"));
                         if kind.starts_with("text/html") {
-                            r = r.with_header(header("Content-Security-Policy", &crate::preview::frame_csp(&format!("http://{host}/frame/"))));
+                            r = r.with_header(header("Content-Security-Policy", &frame_policy(&host)));
                         }
                         let _ = req.respond(r);
                     }
@@ -433,6 +440,9 @@ mod tests {
         let f = ureq::get(&format!("{base}/frame/frame.html")).call().unwrap();
         let csp = f.header("Content-Security-Policy").unwrap().to_string();
         assert!(csp.contains(&format!("connect-src http://127.0.0.1:{port}/frame/ ")) && csp.contains("default-src 'none'"), "{csp}");
+        // Always locked (no same origin, so it can't read the page's key or chats) and only inside this page.
+        assert!(csp.contains("sandbox allow-scripts;") && !csp.contains("allow-same-origin"), "{csp}");
+        assert!(csp.ends_with(&format!("frame-ancestors http://127.0.0.1:{port}")), "{csp}");
         assert!(matches!(ureq::get(&format!("{base}/frame/other.js")).call(), Err(ureq::Error::Status(404, _))));
 
         // No key: no answers, no model info.

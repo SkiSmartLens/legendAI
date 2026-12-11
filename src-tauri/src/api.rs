@@ -107,17 +107,32 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
     }
     let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
     let path = settings_path(app)?;
-    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    write_private(&path, text.as_bytes()).map_err(|e| e.to_string())?;
     if let Some(api) = app.try_state::<Api>() {
         *api.key.lock().unwrap() = s.key.clone();
         api.online.store(s.enabled && s.online, Ordering::Relaxed);
     }
+    Ok(())
+}
+
+/// Writes a file that holds a key so only this user can read it, from the moment it is made (writing
+/// first and narrowing it after left a moment where others could read a new file; n-security).
+pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        // A file made by an older version may be readable by others: narrow it before writing the key.
+        if path.exists() {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        f.write_all(bytes)
     }
-    Ok(())
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes)
+    }
 }
 
 // ---------------- request handling ----------------
@@ -437,6 +452,23 @@ pub fn status<R: Runtime>(app: &AppHandle<R>) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn key_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("nh-private-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("api.json");
+        write_private(&f, b"{\"key\":\"a\"}").unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        // An older, readable file is narrowed and replaced.
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&f, b"{}").unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn keys_are_random_and_compared_exactly() {

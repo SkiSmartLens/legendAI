@@ -549,8 +549,10 @@ async fn run_tool(app: AppHandle, state: State<'_, AppState>, name: String, args
         "read_file" => tools::read_file(&root, &s("path")),
         "search_files" => tools::search(&root, &s("text")),
         "write_file" => tools::write_file(&root, &s("path"), &s("content")),
-        // Commands run in the app's terminal, so the person can watch them.
-        "run_command" => terminal::run(&app, args["id"].as_u64().unwrap_or(0), &s("command"), 120).map(|d| terminal::for_ai(&d)),
+        // Commands run in the app's terminal, so the person can watch them. Checked like every AI command
+        // (coder::check_command), so this older way in can't skip the check (n-security).
+        "run_command" => coder::check_command(&agent::command_root(&app), &terminal::cwd(&app), &s("command"))
+            .and_then(|_| terminal::run(&app, args["id"].as_u64().unwrap_or(0), &s("command"), 120).map(|d| terminal::for_ai(&d))),
         other => Err(format!("Unknown tool: {other}")),
     })
     .await
