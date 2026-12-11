@@ -59,9 +59,24 @@
       let list = null, para = [];
       const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
       const flush = () => { if (para.length) { out.push(`<p>${para.map((l) => inline(esc(l))).join("<br>")}</p>`); para = []; } };
-      for (const line of part.split("\n")) {
+      const lines = part.split("\n");
+      for (let li = 0; li < lines.length; li++) {
+        const line = lines[li];
         let m;
         if (!line.trim()) { flush(); continue; }
+        // A Markdown table: a row of cells, a |---|---| line, then more rows.
+        if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1] || "")) {
+          flush(); close();
+          const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => inline(esc(c.trim())));
+          const head = cells(line);
+          const rows = [];
+          li += 2;
+          while (li < lines.length && /^\s*\|.*\|\s*$/.test(lines[li])) rows.push(cells(lines[li++]));
+          li--;
+          out.push(`<div class="table-wrap"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>` +
+            rows.map((r) => `<tr>${head.map((_, k) => `<td>${r[k] ?? ""}</td>`).join("")}</tr>`).join("") + "</tbody></table></div>");
+          continue;
+        }
         if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flush(); close(); out.push(`<h${m[1].length + 2}>${inline(esc(m[2]))}</h${m[1].length + 2}>`); continue; }
         if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { flush(); if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(esc(m[1]))}</li>`); continue; }
         if ((m = line.match(/^\s*(\d+)[.)]\s+(.*)/))) { flush(); if (list !== "ol") { close(); out.push(`<ol start="${m[1]}">`); list = "ol"; } out.push(`<li>${inline(esc(m[2]))}</li>`); continue; }
@@ -109,7 +124,7 @@
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
       if (it.role !== "user" && it.role !== "assistant") continue;
-      if (it.role === "assistant" && it.error) continue;
+      if (it.role === "assistant" && (it.error || it.note)) continue; // errors and "Stopped." aren't real answers
       let content = it.content;
       if (it.role === "user" && it.ctx?.length) {
         if (i === lastCtx) {
@@ -190,6 +205,10 @@
     return best;
   }
   const LOOP_NOTE = "Stopped because it started repeating itself.";
+  // Shown instead of an empty answer.
+  const STOPPED = "Stopped.";
+  const RAN_OUT = "It used all its room thinking before it could answer. Press Try again, or pick a lower effort below.";
+  const NO_ANSWER = "No answer came back. Press Try again.";
 
   // ---------------- long pages: read in parts ----------------
 
@@ -698,6 +717,8 @@
         const page = await env.readPage();
         if (!page.text.trim()) throw new Error("I couldn't find any text on this page. Pages like PDFs, the browser's own pages and some apps can't be read.");
         item.ctx.push({ kind: "page", title: page.title || page.url, url: page.url, text: page.text });
+        // A chat that starts with a page is named after it (starters and right-click Summarize all ask the same words).
+        if (current.items[0] === item && current.title === item.content.slice(0, 60) && (page.title || page.url)) current.title = String(page.title || page.url).slice(0, 60);
         render();
         return true;
       } catch (err) {
@@ -710,6 +731,7 @@
 
     async function answer() {
       const c = await conn();
+      const chat = current; // the reply belongs to this chat, even if another one is opened meanwhile
       if (!modelId) await checkConnection();
       const who = NAMES[modelId] || "New Horizon";
       const row = addMessage({ role: "assistant", content: "", model: who }, false);
@@ -720,14 +742,14 @@
       log.scrollTop = log.scrollHeight;
       setBusy(true);
       abort = new AbortController();
-      let reply = "", thought = "", error = false, looped = false, seen = 0;
+      let reply = "", thought = "", error = false, looped = false, stopped = false, seen = 0;
       try {
-        await readLongPages(current.items, (text) => { bubble.innerHTML = `<span class="waiting"><i></i>${esc(text)}</span>`; }, abort.signal);
+        await readLongPages(chat.items, (text) => { bubble.innerHTML = `<span class="waiting"><i></i>${esc(text)}</span>`; }, abort.signal);
         bubble.innerHTML = '<span class="waiting"><i></i>Thinking…</span>';
         const res = await fetch(`${c.base}/chat/completions`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${c.key}` },
-          body: JSON.stringify(buildMessages(current.items, modelId, effort, contextSize())),
+          body: JSON.stringify(buildMessages(chat.items, modelId, effort, contextSize())),
           signal: abort.signal,
         });
         if (!res.ok || !res.body) {
@@ -774,16 +796,19 @@
           }
         }
       } catch (err) {
-        if (err.name !== "AbortError") {
+        if (err.name === "AbortError") stopped = true;
+        else {
           error = !reply;
           if (!reply) reply = err.shown ? err.message : "Couldn't reach New Horizon. Make sure the app is open, then press Try again.";
         }
       }
       abort = null;
       setBusy(false);
-      current.items.push({ role: "assistant", content: reply.trim() || "(stopped)", thinking: thought || undefined, model: who, error: error || undefined, looped: looped || undefined });
-      current.updated = Date.now();
-      render();
+      const empty = !reply.trim() && !error;
+      if (empty) reply = stopped ? STOPPED : thought ? RAN_OUT : NO_ANSWER;
+      chat.items.push({ role: "assistant", content: reply.trim(), note: empty || undefined, thinking: thought || undefined, model: who, error: error || undefined, looped: looped || undefined });
+      chat.updated = Date.now();
+      if (current === chat) render();
       await saveChats();
     }
 
@@ -866,6 +891,7 @@
     async function agent(item) {
       const c = await conn();
       if (!c?.key) { await checkConnection(); return; }
+      const chat = current; // the result belongs to this chat, even if another one is opened meanwhile
       if (!modelId) await checkConnection();
       const who = NAMES[modelId] || "New Horizon";
       const row = addMessage({ role: "assistant", content: "", model: who }, false);
@@ -975,7 +1001,7 @@
         }
         if (!finished) reply = `I stopped after ${MAX_STEPS} steps. Tell me if you want me to keep going.`;
       } catch (err) {
-        if (err.name === "AbortError") reply = reply || "(stopped)";
+        if (err.name === "AbortError") reply = reply || STOPPED;
         else {
           error = !reply;
           reply = err.shown || err.allow ? err.message : err.message ? `Something went wrong on the page: ${err.message}` : "Couldn't reach New Horizon. Make sure the app is open, then press Try again.";
@@ -984,13 +1010,27 @@
       }
       abort = null;
       setBusy(false);
-      current.items.push({ role: "assistant", content: (reply || "").trim() || "(stopped)", model: who, steps: steps.length ? steps : undefined, error: error || undefined, allow: allow || undefined });
-      current.updated = Date.now();
-      render();
+      const empty = !(reply || "").trim();
+      chat.items.push({ role: "assistant", content: empty ? NO_ANSWER : reply.trim(), note: (empty || reply === STOPPED) || undefined, model: who, steps: steps.length ? steps : undefined, error: error || undefined, allow: allow || undefined });
+      chat.updated = Date.now();
+      if (current === chat) render();
       await saveChats();
     }
 
     // ---------- sheets ----------
+    let sheetOpener = null; // where the keyboard focus goes back to when a sheet closes
+    function showSheet(sheet) {
+      if (sheet.hidden) sheetOpener = document.activeElement;
+      sheet.hidden = false;
+    }
+    function hideSheet(sheet) {
+      if (sheet.hidden) return;
+      sheet.hidden = true;
+      if (root.querySelector(".sheet:not([hidden])")) return;
+      const back = sheetOpener;
+      sheetOpener = null;
+      if (back && back.isConnected && typeof back.focus === "function") back.focus(); else q.focus();
+    }
     async function openSettings() {
       const c = (await conn()) || {};
       const sheet = $(".s-settings");
@@ -999,7 +1039,7 @@
       $("#nh-key").value = c.key || "";
       $(".s-help").textContent = env.settingsHelp || "";
       sheet.querySelector(".msgline").textContent = "";
-      sheet.hidden = false;
+      showSheet(sheet);
       $("#nh-key").focus();
     }
     $(".b-save").onclick = async () => {
@@ -1012,7 +1052,7 @@
       if (key.length < 20) { line.className = "msgline bad grow"; line.textContent = "Paste the whole key."; return; }
       await env.saveConnection({ base, key });
       line.className = "msgline grow"; line.textContent = "Checking…";
-      if (await checkConnection()) { line.className = "msgline ok grow"; line.textContent = "Connected"; setTimeout(() => ($(".s-settings").hidden = true), 700); }
+      if (await checkConnection()) { line.className = "msgline ok grow"; line.textContent = "Connected"; setTimeout(() => hideSheet($(".s-settings")), 700); }
       else { line.className = "msgline bad grow"; line.textContent = statusEl.textContent; }
     };
     function openChats() {
@@ -1025,8 +1065,9 @@
         li.innerHTML = '<button class="open" type="button"><span></span><small></small></button><button class="icon-btn del" type="button" aria-label="Delete chat">×</button>';
         li.querySelector("span").textContent = chat.title;
         li.querySelector("small").textContent = new Date(chat.updated).toLocaleString();
-        li.querySelector(".open").onclick = () => { if (busy) abort?.abort(); current = chat; env.save("nh-current", chat.id); $(".s-chats").hidden = true; render(); };
+        li.querySelector(".open").onclick = () => { if (busy) abort?.abort(); current = chat; env.save("nh-current", chat.id); hideSheet($(".s-chats")); render(); };
         li.querySelector(".del").onclick = async () => {
+          if (busy && chat === current) abort?.abort(); // stop the answer it was writing
           chats = chats.filter((x) => x !== chat);
           if (current === chat) { current = null; render(); }
           await saveChats();
@@ -1034,10 +1075,11 @@
         };
         list.appendChild(li);
       }
-      $(".s-chats").hidden = false;
+      showSheet($(".s-chats"));
+      (list.querySelector(".cur .open") || list.querySelector(".open") || $(".s-chats .b-close")).focus();
     }
-    root.querySelectorAll(".b-cancel, .b-close").forEach((b) => (b.onclick = () => (b.closest(".sheet").hidden = true)));
-    root.querySelectorAll(".sheet").forEach((s) => s.addEventListener("click", (e) => { if (e.target === s) s.hidden = true; }));
+    root.querySelectorAll(".b-cancel, .b-close").forEach((b) => (b.onclick = () => hideSheet(b.closest(".sheet"))));
+    root.querySelectorAll(".sheet").forEach((s) => s.addEventListener("click", (e) => { if (e.target === s) hideSheet(s); }));
 
     // ---------- events ----------
     $(".b-new").onclick = newChat;
@@ -1051,7 +1093,7 @@
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(q.value); }
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") root.querySelectorAll(".sheet").forEach((s) => (s.hidden = true));
+      if (e.key === "Escape") root.querySelectorAll(".sheet").forEach(hideSheet);
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChat(); }
     });
     setInterval(() => { if (document.visibilityState === "visible" && !busy) checkConnection(); }, 20000);
