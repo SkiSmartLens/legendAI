@@ -46,7 +46,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Private, offline AI on your own computer",
-    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads Google Gemma 4 and PrismML Ternary Bonsai 2.5 (Apache 2.0).",
+    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT); downloads PrismML Ternary Bonsai 2 and 2.5 (Apache 2.0).",
     "windows": {
       "nsis": {
         "installMode": "currentUser"

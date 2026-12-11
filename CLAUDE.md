@@ -77,8 +77,14 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   the engine from main and asks it 21 questions. It passed before 0.5.2 was released.
 - The BitNet model's chat template ignores system messages.
 - `gguf-server` is llama.cpp tag v1.1.1. It needs `--jinja` for Gemma 4 tool calling.
-- New Horizon Pro file: unsloth/gemma-4-12B-it-qat-GGUF, `gemma-4-12B-it-qat-UD-Q4_K_XL.gguf`,
-  6,716,356,800 bytes, SHA-256 90fd44e2…c370 (full value in models.rs).
+- New Horizon Pro file (0.5.4+): prism-ml/Ternary-Bonsai-2-9B-gguf `Ternary-Bonsai-2-9B-Q2_0.gguf` pinned to
+  revision 5b2abb02, 2,556,640,128 bytes, SHA-256 1f884aa5…384d. Ternary conversion of Qwen3.5-9B.
+  Chosen over the 4-bit Gemma 4 12B (6.7 GB) from published benchmarks only (owner asked for no test
+  runs): AIME26 82.5 vs 77.5, Tau2 73.0 vs 69.0, MMMU Pro 68.7 vs 69.1, GPQA Diamond 69.9 vs 78.8.
+  Never loaded by Claude. The old Gemma file is deleted from the models folder (models.rs RETIRED_FILES).
+- Conversation memory: gguf-server runs with `-ctk q8_0 -ctv q8_0` (V needs flash attention, auto). If the
+  engine refuses ("requires Flash Attention" / "Unsupported cache type") lib.rs restarts it with 16-bit
+  memory (AppState.plain_kv). BitNet engine left at 16-bit (old fork, crash history on Mac).
 
 - New Horizon Plus file: tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF `ggml-model-i2_s.gguf`,
   3,991,393,696 bytes, SHA-256 e37945ee…139c1f. Runs on the pinned BitNet engine.
@@ -114,7 +120,7 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Model memory: catalog `uses_gb` (measured: 1.5 / 4.7 / ~8.5 GB; Ultra 9.5 is an estimate) and `full_gb`
   (uncompressed: parameters x 2 bytes + the same working memory; params counted by scripts/gguf_info.py).
   Picker shows "Memory: ~~full_gb~~ uses_gb compressed", or the real RSS (`engine_memory`) once measured.
-  Under each name, in lighter gray: `base · params` ("Google Gemma 4 · 12B").
+  Under each name, in lighter gray: `base · params` ("Ternary Bonsai 2 (Qwen3.5) · 9B").
 - New Horizon Ultra: prism-ml/Ternary-Bonsai-2.5-27B-GGUF `Ternary-Bonsai-2.5-27B-Q2_0.gguf` pinned to
   revision 28a7093c, 7,673,194,848 bytes, SHA-256 84496171…b9fa. PrismML's ternary conversion of
   Qwen3.8-27B (arch qwen35, Hadamard-rotated, needs llama.cpp b11556+; we pin b12977). Only Q2_0 works

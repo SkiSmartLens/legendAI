@@ -22,9 +22,9 @@ Falcon3 10B Instruct 1.58-bit model (downloaded on request as "New Horizon Plus"
 Cloudflare cloudflared (downloaded on request for "Share online")
   https://github.com/cloudflare/cloudflared  License: Apache License 2.0.
 
-Google Gemma 4 12B model (downloaded on request as "New Horizon Pro")
-  https://huggingface.co/google/gemma-4-12B-it
-  4-bit file prepared by Unsloth: https://huggingface.co/unsloth/gemma-4-12B-it-qat-GGUF
+PrismML Ternary Bonsai 2 9B model (downloaded on request as "New Horizon Pro")
+  https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf
+  A ternary (1.58-bit) version of Qwen3.5-9B by the Qwen team (Alibaba Cloud).
   License: Apache License 2.0.
 
 PrismML Ternary Bonsai 2.5 27B model (downloaded on request as "New Horizon Ultra")

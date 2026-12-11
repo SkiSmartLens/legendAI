@@ -14,8 +14,8 @@ const PASTE_AS_FILE = 2000;        // a paste longer than this becomes an attach
 // "Effort": how hard New Horizon tries, in Claude's five levels. Higher levels allow longer answers,
 // and from High up New Horizon Pro and Ultra think before answering (folded "Thinking" box). The small
 // models can't think out loud, so for them each level adds a note asking for more care instead.
-// Answer length is still capped by each model's context (4096 tokens, Pro 8192, Ultra 16384).
-// Ultra (Qwen3.8 base) thinks at three depths and needs more room to think: see ULTRA below.
+// Answer length is still capped by each model's context (4096 tokens, Pro and Ultra 16384).
+// Pro and Ultra (Qwen models) need more room to think, and Ultra thinks at three depths: see QWEN below.
 const EFFORTS = {
   low: { label: "Low", sub: "Short answers, fastest", max: 512, temp: 0.4, think: false,
     note: "Answer briefly, in a few sentences at most." },
@@ -27,10 +27,11 @@ const EFFORTS = {
   max: { label: "Max", sub: "Tries its hardest. Slowest, for the hardest questions", max: 8192, temp: 0.6, think: true,
     note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
 };
-// New Horizon Ultra (Ternary Bonsai 2.5 27B, a Qwen3.8 model): how deep it thinks at each level
-// (the chat template's reasoning_effort: low, medium or xhigh), room for thinking plus the answer,
-// and Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8).
-const ULTRA = {
+// New Horizon Pro and Ultra (Ternary Bonsai 2 9B and 2.5 27B, Qwen3.5 and Qwen3.8 models): room for
+// thinking plus the answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking:
+// temp 0.7, top_p 0.8), and for Ultra how deep it thinks (its template's reasoning_effort: low, medium, xhigh).
+const QWEN_MODELS = ["pro", "ultra"];
+const QWEN = {
   low: { max: 768 },
   medium: { max: 2000 },
   high: { max: 4096, depth: "low" },
@@ -743,14 +744,15 @@ function fitContext(msgs) {
 }
 
 /** Request settings for the chosen effort and the running model. */
-const maxTokens = () => (engine.model === "ultra" ? ULTRA[effort].max : EFFORTS[effort].max);
+const isQwen = () => QWEN_MODELS.includes(engine.model);
+const maxTokens = () => (isQwen() ? QWEN[effort].max : EFFORTS[effort].max);
 function effortOptions() {
   const e = EFFORTS[effort];
   const opts = { temperature: e.temp, max_tokens: maxTokens() };
   if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro and Ultra
-  if (engine.model === "ultra") {
-    const u = ULTRA[effort];
-    if (u.depth) opts.chat_template_kwargs.reasoning_effort = u.depth;
+  if (isQwen()) {
+    const u = QWEN[effort];
+    if (u.depth && engine.model === "ultra") opts.chat_template_kwargs.reasoning_effort = u.depth;
     Object.assign(opts, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
   }
   if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
@@ -1030,8 +1032,8 @@ async function toolLoop(context, defs, maxResult, retryText) {
       const res = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: "POST",
         headers: engineHeaders(),
-        // Steady tool use: low temperature, except for Ultra, whose thinking goes in circles when greedy (Qwen's advice).
-        body: JSON.stringify({ messages: context, tools: defs, ...effortOptions(), ...(engine.model === "ultra" ? {} : { temperature: 0.3 }) }),
+        // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).
+        body: JSON.stringify({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }),
         signal: abort.signal,
       });
       if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -1387,7 +1389,7 @@ function memoryLine(m) {
   return p;
 }
 
-/** The real model under a tier, in lighter gray: "Google Gemma 4 · 12B". */
+/** The real model under a tier, in lighter gray: "Ternary Bonsai 2 (Qwen3.5) · 9B". */
 function baseLine(m, cls) {
   const p = document.createElement("p");
   p.className = cls;

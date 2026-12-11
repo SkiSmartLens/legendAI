@@ -1,0 +1,25 @@
+# Compiles the app and runs its Rust tests on the nh-ultra branch. Downloads and runs no model.
+name: Compile check (no model)
+on:
+  workflow_dispatch:
+  push:
+    branches: [nh-ultra]
+    paths: ["src-tauri/**", ".github/workflows/ultra-rust.yml"]
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - name: cargo test
+        working-directory: src-tauri
+        run: |
+          # Stand-ins for the engine binaries the bundle config lists (the real ones are built by release.yml).
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T
+          cargo test --locked 2>&1 | tail -60
+          exit ${PIPESTATUS[0]}

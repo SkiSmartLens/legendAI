@@ -42,6 +42,9 @@ struct AppState {
     mcp: Arc<Mutex<HashMap<String, mcp::Server>>>,
     /// The engine's last output lines, shown when something goes wrong.
     log: Arc<Mutex<std::collections::VecDeque<String>>>,
+    /// Set if the llama.cpp engine refused the compressed (8-bit) conversation memory; it then
+    /// runs with the normal 16-bit memory for the rest of the session.
+    plain_kv: AtomicBool,
 }
 
 // ---------------- helpers ----------------
@@ -139,6 +142,12 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             if cfg!(target_os = "macos") {
                 args.extend(["-ngl".into(), "99".into()]); // use the Apple Silicon GPU
             }
+            // Conversation memory (KV cache) at 8 bits instead of 16: half the memory, answers
+            // practically unchanged. An 8-bit V cache needs flash attention, which the engine turns on
+            // by itself where it can (CPU and Metal); if it can't, see `plain_kv` below.
+            if !app.state::<AppState>().plain_kv.load(Ordering::Relaxed) {
+                args.extend(["-ctk", "q8_0", "-ctv", "q8_0"].map(String::from));
+            }
             "gguf-server"
         }
     };
@@ -161,6 +170,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     *state.child.lock().unwrap() = Some(child);
     save_model(app, id);
 
+    let kv8 = matches!(m.engine, models::Engine::Gguf) && !app.state::<AppState>().plain_kv.load(Ordering::Relaxed);
+    let model_id = id.to_string();
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let log = handle.state::<AppState>().log.clone();
@@ -175,6 +186,22 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             }
             if let CommandEvent::Terminated(status) = event {
                 let state = handle.state::<AppState>();
+                // If the engine refused the 8-bit conversation memory, start it again without it.
+                let refused = kv8 && {
+                    let l = log.lock().unwrap();
+                    l.iter().any(|x| {
+                        let x = x.to_lowercase();
+                        x.contains("requires flash attention") || x.contains("unsupported cache type")
+                    })
+                };
+                if refused && *state.port.lock().unwrap() == Some(port) {
+                    state.plain_kv.store(true, Ordering::Relaxed);
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
                 // Only report it if this engine is still the current one.
                 let mut current = state.port.lock().unwrap();
                 if *current == Some(port) {
