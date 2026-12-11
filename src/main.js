@@ -1175,10 +1175,14 @@ function askApproval(card, name, args) {
       pre.textContent = (args.content || "").slice(0, 3000);
       card.appendChild(pre);
     }
+    // Stop (or another chat, model or mode) while it waits: the answer stops here.
+    const stop = () => { ask.remove(); resolve("stop"); };
+    const signal = abort?.signal;
+    signal?.addEventListener("abort", stop);
     const mk = (label, cls, value) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = cls; b.textContent = label;
-      b.onclick = () => { ask.remove(); resolve(value); };
+      b.onclick = () => { signal?.removeEventListener("abort", stop); ask.remove(); resolve(value); };
       return b;
     };
     ask.append(
@@ -1199,6 +1203,7 @@ async function runToolCall(name, args) {
   const needsOk = (NEEDS_APPROVAL.has(name) || plugin) && !alwaysAllow.has(name);
   if (needsOk) {
     const answer = await askApproval(card, name, args);
+    if (answer === "stop") throw new DOMException("Stopped", "AbortError");
     if (answer === "no") {
       card.classList.add("denied");
       current.items.push({ kind: "tool", label, detail, result: "Denied by you", denied: true });
