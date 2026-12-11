@@ -418,7 +418,7 @@ const IMG_TOOL = {
       IMG.live = { set: (s) => { status.textContent = s; } };
       try {
         const picture = await imgMake(prompt);
-        IMG.pending.push(picture);
+        IMG.pending.push({ chat: current, picture }); // its own chat, even if another one is open by the time it's added
         status.textContent = "Done. The picture is shown under the answer.";
         return "The picture is made and is shown to the user right under your reply. In one short sentence, tell them it's ready. Don't describe a link or a file.";
       } catch (err) {
@@ -433,8 +433,8 @@ const IMG_TOOL = {
   const afterBefore = window.nhAfterSend;
   window.nhAfterSend = (text) => {
     if (IMG.pending.length) {
-      for (const picture of IMG.pending.splice(0)) {
-        current.items.push({ role: "assistant", content: "Here is your picture.", model: imgName(), picture });
+      for (const { chat, picture } of IMG.pending.splice(0)) {
+        chat.items.push({ role: "assistant", content: "Here is your picture.", model: imgName(), picture });
       }
       saveChats();
       render();
