@@ -301,6 +301,7 @@ function render() {
     else {
       const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
       if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = "Thought it through";
+      window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
       lastAi = it.role === "assistant" ? b : null;
     }
   });
@@ -622,6 +623,7 @@ function addBubble(role, text, file, opts = {}) {
       open.onclick = () => openDoc({ kind: "markdown", lang: "md", text: bubble.dataset.raw || text });
       actions.appendChild(open);
     }
+    window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
     col.append(who, bubble, actions);
     row.appendChild(col);
   }
@@ -719,6 +721,8 @@ function projectOf(c) { return c?.project ? projects.find((p) => p.id === c.proj
 function guidance() {
   const parts = [];
   if (prefs.trim()) parts.push("About me and how I like answers: " + prefs.trim());
+  const remembered = window.nhMemoryNote?.(); // memory.js: facts the person asked New Horizon to remember
+  if (remembered) parts.push(remembered);
   const p = projectOf(current);
   if (p?.instructions?.trim()) parts.push(`Instructions for my project "${p.name}": ${p.instructions.trim()}`);
   if (STYLES[style].note) parts.push(STYLES[style].note);
@@ -914,10 +918,11 @@ function chatToolDefs() {
   if (toolPrefs.terminal) defs.push({ type: "function", function: TERMINAL_TOOL });
   if (toolPrefs.chrome) for (const t of CHROME_TOOLS) defs.push({ type: "function", function: t });
   for (const p of pluginTools) if (toolPrefs.plugins[p.server]) defs.push({ type: "function", function: p.def });
+  for (const t of window.nhExtraTools?.() || []) defs.push({ type: "function", function: t }); // search.js
   return defs;
 }
 function toolsOnCount() {
-  return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome ? 1 : 0) + pluginServers().filter((s) => toolPrefs.plugins[s]).length;
+  return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome ? 1 : 0) + pluginServers().filter((s) => toolPrefs.plugins[s]).length + (window.nhExtraTools?.().length || 0);
 }
 
 function describeCall(name, args) {
@@ -933,6 +938,8 @@ function describeCall(name, args) {
     case "browser_type": return ["Type in Chrome", `"${String(args.text || "").slice(0, 120)}" into item ${args.number}${args.submit ? ", then Enter" : ""}`];
     case "browser_back": return ["Go back in Chrome", ""];
     default: {
+      const extra = window.nhToolHandlers?.[name];
+      if (extra) return extra.describe(args);
       const p = pluginTools.find((x) => x.def.name === name);
       return [p ? `Plugin ${p.server}: ${p.tool}` : name, JSON.stringify(args).slice(0, 160)];
     }
@@ -982,6 +989,7 @@ async function runToolCall(name, args) {
   let result;
   try {
     if (plugin) result = await invoke("mcp_call", { server: plugin.server, tool: plugin.tool, args });
+    else if (window.nhToolHandlers?.[name]) result = await window.nhToolHandlers[name].run(args);
     else if (name === "run_command" && invoke) result = await termRun(args.command || "", "ai");
     else if (name.startsWith("browser_") && invoke) result = await invoke("chrome_call", { tool: name, args });
     else if (invoke) result = await invoke("run_tool", { name, args });
@@ -1014,7 +1022,7 @@ async function sendToolChat(text, opts) {
     clearAttachment();
   }
   const msgs = chatMessages();
-  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins"].filter(Boolean);
+  const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", window.nhExtraTools?.().length && "web search"].filter(Boolean);
   msgs[0] = { ...msgs[0], content: msgs[0].content + "\n\nYou can use tools (" + names.join(", ") + ") when they help answer. " +
     "Answer directly when no tool is needed. " + TOOL_RULES };
   await toolLoop(msgs, chatToolDefs(), 3000, text);
@@ -1112,6 +1120,7 @@ function renderToolsMenu() {
     p.textContent = "No plugins running. Add MCP servers in Manage plugins.";
     box.appendChild(p);
   }
+  window.nhToolsMenu?.(row, can); // search.js: web search as a tool
 }
 function updateToolsButton() {
   const n = mode === "work" ? 0 : toolsOnCount();
@@ -1156,6 +1165,7 @@ function termFolder(path) {
 async function openTerm() {
   if (!invoke) return;
   if (doc) closeDoc();
+  window.closeCanvas?.();
   $("term-panel").hidden = false;
   els.app.classList.add("doc-open");
   try { termFolder(await invoke("terminal_cwd")); } catch { /* not ready */ }
@@ -1210,7 +1220,7 @@ $("term-close").onclick = closeTerm;
 // ---------------- sending ----------------
 function updateSend() {
   const needFolder = mode === "work" && !folder;
-  els.send.disabled = busy || !baseUrl || !els.prompt.value.trim() || needFolder;
+  els.send.disabled = busy || !baseUrl || !(els.prompt.value.trim() || window.nhCanSendEmpty?.()) || needFolder;
   els.stop.hidden = !busy;
   els.send.hidden = busy;
 }
@@ -1219,7 +1229,9 @@ async function send(text, opts = {}) {
   busy = true;
   abort = new AbortController();
   updateSend();
-  if (mode === "work") await sendWork(text);
+  const special = mode !== "work" && window.nhPickSender?.(text, opts); // study.js, search.js
+  if (special) await special();
+  else if (mode === "work") await sendWork(text);
   else if (chatToolDefs().length) await sendToolChat(text, opts);
   else await sendChat(text, opts);
   saveChats();
@@ -1227,6 +1239,7 @@ async function send(text, opts = {}) {
   render();
   updateSend();
   els.prompt.focus();
+  window.nhAfterSend?.(text); // memory.js: offers "Save to memory"
 }
 
 // ---------------- modes ----------------
@@ -2328,6 +2341,7 @@ function renderDoc() {
 function openDoc(d) {
   const lang = (d.lang || "").toLowerCase();
   if (!$("term-panel").hidden) closeTerm();
+  window.closeCanvas?.();
   doc = { ...d, lang, view: d.kind === "markdown" || ["html", "svg"].includes(lang) ? "preview" : "code" };
   $("doc-title").textContent = d.kind === "markdown" ? "Answer" : lang ? lang.toUpperCase() : "Code";
   $("doc-panel").hidden = false;
@@ -2426,7 +2440,7 @@ if (invoke) invoke("browser_get").then((d) => { browserData = d; bp.dot.hidden =
 
 // ---------------- the browser version: chat only ----------------
 if (WEB) {
-  for (const id of ["open-models", "open-browser", "open-share", "open-plugins", "open-api", "mode-work", "update-box", "dl-box", "get-more", "tools-picker"]) {
+  for (const id of ["open-models", "open-browser", "open-share", "open-plugins", "open-api", "mode-work", "update-box", "dl-box", "get-more", "tools-pro"]) {
     const el = $(id);
     if (el) el.hidden = true;
   }
@@ -2522,7 +2536,7 @@ if (invoke) invoke("update_status").then(renderUpdate).catch(() => {});
 els.form.addEventListener("submit", (e) => {
   e.preventDefault();
   const text = els.prompt.value.trim();
-  if (!text || els.send.disabled) return;
+  if ((!text && !window.nhCanSendEmpty?.()) || els.send.disabled) return;
   els.prompt.value = "";
   els.prompt.style.height = "";
   send(text);

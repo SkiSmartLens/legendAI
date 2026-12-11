@@ -512,4 +512,4 @@ html.web .modes { display: none; }
 .term-folder { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term-line { display: flex; gap: 8px; align-items: center; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); }
 .term-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; padding: 6px 0; }
-html.web .tools-picker { display: none; }
+html.web #tools-pro { display: none; }

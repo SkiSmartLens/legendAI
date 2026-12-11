@@ -1,0 +1,87 @@
+/* New Horizon: Study, Memory, Canvas and Web search (study.js, memory.js, canvas.js, search.js).
+   Uses the same colors and parts as styles.css. */
+
+/* "for your next message" chip above the message box */
+.next-mode { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.next-chip { max-width: none; padding-left: 12px; font-weight: 600; }
+.next-chip .chip-name { overflow: visible; }
+.chip-select { margin-left: 6px; border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent); border-radius: 999px; background: var(--surface);
+  color: var(--ink); font: inherit; font-weight: 500; font-size: 12.5px; padding: 2px 6px; }
+
+/* study: quiz and flashcards */
+.study { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 14px 16px 10px; max-width: 640px; }
+.study-head { display: flex; align-items: baseline; gap: 10px; }
+.study-head strong { font-family: var(--display); font-size: 16px; }
+.study-where { color: var(--muted); font-size: 13px; }
+.study-bar { height: 4px; border-radius: 2px; background: var(--line); margin: 8px 0 12px; overflow: hidden; }
+.study-bar > div { height: 100%; background: linear-gradient(90deg, var(--sky), var(--brand)); transition: width .3s ease; }
+.study-q { margin: 0 0 10px; font-weight: 600; font-size: 15.5px; }
+.study-choices { display: flex; flex-direction: column; gap: 6px; }
+.study-choice { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink); transition: border-color .15s, background-color .15s; }
+.study-choice:hover:not(:disabled) { border-color: var(--brand); }
+.study-choice:disabled { cursor: default; opacity: .75; }
+.study-choice.right { opacity: 1; border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--surface)); }
+.study-choice.wrong { opacity: 1; border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
+.study-letter { flex-shrink: 0; width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 700; }
+.study-why { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; font-size: 14px; background: var(--surface-2); border-left: 3px solid var(--line-strong); }
+.study-why.right { border-left-color: var(--ok); }
+.study-why.wrong { border-left-color: var(--bad); }
+.study-nav, .study-mark { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.study-mark { justify-content: center; }
+.study-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 150px; padding: 18px;
+  border-radius: 14px; border: 1px solid var(--line-strong); background: linear-gradient(135deg, var(--accent-soft), var(--surface)); color: var(--ink);
+  text-align: center; font-size: 16px; animation: cardflip .3s cubic-bezier(.2,.8,.2,1); }
+.study-card.flipped { background: var(--surface-2); border-color: var(--brand); }
+.study-card:hover { border-color: var(--brand); }
+.study-side { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.study-face { font-weight: 600; line-height: 1.45; }
+@keyframes cardflip { from { transform: rotateX(70deg); opacity: .3; } to { transform: none; opacity: 1; } }
+.study-hint { margin: 8px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
+.study-end { text-align: center; }
+.study-score { margin: 6px 0 0; font-family: var(--display); font-weight: 700; font-size: 22px; letter-spacing: -.3px; }
+.study-missed { text-align: left; margin: 12px 0 0; padding-left: 20px; font-size: 14px; color: var(--soft); }
+.study-missed li { margin-bottom: 4px; }
+.study-missed strong { color: var(--ok); }
+.study-note { margin: 10px 0 0; color: var(--faint); font-size: 12px; }
+
+/* memory: the chip under an answer and the list in Settings */
+.mem-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--accent-soft); color: var(--accent-text); font-size: 13px; max-width: 640px; animation: up .3s cubic-bezier(.2,.8,.2,1) both; }
+.mem-label { font-weight: 600; }
+.mem-offer .mem-fact { flex: 1 1 220px; width: auto; margin: 0; padding: 6px 10px; font-size: 13.5px; }
+.set-section { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.set-head { margin: 0; font-family: var(--display); font-size: 16px; font-weight: 700; }
+.mem-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mem-list.off .mem-text { color: var(--muted); }
+.mem-row { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.mem-row .text-input { margin: 0; padding: 6px 10px; }
+.mem-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.mem-empty { color: var(--muted); font-size: 13px; padding: 4px 2px; }
+.mem-btn { flex-shrink: 0; border: 0; background: transparent; color: var(--muted); font-size: 12.5px; padding: 5px 8px; border-radius: 7px; }
+.mem-btn:hover { color: var(--ink); background: var(--code-bg); }
+.mem-add .text-input { margin-top: 0; }
+
+/* canvas */
+.canvas-back { display: none; }
+.canvas-text { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: 0; margin: 0; padding: 18px 22px; background: var(--bg); color: var(--ink);
+  font: 15.5px/1.65 var(--body); }
+.canvas-text.mono { background: var(--pre-bg); color: var(--pre-ink); font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; }
+.canvas-panel.working .canvas-text { opacity: .8; }
+.canvas-form { flex-shrink: 0; display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.canvas-form .text-input { margin: 0; }
+@media (max-width: 860px) {
+  .canvas-back { display: inline-flex; }
+  .canvas-panel { width: 100vw; }
+  .canvas-panel .doc-head { padding-left: 10px; gap: 6px; }
+}
+
+/* web search sources */
+.ws-sources { margin-top: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; max-width: 640px; }
+.ws-head { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+.ws-sources ol { margin: 0; padding-left: 22px; }
+.ws-sources li { margin: 2px 0; }
+.ws-sources a { color: var(--brand); text-decoration: none; font-weight: 600; }
+.ws-sources a:hover { text-decoration: underline; }
+.ws-host { color: var(--faint); }

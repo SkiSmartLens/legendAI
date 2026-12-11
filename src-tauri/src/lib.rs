@@ -18,6 +18,7 @@ mod share;
 mod terminal;
 mod tools;
 mod updates;
+mod websearch;
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -780,6 +781,10 @@ pub fn run() {
             browser_save,
             browser_open,
             browser_new_key,
+            websearch::web_search_get,
+            websearch::web_search_set,
+            websearch::web_search,
+            websearch::web_open,
             save_text_file
         ])
         .setup(|app| {

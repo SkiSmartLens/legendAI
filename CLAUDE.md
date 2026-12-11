@@ -39,8 +39,38 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   `tungstenite`. Pages are read as text (2500-char parts) plus numbered clickable/typeable items marked
   with `data-nh-id`. It refuses non-http(s) addresses and won't type into password boxes. Only tested
   against a fake DevTools server (no Chrome in the test VM).
-- Left out on purpose: images (small models can't see them; Pro needs an untested vision file), web
-  search (offline app), voice typing (no offline speech engine), memory across chats (small context).
+- Left out on purpose: images (small models can't see them; Pro needs an untested vision file),
+  voice typing (no offline speech engine). Web search and memory were added later (branch f-assist, below).
+
+## Study, Memory, Canvas, Web search (branch f-assist)
+- Own files, loaded after main.js as plain scripts (they share main.js's globals): src/assist.js (shared:
+  `nhAsk` streaming helper with optional `response_format` JSON schema and a retry without it on a 4xx,
+  the "for your next message" chip `#next-mode`, the Study/Search entries at the top of the Tools menu
+  `#assist-items`), study.js, memory.js, canvas.js, search.js, assist.css. All listed in browser.rs `asset`.
+  main.js only calls `window.nh*` hooks: nhMemoryNote (guidance), nhDecorate (render), nhAnswerActions
+  (answer buttons), nhPickSender / nhAfterSend / nhCanSendEmpty (send), nhExtraTools / nhToolHandlers /
+  nhToolsMenu (Pro tools), closeCanvas (side panels take turns). The Pro tools part of the Tools menu is
+  `#tools-pro` (hidden in the browser version; Study shows there too).
+- Study: one user message with the notes (prompt text, attachments, or a short topic), strict JSON asked
+  (quiz {questions:[{q,choices[4],answer 0-3,why}]}, cards {cards:[{front,back}]}), thinking off, temp 0.3,
+  ~110 tokens per question. `studyParseJSON` repairs fences, curly quotes, trailing commas, unquoted keys,
+  raw line breaks and cut-off endings; `studyQuiz` accepts letter/text/1-based answers. One retry with a
+  "only JSON" nudge. Stored on the answer item as `study {kind, items, pos, picks, known, done}`; the
+  question item has `study {kind, n}` so Try again remakes it. Never run against a real model (owner's rule).
+- Memory: localStorage `legend-ai-remember` {on, facts[]} (NOT `legend-ai-memory`, which is model RAM use).
+  Off by default; facts go into guidance() only when on (900 characters max). "remember that ..." only offers a
+  chip (memoryFind); saving needs a press.
+- Canvas: `#canvas-panel` (a .doc-panel); a one-code-block answer opens as code. Changes stream into the
+  textarea; Undo keeps 30 versions; refused when the text is too long for the model's context.
+- Web search: websearch.rs, switch in app data `websearch.json` (checked by every `web_search` call, so nothing
+  is searched while off). GET html.duckduckgo.com/html/?q=, parses `result__a`/`result__snippet`, skips ads
+  (y.js), decodes `uddg`. Page text: https only, public hosts only, redirects followed by hand (max 4, each
+  checked), text/html only, 1.5 MB / 8 s cap, scripts/nav/footer dropped, <article>/<main> preferred.
+  Sources open with `web_open` (default browser). Pro/Ultra get a `web_search` tool when the switch is on
+  (localStorage `legend-ai-websearch-tool`, on by default; note that any Pro tool makes chats non-streaming).
+  Not tried against the live DuckDuckGo page from the build VM (host blocked there); parser tested on a fixture.
+- Tests: jsdom harness (outside the repo) drives Study, Memory, Canvas and the sources list;
+  `cargo test --lib websearch` for the parser, page text and address checks.
 
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).

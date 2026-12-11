@@ -1,0 +1,159 @@
+// New Horizon: shared helpers for Study (study.js), Memory (memory.js), Canvas (canvas.js) and
+// Web search (search.js). Loaded after main.js and uses its globals (engine, baseUrl, current, ...).
+// main.js reaches these features only through small window.nh* hooks, so each stays in its own file.
+
+/** How many tokens the running model can see (4096 for the small models, more for Pro and Ultra). */
+function nhContext() { return engine.context || (engine.tools ? 8192 : 4096); }
+/** Rough size of a text in tokens (the same 3.2 characters per token main.js uses). */
+function nhTokens(text) { return Math.ceil((text || "").length / 3.2); }
+
+/**
+ * Ask the model and stream the answer. Returns { text, thought }.
+ * opts: max (tokens), temperature, json (a JSON schema the engine may use to keep the answer valid JSON),
+ * effort (true: use the chosen effort, with thinking for Pro and Ultra), onText(text), onThink(text).
+ */
+async function nhAsk(messages, opts = {}) {
+  let body;
+  if (opts.effort) body = { messages, stream: true, ...effortOptions() };
+  else {
+    body = { messages, stream: true, max_tokens: opts.max || 800, temperature: opts.temperature ?? 0.3 };
+    if (engine.tools) body.chat_template_kwargs = { enable_thinking: false };
+    if (isQwen()) Object.assign(body, { top_p: 0.8, top_k: 20, min_p: 0 });
+    if (engine.model === "legend") body.stop = ["User:", "<|eot_id|>"];
+  }
+  if (opts.json) body.response_format = { type: "json_object", schema: opts.json };
+  const post = () => fetch(`${baseUrl}/v1/chat/completions`, {
+    method: "POST", headers: engineHeaders(), body: JSON.stringify(body), signal: abort?.signal,
+  });
+  let res = await post();
+  // An engine that doesn't know response_format says so with an error: ask again without it.
+  if (!res.ok && body.response_format && res.status >= 400 && res.status < 500) {
+    delete body.response_format;
+    res = await post();
+  }
+  if (!res.ok || !res.body) throw new Error(`The engine answered ${res.status}.`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", text = "", thought = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const d = JSON.parse(data).choices?.[0]?.delta || {};
+        if (d.reasoning_content) { thought += d.reasoning_content; opts.onThink?.(thought); }
+        if (d.content) { text += d.content; opts.onText?.(text); }
+      } catch { /* partial line */ }
+    }
+  }
+  return { text, thought };
+}
+
+// ---------------- "for the next message" modes (Study, Search the web) ----------------
+// A chip above the message box says what the next message will do, with a × to cancel it.
+const nhNext = { mode: null };
+const nhDefaultPlaceholder = () => (mode === "work" ? "Ask New Horizon to do something in this folder…" : "Ask New Horizon anything…");
+/** mode: { id, label, placeholder, controls(): Node | null } */
+function nhArm(m) {
+  nhNext.mode = m;
+  nhRenderNext();
+  els.prompt.focus();
+}
+function nhDisarm() {
+  nhNext.mode = null;
+  nhRenderNext();
+}
+function nhRenderNext() {
+  const box = $("next-mode");
+  box.innerHTML = "";
+  const m = nhNext.mode;
+  box.hidden = !m;
+  els.prompt.placeholder = m?.placeholder || nhDefaultPlaceholder();
+  updateSend();
+  if (!m) return;
+  const chip = document.createElement("span");
+  chip.className = "chip next-chip";
+  const name = document.createElement("span");
+  name.className = "chip-name";
+  name.textContent = m.label;
+  chip.appendChild(name);
+  const extra = m.controls?.();
+  if (extra) chip.appendChild(extra);
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "chip-x";
+  x.setAttribute("aria-label", "Cancel " + m.label);
+  x.title = "Cancel";
+  x.textContent = "×";
+  x.onclick = () => { nhDisarm(); els.prompt.focus(); };
+  chip.appendChild(x);
+  box.appendChild(chip);
+}
+// Leaving chat mode cancels it.
+els.modeWork.addEventListener("click", () => { if (mode === "work") nhDisarm(); });
+
+// ---------------- hooks main.js calls ----------------
+const nhSenders = [];      // (text, opts) => async function, or null
+const nhDecorators = [];   // (bubble, item) => void
+window.nhPickSender = (text, opts) => {
+  for (const pick of nhSenders) { const f = pick(text, opts); if (f) return f; }
+  return null;
+};
+window.nhDecorate = (bubble, item) => { for (const d of nhDecorators) d(bubble, item); };
+window.nhCanSendEmpty = () => !!nhNext.mode?.canSendEmpty?.();
+
+/** The user's question that an answer belongs to (for Try again). */
+function nhLastQuestion() {
+  for (let i = current.items.length - 1; i >= 0; i--) if (current.items[i].role === "user") return current.items[i];
+  return null;
+}
+
+/** A waiting answer bubble, like the one sendChat shows. */
+function nhStartAnswer(waitingText) {
+  const who = modelName();
+  const bubble = addBubble("assistant", "", null, { enter: true, model: who });
+  const row = bubble.closest(".msg");
+  row.classList.add("live");
+  setWaiting(bubble, waitingText);
+  return { who, bubble, row };
+}
+function nhEndAnswer(a) {
+  a.bubble.classList.remove("cursor", "waiting");
+  a.row.classList.remove("live");
+}
+
+// ---------------- the top of the Tools menu: Study and Search, for every model ----------------
+const nhMenuEntries = []; // { name, sub, show(): bool, run() }
+function nhRenderMenuEntries() {
+  const box = $("assist-items");
+  box.innerHTML = "";
+  const shown = nhMenuEntries.filter((e) => mode !== "work" && (!e.show || e.show()));
+  if (!shown.length) return;
+  const label = document.createElement("p");
+  label.className = "menu-label";
+  label.textContent = "For your next message";
+  box.appendChild(label);
+  for (const e of shown) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-item" + (nhNext.mode?.id === e.id ? " current" : "");
+    b.setAttribute("role", "menuitem");
+    b.innerHTML = '<span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>';
+    b.querySelector(".mi-name").textContent = e.name;
+    b.querySelector(".mi-sub").textContent = e.sub;
+    b.onclick = () => { closeToolsMenu(); e.run(); };
+    box.appendChild(b);
+  }
+  if (!WEB) {
+    const sep = document.createElement("div");
+    sep.className = "menu-sep";
+    box.appendChild(sep);
+  }
+}
+$("tools-button").addEventListener("click", () => { if (!$("tools-menu").hidden) nhRenderMenuEntries(); });
