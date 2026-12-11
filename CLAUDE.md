@@ -536,3 +536,17 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   other senders block switching chats with a toast. scrollDown follows only while at the bottom.
   saveChats: on a full storage, drops old attachments' text, then keeps fewer chats (pinned first), one toast.
 - Tests: jsdom harness /home/claude/jsd-f-aud-chat-chat (outside the repo); `cargo test --lib engine_tuning`.
+
+## Bugs where features meet (branch n-bugs)
+- A fresh-eyes hunt of the merged 0.5.5 tree; each fix has a jsdom test that failed first
+  (/home/claude/jsd-n-bugs/nbugs/test.mjs, outside the repo, fake engine, no model runs).
+- Rules this left in the code: send() only touches the open chat (announcer, cursor, nhAfterSend) when the
+  answer was for it (`asked === current`), and doesn't take the cursor from another text box. Anything that
+  sets `busy` itself (canvas.js) runs the waiting `afterStop` when it ends. Senders that call startTurn do it
+  before clearAttachment (which also clears the pictures, vision.js) and change the question's words through
+  `nhWithText` (the words may sit in a text part next to pictures). Engine errors are saved with
+  `failed: true` in every sender (Search, folders, Study, Coder). Restart the AI asks again with
+  `{ reuse: true }` in chats, so the question keeps its pictures, files, Study, web search or picture making.
+  Pictures from the make_image tool remember their chat (`IMG.pending` holds `{ chat, picture }`).
+  coderEnter waits for whenIdle like setMode. renderList leaves the list alone while a chat is being renamed;
+  startTurn lists a new chat at once so it can be opened again while it answers.
