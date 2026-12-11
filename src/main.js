@@ -543,6 +543,7 @@ function startRename(row, c) {
   const finish = (keep) => {
     if (done) return;
     done = true;
+    input.classList.add("done");
     const v = input.value.trim();
     if (keep && v && v !== c.title) {
       c.title = v;
@@ -561,7 +562,7 @@ function startRename(row, c) {
   input.select();
 }
 function renderList() {
-  if (document.activeElement?.matches?.("#history input.rename")) return; // a chat is being renamed: it redraws when that's done
+  if (document.activeElement?.matches?.("#history input.rename:not(.done)")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
   const list = chats.filter((c) => chatMatches(c, q) && (!activeProject || c.project === activeProject));
   els.history.innerHTML = "";
@@ -796,7 +797,7 @@ function scrollDown(force) {
 function startTurn(text, files) {
   if (current.title === "New chat") current.title = text.slice(0, 48).trim() || "New chat";
   current.mode = mode;
-  if (!chats.includes(current)) chats.unshift(current);
+  if (!chats.includes(current)) { chats.unshift(current); renderList(); } // in the list now: another chat can be opened while it answers
   const item = { role: "user", content: text };
   if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
   window.NHVision?.attach(item); // attached pictures go with the question (vision.js)
