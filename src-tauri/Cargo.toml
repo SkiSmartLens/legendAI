@@ -38,6 +38,9 @@ data-encoding = "2"
 pdf-extract = "0.12"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 quick-xml = "0.42"
+# New Horizon Coder: diffs and search/replace hints (coder.rs); opening a found file (agent.rs)
+similar = "2"
+open = "5"
 # Offline speech to text (voice.rs): builds whisper.cpp from source, CPU only
 whisper-rs = { version = "0.16", optional = true }
 
