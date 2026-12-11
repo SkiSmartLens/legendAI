@@ -24,5 +24,17 @@ jobs:
           T=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p binaries
           touch binaries/bitnet-server-$T.exe binaries/gguf-server-$T.exe binaries/sd-cli-$T.exe
-          cargo test --locked --lib -- store:: quit:: verify:: models:: share:: 2>&1 | tail -60
+          cargo test --locked --lib -- store:: quit:: verify:: models:: share:: enginekey:: api:: 2>&1 | tail -60
+          exit ${PIPESTATUS[0]}
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - working-directory: src-tauri
+        run: |
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p binaries
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
+          cargo test --locked --lib -- store:: quit:: verify:: enginekey:: api:: 2>&1 | tail -60
           exit ${PIPESTATUS[0]}
