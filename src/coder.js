@@ -104,6 +104,7 @@ const coderInCatalog = () => models.some((m) => m.id === "coder");
 async function coderEnter() {
   closeMenu();
   if (!invoke) return;
+  if (!live && whenIdle(coderEnter)) return; // a tool, Study or Search answer stops first (a plain one keeps going in its chat)
   const pick = coderPick();
   if (!pick) {
     openModels(coderInCatalog()
