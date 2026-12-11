@@ -1014,3 +1014,14 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   `.broken-<time>` names; the five merges in store.rs; fsretry.rs; quit.rs "later" then yes (also when a close
   started the wait); winpath relative and 8.3 paths; imagine.js picture placement; nhCloseTurn; keep.js flush(why).
 - jsdom: /home/claude/jsd-n-review3/fixes/test.mjs (outside the repo), part 6, covers the Restart fix.
+
+## Third review leftovers (branch n-fixes3)
+- `store_dirty` is an async command, so a quick false then true could be handled out of order and the app
+  thought nothing waited. store.js now sends `page` (a random id) and `seq` (grows with each call); quit.rs
+  `note_dirty` ignores a call older than one already heard from the same page. A new page id (a reload) starts afresh.
+- Engine page ids (src/enginelink.js) are random, not `Date.now()`: a clock that went back made a new page's
+  first request look older and it was refused once. enginekey.rs `see_page` now treats any page it hasn't heard
+  of as the newest and remembers replaced pages (`gone`, last 32), whose late words are refused.
+- store.rs `put_back`: when the user's broken file was moved aside but the `.bak` couldn't be copied back, a
+  later read found no file and the note said "was missing". The note now keeps naming the kept file.
+- jsdom: /home/claude/jsd-n-fixes3/n-quit and /enginekey (outside the repo) cover the page and seq fields.

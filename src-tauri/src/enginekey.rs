@@ -1252,7 +1252,7 @@ mod tests {
         assert!(r.is_current(&page(1)));
         // Windows are apart.
         assert!(r.see_page(&Page { window: "other".into(), started: 1 }, false));
-        assert!(r.is_current(&page(3)));
+        assert!(r.is_current(&page(1)));
     }
 
     #[test]
