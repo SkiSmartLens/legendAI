@@ -41,6 +41,16 @@ pub const EXTENSION_FILES: &[(&str, &[u8])] = &[
 
 pub const EXTENSION_FOLDER: &str = "New Horizon browser extension";
 const PAIR_TTL: Duration = Duration::from_secs(120);
+/// How recent a check-in must be to count as "Connected". The side panel asks the app every 20 s
+/// while it's open (chat.js `checkConnection`), so 60 s allows two missed asks; the background
+/// only checks in when the browser starts or the extension is connected, so with the side panel
+/// closed the app says when it was last seen instead.
+pub const CONNECTED_WINDOW: Duration = Duration::from_secs(60);
+
+/// Connected now = checked in within CONNECTED_WINDOW (not just at some point since the app started).
+pub fn connected_now(seen_ago: Option<Duration>) -> bool {
+    seen_ago.is_some_and(|d| d <= CONNECTED_WINDOW)
+}
 
 /// The chat page with its styles and script put in (one file, no other requests).
 pub fn page() -> String {
@@ -238,7 +248,8 @@ pub fn status<R: Runtime>(app: &AppHandle<R>, pairing: &Pairing) -> Value {
     json!({
         "folder": saved.folder,
         "folder_exists": folder_ok,
-        "connected_now": seen.is_some(),
+        "connected_now": connected_now(seen.map(|t| t.elapsed())),
+        // Seconds since the last check-in while the app has been running (null: not seen since it started).
         "seen_secs_ago": seen.map(|t| t.elapsed().as_secs()),
         "connected_once": saved.connected_once,
         "version": env!("CARGO_PKG_VERSION"),
@@ -343,5 +354,20 @@ mod tests {
         assert!(p.last_seen().is_some());
         p.forget();
         assert!(p.last_seen().is_none());
+    }
+
+    #[test]
+    fn connected_only_after_a_recent_check_in() {
+        assert!(!connected_now(None), "never seen");
+        assert!(connected_now(Some(Duration::ZERO)));
+        assert!(connected_now(Some(Duration::from_secs(20))), "one side panel ask ago");
+        assert!(connected_now(Some(CONNECTED_WINDOW)));
+        assert!(!connected_now(Some(CONNECTED_WINDOW + Duration::from_secs(1))));
+        assert!(!connected_now(Some(Duration::from_secs(3 * 3600))), "hours ago is not connected");
+        // A check-in right now counts; the window allows two missed 20-second asks.
+        let p = Pairing::default();
+        p.mark_seen();
+        assert!(connected_now(p.last_seen().map(|t| t.elapsed())));
+        assert!(CONNECTED_WINDOW >= Duration::from_secs(3 * 20));
     }
 }

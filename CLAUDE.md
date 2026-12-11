@@ -15,7 +15,8 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - Instructions (preferences, project, style) go in the system message for Pro; BitNet ignores system
   messages, so for New Horizon and Plus they are put in front of the last question. `fitContext`
   trims the oldest turns to fit `engine.context` (about 3.2 characters per token).
-- Use in browser: src-tauri/src/browser.rs serves src/index.html, main.js, styles.css (embedded at build)
+- Use in browser: src-tauri/src/browser.rs serves src/index.html, main.js, styles.css (since n-data: read from
+  the app's bundled frontend, see "Saved chats in files" below)
   plus `/web.js` (sets `window.NH_WEB`), `/nh/info` and `/v1/*` (api::handle with the browser key) on
   127.0.0.1:8789. Settings in app data `browser.json` (chmod 600). main.js reads the key from `#key=`,
   keeps it in localStorage `nh-web-key`, and clears the address bar. The page checks the Host header.
@@ -552,3 +553,33 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   startTurn lists a new chat at once so it can be opened again while it answers. askApproval (main.js) answers
   "stop" when the answer is stopped, and run_command in the chat/Workspace tool loop stops the terminal on
   Stop (as coder.js does). updateMode drops the assist.js chip (Study, Search, Make an image) in Workspace.
+## Saved chats in files, extension status, plugins on demand (branch n-data)
+- Chats and projects: store.rs + src/store.js (loaded before main.js). Files `<app data>/store/chats.json` and
+  `projects.json`, same JSON as the old localStorage keys `legend-ai-chats` / `legend-ai-projects`. Save =
+  write `.tmp`, fsync, old file -> `.bak`, `.tmp` -> file (fsync the folder on Unix); load = file, else a whole
+  `.tmp` (crash between the renames), else `.bak`; a damaged file is kept as `.damaged`, all copies damaged ->
+  error "damaged…" (page starts with what it has, toast). Commands store_load (raw bytes back), store_save (raw
+  JSON body, header `x-name`), store_flushed; only the names chats/projects. main.js: `chatStore` "loading" ->
+  "file" (or "local" in web mode / older app); `loadStored()` runs right after the first `newChat()`; saves
+  during loading wait. `NHStore.save(name, makeJson)` debounces 300 ms (2 s at most while changes keep coming)
+  and writes off the main thread. No 50-chat limit and no dropped attachment text with files (localStorage
+  path unchanged for web mode). First start: the localStorage copy is merged in by id, written, then removed
+  (kept if the write failed; tried again next start). Close: store.rs `on_window_event` holds the main
+  window's close (max 2 s) and emits `nh-store-flush`; store.js writes what's waiting and calls store_flushed.
+  Not covered: quitting with Cmd+Q within ~300 ms of a change (no CloseRequested).
+- Extension status: extension.rs `connected_now` = checked in within `CONNECTED_WINDOW` (60 s; the side panel
+  asks every 20 s while open; the background only at browser start/pairing). browserpanel.js says "Checked in
+  just now" / "Last seen 5 minutes ago" / "Not seen since New Horizon started" (`NHBrowserPanel.seenAgo`).
+- Plugins: mcp.rs `mcp_status` (list, start none), `mcp_start {servers?}` (start the named, or all switched-on,
+  that aren't running, side by side), `mcp_stop {servers}`, `mcp_call` (starts its server on first use). Each
+  call stops servers removed, switched off (`disabled`) or changed in mcp.json. main.js: `pluginList` (all
+  switched on in Manage plugins) vs `pluginTools` (running); `ensurePlugins()` at the start of `send()` starts
+  the ones a message may use (Workspace: all; chats: switched on in Tools), waiting at most 20 s; a failed one
+  isn't retried until switched on again (`pluginFailed`). Tools menu on/off starts/stops; leaving Workspace
+  mode stops those not switched on (plugins.js). Startup no longer starts any.
+- browser.rs page files: from `app.asset_resolver()` (lib.rs `browser_info().page`; it checks the name exists,
+  because the resolver answers index.html for unknown names), no more include_bytes copies. Served: index.html,
+  the local scripts/styles it names and the fonts those styles name (`page_files`), nothing else (not
+  preview-frame.html or vendor/). A new `<script>` in index.html is served without listing it anywhere.
+  Tests read src/ from the disk.
+- Tests: jsdom harness /home/claude/jsd-n-data/n-data (outside the repo); `cargo test --lib store mcp extension browser`.

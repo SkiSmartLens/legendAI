@@ -4,6 +4,10 @@
 //! { "servers": { "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:/Notes"] } } }
 //!
 //! Each server runs as a child process speaking JSON-RPC over stdin/stdout.
+//!
+//! Servers start only when needed: when a plugin is switched on in the Tools menu, when Workspace
+//! mode first uses its tools, or when one of its tools is called. One switched off (Tools menu or
+//! Manage plugins), removed or changed in the settings is stopped.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -16,7 +20,7 @@ use serde_json::{json, Value};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-#[derive(Deserialize, Serialize, Clone, Default)]
+#[derive(Deserialize, Serialize, Clone, Default, PartialEq, Debug)]
 pub struct ServerConfig {
     pub command: String,
     #[serde(default)]
@@ -152,6 +156,8 @@ pub fn set_disabled(text: &str, server: &str, disabled: bool) -> Result<String, 
 }
 
 pub struct Server {
+    /// The settings it was started with (a change in mcp.json restarts it).
+    cfg: ServerConfig,
     child: Child,
     stdin: ChildStdin,
     lines: Receiver<String>,
@@ -196,7 +202,7 @@ impl Server {
                 }
             }
         });
-        let mut server = Server { child, stdin, lines: rx, next_id: 1, tools: vec![] };
+        let mut server = Server { cfg: cfg.clone(), child, stdin, lines: rx, next_id: 1, tools: vec![] };
         server.request(
             "initialize",
             json!({
@@ -263,7 +269,136 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.child.kill();
+        let _ = self.child.wait(); // no zombie process left behind
     }
+}
+
+// ---------------- starting only what's needed ----------------
+
+pub type Servers = std::sync::Arc<std::sync::Mutex<HashMap<String, Server>>>;
+
+/// The servers switched on in the settings, by name.
+pub fn enabled(cfg: &Config) -> Vec<(String, ServerConfig)> {
+    let mut v: Vec<(String, ServerConfig)> = cfg.servers.iter().filter(|(_, s)| !s.disabled).map(|(n, s)| (n.clone(), s.clone())).collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+/// Stops running servers that were removed, switched off or changed in the settings.
+pub fn prune(map: &mut HashMap<String, Server>, cfg: &Config) {
+    map.retain(|name, s| cfg.servers.get(name).is_some_and(|c| !c.disabled && *c == s.cfg));
+}
+
+/// Starts the switched-on servers named in `only` (every one when None) that aren't running yet,
+/// side by side, without holding the lock while they start. Returns the ones that failed.
+pub fn ensure(servers: &Servers, cfg: &Config, only: Option<&[String]>) -> HashMap<String, String> {
+    let wanted: Vec<(String, ServerConfig)> = {
+        let mut map = servers.lock().unwrap_or_else(|e| e.into_inner());
+        prune(&mut map, cfg);
+        enabled(cfg)
+            .into_iter()
+            .filter(|(n, _)| !map.contains_key(n) && only.is_none_or(|o| o.iter().any(|x| x == n)))
+            .collect()
+    };
+    let started: Vec<(String, Result<Server, String>)> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = wanted.iter().map(|(n, c)| (n.clone(), scope.spawn(move || Server::start(c)))).collect();
+        jobs.into_iter().map(|(n, j)| (n, j.join().unwrap_or_else(|_| Err("The plugin crashed while starting.".into())))).collect()
+    });
+    let mut errors = HashMap::new();
+    let mut map = servers.lock().unwrap_or_else(|e| e.into_inner());
+    for (name, r) in started {
+        match r {
+            Ok(s) => {
+                map.entry(name).or_insert(s); // started twice at once: keep the first
+            }
+            Err(e) => {
+                errors.insert(name, e);
+            }
+        }
+    }
+    errors
+}
+
+/// Every switched-on server: running (with its tools), failed (with why), or not started yet.
+pub fn report(servers: &Servers, cfg: &Config, errors: &HashMap<String, String>) -> Value {
+    let map = servers.lock().unwrap_or_else(|e| e.into_inner());
+    let list: Vec<Value> = enabled(cfg)
+        .into_iter()
+        .map(|(name, _)| match (map.get(&name), errors.get(&name)) {
+            (Some(s), _) => json!({ "server": name, "running": true, "tools": s.tools.clone() }),
+            (None, Some(e)) => json!({ "server": name, "running": false, "error": e }),
+            (None, None) => json!({ "server": name, "running": false }),
+        })
+        .collect();
+    json!(list)
+}
+
+fn read_config(app: &tauri::AppHandle) -> Result<Config, String> {
+    let path = crate::config_file(app, "mcp.json")?;
+    Ok(std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+}
+
+/// Starts the named servers (all switched-on ones when `servers` is missing) that aren't running,
+/// stops ones switched off or changed in the settings, and lists them all.
+#[tauri::command]
+pub async fn mcp_start(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, servers: Option<Vec<String>>) -> Result<Value, String> {
+    let cfg = read_config(&app)?;
+    let map = state.mcp.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let errors = ensure(&map, &cfg, servers.as_deref());
+        report(&map, &cfg, &errors)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Stops the named servers (switched off in the Tools menu). They start again when needed.
+#[tauri::command]
+pub async fn mcp_stop(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, servers: Vec<String>) -> Result<Value, String> {
+    let cfg = read_config(&app)?;
+    let map = state.mcp.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let mut m = map.lock().unwrap_or_else(|e| e.into_inner());
+            for s in &servers {
+                m.remove(s);
+            }
+            prune(&mut m, &cfg);
+        }
+        report(&map, &cfg, &HashMap::new())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The switched-on servers and which are running, without starting any.
+#[tauri::command]
+pub async fn mcp_status(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>) -> Result<Value, String> {
+    let cfg = read_config(&app)?;
+    let map = state.mcp.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        prune(&mut map.lock().unwrap_or_else(|e| e.into_inner()), &cfg);
+        report(&map, &cfg, &HashMap::new())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Calls a plugin's tool, starting the plugin first if it isn't running (first use).
+#[tauri::command]
+pub async fn mcp_call(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, server: String, tool: String, args: Value) -> Result<String, String> {
+    let cfg = read_config(&app)?;
+    let map = state.mcp.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(e) = ensure(&map, &cfg, Some(std::slice::from_ref(&server))).remove(&server) {
+            return Err(format!("Plugin `{server}` couldn't start: {e}"));
+        }
+        let mut m = map.lock().unwrap_or_else(|e| e.into_inner());
+        let s = m.get_mut(&server).ok_or_else(|| format!("Plugin `{server}` is switched off in Manage plugins."))?;
+        s.call_tool(&tool, args)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -287,6 +422,71 @@ mod tests {
         assert!(!t.contains("disabled"));
         assert!(add_preset("{not json", "memory", None).is_err());
         assert!(add_preset("", "nope", None).is_err());
+    }
+
+    /// A tiny MCP server in Python (one tool, `echo`), so starting and stopping can be tested
+    /// without Node.js or the internet. Skipped where python3 isn't installed.
+    fn fake_server(extra: &str) -> Option<ServerConfig> {
+        if cfg!(windows) {
+            return None;
+        }
+        if !has_program("python3") {
+            assert!(std::env::var_os("CI").is_none(), "python3 should be on the CI machine, so this test runs there");
+            return None;
+        }
+        let script = r#"
+import sys, json
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    meth = m.get("method")
+    if meth == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "fake", "version": "1"}}
+    elif meth == "tools/list": r = {"tools": [{"name": "echo", "description": "Echo", "inputSchema": {"type": "object"}}]}
+    elif meth == "tools/call": r = {"content": [{"type": "text", "text": "echo " + json.dumps(m["params"]["arguments"])}]}
+    else: r = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"#;
+        Some(ServerConfig { command: "python3".into(), args: vec!["-c".into(), script.into(), extra.into()], env: HashMap::new(), disabled: false })
+    }
+
+    #[test]
+    fn plugins_start_only_when_needed() {
+        let Some(fake) = fake_server("a") else { return };
+        let mut cfg = Config::default();
+        cfg.servers.insert("alpha".into(), fake.clone());
+        cfg.servers.insert("beta".into(), fake_server("b").unwrap());
+        cfg.servers.insert("off".into(), ServerConfig { disabled: true, ..fake.clone() });
+        cfg.servers.insert("broken".into(), ServerConfig { command: "nh-no-such-program-xyz".into(), ..Default::default() });
+        let servers: Servers = Default::default();
+        // Nothing runs until asked; the list shows the switched-on ones, not started.
+        let r = report(&servers, &cfg, &HashMap::new());
+        let names: Vec<&str> = r.as_array().unwrap().iter().map(|x| x["server"].as_str().unwrap()).collect();
+        assert_eq!(names, ["alpha", "beta", "broken"]);
+        assert!(r.as_array().unwrap().iter().all(|x| x["running"] == false));
+        // Switching one on starts only that one.
+        let errors = ensure(&servers, &cfg, Some(&["alpha".to_string()]));
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(servers.lock().unwrap().keys().collect::<Vec<_>>(), ["alpha"]);
+        let r = report(&servers, &cfg, &errors);
+        assert_eq!(r[0]["running"], true);
+        assert_eq!(r[0]["tools"][0]["name"], "echo");
+        assert_eq!(r[1]["running"], false);
+        // Asking again doesn't restart it; a tool call works.
+        let pid = servers.lock().unwrap()["alpha"].child.id();
+        ensure(&servers, &cfg, Some(&["alpha".to_string()]));
+        assert_eq!(servers.lock().unwrap()["alpha"].child.id(), pid);
+        let out = servers.lock().unwrap().get_mut("alpha").unwrap().call_tool("echo", json!({ "x": 1 })).unwrap();
+        assert!(out.contains("echo {\"x\": 1}"), "{out}");
+        // Workspace mode: everything switched on; the broken one says why, the switched-off one never starts.
+        let errors = ensure(&servers, &cfg, None);
+        assert!(errors["broken"].contains("nh-no-such-program-xyz") || !errors["broken"].is_empty());
+        assert!(servers.lock().unwrap().contains_key("beta") && !servers.lock().unwrap().contains_key("off"));
+        assert!(report(&servers, &cfg, &errors)[2]["error"].is_string());
+        // Switched off in Manage plugins, or changed in the settings: stopped.
+        cfg.servers.get_mut("beta").unwrap().disabled = true;
+        cfg.servers.get_mut("alpha").unwrap().args.push("changed".into());
+        prune(&mut servers.lock().unwrap(), &cfg);
+        assert!(servers.lock().unwrap().is_empty());
     }
 
     /// Runs only when LEGEND_MCP_TEST is set (needs Node.js and network for npx).

@@ -10,62 +10,96 @@
 //! browser can't use the AI, and the Host check stops "DNS rebinding" tricks.
 //! Workspace mode, models and settings stay in the app; the browser gets chat.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Runtime};
 
+/// The app's own page files ("/main.js"), read from the frontend bundled into the app (Tauri's asset
+/// resolver, which unpacks the compressed copy the app already carries), so this server doesn't need
+/// a second, uncompressed copy of every file. The tests read src/ from the disk instead.
+pub type PageFiles = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+
 /// The page, with one extra script that tells main.js it runs in a browser.
-fn index_html() -> String {
-    include_str!("../../src/index.html")
-        .replace("<script src=\"theme.js\"></script>", "<script src=\"web.js\"></script><script src=\"theme.js\"></script>")
+fn index_html(page: &PageFiles) -> Option<String> {
+    let html = String::from_utf8(page("/index.html")?).ok()?;
+    Some(html.replace("<script src=\"theme.js\"></script>", "<script src=\"web.js\"></script><script src=\"theme.js\"></script>"))
 }
 
 const WEB_JS: &str = "window.NH_WEB = true;\n";
 
-fn asset(path: &str) -> Option<(&'static str, Vec<u8>)> {
+fn kind_of(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "woff2" => "font/woff2",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The files the page loads: index.html's local scripts and style sheets, and the fonts those style
+/// sheets name ("/main.js"). Only these are served: a new script in index.html is served without
+/// listing it anywhere, and other bundled pages (the preview frame's) never open at the top level.
+fn page_files(page: &PageFiles) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let Some(html) = page("/index.html").and_then(|b| String::from_utf8(b).ok()) else { return out };
+    for f in local_files(&html) {
+        if f.ends_with(".css") {
+            if let Some(css) = page(&format!("/{f}")).and_then(|b| String::from_utf8(b).ok()) {
+                for font in css_files(&css) {
+                    out.insert(format!("/{}", font.trim_start_matches("./").trim_start_matches('/')));
+                }
+            }
+        }
+        out.insert(format!("/{f}"));
+    }
+    out
+}
+
+fn asset(path: &str, page: &PageFiles, allowed: &OnceLock<HashSet<String>>) -> Option<(&'static str, Vec<u8>)> {
     Some(match path {
-        "/" | "/index.html" => ("text/html; charset=utf-8", index_html().into_bytes()),
+        "/" | "/index.html" => ("text/html; charset=utf-8", index_html(page)?.into_bytes()),
         "/web.js" => ("text/javascript; charset=utf-8", WEB_JS.as_bytes().to_vec()),
-        "/theme.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/theme.js").to_vec()),
-        "/main.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/main.js").to_vec()),
-        "/browserpanel.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/browserpanel.js").to_vec()),
-        "/files.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/files.js").to_vec()),
-        "/voice.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/voice.js").to_vec()),
-        "/vision.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/vision.js").to_vec()),
-        "/recommend.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/recommend.js").to_vec()),
-        "/licence.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/licence.js").to_vec()),
-        "/styles.css" => ("text/css; charset=utf-8", include_bytes!("../../src/styles.css").to_vec()),
-        "/assist.css" => ("text/css; charset=utf-8", include_bytes!("../../src/assist.css").to_vec()),
-        "/assist.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/assist.js").to_vec()),
-        "/study.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/study.js").to_vec()),
-        "/memory.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/memory.js").to_vec()),
-        "/canvas.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/canvas.js").to_vec()),
-        "/search.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/search.js").to_vec()),
-        "/speed.css" => ("text/css; charset=utf-8", include_bytes!("../../src/speed.css").to_vec()),
-        "/repeat.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/repeat.js").to_vec()),
-        "/chat.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/chat.js").to_vec()),
-        "/chat.css" => ("text/css; charset=utf-8", include_bytes!("../../src/chat.css").to_vec()),
-        "/faster.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/faster.js").to_vec()),
-        "/preview.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/preview.js").to_vec()),
-        "/preview.css" => ("text/css; charset=utf-8", include_bytes!("../../src/preview.css").to_vec()),
-        "/coder.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/coder.js").to_vec()),
-        "/folders.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/folders.js").to_vec()),
-        "/plugins.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/plugins.js").to_vec()),
-        "/coder.css" => ("text/css; charset=utf-8", include_bytes!("../../src/coder.css").to_vec()),
-        "/imagine.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/imagine.js").to_vec()),
-        "/imagine.css" => ("text/css; charset=utf-8", include_bytes!("../../src/imagine.css").to_vec()),
-        "/a11y.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/a11y.js").to_vec()),
-        "/setup.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/setup.js").to_vec()),
-        "/fonts/figtree.woff2" => ("font/woff2", include_bytes!("../../src/fonts/figtree.woff2").to_vec()),
-        "/fonts/bricolage.woff2" => ("font/woff2", include_bytes!("../../src/fonts/bricolage.woff2").to_vec()),
         "/favicon.ico" => ("image/png", include_bytes!("../icons/32x32.png").to_vec()),
+        p if !p.contains("..") && allowed.get_or_init(|| page_files(page)).contains(p) => (kind_of(p), page(p)?),
         _ => return None,
     })
+}
+
+/// The page's own files: every local `src="…"` and `href="…"` in the HTML.
+fn local_files(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for attr in ["src=\"", "href=\""] {
+        let mut rest = html;
+        while let Some(i) = rest.find(attr) {
+            rest = &rest[i + attr.len()..];
+            let Some(end) = rest.find('"') else { break };
+            let v = &rest[..end];
+            let local = !v.is_empty() && !v.contains(':') && !v.starts_with('#') && !v.starts_with("//") && !v.contains("${");
+            if local && !out.iter().any(|x| x == v) {
+                out.push(v.trim_start_matches('/').to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Local files named by `url("…")` in a style sheet (fonts).
+fn css_files(css: &str) -> Vec<String> {
+    css.split("url(")
+        .skip(1)
+        .filter_map(|r| r.split(')').next())
+        .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+        .filter(|v| !v.is_empty() && !v.contains(':') && !v.starts_with('#'))
+        .collect()
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -153,6 +187,8 @@ pub struct Info {
     pub error: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     /// The preview frame's files (preview::file): the shell, the built-in libraries, Python.
     pub frame: Arc<dyn Fn(&str) -> Option<(&'static str, Vec<u8>)> + Send + Sync>,
+    /// The page's own files (index.html, scripts, styles, fonts) from the app's bundled frontend.
+    pub page: PageFiles,
 }
 
 fn header(name: &str, value: &str) -> tiny_http::Header {
@@ -186,8 +222,9 @@ fn key_ok(req: &tiny_http::Request, key: &Mutex<String>) -> bool {
 }
 
 fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: Arc<Mutex<String>>, ctx: Arc<crate::api::Ctx>, info: Arc<Info>) {
+    let allowed: Arc<OnceLock<HashSet<String>>> = Arc::default();
     for _ in 0..6 {
-        let (server, stop, key, ctx, info) = (server.clone(), stop.clone(), key.clone(), ctx.clone(), info.clone());
+        let (server, stop, key, ctx, info, allowed) = (server.clone(), stop.clone(), key.clone(), ctx.clone(), info.clone(), allowed.clone());
         std::thread::spawn(move || loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -249,7 +286,7 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                 }
                 continue;
             }
-            match asset(&path) {
+            match asset(&path, &info.page, &allowed) {
                 Some((kind, bytes)) => {
                     let r = tiny_http::Response::from_data(bytes)
                         .with_header(header("Content-Type", kind))
@@ -356,6 +393,7 @@ mod tests {
             model: Arc::new(|| Some("legend".into())),
             error: Arc::new(|| None),
             frame: Arc::new(|p: &str| if p == "/frame.html" { Some(("text/html; charset=utf-8", b"<p>frame</p>".to_vec())) } else { None }),
+            page: disk_page(),
         };
         let stop = Arc::new(AtomicBool::new(false));
         let server = Arc::new(tiny_http::Server::http(("127.0.0.1", port)).unwrap());
@@ -381,6 +419,15 @@ mod tests {
                 }
             }
         }
+
+        // Only the files the page loads: not other bundled pages (the preview frame's shell would run
+        // at the top level), not the bundled libraries, not paths outside src/.
+        for not in ["preview-frame.html", "vendor/react.production.min.js", "../Cargo.toml", "nothing.js", "fonts/x.woff2"] {
+            assert!(matches!(ureq::get(&format!("{base}/{not}")).call(), Err(ureq::Error::Status(404, _))), "{not} should not be served");
+        }
+        let r = ureq::get(&format!("{base}/fonts/figtree.woff2")).call().unwrap();
+        assert_eq!(r.header("Content-Type"), Some("font/woff2"));
+        assert_eq!(ureq::get(&format!("{base}/main.js")).call().unwrap().header("Content-Type"), Some("text/javascript; charset=utf-8"));
 
         // The preview frame has its own policy, kept to /frame/ on this server.
         let f = ureq::get(&format!("{base}/frame/frame.html")).call().unwrap();
@@ -414,32 +461,24 @@ mod tests {
         server.unblock();
     }
 
-    /// The page's own files: every local `src="…"` and `href="…"` in the HTML.
-    fn local_files(html: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        for attr in ["src=\"", "href=\""] {
-            let mut rest = html;
-            while let Some(i) = rest.find(attr) {
-                rest = &rest[i + attr.len()..];
-                let Some(end) = rest.find('"') else { break };
-                let v = &rest[..end];
-                let local = !v.is_empty() && !v.contains(':') && !v.starts_with('#') && !v.starts_with("//") && !v.contains("${");
-                if local && !out.iter().any(|x| x == v) {
-                    out.push(v.trim_start_matches('/').to_string());
-                }
-            }
-        }
-        out
+    /// The page files from src/ on the disk (the app reads them from its bundled frontend).
+    fn disk_page() -> PageFiles {
+        Arc::new(|p: &str| std::fs::read(format!("{}/../src{p}", env!("CARGO_MANIFEST_DIR"))).ok())
     }
 
-    /// Local files named by `url("…")` in a style sheet (fonts).
-    fn css_files(css: &str) -> Vec<String> {
-        css.split("url(")
-            .skip(1)
-            .filter_map(|r| r.split(')').next())
-            .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
-            .filter(|v| !v.is_empty() && !v.contains(':') && !v.starts_with('#'))
-            .collect()
+    #[test]
+    fn serves_only_what_the_page_loads() {
+        let files = page_files(&disk_page());
+        for must in ["/main.js", "/theme.js", "/styles.css", "/fonts/figtree.woff2", "/fonts/bricolage.woff2", "/store.js"] {
+            assert!(files.contains(must), "{must} missing from {files:?}");
+        }
+        assert!(!files.iter().any(|f| f.ends_with(".html") || f.contains("vendor")), "{files:?}");
+        // Without the bundled page nothing but the small built-in answers is served.
+        let none: PageFiles = Arc::new(|_: &str| None);
+        let allowed = OnceLock::new();
+        assert!(asset("/", &none, &allowed).is_none() && asset("/main.js", &none, &allowed).is_none());
+        assert!(asset("/web.js", &none, &allowed).is_some());
+        assert_eq!(kind_of("/a/b.css"), "text/css; charset=utf-8");
     }
 
     #[test]

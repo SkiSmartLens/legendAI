@@ -25,12 +25,25 @@
   let extData = null;
   let poll = null;
 
+  /** "just now", "5 minutes ago", "2 hours ago": when the extension last checked in (seconds ago). */
+  function seenAgo(secs) {
+    const s = Math.max(0, Math.round(Number(secs) || 0));
+    const n = (v, one, many) => (v === 1 ? one : `${v} ${many}`);
+    if (s < 10) return "just now";
+    if (s < 60) return `${s} seconds ago`;
+    if (s < 3600) return n(Math.floor(s / 60), "a minute ago", "minutes ago");
+    if (s < 86400) return n(Math.floor(s / 3600), "an hour ago", "hours ago");
+    return n(Math.floor(s / 86400), "a day ago", "days ago");
+  }
   /** One clear status line: connected, or what to do next. */
   function extLine(d) {
     if (!d) return { cls: "off", text: "Not set up yet", msg: "Press Set up to start. It takes about a minute." };
     if (d.api?.error) return { cls: "error", text: "Problem", msg: d.api.error };
-    if (d.connected_now) return { cls: "online", text: "Connected", msg: "Open the side panel with the New Horizon icon in your browser's toolbar, or press Ctrl+Shift+Y (Cmd+Shift+Y on a Mac)." };
-    if (d.connected_once && d.folder_exists) return { cls: "online", text: "Set up", msg: "Open the side panel in your browser. It reconnects to the app by itself." };
+    if (d.connected_now) return { cls: "online", text: "Connected", msg: `Checked in ${seenAgo(d.seen_secs_ago)}. Open the side panel with the New Horizon icon in your browser's toolbar, or press Ctrl+Shift+Y (Cmd+Shift+Y on a Mac).` };
+    if (d.connected_once && d.folder_exists) {
+      const seen = typeof d.seen_secs_ago === "number" ? `Last seen ${seenAgo(d.seen_secs_ago)}.` : "Not seen since New Horizon started.";
+      return { cls: "online", text: "Set up", msg: `${seen} Open the side panel in your browser. It reconnects to the app by itself.` };
+    }
     if (d.folder_exists) return { cls: "preparing", text: "Next: add it to your browser", msg: "Follow steps 2 to 4 below. When the extension is loaded, the connect page connects it by itself." };
     return { cls: "off", text: "Not set up yet", msg: "Press Set up to start. It takes about a minute." };
   }
@@ -144,5 +157,5 @@
   });
   call("browser_get").then((d) => { browserData = d; if (bp.dot) bp.dot.hidden = !d.status.running; }).catch(() => {});
 
-  window.NHBrowserPanel = { open: openPanel, line: extLine };
+  window.NHBrowserPanel = { open: openPanel, line: extLine, seenAgo };
 })();
