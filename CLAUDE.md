@@ -829,6 +829,21 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   rest are not run (checked before each call, as coder.js does). Before, the next one that needs approval
   showed Allow/Deny that Stop could no longer end (the answer stayed busy), and one already allowed for the
   session (Always allow) ran after Stop. Tested in jsdom (jsd-n-review/review, outside the repo).
+
+## Second review: n-verify, n-enginekey, n-axe, n-stream, n-quit (branch n-review2)
+- store.rs `write_file` has its own lock (`FILES`), not the chats' `LOCK`: the settings commands (web search,
+  Faster answers, plugins, API, Share, browser page) are sync commands on the window's thread and froze the
+  window while a big chat save fsynced on a slow disk. Test `store::tests::settings_files_dont_wait_for_a_chat_save`.
+- store.js: a save written in slices doesn't give the page back while a flush waits for it (`hurry`) or while
+  the window is hidden (hidden windows run setTimeout about once a second, later once a minute), so an answer
+  that finished while the app was minimised is saved at once and a quit (2 s at most) doesn't lose it.
+- store.js tells the app `store_dirty(false)` when a page starts, so a page that went away mid-write (a reload)
+  doesn't leave quit.rs's "changes waiting" mark on (every later Mac quit / log out held).
+- jsdom: n-quit/test.mjs (hidden window slices, start-clean mark) in /home/claude/jsd-n-review2 (outside the repo).
+- Windows (first run of the enginekey tests there): `shutdown` doesn't wake a read that waits on the engine, so
+  a Stop ends the relay when the engine closes its side, as llama-server does once it sees the app hang up (the
+  page has stopped already). A refused connection takes about 2 s there. The two tests allow for both.
+
 ## Nothing lost on quit, close, crash or sleep (branch n-quit)
 
 - Every way of quitting asks the page first (quit.rs): emit `nh-store-flush` to "main", wait for
