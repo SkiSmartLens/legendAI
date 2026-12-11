@@ -1485,6 +1485,8 @@ async function toolLoop(context, defs, maxResult, retryText) {
         return;
       }
       for (const call of calls) {
+        // Stop pressed during the call before: run no more of them (as coder.js does).
+        if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
         let args = {};
         try { args = JSON.parse(call.function.arguments || "{}"); } catch { /* bad JSON from model */ }
         thinkingRow.remove();

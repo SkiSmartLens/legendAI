@@ -807,3 +807,9 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   lighter, `--field-line` for text box/select/message box edges (3:1), dark New chat gradient and recording red
   deeper, file name in your own bubble white, sidebar search hint not faded. website/site.css: Download button
   gradient top `#2D6FEC`.
+
+## Review of the overnight merges (branch n-review)
+- main.js toolLoop: when the model asks for several tools at once and Stop is pressed while one runs, the
+  rest are not run (checked before each call, as coder.js does). Before, the next one that needs approval
+  showed Allow/Deny that Stop could no longer end (the answer stayed busy), and one already allowed for the
+  session (Always allow) ran after Stop. Tested in jsdom (jsd-n-review/review, outside the repo).
