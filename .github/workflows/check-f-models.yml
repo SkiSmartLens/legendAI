@@ -1,0 +1,23 @@
+name: Check f-models (no model)
+on: { push: { branches: [f-models] } }
+jobs:
+  facts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Engine source facts (no model is downloaded or run)
+        run: |
+          git clone -q --depth 1 --branch v1.1.1 https://github.com/ggml-org/llama.cpp.git lc
+          cd lc
+          echo "== describe"; git log -1 --format='%H %cd'
+          echo "== ggml types"; grep -n "GGML_TYPE_[A-Z0-9_]* *=" ggml/include/ggml.h | head -60
+          echo "== args (sampling / draft / spec / cache)"; grep -n -o '"--[a-z0-9-]*"' common/arg.cpp | grep -E "repeat|dry|presence|frequency|draft|spec|mtp|cache-type|n-predict|predict|ngld|gpu-layers-draft|cpu-moe|override-kv|lookup|ngram" | sort -u -t: -k3 | head -80
+          echo "== cache types"; grep -n "kv_cache_types\|get_list_cache_type\|GGML_TYPE_Q4_0," common/arg.cpp | head -20
+          echo "== spec types"; grep -rn "COMMON_SPECULATIVE_TYPE_\w*" common/common.h common/speculative.h 2>/dev/null | head -30
+          echo "== mtp"; grep -rln -i "mtp\|nextn" src common tools/server | head -20
+          echo "== server sampling json keys"; grep -n -o '"dry_[a-z_]*"\|"repeat_[a-z_]*"\|"presence_penalty"\|"n_predict"\|"speculative\.[a-z_.]*"' tools/server/*.cpp | sort -u -t: -k3 | head -40
+          cd ..
+          git clone -q https://github.com/microsoft/BitNet.git bn
+          cd bn && git checkout -q 01eb415772c342d9f20dc42772f1583ae1e5b102 && git submodule update --init --recursive -q
+          cd 3rdparty/llama.cpp; echo "== bitnet llama.cpp"; git log -1 --format='%H %cd %s'
+          echo "== bitnet server json keys"; grep -rn -o '"dry_[a-z_]*"\|"repeat_[a-z_]*"\|"presence_penalty"\|"frequency_penalty"\|"n_predict"\|"penalty_[a-z_]*"' examples/server/*.cpp common/*.cpp 2>/dev/null | sort -u | head -40
+          echo "== bitnet args"; grep -rn -o '"--[a-z0-9-]*"' common/arg.cpp common/common.cpp 2>/dev/null | grep -E "repeat|dry|presence|predict|draft|cache-type" | sort -u | head -40
