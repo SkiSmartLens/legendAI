@@ -1,0 +1,40 @@
+name: Check nh-057
+on: { push: { branches: [nh-057] } }
+jobs:
+  small-models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: File facts from Hugging Face for Ternary Bonsai 2 2B and 4B
+        run: |
+          pip install --quiet gguf
+          for r in prism-ml/Ternary-Bonsai-2-2B-gguf prism-ml/Ternary-Bonsai-2-4B-gguf; do
+            REV=$(curl -sf "https://huggingface.co/api/models/$r" | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+            echo "== $r revision $REV"
+            curl -sf "https://huggingface.co/api/models/$r/tree/$REV" | python -c '
+          import json,sys
+          for f in json.load(sys.stdin):
+              l = f.get("lfs") or {}
+              print("  ", f["path"], f.get("size"), l.get("oid", ""))'
+            N=$(echo "$r" | sed 's#prism-ml/##; s#-gguf##')
+            URL="https://huggingface.co/$r/resolve/$REV/$N-Q2_0.gguf"
+            echo "URL $URL"
+            curl -sfL --retry 5 -o "$RUNNER_TEMP/m.gguf" "$URL"
+            ls -l "$RUNNER_TEMP/m.gguf"; sha256sum "$RUNNER_TEMP/m.gguf"
+            python scripts/gguf_info.py "$RUNNER_TEMP/m.gguf"
+            python - "$RUNNER_TEMP/m.gguf" <<'PY'
+          import sys
+          from gguf import GGUFReader
+          r = GGUFReader(sys.argv[1])
+          for k, f in r.fields.items():
+              if k.startswith(("tokenizer.", "general.")) and k not in ("general.architecture", "general.name", "general.size_label"):
+                  continue
+              try:
+                  v = f.contents()
+              except Exception:
+                  v = "?"
+              s = str(v)
+              print("  ", k, "=", s[:150])
+          PY
+            rm "$RUNNER_TEMP/m.gguf"
+          done
