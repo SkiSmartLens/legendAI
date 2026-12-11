@@ -867,7 +867,15 @@
     }
 
     /** An Allow / Don't allow card in the answer; resolves true only when the person allows. */
-    function approve(host, title, detail, beforeAllow) {
+    /** Characters that don't show on screen (zero-width, right-to-left marks, control characters) written
+     *  out, so text to approve can't hide part of itself (as in the app's approval cards). */
+    function showHidden(s) {
+      return String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
+        (c) => `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
+    }
+
+    /** An approval card. `full`: text shown whole in a scrolling box (what will be typed), not cut short. */
+    function approve(host, title, detail, beforeAllow, full) {
       return new Promise((resolve) => {
         const card = document.createElement("div");
         card.className = "approve";
@@ -876,6 +884,14 @@
         card.innerHTML = '<strong></strong><span class="detail"></span><div class="approve-row"><button class="btn primary a-allow" type="button">Allow</button><button class="btn a-deny" type="button">Don\'t allow</button></div>';
         card.querySelector("strong").textContent = title;
         card.querySelector(".detail").textContent = detail;
+        if (full != null) {
+          const box = document.createElement("pre");
+          box.className = "approve-full";
+          box.tabIndex = 0; // can be scrolled with the keyboard
+          box.setAttribute("aria-label", "Text to type");
+          box.textContent = showHidden(full);
+          card.querySelector(".detail").after(box);
+        }
         host.appendChild(card);
         log.scrollTop = log.scrollHeight;
         const done = (ok) => {
@@ -949,7 +965,8 @@
           if (check.sensitive) { note(`Refused to type into item ${a.number} (a password or card field)`); return "New Horizon never types into password or card fields. The person can type it themselves."; }
           if (!check.typeable) return `Item ${a.number} isn't a text box.`;
           const words = a.text || "";
-          if (!(await approve(work, "Type on the page", `"${words.slice(0, 200)}" into item ${a.number}: ${check.label || label(a.number)}${a.submit ? ", then press Enter" : ""}`))) {
+          // The whole text, in a scrolling box: everything that will be typed is seen before it is allowed.
+          if (!(await approve(work, "Type on the page", `Into item ${a.number}: ${check.label || label(a.number)}${a.submit ? ", then press Enter" : ""}`, null, words))) {
             note(`Didn't type into item ${a.number} (not allowed)`);
             return "The person didn't allow this. Ask them what to do, or try something else.";
           }

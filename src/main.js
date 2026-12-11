@@ -83,6 +83,8 @@ if (WEB) {
   }
   document.documentElement.classList.add("web");
 }
+/** Requests to the engine: in the app they go through the app, which adds the engine's private key (enginelink.js). */
+function engineFetch(url, init) { return (window.NHEngine?.fetch || fetch)(url, init); }
 function engineHeaders() {
   const h = { "Content-Type": "application/json" };
   if (WEB && webKey) h.Authorization = "Bearer " + webKey;
@@ -202,7 +204,7 @@ async function waitForEngine() {
         return;
       }
       if (engine.port) {
-        const res = await fetch(`http://127.0.0.1:${engine.port}/health`);
+        const res = await engineFetch(`http://127.0.0.1:${engine.port}/health`);
         if (res.ok) {
           baseUrl = `http://127.0.0.1:${engine.port}`;
           setStatus("ready", "Running offline");
@@ -1162,7 +1164,7 @@ async function sendChat(text, opts = {}) {
     fitMaxTokens(messages, body);
     // llama.cpp reports how far it has read a long question, so the wait shows progress.
     if (window.NHRepeat?.engineKind(engine.model) === "gguf") body.return_progress = true;
-    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+    const res = await engineFetch(`${baseUrl}/v1/chat/completions`, {
       method: "POST",
       headers: engineHeaders(),
       body: JSON.stringify(body),
@@ -1461,7 +1463,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
   setWaiting(thinking, "Working…");
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+      const res = await engineFetch(`${baseUrl}/v1/chat/completions`, {
         method: "POST",
         headers: engineHeaders(),
         // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).

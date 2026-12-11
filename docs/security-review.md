@@ -70,15 +70,28 @@ Line numbers are for the n-security branch.
 - `cloudflared tunnel run --token …` showed the token to every user of the computer (`ps`). It is
   now passed in the `TUNNEL_TOKEN` environment variable. Test `tunnel_token_stays_off_the_command_line`.
 
-## Needs a decision (not changed)
+### MEDIUM: the model engine has no key and open CORS (fixed in n-enginekey)
+- `src-tauri/src/enginekey.rs`, `lib.rs` (`start_engine`), `api.rs` (`forward`), `share.rs`, `src/enginelink.js`.
+- Each engine start now gets a new random key (32 random bytes, memory only), given in the engine's
+  `LLAMA_API_KEY` environment variable rather than `--api-key`, so it is not in the process list. Checked in
+  the source of both engines (common/arg.cpp: llama.cpp v1.1.1 and the BitNet fork's llama.cpp 1f86f05 read
+  that variable): every route except `/health` (and BitNet's `/models`) then answers 401 without
+  `Authorization: Bearer <key>`, including `/slots` and `/props`.
+- The BitNet fork runs its CORS preflight (OPTIONS) through the key check (401) and sends
+  `Access-Control-Allow-Headers: *`, which browsers don't apply to Authorization; so no web page, the app
+  window included, can send it the key directly. The app window therefore sends its engine requests through
+  the app (`engine_fetch`, streamed back over a Tauri channel), which adds the key; the page never has it.
+  api.rs (the API, the browser page's server, the extension, Share's API) and share.rs add it themselves.
+- If an engine exits within 30 s with an error about the key, it starts again without one for the session
+  and the engine log says so. Tests: `enginekey::tests`, `api::tests::forwarded_requests_carry_the_engine_key`,
+  jsdom `enginekey/test.mjs`. Not run against a real engine here (no model runs).
 
-### MEDIUM: the model engine has no key and open CORS
-- `src-tauri/src/lib.rs:196` (llama-server / bitnet-server arguments).
-- The engine listens on a random 127.0.0.1 port with no `--api-key`, open CORS and no Host check.
-  A website that finds the port (scanning, or DNS rebinding) can use the model and may read
-  `/slots`. Suggested fix: start it with a random `--api-key` each time and send it from the page
-  (`main.js` engine requests, `assist.js`, `coder.js`) and from `api.rs` / `share.rs`. Not done
-  because the BitNet fork's handling of the key and of CORS preflight could not be tested here.
+### LOW: the extension's typing approval showed only 200 characters (fixed in n-enginekey)
+- `browser/extension/chat.js` (`approve`, the `type` action).
+- The card now shows the whole text in a scrolling box (`pre.approve-full`, keyboard-scrollable), with
+  hidden characters written out as `⟨U+200B⟩`, like the app's cards. jsdom: `merged-browser/test.mjs`.
+
+## Needs a decision (not changed)
 
 ### MEDIUM: one approval covers the rest of the chat, even after reading untrusted text
 - `src/coder.js:440-457` ("Allow for this chat", and `coderAuto` per folder), `src/main.js:139`,
@@ -122,10 +135,6 @@ Line numbers are for the n-security branch.
 ### LOW: share server keeps a counter per address forever
 - `src-tauri/src/share.rs:142`, `:188`.
 - The per-address rate-limit map is never trimmed, so many addresses slowly use memory.
-
-### LOW (extension area): typing approval shows only 200 characters
-- `browser/extension/chat.js:952`.
-- Same issue as the app's `browser_type` card above; left for the extension's owner.
 
 ## Checked and fine
 - Local API (`api.rs`): binds 127.0.0.1; `/v1` needs a 160-bit key compared in constant time;

@@ -1,0 +1,68 @@
+// Engine requests from the app window (n-enginekey).
+// The AI engine only answers requests that carry its private key: a new random one at every start, kept by
+// the app and never given to this page (src-tauri/src/enginekey.rs). So in the app, requests to the engine
+// (http://127.0.0.1:<port>/...) go through the app, which adds the key and passes the answer back piece by
+// piece, so streamed words still arrive as they are written. Everything else (and the page in a normal
+// browser, which talks to the app's own server) uses the browser's fetch. Loaded before main.js.
+(() => {
+  const T = window.__TAURI__?.core;
+  const ENGINE = /^http:\/\/127\.0\.0\.1:\d+(\/[^\s]*)$/;
+  const NO_BODY = [101, 103, 204, 205, 304];
+  let seq = 0;
+  const stopped = () => new DOMException("The request was stopped.", "AbortError");
+
+  /** fetch() for the engine: same arguments, and a Response whose body streams. */
+  function engineFetch(url, init = {}) {
+    const m = typeof url === "string" && url.match(ENGINE);
+    if (!m || !T?.invoke || !T.Channel) return fetch(url, init);
+    const signal = init.signal;
+    if (signal?.aborted) return Promise.reject(stopped());
+    const id = (seq = (seq % 2000000000) + 1);
+    const method = String(init.method || "GET").toUpperCase();
+    const enc = new TextEncoder();
+    let ctrl = null, answered = false, closed = false;
+    const end = (fn) => { if (closed) return; closed = true; try { fn(); } catch { /* already closed */ } };
+    const cancel = () => { T.invoke("engine_fetch_cancel", { id }).catch(() => {}); };
+    return new Promise((resolve, reject) => {
+      const body = new ReadableStream({ start(c) { ctrl = c; }, cancel() { closed = true; cancel(); } });
+      const onAbort = () => {
+        cancel();
+        if (!answered) { answered = true; reject(stopped()); }
+        end(() => ctrl.error(stopped()));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const done = () => signal?.removeEventListener("abort", onAbort);
+      const ch = new T.Channel();
+      ch.onmessage = (msg) => {
+        if (!msg || typeof msg !== "object") return;
+        if (msg.status != null) {
+          if (answered) return;
+          answered = true;
+          const status = Number(msg.status);
+          const empty = NO_BODY.includes(status) || method === "HEAD";
+          if (empty) end(() => ctrl.close());
+          try {
+            resolve(new Response(empty ? null : body, { status, headers: { "Content-Type": msg.type || "application/json" } }));
+          } catch (e) { reject(new TypeError(String(e?.message || e))); }
+        } else if (msg.data != null) {
+          if (!closed) ctrl.enqueue(enc.encode(String(msg.data)));
+        } else if (msg.end) {
+          end(() => ctrl.close());
+          done();
+        } else if (msg.error != null) {
+          end(() => ctrl.error(new TypeError(String(msg.error))));
+          done();
+        }
+      };
+      T.invoke("engine_fetch", { id, method, path: m[1], body: init.body == null ? null : String(init.body), onEvent: ch })
+        .catch((e) => {
+          const err = signal?.aborted ? stopped() : new TypeError(String(e?.message || e || "The AI engine didn't answer."));
+          if (!answered) { answered = true; reject(err); }
+          end(() => ctrl.error(err));
+          done();
+        });
+    });
+  }
+
+  window.NHEngine = { fetch: engineFetch };
+})();

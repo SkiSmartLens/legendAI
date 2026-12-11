@@ -87,6 +87,8 @@ details.thought div { white-space: pre-wrap; margin-top: 4px; }
 .approve { background: var(--surface); border: 1px solid var(--brand); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 0 0 3px var(--ring); }
 .approve strong { font-size: 14px; }
 .approve .detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.approve-full { margin: 2px 0 0; max-height: 160px; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approve-full:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .approve-row { display: flex; gap: 8px; margin-top: 6px; }
 .approve-row .btn { padding: 5px 14px; }
 .decided { font-size: 13px; font-weight: 600; }

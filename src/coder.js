@@ -831,7 +831,7 @@ async function coderRequest(context, turn) {
     Object.assign(body, window.NHSampling?.request(engine.model, false) || {}); // and its non-thinking settings
     turn.noThink = false;
   }
-  const post = (b) => fetch(`${baseUrl}/v1/chat/completions`, { method: "POST", headers: engineHeaders(), body: JSON.stringify(b), signal: abort.signal });
+  const post = (b) => engineFetch(`${baseUrl}/v1/chat/completions`, { method: "POST", headers: engineHeaders(), body: JSON.stringify(b), signal: abort.signal });
   const plain = async (res) => {
     const c = (await res.json()).choices[0];
     return { message: c.message || {}, finish_reason: c.finish_reason, looped: null };

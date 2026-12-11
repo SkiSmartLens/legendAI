@@ -11,5 +11,6 @@ jobs:
         run: |
           T=$(rustc -vV | sed -n 's/^host: //p')
           touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
-          cargo test --locked 2>&1 | grep -v " ... ok$" | tail -150
-          exit ${PIPESTATUS[0]}
+          cargo test --locked 2>&1 | grep -v " ... ok$" | tail -150; S=${PIPESTATUS[0]}
+          cargo test --locked -- --list 2>/dev/null | grep -i "enginekey\|forwarded" || true
+          exit $S

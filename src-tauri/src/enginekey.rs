@@ -47,7 +47,11 @@ pub fn new_key() -> String {
 
 /// The key for the next engine start: a new one each time, or None after the engine refused one.
 pub fn for_start() -> Option<String> {
-    (!REFUSED.load(Ordering::Relaxed)).then(new_key)
+    key_for(REFUSED.load(Ordering::Relaxed))
+}
+
+fn key_for(refused: bool) -> Option<String> {
+    (!refused).then(new_key)
 }
 
 /// Remember the key the engine now running was started with.
@@ -345,6 +349,13 @@ mod tests {
         assert_ne!(a, b);
         assert!(a.starts_with("nhe-") && a.len() == 4 + 64, "{a}");
         assert!(a[4..].bytes().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn each_start_gets_a_new_key_until_one_is_refused() {
+        let (a, b) = (key_for(false), key_for(false));
+        assert!(a.is_some() && b.is_some() && a != b);
+        assert_eq!(key_for(true), None);
     }
 
     #[test]

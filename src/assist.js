@@ -28,7 +28,7 @@ async function nhAsk(messages, opts = {}) {
   }
   if (opts.effort && opts.copy && window.NHRepeat) Object.assign(body, NHRepeat.options({ copy: true }));
   if (opts.json) body.response_format = { type: "json_object", schema: opts.json };
-  const post = () => fetch(`${baseUrl}/v1/chat/completions`, {
+  const post = () => engineFetch(`${baseUrl}/v1/chat/completions`, {
     method: "POST", headers: engineHeaders(), body: JSON.stringify(body), signal: abort?.signal,
   });
   let res = await post();
