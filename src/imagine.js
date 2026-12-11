@@ -10,7 +10,6 @@ const IMG = {
   error: null,
   live: null,          // where progress goes while a picture is made: { set(text) }
   cache: new Map(),    // picture file -> full-size data URL (the newest few)
-  pending: [],         // pictures made by the make_image tool, added to the chat after the answer
 };
 const IMG_TOOL_KEY = "legend-ai-imagine-tool";
 let imgTool = (() => { try { return localStorage.getItem(IMG_TOOL_KEY) === "on"; } catch { return false; } })();
@@ -415,6 +414,7 @@ const IMG_TOOL = {
       const prompt = String(args.prompt || "").trim();
       if (!prompt) return "No description was given.";
       if (!imgReady()) return `${imgName()} isn't downloaded. Tell the user they can download it in the model menu.`;
+      const chat = current; // the chat that asked: the picture goes there, whatever chat is open when it's done
       const card = [...els.messages.querySelectorAll(".tool")].pop();
       const status = document.createElement("p");
       status.className = "nh-picture-status";
@@ -423,9 +423,9 @@ const IMG_TOOL = {
       IMG.live = { set: (s) => { status.textContent = s; } };
       try {
         const picture = await imgMake(prompt);
-        IMG.pending.push({ chat: current, picture }); // its own chat, even if another one is open by the time it's added
-        status.textContent = "Done. The picture is shown under the answer.";
-        return "The picture is made and is shown to the user right under your reply. In one short sentence, tell them it's ready. Don't describe a link or a file.";
+        imgLand(chat, picture);
+        status.textContent = "Done. The picture is shown below.";
+        return "The picture is made and is shown to the user in the chat, just above your reply. In one short sentence, tell them it's ready. Don't describe a link or a file.";
       } catch (err) {
         status.textContent = String(err);
         return "The picture couldn't be made: " + err;
@@ -434,18 +434,21 @@ const IMG_TOOL = {
       }
     },
   };
-  // After the answer: the pictures the tool made go into the chat as their own messages.
-  const afterBefore = window.nhAfterSend;
-  window.nhAfterSend = (text) => {
-    if (IMG.pending.length) {
-      for (const { chat, picture } of IMG.pending.splice(0)) {
-        chat.items.push({ role: "assistant", content: "Here is your picture.", model: imgName(), picture });
-      }
+  /**
+   * A picture the tool made goes into its own chat as its own message as soon as it's made, and is
+   * saved (n-fixes). It used to wait for the end of the answer, which never came for an answer stopped
+   * by opening another chat, so the picture was lost. Added once the tool's step is in the chat (the
+   * main.js tool loop adds it when run() returns), so it shows under "Made a picture". The page shows
+   * it when the answer ends (send() draws the chat), at once if the answer already ended, or when
+   * that chat is opened.
+   */
+  function imgLand(chat, picture) {
+    setTimeout(() => {
+      chat.items.push({ role: "assistant", content: "Here is your picture.", model: imgName(), picture });
       saveChats();
-      render();
-    }
-    afterBefore?.(text);
-  };
+      if (chat === current && !busy) render(); // the answer already ended (Stop): show it now
+    }, 0);
+  }
 }
 
 // The models panel and menu show the card once its facts are in.

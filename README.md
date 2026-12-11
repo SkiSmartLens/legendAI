@@ -346,6 +346,7 @@ cargo test --lib sampling; cargo test --lib api_fills                       # ea
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 cargo test --lib crashlog; cargo test --lib api; cargo test --lib share; cargo test --lib browser  # security fixes (docs/security-review.md)
 cargo test --lib enginekey; cargo test --lib forwarded_requests                 # the engine's private key
+cargo test --lib a_slow_plugin                                              # one slow plugin doesn't hold up the others
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys
 ```

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -32,7 +33,7 @@ pub struct ServerConfig {
     pub disabled: bool,
 }
 
-#[derive(Deserialize, Serialize, Default)]
+#[derive(Deserialize, Serialize, Clone, Default)]
 pub struct Config {
     #[serde(default)]
     pub servers: HashMap<String, ServerConfig>,
@@ -159,14 +160,22 @@ pub fn set_disabled(text: &str, server: &str, disabled: bool) -> Result<String, 
     serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
 }
 
+/// A running plugin. The list of plugins (`Servers`) is locked only to find one; a tool call locks
+/// just that plugin's connection, so a slow plugin doesn't hold up the others (n-fixes).
 pub struct Server {
     /// The settings it was started with (a change in mcp.json restarts it).
     cfg: ServerConfig,
+    conn: Arc<Mutex<Conn>>,
+    pub tools: Vec<Value>,
+}
+
+/// The child process and its pipes. Stopped when the last handle goes (a plugin removed from the
+/// list while one of its tools runs stops once that call is over).
+struct Conn {
     child: Child,
     stdin: ChildStdin,
     lines: Receiver<String>,
     next_id: u64,
-    pub tools: Vec<Value>,
 }
 
 impl Server {
@@ -206,8 +215,8 @@ impl Server {
                 }
             }
         });
-        let mut server = Server { cfg: cfg.clone(), child, stdin, lines: rx, next_id: 1, tools: vec![] };
-        server.request(
+        let mut conn = Conn { child, stdin, lines: rx, next_id: 1 };
+        conn.request(
             "initialize",
             json!({
                 "protocolVersion": "2025-06-18",
@@ -215,12 +224,36 @@ impl Server {
                 "clientInfo": { "name": "New Horizon", "version": "0.2.0" }
             }),
         )?;
-        server.notify("notifications/initialized", json!({}))?;
-        let listed = server.request("tools/list", json!({}))?;
-        server.tools = listed["tools"].as_array().cloned().unwrap_or_default();
-        Ok(server)
+        conn.notify("notifications/initialized", json!({}))?;
+        let listed = conn.request("tools/list", json!({}))?;
+        let tools = listed["tools"].as_array().cloned().unwrap_or_default();
+        Ok(Server { cfg: cfg.clone(), conn: Arc::new(Mutex::new(conn)), tools })
     }
 
+    /// Calls one of its tools (waits only for an earlier call to this same plugin).
+    pub fn call_tool(&self, name: &str, args: Value) -> Result<String, String> {
+        call_tool(&self.conn, name, args)
+    }
+}
+
+fn call_tool(conn: &Mutex<Conn>, name: &str, args: Value) -> Result<String, String> {
+    let result = conn.lock().unwrap_or_else(|e| e.into_inner()).request("tools/call", json!({ "name": name, "arguments": args }))?;
+    let mut text = String::new();
+    for part in result["content"].as_array().cloned().unwrap_or_default() {
+        if let Some(t) = part["text"].as_str() {
+            text.push_str(t);
+            text.push('\n');
+        } else {
+            text.push_str(&format!("[{} content]\n", part["type"].as_str().unwrap_or("other")));
+        }
+    }
+    if result["isError"].as_bool() == Some(true) {
+        return Err(text);
+    }
+    Ok(text)
+}
+
+impl Conn {
     fn send(&mut self, msg: &Value) -> Result<(), String> {
         let mut line = serde_json::to_string(msg).map_err(|e| e.to_string())?;
         line.push('\n');
@@ -232,7 +265,7 @@ impl Server {
         self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
     }
 
-    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
@@ -251,26 +284,9 @@ impl Server {
             return Ok(msg["result"].clone());
         }
     }
-
-    pub fn call_tool(&mut self, name: &str, args: Value) -> Result<String, String> {
-        let result = self.request("tools/call", json!({ "name": name, "arguments": args }))?;
-        let mut text = String::new();
-        for part in result["content"].as_array().cloned().unwrap_or_default() {
-            if let Some(t) = part["text"].as_str() {
-                text.push_str(t);
-                text.push('\n');
-            } else {
-                text.push_str(&format!("[{} content]\n", part["type"].as_str().unwrap_or("other")));
-            }
-        }
-        if result["isError"].as_bool() == Some(true) {
-            return Err(text);
-        }
-        Ok(text)
-    }
 }
 
-impl Drop for Server {
+impl Drop for Conn {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait(); // no zombie process left behind
@@ -393,16 +409,22 @@ pub async fn mcp_status(app: tauri::AppHandle, state: tauri::State<'_, crate::Ap
 pub async fn mcp_call(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, server: String, tool: String, args: Value) -> Result<String, String> {
     let cfg = read_config(&app)?;
     let map = state.mcp.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Some(e) = ensure(&map, &cfg, Some(std::slice::from_ref(&server))).remove(&server) {
-            return Err(format!("Plugin `{server}` couldn't start: {e}"));
-        }
-        let mut m = map.lock().unwrap_or_else(|e| e.into_inner());
-        let s = m.get_mut(&server).ok_or_else(|| format!("Plugin `{server}` is switched off in Manage plugins."))?;
-        s.call_tool(&tool, args)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || call(&map, &cfg, &server, &tool, args)).await.map_err(|e| e.to_string())?
+}
+
+/// Starts `server` if needed and calls its tool. The list is locked only to find the plugin, not
+/// for the call, so other plugins (and starting, stopping, listing) don't wait for a slow tool.
+pub fn call(map: &Servers, cfg: &Config, server: &str, tool: &str, args: Value) -> Result<String, String> {
+    let only = [server.to_string()];
+    if let Some(e) = ensure(map, cfg, Some(&only[..])).remove(server) {
+        return Err(format!("Plugin `{server}` couldn't start: {e}"));
+    }
+    let conn = {
+        let m = map.lock().unwrap_or_else(|e| e.into_inner());
+        let s = m.get(server).ok_or_else(|| format!("Plugin `{server}` is switched off in Manage plugins."))?;
+        Arc::clone(&s.conn)
+    };
+    call_tool(&conn, tool, args)
 }
 
 #[cfg(test)]
@@ -452,14 +474,16 @@ mod tests {
             return None;
         }
         let script = r#"
-import sys, json
+import sys, json, time
 for line in sys.stdin:
     m = json.loads(line)
     if "id" not in m: continue
     meth = m.get("method")
     if meth == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "fake", "version": "1"}}
     elif meth == "tools/list": r = {"tools": [{"name": "echo", "description": "Echo", "inputSchema": {"type": "object"}}]}
-    elif meth == "tools/call": r = {"content": [{"type": "text", "text": "echo " + json.dumps(m["params"]["arguments"])}]}
+    elif meth == "tools/call":
+        time.sleep(m["params"]["arguments"].get("sleep", 0))
+        r = {"content": [{"type": "text", "text": "echo " + json.dumps(m["params"]["arguments"])}]}
     else: r = {}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
 "#;
@@ -489,9 +513,9 @@ for line in sys.stdin:
         assert_eq!(r[0]["tools"][0]["name"], "echo");
         assert_eq!(r[1]["running"], false);
         // Asking again doesn't restart it; a tool call works.
-        let pid = servers.lock().unwrap()["alpha"].child.id();
+        let pid = servers.lock().unwrap()["alpha"].conn.lock().unwrap().child.id();
         ensure(&servers, &cfg, Some(&["alpha".to_string()]));
-        assert_eq!(servers.lock().unwrap()["alpha"].child.id(), pid);
+        assert_eq!(servers.lock().unwrap()["alpha"].conn.lock().unwrap().child.id(), pid);
         let out = servers.lock().unwrap().get_mut("alpha").unwrap().call_tool("echo", json!({ "x": 1 })).unwrap();
         assert!(out.contains("echo {\"x\": 1}"), "{out}");
         // Workspace mode: everything switched on; the broken one says why, the switched-off one never starts.
@@ -504,6 +528,33 @@ for line in sys.stdin:
         cfg.servers.get_mut("alpha").unwrap().args.push("changed".into());
         prune(&mut servers.lock().unwrap(), &cfg);
         assert!(servers.lock().unwrap().is_empty());
+    }
+
+    /// A slow tool in one plugin doesn't hold up another plugin's tools, or listing and stopping
+    /// plugins: the list is locked only to find the plugin (n-fixes).
+    #[test]
+    fn a_slow_plugin_does_not_block_the_others() {
+        let Some(fake) = fake_server("a") else { return };
+        let mut cfg = Config::default();
+        cfg.servers.insert("slow".into(), fake);
+        cfg.servers.insert("quick".into(), fake_server("b").unwrap());
+        let servers: Servers = Default::default();
+        assert!(ensure(&servers, &cfg, None).is_empty());
+        let (s2, c2) = (servers.clone(), cfg.clone());
+        let slow = std::thread::spawn(move || call(&s2, &c2, "slow", "echo", json!({ "sleep": 3 })));
+        std::thread::sleep(Duration::from_millis(400)); // the slow call is under way
+        let t0 = std::time::Instant::now();
+        let out = call(&servers, &cfg, "quick", "echo", json!({ "x": 2 })).unwrap();
+        assert!(out.contains("echo {\"x\": 2}"), "{out}");
+        let _ = report(&servers, &cfg, &HashMap::new());
+        let took = t0.elapsed();
+        assert!(took < Duration::from_millis(1500), "the quick plugin waited for the slow one: {took:?}");
+        assert!(!slow.is_finished(), "the slow call is still running");
+        // Stopped while its tool runs: the call still gets its answer, then the plugin stops.
+        assert!(servers.lock().unwrap()["slow"].conn.try_lock().is_err(), "the slow plugin's connection is busy with its call");
+        servers.lock().unwrap().remove("slow");
+        assert!(slow.join().unwrap().unwrap().contains("sleep"));
+        assert!(call(&servers, &cfg, "slow", "echo", json!({})).is_ok(), "it starts again when needed");
     }
 
     /// Runs only when LEGEND_MCP_TEST is set (needs Node.js and network for npx).

@@ -972,6 +972,7 @@ async function coderLoop(context, turn) {
     return null;
   } catch (err) {
     a.row.remove();
+    nhCloseTurn(context, err.name === "AbortError" ? "Stopped by you." : "Not finished: something went wrong."); // main.js (n-fixes)
     if (err.name !== "AbortError") {
       const text = await explainFailure(err);
       const b = addBubble("assistant", text);
