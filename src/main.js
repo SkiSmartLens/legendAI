@@ -301,12 +301,15 @@ function saveChats() {
     try {
       write(n, lightFrom);
       if (n < 50 || lightFrom < 50) {
-        if (!toldStorageFull) setToast("Storage is full, so the oldest chats and old attached files are no longer kept. Delete chats you don't need to make room.");
+        if (!toldStorageFull) setToast("Storage is full, so the oldest chats and old attached files are no longer kept. Delete chats you don't need to make room.", 9000);
         toldStorageFull = true;
       }
       return;
     } catch { /* storage full: try smaller */ }
   }
+  // Nothing fits at all: say so once, or chats would quietly be gone after a restart.
+  if (!toldStorageFull) setToast("Couldn't save your chats: the storage for chats is full. Delete some old chats to make room.", 9000);
+  toldStorageFull = true;
 }
 /** Leaving the chat while an answer is being written: stop the answer (it keeps what it wrote, in its
  *  own chat), then do `fn`. Returns true when it waits for that. */
@@ -318,7 +321,7 @@ function whenIdle(fn) {
   return true;
 }
 function newChat() {
-  if (whenIdle(newChat)) return;
+  if (!live && whenIdle(newChat)) return; // a plain answer keeps going into its own chat
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
   closeDrawer();
   render();
@@ -332,7 +335,7 @@ function canLeaveChat() {
   return false;
 }
 function openChat(id) {
-  if (whenIdle(() => openChat(id))) return;
+  if (!live && whenIdle(() => openChat(id))) return;
   const c = chats.find((x) => x.id === id);
   if (!c || (c !== current && !canLeaveChat())) return;
   current = c;
