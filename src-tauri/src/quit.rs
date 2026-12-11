@@ -35,6 +35,9 @@ pub struct Quit {
     page: AtomicBool,
     /// The page has changes it hasn't written yet (it says so with store_dirty).
     dirty: AtomicBool,
+    /// The page and number of the newest store_dirty heard: the calls are async, so a quick false then
+    /// true can be handled out of order, and an older one must not undo a newer one (n-fixes3).
+    dirty_seq: Mutex<(String, u64)>,
     /// The page was asked; its answer or the time limit is awaited.
     waiting: AtomicBool,
     /// The page answered: everything is written.
@@ -164,10 +167,31 @@ pub fn store_flushed(app: AppHandle) {
 }
 
 /// The page has changes not written yet (`true`, sent once when the first one waits) or has
-/// written them all (`false`).
+/// written them all (`false`). `page` and `seq` (src/store.js): the page's random id and a number
+/// that grows with each call, so an older call that is handled late is ignored.
 #[tauri::command(async)] // off the window's thread, like the other commands called on load
-pub fn store_dirty(app: AppHandle, dirty: bool) {
-    let q = app.state::<Quit>();
+pub fn store_dirty(app: AppHandle, dirty: bool, page: Option<String>, seq: Option<u64>) {
+    note_dirty(&app.state::<Quit>(), dirty, page, seq);
+}
+
+/// `store_dirty`'s work. False: an older call than one already heard from the same page (ignored).
+/// A page not heard from before (a reload) starts afresh.
+fn note_dirty(q: &Quit, dirty: bool, page: Option<String>, seq: Option<u64>) -> bool {
+    if let (Some(page), Some(seq)) = (page, seq) {
+        let mut last = q.dirty_seq.lock().unwrap_or_else(|e| e.into_inner());
+        if last.0 == page && seq <= last.1 {
+            return false;
+        }
+        *last = (page, seq);
+        // Held while the flags change, so a newer call can't slip in between.
+        set_dirty(q, dirty);
+    } else {
+        set_dirty(q, dirty);
+    }
+    true
+}
+
+fn set_dirty(q: &Quit, dirty: bool) {
     q.dirty.store(dirty, SeqCst);
     if dirty && !q.waiting.load(SeqCst) {
         q.pass.store(false, SeqCst); // the page lives on (a quit was cancelled): ask it again next time
@@ -345,6 +369,26 @@ mod tests {
         assert!(wait_until(|| finished.load(SeqCst) == 1, 1500));
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!((asked.load(SeqCst), finished.load(SeqCst)), (1, 1));
+    }
+
+    #[test]
+    fn an_older_store_dirty_handled_late_is_ignored() {
+        // store_dirty is async: the page's "all written" (false, 1) then "a change waits" (true, 2) can be
+        // handled the other way round. The late false must not make the app think nothing waits (n-fixes3).
+        let q = Quit::default();
+        let p = |s: &str| Some(s.to_string());
+        assert!(note_dirty(&q, true, p("a"), Some(2)));
+        assert!(!note_dirty(&q, false, p("a"), Some(1)), "the older call is ignored");
+        assert!(q.dirty.load(SeqCst), "a change still waits");
+        assert!(note_dirty(&q, false, p("a"), Some(3)));
+        assert!(!q.dirty.load(SeqCst));
+        // A reloaded page starts its numbers again: it is heard.
+        assert!(note_dirty(&q, true, p("b"), Some(1)));
+        assert!(q.dirty.load(SeqCst));
+        assert!(!note_dirty(&q, false, p("b"), Some(1)), "the same call twice counts once");
+        // Without a number (an older page) every call counts, as before.
+        assert!(note_dirty(&q, false, None, None));
+        assert!(!q.dirty.load(SeqCst));
     }
 
     #[test]

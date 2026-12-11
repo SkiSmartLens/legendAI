@@ -275,6 +275,9 @@ fn put_back(path: &Path, from: &Path, crash: bool, had_file: bool) {
     };
     if had_file || !crash {
         let mut list = FELL_BACK.lock().unwrap_or_else(|e| e.into_inner());
+        // The user's file was kept aside earlier but the copy couldn't be put back then (n-fixes3): the
+        // file is missing now, yet the note must still name the kept file, not say it "was missing".
+        let kept_as = kept_as.or_else(|| list.iter().find(|f| f.file == path).and_then(|f| f.kept_as.clone()));
         list.retain(|f| f.file != path);
         list.push(FellBack { file: path.to_path_buf(), kept_as });
     }
@@ -481,6 +484,34 @@ mod tests {
         fs::write(d.join("websearch.json.tmp"), br#"{"enabled":true}"#).unwrap();
         assert_eq!(read_file(&g).unwrap(), r#"{"enabled":true}"#);
         assert_eq!(fell_back(&g), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The user's broken file was moved aside but copying the .bak back failed: a later read finds no
+    /// file, and the note must still name the kept file (n-fixes3).
+    #[test]
+    fn a_kept_file_stays_named_when_the_copy_could_not_go_back() {
+        let d = temp_dir("keptnamed");
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("mcp.json");
+        write_file(&f, br#"{"servers":{"a":1}}"#, false).unwrap();
+        write_file(&f, br#"{"servers":{"b":2}}"#, false).unwrap();
+        fs::write(&f, b"{oops").unwrap();
+        // A folder where the .tmp goes: copying the .bak back fails (and it isn't read as a crash's .tmp).
+        fs::create_dir_all(d.join("mcp.json.tmp")).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        let kept = fell_back(&f).and_then(|n| n.kept_as).expect("the user's file was kept");
+        assert!(!f.exists(), "moved aside, and the copy couldn't go back");
+        // Read again: no file now, the copy still can't go back. The note still names the kept file.
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        assert_eq!(fell_back(&f).unwrap().kept_as, Some(kept.clone()));
+        let line = fell_back_note(&f).unwrap();
+        assert!(line.contains(&kept) && !line.contains("was missing"), "{line}");
+        // Once the copy can go back, it does, and the note still names the kept file.
+        fs::remove_dir(d.join("mcp.json.tmp")).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        assert!(f.exists());
+        assert_eq!(fell_back(&f).unwrap().kept_as, Some(kept));
         let _ = fs::remove_dir_all(&d);
     }
 

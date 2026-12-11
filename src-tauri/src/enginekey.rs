@@ -106,8 +106,8 @@ const QUICK: Duration = Duration::from_secs(30);
 
 // ---------------- the app window's engine requests ----------------
 
-/// Which page a request came from: the window's label and the time its page started (ms, from
-/// src/enginelink.js). After a reload the old page's requests have nobody to read them, but its channel
+/// Which page a request came from: the window's label and the page's id (`started`: a random number
+/// from src/enginelink.js, so a clock that went back can't make a new page look older; n-fixes3). After a reload the old page's requests have nobody to read them, but its channel
 /// still takes messages, so they would keep the engine's single slot busy until the answer ended: the
 /// new page's first word (`engine_page_started`, or its first request) stops them (n-quitmac).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,8 +126,13 @@ struct Requests {
     done: VecDeque<u32>,
     /// The page each window shows now (its newest).
     pages: Vec<Page>,
+    /// Pages that a newer one replaced (the last few): a late word from one of them is refused.
+    gone: VecDeque<Page>,
 }
-static REQUESTS: Mutex<Requests> = Mutex::new(Requests { open: Vec::new(), done: VecDeque::new(), pages: Vec::new() });
+static REQUESTS: Mutex<Requests> =
+    Mutex::new(Requests { open: Vec::new(), done: VecDeque::new(), pages: Vec::new(), gone: VecDeque::new() });
+/// How many replaced pages `gone` remembers.
+const GONE_KEPT: usize = 32;
 /// A stop that comes before its request waits this long for it (it comes within milliseconds).
 const STOP_EARLY_FOR: Duration = Duration::from_secs(30);
 
@@ -144,17 +149,24 @@ impl Requests {
         }
     }
 
-    /// Is `page` the window's page now? A newer page (or, with `started`, any other page: it says it has
-    /// just loaded) takes over and stops every request of the window's older page. False: the request
-    /// comes from a page that has gone (it was on its way when the window reloaded).
-    fn see_page(&mut self, page: &Page, started: bool) -> bool {
+    /// Is `page` the window's page now? A page the app hasn't heard of yet is newer (pages are told apart
+    /// by the order their first word arrives, not by their ids or the clock): it takes over and stops
+    /// every request of the window's older page. False: the word comes from a page that a newer one
+    /// replaced (it was on its way when the window reloaded). `_started`: it says it has just loaded.
+    fn see_page(&mut self, page: &Page, _started: bool) -> bool {
+        if self.gone.contains(page) {
+            return false;
+        }
         let now = match self.pages.iter_mut().find(|p| p.window == page.window) {
             Some(p) if p.started == page.started => return true,
-            Some(p) if started || page.started > p.started => {
-                p.started = page.started;
+            Some(p) => {
+                let old = std::mem::replace(&mut p.started, page.started);
+                self.gone.push_back(Page { window: page.window.clone(), started: old });
+                while self.gone.len() > GONE_KEPT {
+                    self.gone.pop_front();
+                }
                 true
             }
-            Some(_) => return false,
             None => {
                 self.pages.push(page.clone());
                 true
@@ -537,7 +549,7 @@ fn split_text(text: &str, max: usize) -> Vec<&str> {
 }
 
 /// The window's requests to the engine (src/enginelink.js): the app adds the key, so the page never has it.
-/// `page`: when the page started (ms; src/enginelink.js), so a reload stops the old page's requests.
+/// `page`: the page's random id (src/enginelink.js), so a reload stops the old page's requests.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn engine_fetch(
@@ -1217,7 +1229,7 @@ mod tests {
 
     #[test]
     fn the_newest_page_of_a_window_wins() {
-        let mut r = Requests { open: Vec::new(), done: VecDeque::new(), pages: Vec::new() };
+        let mut r = Requests { open: Vec::new(), done: VecDeque::new(), pages: Vec::new(), gone: VecDeque::new() };
         let page = |started: u64| Page { window: "main".into(), started };
         assert!(r.see_page(&page(5), false), "the first page seen");
         assert!(r.see_page(&page(5), false));
@@ -1227,6 +1239,17 @@ mod tests {
         // A page that says it has just started always takes over (even if the clock went back).
         assert!(r.see_page(&page(3), true));
         assert!(r.is_current(&page(3)));
+        // A new page whose id is lower (ids are random, or the clock went back) and whose first request
+        // comes before its "started": it takes over, not refused (n-fixes3).
+        assert!(r.see_page(&page(1), false), "a new page's first request isn't refused");
+        assert!(r.is_current(&page(1)));
+        assert!(r.see_page(&page(1), true), "its own late \"started\" changes nothing");
+        assert!(r.is_current(&page(1)));
+        // Every replaced page stays refused, also its late "started".
+        for old in [3, 5, 9] {
+            assert!(!r.see_page(&page(old), false) && !r.see_page(&page(old), true), "page {old}");
+        }
+        assert!(r.is_current(&page(1)));
         // Windows are apart.
         assert!(r.see_page(&Page { window: "other".into(), started: 1 }, false));
         assert!(r.is_current(&page(3)));

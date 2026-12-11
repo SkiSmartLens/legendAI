@@ -112,12 +112,17 @@
 
   // The app holds a Mac quit (Cmd+Q, the Dock, logging out) only while something waits (quit.rs).
   let toldDirty = false;
+  // store_dirty is async, so two quick calls can be handled out of order: each names this page (a random
+  // id) and a growing number, and the app ignores an older one (quit.rs note_dirty; n-fixes3).
+  const DIRTY_PAGE = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  let dirtySeq = 0;
+  const tellApp = (dirty) => call("store_dirty", { dirty, page: DIRTY_PAGE, seq: ++dirtySeq }).catch(() => {});
   const waiting = () => Object.values(slots).some((s) => s.make || s.writing || s.timer);
   function tellDirty() {
     const d = waiting();
     if (d === toldDirty || !file) return;
     toldDirty = d;
-    call("store_dirty", { dirty: d }).catch(() => {});
+    tellApp(d);
   }
 
   /** Saves `name` a moment from now; `make` turns the current list into JSON text then (or answers
@@ -222,7 +227,7 @@
   if (file) {
     // A page that went away with a change waiting (a reload) never said "all written": start clean, or
     // every later Mac quit or log out would be held for nothing (quit.rs; n-review2).
-    call("store_dirty", { dirty: false }).catch(() => {});
+    tellApp(false);
     if (ls && origSet && origRemove && origClear) {
       // Every change to localStorage (this page's scripts write it directly) updates the copy.
       proto.setItem = function (k, v) {
