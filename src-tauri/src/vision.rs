@@ -56,10 +56,6 @@ fn path<R: Runtime>(app: &AppHandle<R>, p: &Projector) -> Result<PathBuf, String
     Ok(crate::models::models_dir(app)?.join(p.file))
 }
 
-pub fn installed<R: Runtime>(app: &AppHandle<R>, model: &str) -> bool {
-    projector(model).and_then(|p| path(app, p).ok()).is_some_and(|p| p.exists())
-}
-
 /// Extra engine arguments for this model (`--mmproj <file>` when its projector is downloaded),
 /// and remembers whether the engine being started can see pictures.
 pub fn engine_args<R: Runtime>(app: &AppHandle<R>, model: &str) -> Vec<String> {
