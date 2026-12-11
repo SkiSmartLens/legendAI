@@ -7,7 +7,7 @@
 Part 1 tests the page the app serves (pairing, chat, streaming, saved chats, the extension
 hand-over). Part 2 loads the extension's side panel with a stand-in `chrome` object.
 """
-import base64, json, sys, time, urllib.error, urllib.request
+import base64, json, os, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 OUT = Path(sys.argv[1])
@@ -25,7 +25,7 @@ def call(method, path, body=None):
 
 
 caps = {"capabilities": {"alwaysMatch": {"webkitgtk:browserOptions": {
-    "binary": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser", "args": ["--automation"]}}}}
+    "binary": os.environ.get("NH_MINIBROWSER", "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser"), "args": ["--automation"]}}}}
 sid = call("POST", "/session", caps)["sessionId"]
 S = f"/session/{sid}"
 
