@@ -264,7 +264,8 @@ fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<St
             crate::sampling::fill_request(&id, &mut data);
         }
     }
-    let call = ureq::post(&format!("http://127.0.0.1:{port}{path}"))
+    // The engine's private key (enginekey.rs): the caller only ever sees this server's own key.
+    let call = crate::enginekey::with_key(ureq::post(&format!("http://127.0.0.1:{port}{path}")))
         .timeout(Duration::from_secs(900))
         .set("Content-Type", "application/json")
         .send_string(&data.to_string());
@@ -505,6 +506,45 @@ mod tests {
             });
         }
         (ctx, pairing)
+    }
+
+    /// Requests passed on to the engine carry the engine's private key (enginekey.rs), never the caller's.
+    #[test]
+    fn forwarded_requests_carry_the_engine_key() {
+        let engine = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let engine_port = engine.server_addr().to_ip().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            while let Ok(req) = engine.recv() {
+                let auth = req.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.to_string());
+                let _ = tx.send(auth);
+                let _ = req.respond(tiny_http::Response::from_string("{}").with_header(header("Content-Type", "application/json")));
+            }
+        });
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let port = server.server_addr().to_ip().unwrap().port();
+        let ctx = Arc::new(Ctx {
+            key: Arc::new(Mutex::new("lgd-testkeytestkeytestkey".into())),
+            engine_port: Arc::new(move || Some(engine_port)),
+            model: Arc::new(|| Some("legend".into())),
+            requests: Arc::default(),
+            online: Arc::default(),
+        });
+        std::thread::spawn(move || {
+            while let Ok(req) = server.recv() {
+                handle(req, &ctx);
+            }
+        });
+        let key = crate::enginekey::new_key();
+        crate::enginekey::set(Some(key.clone()));
+        ureq::post(&format!("http://127.0.0.1:{port}/v1/chat/completions"))
+            .set("Authorization", "Bearer lgd-testkeytestkeytestkey")
+            .send_json(json!({ "messages": [] }))
+            .unwrap();
+        let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        // Another test may set a key of its own at the same moment; either way it is an engine key.
+        assert!(got.as_deref().is_some_and(|a| a.starts_with("Bearer nhe-")), "{got:?}");
+        assert_ne!(got.as_deref(), Some("Bearer lgd-testkeytestkeytestkey"));
     }
 
     /// The API fills in the running model's own settings for what a caller left out (sampling.rs), for

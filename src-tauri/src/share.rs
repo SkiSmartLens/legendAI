@@ -244,7 +244,7 @@ fn handle_chat(
         // the whole conversation without it (off by default there).
         let context = model.and_then(crate::models::spec).map_or(4096, crate::sampling::context);
         let body = crate::sampling::share_body(model, msgs.clone(), limits.max_tokens, context);
-        let resp: Value = ureq::post(&format!("http://127.0.0.1:{port}/v1/chat/completions"))
+        let resp: Value = crate::enginekey::with_key(ureq::post(&format!("http://127.0.0.1:{port}/v1/chat/completions")))
             .timeout(Duration::from_secs(300))
             .send_json(body)
             .map_err(|_| "The AI is offline at the moment. Please try again later.".to_string())?
