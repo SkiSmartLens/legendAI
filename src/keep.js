@@ -61,8 +61,12 @@
     } catch (e) { console.error(e); }
     return false;
   }
-  const leaving = () => {
+  /** `why` is "hidden" when store.js flushes because the window lost focus or was hidden (an alt-tab):
+   *  then only the message box and the canvas are written, not the whole chat on every switch while an
+   *  answer streams ("nh-sending" still has the question if the app crashes). Quitting saves the chat. */
+  const leaving = (why) => {
     keepNow();
+    if (why === "hidden") return;
     // Saved with the chat now (written before the copy of localStorage): no need to put it back.
     if (keepAnswering()) put(SENDING_KEY, null);
   };
@@ -70,20 +74,30 @@
   // Sending empties the box without an input event. The question is kept apart until its answer is
   // done, in case the app crashes meanwhile.
   let sendingTimer = null;
+  const stop = document.getElementById("stop");
+  /** Forgets the question a few seconds after the answer is done (#stop hidden), when the chat's own
+   *  save has written it. */
+  const forgetSoon = () => {
+    clearTimeout(sendingTimer);
+    sendingTimer = setTimeout(() => { if (stop?.hidden) put(SENDING_KEY, null); }, SENT_KEPT_MS);
+  };
   document.addEventListener("submit", (e) => {
     if (e.target?.id !== "composer") return;
     const text = box.value;
     setTimeout(() => {
       keepNow();
-      if (text.trim() && !box.value.trim()) { clearTimeout(sendingTimer); put(SENDING_KEY, text); }
+      if (text.trim() && !box.value.trim()) {
+        put(SENDING_KEY, text);
+        // An answer that was already done (#stop shown and hidden before this ran) was missed by the
+        // watcher below, which saw no question kept yet: forget it the same way.
+        if (stop?.hidden) forgetSoon();
+      }
     }, 0);
   }, true);
-  const stop = document.getElementById("stop");
   if (stop) {
     new MutationObserver(() => {
       if (!stop.hidden || get(SENDING_KEY) === null) return;
-      clearTimeout(sendingTimer);
-      sendingTimer = setTimeout(() => { if (stop.hidden) put(SENDING_KEY, null); }, SENT_KEPT_MS);
+      forgetSoon();
     }).observe(stop, { attributes: true, attributeFilter: ["hidden"] });
   }
   if (area) {

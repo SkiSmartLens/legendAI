@@ -9,7 +9,7 @@
 //   of thousands of chats (branch n-perf).
 // - Nothing is lost when the app closes (n-quit): every way of quitting asks the page to write what's
 //   waiting and waits for it (quit.rs, event "nh-store-flush"); the page also writes when it is
-//   hidden, loses focus or is unloaded. It tells the app when changes are waiting (store_dirty), so
+//   hidden, loses focus or is unloaded (hooks get flush("hidden") then). It tells the app when changes are waiting (store_dirty), so
 //   a Mac quit or log out is held only then. flush() runs the beforeFlush hooks first (keep.js
 //   writes the unsent message and the canvas).
 // - The page's localStorage (preferences, memory facts, tool switches...) is copied to settings.json
@@ -134,10 +134,10 @@
 
   /** Writes everything waiting now (quitting, the page hidden, an update, tests). The beforeFlush
    *  hooks run first, so text kept a moment later (the unsent message) is written too. */
-  async function flush() {
+  async function flush(why) {
     hurry++;
     try {
-      for (const f of api.beforeFlush) { try { f(); } catch (e) { console.error(e); } }
+      for (const f of api.beforeFlush) { try { f(why); } catch (e) { console.error(e); } }
       // The copy of localStorage last: what it says was saved (keep.js) is in the chats by then.
       const names = Object.keys(slots).sort((a, b) => (a === "settings") - (b === "settings"));
       for (const name of names) {
@@ -194,9 +194,11 @@
         if (KEEP_OUT.has(k) || typeof v !== "string" || lsRead(k) === v) continue;
         try { origSet.call(ls, k, v); putBack++; } catch { /* full */ }
       }
-      for (let i = ls.length - 1; i >= 0; i--) {
-        const k = ls.key(i);
-        if (k == null || KEEP_OUT.has(k) || keep.has(k) || k in saved.items) continue;
+      // The keys first, then remove: a removal can change which key is at which index.
+      const names = [];
+      for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k != null) names.push(k); }
+      for (const k of names) {
+        if (KEEP_OUT.has(k) || keep.has(k) || k in saved.items) continue;
         try { origRemove.call(ls, k); putBack++; } catch { /* blocked */ }
       }
       rev = Number(saved.rev);
@@ -239,15 +241,17 @@
     }
     // The app asks before it closes or quits (quit.rs), so a change from the last moment is kept.
     window.__TAURI__?.event?.listen?.("nh-store-flush", async () => {
-      try { await flush(); } finally { call("store_flushed").catch(() => {}); }
+      try { await flush("quit"); } finally { call("store_flushed").catch(() => {}); }
     }).catch?.(() => {});
     // Also when the page goes away or out of sight (minimised, the computer going to sleep, another
     // app in front): a crash or a flat battery then loses nothing either.
-    const now = () => { flush(); };
+    // The hooks hear why ("hidden" here): keep.js then writes only its own few keys, not the chat.
+    const now = () => { flush("leave"); };
+    const away = () => { flush("hidden"); };
     window.addEventListener("pagehide", now);
     window.addEventListener("beforeunload", now);
-    window.addEventListener("blur", now);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
-    document.addEventListener("freeze", now);
+    window.addEventListener("blur", away);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) away(); });
+    document.addEventListener("freeze", away);
   }
 })();
