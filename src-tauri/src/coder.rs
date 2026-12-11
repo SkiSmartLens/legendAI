@@ -1384,15 +1384,16 @@ fn run_quiet(cmd: &mut std::process::Command, secs: u64) -> Option<(bool, String
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("NO_COLOR", "1").spawn().ok()?;
     let mut out_pipe = child.stdout.take()?;
     let mut err_pipe = child.stderr.take()?;
+    // Bytes, not read_to_string: output that isn't UTF-8 would otherwise come back empty (winpath.rs).
     let t1 = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = out_pipe.read_to_string(&mut s);
-        s
+        let mut b = Vec::new();
+        let _ = out_pipe.read_to_end(&mut b);
+        crate::winpath::decode_line(&b)
     });
     let t2 = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = err_pipe.read_to_string(&mut s);
-        s
+        let mut b = Vec::new();
+        let _ = err_pipe.read_to_end(&mut b);
+        crate::winpath::decode_line(&b)
     });
     let start = std::time::Instant::now();
     let status = loop {
@@ -1484,7 +1485,7 @@ pub fn quick_check(root: &Path, rel_path: &str) -> Option<QuickCheck> {
         "py" | "pyw" => {
             let py = find_program(root, python()).or_else(|| find_program(root, "python"))?;
             let code = "import sys\nsrc=open(sys.argv[1],encoding='utf-8',errors='replace').read()\ncompile(src,sys.argv[2],'exec',dont_inherit=True)";
-            let (ok, out) = run_quiet(std::process::Command::new(py).arg("-I").arg("-c").arg(code).arg(&full).arg(rel_path).current_dir(&tmp_dir), 15)?;
+            let (ok, out) = run_quiet(std::process::Command::new(py).arg("-I").args(["-X", "utf8"]).arg("-c").arg(code).arg(&full).arg(rel_path).current_dir(&tmp_dir), 15)?;
             // Keep the last lines of a traceback: where it is and what is wrong.
             let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
             let from = lines.iter().position(|l| l.trim_start().starts_with(&format!("File \"{rel_path}\""))).unwrap_or(lines.len().saturating_sub(5));

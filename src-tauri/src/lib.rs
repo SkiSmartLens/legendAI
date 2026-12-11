@@ -38,6 +38,7 @@ mod voice;
 mod vision;
 mod verify;
 mod websearch;
+mod winpath;
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -255,7 +256,12 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
 
     // A new private key for this start, in the engine's environment (enginekey.rs), so websites can't use it.
     let key = enginekey::for_start();
-    let mut command = app.shell().sidecar(sidecar).map_err(|e| engine_missing(&e.to_string()))?.args(args);
+    // Windows user folders with non-English letters (C:\Users\José): see winpath.rs.
+    let plan = winpath::for_engine(args)?;
+    let mut command = app.shell().sidecar(sidecar).map_err(|e| engine_missing(&e.to_string()))?.args(plan.args);
+    if let Some(dir) = &plan.cwd {
+        command = command.current_dir(dir);
+    }
     if let Some(k) = &key {
         command = command.env(enginekey::ENV, k);
     }
