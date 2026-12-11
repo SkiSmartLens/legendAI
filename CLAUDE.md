@@ -1,6 +1,6 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.5.5), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.5.6), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Theme (since 0.5.3)
