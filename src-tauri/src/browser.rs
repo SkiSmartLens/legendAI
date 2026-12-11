@@ -58,6 +58,7 @@ fn asset(path: &str) -> Option<(&'static str, Vec<u8>)> {
         "/imagine.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/imagine.js").to_vec()),
         "/imagine.css" => ("text/css; charset=utf-8", include_bytes!("../../src/imagine.css").to_vec()),
         "/a11y.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/a11y.js").to_vec()),
+        "/setup.js" => ("text/javascript; charset=utf-8", include_bytes!("../../src/setup.js").to_vec()),
         "/fonts/figtree.woff2" => ("font/woff2", include_bytes!("../../src/fonts/figtree.woff2").to_vec()),
         "/fonts/bricolage.woff2" => ("font/woff2", include_bytes!("../../src/fonts/bricolage.woff2").to_vec()),
         "/favicon.ico" => ("image/png", include_bytes!("../icons/32x32.png").to_vec()),

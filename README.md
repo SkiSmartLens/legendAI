@@ -12,10 +12,14 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | **New Horizon Titan** | Qwen3.8 27B, 4-bit (Unsloth UD-Q4_K_M GGUF, Apache 2.0) | 16.6 GB | 32 GB | Download in the app |
 | **New Horizon Imagine** (pictures, not chat) | Alibaba Tongyi Z-Image-Turbo 6B Q4_K + Qwen3-4B Q4_K_M text encoder + FLUX.1 VAE (Apache 2.0) | 6.7 GB | 8 GB | Download in the app (not part of Download all) |
 
-Switch models from the menu at the top of the app (one click for downloaded models). **Download all**
-gets every model in one go, one after another in the background, over 6 parallel connections per
-file (~40 MB/s measured), with pause/resume and a SHA-256 check.
-Servers without ranged downloads fall back to one connection. The small download line shows speed and time left.
+Switch models from the menu at the top of the app (one click for downloaded models). The start screen
+offers the one model recommended for this computer; **Download all** gets every model that fits this
+computer's memory, one after another in the background, over 8 parallel connections per file
+(~40 MB/s measured), with pause/resume and a SHA-256 check.
+Servers without ranged downloads fall back to one connection. The small download line shows speed and time left,
+and stays as "download stopped" with the reason if something goes wrong. Free space is checked first; a stalled
+connection is reopened after 30 seconds; a download stopped by a lost connection resumes when the computer is back
+online; a paused download can be discarded (Models panel).
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
@@ -176,7 +180,8 @@ The private-link chat page is under **More** in the same panel.
 Details: docs/BROWSER.md.
 
 **Updates:** from 0.4.0 the app downloads new versions by itself and installs them when it closes
-(or press Restart now). Setup for the owner: docs/UPDATES.md.
+(or press Restart now). The update is saved to disk (resumable), not kept in memory. **Settings → Updates**
+shows the last check and has Check now. Setup for the owner: docs/UPDATES.md.
 
 **Share online** (sidebar): one button puts the AI on the internet through Cloudflare, with no
 terminal. The app runs a small chat page with limits (questions per visitor per hour, answer

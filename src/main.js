@@ -180,7 +180,8 @@ async function waitForEngine() {
   baseUrl = null;
   updateSend();
   setStatus("starting", "Starting the AI…");
-  for (;;) {
+  for (let tries = 0; ; tries++) {
+    if (tries === 10 && invoke) setStatus("starting", window.NHSetup?.loadingText() || "Starting the AI…"); // setup.js
     try {
       await refreshEngine();
       if (engine.error) { setStatus("error", engine.error); return; }
@@ -1390,7 +1391,7 @@ async function loadModels() {
 // Some models are one file (Coder is Ultra's): downloading one downloads both.
 const sameFile = (id) => [id, ...(models.find((m) => m.id === id)?.shares || [])];
 const isDownloading = (id) => sameFile(id).some((x) => activeDownload === x || queue.includes(x));
-const missing = () => models.filter((m, i) => m.downloadable && !m.installed
+const missing = () => models.filter((m, i) => m.downloadable && !m.installed && (window.NHSetup?.fits(m) ?? true)
   && !models.slice(0, i).some((o) => (m.shares || []).includes(o.id) && o.downloadable && !o.installed));
 const missingBytes = () => missing().reduce((t, m) => t + m.size - (m.partial || 0), 0);
 
@@ -1405,6 +1406,7 @@ function refreshModelViews() {
 
 function renderGetMore() {
   if (window.NHRecommend?.render()) { $("get-more").hidden = true; return; } // first-run card (recommend.js)
+  if (window.NHSetup?.getMore()) return; // offers the model recommended for this computer (setup.js)
   const left = missing().filter((m) => !isDownloading(m.id));
   $("get-more").hidden = !invoke || mode !== "chat" || left.length === 0;
   $("get-more-size").textContent = fmtGB(left.reduce((t, m) => t + m.size, 0));
@@ -1412,14 +1414,14 @@ function renderGetMore() {
 
 function renderDownloadBox() {
   const box = $("dl-box");
-  if (!activeDownload) { box.hidden = true; return; }
+  if (!activeDownload) { box.hidden = !window.NHSetup?.stoppedBox(box); return; } // "Download stopped" (setup.js)
   const m = models.find((x) => x.id === activeDownload);
   const d = downloads[activeDownload] || { received: m?.partial || 0, total: m?.size || 1, stage: "downloading" };
   box.hidden = false;
   const pct = Math.min(100, Math.round((d.received / d.total) * 100));
   const more = queue.length ? ` · ${queue.length} more waiting` : "";
   const speed = window.NHFaster?.rateText(activeDownload) || ""; // " · 40 MB/s · 6 min left" (faster.js)
-  $("dl-text").textContent = d.stage === "checking" ? `Checking ${m?.name}…` : `Downloading ${m?.name} · ${pct}%${speed}${more}`;
+  $("dl-text").textContent = d.stage === "checking" ? `Checking ${m?.name}… ${pct}%` : `Downloading ${m?.name} · ${pct}%${speed}${more}`;
   $("dl-bar").style.width = pct + "%";
 }
 
@@ -1569,7 +1571,7 @@ function renderModels() {
   const need = left.reduce((t, m) => t + m.size, 0);
   $("download-all").hidden = left.length === 0;
   $("download-all").textContent = `Download all (${fmtGB(need)})`;
-  $("all-text").textContent = !missing().length ? "All models are downloaded."
+  $("all-text").textContent = !missing().length ? (window.NHSetup?.allText() || "All models are downloaded.")
     : freeBytes && need > freeBytes ? `Not enough free space for all of them: ${fmtGB(need)} needed.` : "";
   els.modelList.innerHTML = "";
   for (const m of models) {
@@ -1599,7 +1601,7 @@ function renderModels() {
       info.appendChild(bar);
       const p = document.createElement("p");
       p.className = "m-sub";
-      p.textContent = d.stage === "checking" ? "Checking the download…" : `${fmtGB(d.received)} of ${fmtGB(d.total)}`;
+      p.textContent = d.stage === "checking" ? `Checking the download… ${Math.round((d.received / d.total) * 100)}%` : `${fmtGB(d.received)} of ${fmtGB(d.total)}`;
       info.appendChild(p);
     } else if (queue.includes(m.id)) {
       const p = document.createElement("p");
@@ -1622,6 +1624,7 @@ function renderModels() {
     if (!m.installed && !isDownloading(m.id)) btn(m.partial ? "Resume download" : "Download", "btn-primary small", () => queueDownloads([m.id]));
     if (activeDownload === m.id && d?.stage !== "checking") btn("Pause", "btn-outline small", () => pauseDownloads());
     if (queue.includes(m.id)) btn("Cancel", "btn-outline small", () => { queue.splice(queue.indexOf(m.id), 1); refreshModelViews(); });
+    if (!m.installed && m.partial && !isDownloading(m.id) && window.NHSetup) btn("Discard", "btn-outline small", () => window.NHSetup.discard(m));
     if (m.installed && !active) btn("Use this model", "btn-primary small", () => useModel(m.id));
     if (m.installed && !active && m.downloadable) btn("Remove", "btn-outline small", () => removeModel(m.id));
     card.append(info, actions);
@@ -1662,6 +1665,7 @@ async function runQueue() {
     } catch (err) {
       downloads[activeDownload] = { ...(downloads[activeDownload] || {}), stage: "error", message: String(err) };
       if (String(err).includes("paused")) queue.length = 0; // Pause stops the whole line
+      else window.NHSetup?.stopped(activeDownload, String(err));
     }
     activeDownload = null;
     await loadModels();
@@ -1677,6 +1681,7 @@ async function useModel(id) {
   if (whenIdle(() => useModel(id))) return; // switching now would stop the engine mid-answer
   els.modelsPanel.hidden = true;
   closeMenu();
+  if (busy) { abort?.abort(); for (let i = 0; busy && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); } // finish the answer first
   setStatus("starting", "Switching model…");
   try {
     await invoke("switch_model", { id });
@@ -1691,7 +1696,7 @@ async function useModel(id) {
 }
 
 async function removeModel(id) {
-  if (!confirm("Remove this model from your computer? You can download it again later.")) return;
+  if (!confirm(window.NHSetup?.removeText(id) || "Remove this model from your computer? You can download it again later.")) return;
   try { await invoke("delete_model", { id }); } catch (err) { alert(err); }
   await loadModels();
   refreshModelViews();
@@ -2552,7 +2557,7 @@ function renderUpdate(u) {
     box.hidden = false;
   } else if (u.state === "ready") {
     $("update-title").textContent = "Update ready";
-    text.textContent = `New Horizon ${u.version} installs when you close the app. Your chats and models stay.`;
+    text.textContent = `New Horizon ${u.version} installs when you ${isMac ? "quit New Horizon" : "close the app"}. Your chats and models stay.`;
     btn.textContent = "Restart now";
     btn.hidden = false;
     manualUpdate = false;
@@ -2585,7 +2590,7 @@ $("update-btn").onclick = async () => {
   btn.textContent = "Restarting…";
   setStatus("starting", "Installing the update…");
   try { await invoke("update_install_now"); }
-  catch (e) { alert(e); btn.disabled = false; btn.textContent = "Restart now"; waitForEngine(); }
+  catch (e) { if (!window.NHSetup?.installFailed(e)) { alert(e); btn.disabled = false; btn.textContent = "Restart now"; } waitForEngine(); }
 };
 if (listen) listen("update-status", (e) => renderUpdate(e.payload));
 if (invoke) invoke("update_status").then(renderUpdate).catch(() => {});

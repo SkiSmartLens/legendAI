@@ -414,6 +414,100 @@ struct Progress {
 /// the end of the download, and a paused download resumes piece by piece.
 const PIECE: u64 = 64 * 1024 * 1024;
 const WORKERS: u64 = 8;
+/// A connection that sends nothing for this long counts as dropped and is opened again
+/// (Wi-Fi that stalls without disconnecting would otherwise hang the download for good).
+pub const STALL: std::time::Duration = std::time::Duration::from_secs(30);
+/// Tries in a row without any data before a piece gives up (the count starts again whenever data
+/// arrives). With the waits of `backoff` that is about two and a half minutes of no connection.
+const MAX_TRIES: u32 = 8;
+/// Said when the download was paused (the page looks for "paused").
+pub const PAUSED: &str = "Download paused";
+
+/// Wait before try `n` (1-based): 2, 4, 8, 16, then 30 seconds.
+fn backoff(n: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((1u64 << n.min(5)).min(30))
+}
+
+/// Sleeps, but wakes early (with Err) when the download is paused.
+async fn wait_or_pause(d: std::time::Duration, cancel: &AtomicBool) -> Result<(), String> {
+    let end = std::time::Instant::now() + d;
+    while std::time::Instant::now() < end {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(PAUSED.into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
+/// Plain words for a connection that failed. Every message about the connection says
+/// "internet connection" (the page resumes those downloads by itself when the computer is back online).
+pub fn net_error(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        "The download server stopped answering. Check your internet connection, then press Resume.".into()
+    } else {
+        "Can't reach the download server. Check your internet connection, then press Resume.".into()
+    }
+}
+
+/// Plain words for an HTTP error from the download server.
+pub fn http_error(status: reqwest::StatusCode) -> String {
+    let code = status.as_u16();
+    if code == 429 || code == 408 || status.is_server_error() {
+        format!("The download server is busy right now (error {code}). Please press Resume in a few minutes.")
+    } else {
+        format!("The download link isn't working right now (error {code}). Please try again later, or update New Horizon.")
+    }
+}
+
+/// Server answers worth trying again (busy, overloaded, timed out).
+fn retryable(status: reqwest::StatusCode) -> bool {
+    status.as_u16() == 429 || status.as_u16() == 408 || status.is_server_error()
+}
+
+/// Plain words for a file error while saving a download.
+pub fn io_error(e: &std::io::Error) -> String {
+    // ENOSPC (Linux 28, macOS 28), ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39) on Windows.
+    let full = e.kind() == std::io::ErrorKind::StorageFull
+        || matches!(e.raw_os_error(), Some(28) if !cfg!(windows))
+        || matches!(e.raw_os_error(), Some(112) | Some(39) if cfg!(windows));
+    if full {
+        "The drive is full. Free up some space, then press Resume.".into()
+    } else if e.kind() == std::io::ErrorKind::PermissionDenied {
+        "New Horizon isn't allowed to save files in its models folder. Check that the drive isn't read-only, then press Resume.".into()
+    } else {
+        format!("Couldn't save the download ({e}). Press Resume to try again.")
+    }
+}
+
+/// Free space on the drive that holds `dir` (None when the app can't tell).
+pub fn free_space(dir: &std::path::Path) -> Option<u64> {
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    disks
+        .list()
+        .iter()
+        .filter(|d| dir.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+        .map(|d| d.available_space())
+}
+
+/// The message when a download doesn't fit on the drive.
+pub fn space_error(need: u64, free: u64) -> String {
+    let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
+    format!(
+        "Not enough free space: this download needs {} and the drive has {} free. Free up {} (for example by removing a model you don't use), then try again.",
+        gb(need),
+        gb(free),
+        gb(need.saturating_sub(free).max(100_000_000))
+    )
+}
+
+/// Bytes the rest of a download still needs on the drive: what isn't downloaded yet, plus one piece
+/// while the pieces are joined (each piece is deleted once it's in the final file), plus a margin.
+pub fn space_needed(size: u64, have: u64) -> u64 {
+    size.saturating_sub(have) + PIECE.min(size) + 200_000_000
+}
 
 fn piece_count(size: u64) -> u64 {
     size.div_ceil(PIECE)
@@ -423,19 +517,57 @@ fn piece_path(dest: &std::path::Path, i: u64) -> PathBuf {
     dest.with_extension(format!("gguf.p{i}"))
 }
 
-/// Bytes already downloaded for a model (for showing "Resume").
-pub fn partial_bytes(dest: &std::path::Path, size: u64) -> u64 {
-    (0..piece_count(size)).map(|i| std::fs::metadata(piece_path(dest, i)).map(|m| m.len()).unwrap_or(0)).sum()
+fn joining_path(dest: &std::path::Path) -> PathBuf {
+    dest.with_extension("gguf.joining")
 }
 
-/// Removes unfinished download pieces (also the older .part files of v0.2 and v0.3).
+/// How many whole pieces are already in the half-joined file (left by a join that was cut off).
+fn joined_pieces(dest: &std::path::Path, size: u64) -> u64 {
+    let len = std::fs::metadata(joining_path(dest)).map(|m| m.len()).unwrap_or(0);
+    if len >= size {
+        piece_count(size)
+    } else {
+        len / PIECE
+    }
+}
+
+/// Bytes already downloaded for a model (for showing "Resume").
+pub fn partial_bytes(dest: &std::path::Path, size: u64) -> u64 {
+    let k = joined_pieces(dest, size);
+    let pieces: u64 = (k..piece_count(size)).map(|i| std::fs::metadata(piece_path(dest, i)).map(|m| m.len()).unwrap_or(0)).sum();
+    (k * PIECE).min(size) + pieces
+}
+
+/// Removes unfinished download pieces, a half-joined file, and the older .part files of v0.2 and v0.3.
 pub fn remove_partial(dest: &std::path::Path, size: u64) {
     for i in 0..piece_count(size) {
         let _ = std::fs::remove_file(piece_path(dest, i));
     }
+    let _ = std::fs::remove_file(joining_path(dest));
     let _ = std::fs::remove_file(dest.with_extension("gguf.part"));
     for i in 0..8 {
         let _ = std::fs::remove_file(dest.with_extension(format!("gguf.part{i}")));
+    }
+}
+
+/// The next piece of a response, waiting at most `STALL` with no data (checks for Pause every second).
+/// Ok(None) = the response ended; Err(true) = paused; Err(false) = the connection dropped or stalled.
+pub async fn next_chunk<S, B>(stream: &mut S, cancel: &AtomicBool) -> Result<Option<B>, bool>
+where
+    S: futures_util::Stream<Item = reqwest::Result<B>> + Unpin,
+{
+    let started = std::time::Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(true);
+        }
+        match tokio::time::timeout(std::time::Duration::from_secs(1), stream.next()).await {
+            Ok(Some(Ok(chunk))) => return Ok(Some(chunk)),
+            Ok(Some(Err(_))) => return Err(false),
+            Ok(None) => return Ok(None),
+            Err(_) if started.elapsed() >= STALL => return Err(false),
+            Err(_) => {}
+        }
     }
 }
 
@@ -455,10 +587,10 @@ async fn fetch_segment(
         received.fetch_sub(have, Ordering::Relaxed);
         have = 0;
     }
-    let mut attempts = 0;
+    let mut tries = 0;
     while have < want {
         if cancel.load(Ordering::Relaxed) {
-            return Err("Download paused".into());
+            return Err(PAUSED.into());
         }
         let res = client
             .get(url)
@@ -467,13 +599,21 @@ async fn fetch_segment(
             .await;
         let res = match res {
             Ok(r) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT => r,
-            Ok(r) => return Err(format!("Download failed (HTTP {})", r.status())),
-            Err(e) => {
-                attempts += 1;
-                if attempts > 5 {
-                    return Err(format!("Could not connect: {e}"));
+            Ok(r) if retryable(r.status()) => {
+                tries += 1;
+                if tries > MAX_TRIES {
+                    return Err(http_error(r.status()));
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(2 * attempts)).await;
+                wait_or_pause(backoff(tries), &cancel).await?;
+                continue;
+            }
+            Ok(r) => return Err(http_error(r.status())),
+            Err(e) => {
+                tries += 1;
+                if tries > MAX_TRIES {
+                    return Err(net_error(&e));
+                }
+                wait_or_pause(backoff(tries), &cancel).await?;
                 continue;
             }
         };
@@ -482,33 +622,42 @@ async fn fetch_segment(
             .append(true)
             .open(&path)
             .await
-            .map_err(|e| io_msg(&e))?;
+            .map_err(|e| io_error(&e))?;
         let mut stream = res.bytes_stream();
         let mut broke = false;
-        while let Some(chunk) = stream.next().await {
-            if cancel.load(Ordering::Relaxed) {
-                file.flush().await.ok();
-                return Err("Download paused".into());
-            }
-            match chunk {
-                Ok(chunk) => {
-                    file.write_all(&chunk).await.map_err(|e| io_msg(&e))?;
-                    have += chunk.len() as u64;
-                    received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        loop {
+            match next_chunk(&mut stream, &cancel).await {
+                Ok(Some(chunk)) => {
+                    // Never write past this piece's end (a server that sends too much).
+                    let n = (chunk.len() as u64).min(want - have) as usize;
+                    file.write_all(&chunk[..n]).await.map_err(|e| io_error(&e))?;
+                    have += n as u64;
+                    received.fetch_add(n as u64, Ordering::Relaxed);
+                    if n > 0 {
+                        tries = 0; // data is flowing again
+                    }
+                    if have >= want {
+                        break;
+                    }
                 }
-                Err(_) => {
-                    broke = true; // connection dropped: reconnect and continue from here
+                Ok(None) => break,
+                Err(true) => {
+                    file.flush().await.ok();
+                    return Err(PAUSED.into());
+                }
+                Err(false) => {
+                    broke = true; // dropped or stalled: reconnect and continue from here
                     break;
                 }
             }
         }
-        file.flush().await.map_err(|e| io_msg(&e))?;
-        if broke {
-            attempts += 1;
-            if attempts > 5 {
-                return Err("The connection kept dropping. Press Resume to continue.".into());
+        file.flush().await.map_err(|e| io_error(&e))?;
+        if broke || have < want {
+            tries += 1;
+            if tries > MAX_TRIES {
+                return Err("The connection kept dropping. Check your internet connection, then press Resume.".into());
             }
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            wait_or_pause(backoff(tries), &cancel).await?;
         }
     }
     Ok(())
@@ -518,7 +667,7 @@ async fn fetch_segment(
 /// connection error counts as yes, so the normal path (with its own retries) reports it.
 async fn supports_ranges(client: &reqwest::Client, url: &str) -> bool {
     match client.get(url).header("Range", "bytes=0-0").send().await {
-        Ok(r) => r.status() == reqwest::StatusCode::PARTIAL_CONTENT,
+        Ok(r) => r.status() == reqwest::StatusCode::PARTIAL_CONTENT || retryable(r.status()),
         Err(_) => true,
     }
 }
@@ -537,18 +686,21 @@ async fn fetch_whole(
     for i in 0..piece_count(size) {
         let _ = tokio::fs::remove_file(piece_path(dest, i)).await;
     }
+    let _ = tokio::fs::remove_file(joining_path(dest)).await;
     received.store(0, Ordering::Relaxed);
-    let res = client.get(url).send().await.map_err(|e| format!("Could not connect: {e}"))?;
+    let res = client.get(url).send().await.map_err(|e| net_error(&e))?;
     if !res.status().is_success() {
-        return Err(format!("Download failed (HTTP {})", res.status()));
+        return Err(http_error(res.status()));
     }
     let mut stream = res.bytes_stream();
     let (mut piece, mut file, mut offset) = (u64::MAX, None::<tokio::fs::File>, 0u64);
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("Download paused".into());
-        }
-        let chunk = chunk.map_err(|_| "The connection dropped. Press Resume to start again.".to_string())?;
+    loop {
+        let chunk = match next_chunk(&mut stream, &cancel).await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(true) => return Err(PAUSED.into()),
+            Err(false) => return Err("The connection dropped. Check your internet connection, then press Resume to start again.".into()),
+        };
         let mut rest = &chunk[..];
         while !rest.is_empty() {
             if offset >= size {
@@ -557,91 +709,26 @@ async fn fetch_whole(
             let i = offset / PIECE;
             if i != piece {
                 if let Some(mut f) = file.take() {
-                    f.flush().await.map_err(|e| io_msg(&e))?;
+                    f.flush().await.map_err(|e| io_error(&e))?;
                 }
-                file = Some(tokio::fs::File::create(piece_path(dest, i)).await.map_err(|e| io_msg(&e))?);
+                file = Some(tokio::fs::File::create(piece_path(dest, i)).await.map_err(|e| io_error(&e))?);
                 piece = i;
             }
             let room = ((i + 1) * PIECE).min(size) - offset;
             let n = (room as usize).min(rest.len());
-            file.as_mut().unwrap().write_all(&rest[..n]).await.map_err(|e| io_msg(&e))?;
+            file.as_mut().unwrap().write_all(&rest[..n]).await.map_err(|e| io_error(&e))?;
             offset += n as u64;
             received.fetch_add(n as u64, Ordering::Relaxed);
             rest = &rest[n..];
         }
     }
     if let Some(mut f) = file {
-        f.flush().await.map_err(|e| io_msg(&e))?;
+        f.flush().await.map_err(|e| io_error(&e))?;
     }
     if offset != size {
         return Err("The download stopped early. Press Resume to start again.".into());
     }
     Ok(())
-}
-
-/// Room kept free on the drive besides the download itself.
-const SPARE: u64 = 200 * 1024 * 1024;
-
-/// Free space on the drive that holds `dir` (None if it can't be told).
-pub fn free_space(dir: &std::path::Path) -> Option<u64> {
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    disks
-        .list()
-        .iter()
-        .filter(|d| dir.starts_with(d.mount_point()))
-        .max_by_key(|d| d.mount_point().as_os_str().len())
-        .map(|d| d.available_space())
-        .filter(|&free| free > 0) // 0 usually means the system didn't say: don't block on it
-}
-
-fn not_enough_space(more: u64) -> String {
-    let gb = (more as f64 / 1e9 * 10.0).ceil() / 10.0;
-    format!("There isn't enough free space on this drive: about {gb:.1} GB more is needed. Free up some space, then press Download to continue.")
-}
-
-/// True for "the disk is full" on every system.
-fn disk_full(e: &std::io::Error) -> bool {
-    if e.kind() == std::io::ErrorKind::StorageFull {
-        return true;
-    }
-    // ENOSPC on Linux and macOS; ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL on Windows.
-    matches!(e.raw_os_error(), Some(28) if cfg!(unix)) || matches!(e.raw_os_error(), Some(112) | Some(39) if cfg!(windows))
-}
-
-/// A file error in plain words (a full disk is the one people can fix themselves).
-pub fn io_msg(e: &std::io::Error) -> String {
-    if disk_full(e) {
-        "Your disk is full. Free up some space, then press Download to continue.".into()
-    } else if e.kind() == std::io::ErrorKind::PermissionDenied {
-        format!("New Horizon isn't allowed to write to its models folder ({e}).")
-    } else {
-        e.to_string()
-    }
-}
-
-/// Appends every piece to `joined`, deleting each piece once it is in; returns the SHA-256 (hex).
-async fn join_pieces(dest: &std::path::Path, joined: &std::path::Path, pieces: u64) -> Result<String, String> {
-    let mut out = tokio::fs::File::create(joined).await.map_err(|e| io_msg(&e))?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    for i in 0..pieces {
-        let p = piece_path(dest, i);
-        let Ok(mut f) = tokio::fs::File::open(&p).await else {
-            return Err("A piece of the download is missing. Press Download to continue.".into());
-        };
-        loop {
-            let n = f.read(&mut buf).await.map_err(|e| io_msg(&e))?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buf[..n]);
-            out.write_all(&buf[..n]).await.map_err(|e| io_msg(&e))?;
-        }
-        drop(f);
-        let _ = tokio::fs::remove_file(&p).await;
-    }
-    out.flush().await.map_err(|e| io_msg(&e))?;
-    Ok(hex::encode(h.finalize()))
 }
 
 /// Download a model over several connections at once, with resume, then join the
@@ -670,7 +757,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
             return Err(e);
         }
     }
-    tokio::fs::rename(&joined, &dest).await.map_err(|e| io_msg(&e))?;
+    tokio::fs::rename(&joined, &dest).await.map_err(|e| io_error(&e))?;
     if crate::armpack::needed(m) {
         let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
     }
@@ -680,7 +767,8 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
 
 /// Downloads `url` in pieces (8 connections, resume), joins them while checking the SHA-256 and
 /// returns the joined file (`<dest>.joining`), which the caller moves to `dest`. Progress goes out
-/// as "download-progress" events under `event_id`.
+/// as "download-progress" events under `event_id` (while joining, stage "checking" counts the bytes
+/// checked so far).
 pub async fn fetch_checked<R: Runtime>(
     app: &AppHandle<R>,
     event_id: &str,
@@ -700,55 +788,90 @@ pub async fn fetch_checked<R: Runtime>(
     let emit = |received: u64, stage: &'static str, message: Option<String>| {
         let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: size, stage, message });
     };
+    let fail = |msg: String| {
+        emit(0, "error", Some(msg.clone()));
+        Err::<PathBuf, String>(msg)
+    };
 
-    // A join cut off earlier (the app closed, the disk filled) leaves a half file: it only takes space.
-    let _ = tokio::fs::remove_file(dest.with_extension("gguf.joining")).await;
+    // A join that was cut off (app closed or crashed): keep its whole pieces, drop the rest.
+    let pieces = piece_count(size);
+    let joined_path = joining_path(&dest);
+    let mut done = joined_pieces(&dest, size);
+    if done > 0 {
+        let keep = (done * PIECE).min(size);
+        if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&joined_path) {
+            let _ = f.set_len(keep);
+        }
+        for i in 0..done {
+            let _ = tokio::fs::remove_file(piece_path(&dest, i)).await;
+        }
+    } else {
+        let _ = tokio::fs::remove_file(&joined_path).await;
+    }
+
+    // Enough room on the drive for the rest of it?
     let have = partial_bytes(&dest, size);
-    // Enough free space for the rest of the download, plus a piece while joining and a little to spare.
     if let Some(free) = dest.parent().and_then(free_space) {
-        let need = size.saturating_sub(have) + PIECE + SPARE;
+        let need = space_needed(size, have);
         if free < need {
-            let msg = not_enough_space(need - free);
-            emit(have, "error", Some(msg.clone()));
-            return Err(msg);
+            return fail(space_error(need, free));
         }
     }
+
     let received = Arc::new(AtomicU64::new(have));
     let client = reqwest::Client::builder()
         .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
-    let pieces = piece_count(size);
     // Servers that can't send parts of a file (no HTTP Range support) get one plain connection instead.
-    let ranges = supports_ranges(&client, url).await;
-    let next = Arc::new(AtomicU64::new(0));
+    let ranges = done >= pieces || supports_ranges(&client, url).await;
+    if !ranges {
+        done = 0; // one plain connection starts from the beginning (fetch_whole clears the old parts)
+    }
+    let next = Arc::new(AtomicU64::new(done));
+    // The first real error (not the pause the other pieces see once one piece fails).
+    let first_err: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
     let mut tasks = Vec::new();
     if !ranges {
-        let (client, dest, received, cancel) = (client.clone(), dest.clone(), received.clone(), cancel.clone());
-        tasks.push(tokio::spawn(async move { fetch_whole(client, url, &dest, size, received, cancel).await }));
+        let (client, dest, received, cancel, first_err) = (client.clone(), dest.clone(), received.clone(), cancel.clone(), first_err.clone());
+        tasks.push(tokio::spawn(async move {
+            if let Err(e) = fetch_whole(client, url, &dest, size, received, cancel.clone()).await {
+                if e != PAUSED {
+                    first_err.lock().unwrap().get_or_insert(e);
+                }
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }));
     }
-    let workers = if ranges { WORKERS.min(pieces) } else { 0 };
+    let workers = if ranges { WORKERS.min(pieces - done.min(pieces)) } else { 0 };
     for _ in 0..workers {
-        let (client, dest, received, cancel, next) = (client.clone(), dest.clone(), received.clone(), cancel.clone(), next.clone());
+        let (client, dest, received, cancel, next, first_err) =
+            (client.clone(), dest.clone(), received.clone(), cancel.clone(), next.clone(), first_err.clone());
         tasks.push(tokio::spawn(async move {
             loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 if i >= pieces || cancel.load(Ordering::Relaxed) {
-                    return Ok::<(), String>(());
+                    return;
                 }
                 let start = i * PIECE;
                 let end = ((i + 1) * PIECE).min(size) - 1;
-                fetch_segment(client.clone(), url, piece_path(&dest, i), start, end, received.clone(), cancel.clone()).await?;
+                if let Err(e) = fetch_segment(client.clone(), url, piece_path(&dest, i), start, end, received.clone(), cancel.clone()).await {
+                    if e != PAUSED {
+                        first_err.lock().unwrap().get_or_insert(e);
+                    }
+                    cancel.store(true, Ordering::Relaxed); // stop the other pieces too
+                    return;
+                }
             }
         }));
     }
     // Report progress twice a second while the pieces download.
-    let done = Arc::new(AtomicBool::new(false));
+    let finished = Arc::new(AtomicBool::new(false));
     {
-        let (app, id, received, done) = (app.clone(), id.clone(), received.clone(), done.clone());
+        let (app, id, received, finished) = (app.clone(), id.clone(), received.clone(), finished.clone());
         tokio::spawn(async move {
-            while !done.load(Ordering::Relaxed) {
+            while !finished.load(Ordering::Relaxed) {
                 let _ = app.emit(
                     "download-progress",
                     Progress { id: id.clone(), received: received.load(Ordering::Relaxed), total: size, stage: "downloading", message: None },
@@ -757,74 +880,92 @@ pub async fn fetch_checked<R: Runtime>(
             }
         });
     }
-    let mut first_err = None;
     for t in tasks {
-        if let Err(e) = t.await.map_err(|e| e.to_string()).and_then(|r| r) {
-            cancel.store(true, Ordering::Relaxed); // stop the other pieces too
-            first_err.get_or_insert(e);
-        }
+        let _ = t.await;
     }
-    done.store(true, Ordering::Relaxed);
-    if let Some(e) = first_err {
+    finished.store(true, Ordering::Relaxed);
+    let err = first_err.lock().unwrap().take();
+    if let Some(e) = err {
         emit(received.load(Ordering::Relaxed), "error", Some(e.clone()));
         return Err(e);
     }
+    if cancel.load(Ordering::Relaxed) {
+        emit(received.load(Ordering::Relaxed), "error", Some(PAUSED.into()));
+        return Err(PAUSED.into());
+    }
 
     // Join the pieces into the final file, hashing as we go. Each piece is deleted as soon as it is
-    // in, so joining needs only one piece of extra space, not a second copy of the whole model. If
-    // joining fails, the half-joined file goes and the pieces already deleted download again next time.
-    emit(size, "checking", None);
-    let joined = dest.with_extension("gguf.joining");
-    let h = match join_pieces(&dest, &joined, pieces).await {
-        Ok(h) => h,
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&joined).await;
-            emit(partial_bytes(&dest, size), "error", Some(e.clone()));
-            return Err(e);
+    // in the final file, so joining needs only one piece of extra space, and a join that is cut off
+    // carries on from where it stopped next time.
+    emit(0, "checking", None);
+    let mut out = tokio::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&joined_path)
+        .await
+        .map_err(|e| io_error(&e))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut checked: u64 = 0;
+    let mut last = std::time::Instant::now();
+    let mut tick = |checked: u64| {
+        if last.elapsed() > std::time::Duration::from_millis(400) {
+            last = std::time::Instant::now();
+            emit(checked, "checking", None);
         }
     };
-    if h != sha256 {
-        let _ = tokio::fs::remove_file(&joined).await;
-        let msg = "The download was damaged. Please download it again.".to_string();
-        emit(0, "error", Some(msg.clone()));
-        return Err(msg);
+    // The part joined before (if any).
+    let keep = (done * PIECE).min(size);
+    while checked < keep {
+        let n = out.read(&mut buf[..((keep - checked) as usize).min(1 << 20)]).await.map_err(|e| io_error(&e))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        checked += n as u64;
+        tick(checked);
     }
-    Ok(joined)
+    for i in done..pieces {
+        let p = piece_path(&dest, i);
+        let expect = ((i + 1) * PIECE).min(size) - i * PIECE;
+        let ok = tokio::fs::metadata(&p).await.map(|m| m.len() == expect).unwrap_or(false);
+        let Ok(mut f) = tokio::fs::File::open(&p).await else {
+            return fail("A piece of the download is missing. Press Resume to continue.".into());
+        };
+        if !ok {
+            return fail("A piece of the download is missing. Press Resume to continue.".into());
+        }
+        loop {
+            let n = f.read(&mut buf).await.map_err(|e| io_error(&e))?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+            if let Err(e) = out.write_all(&buf[..n]).await {
+                return fail(io_error(&e));
+            }
+            checked += n as u64;
+            tick(checked);
+        }
+        drop(f);
+        out.flush().await.map_err(|e| io_error(&e))?;
+        let _ = out.sync_data().await; // on the drive before its piece goes
+        let _ = tokio::fs::remove_file(&p).await;
+    }
+    out.flush().await.map_err(|e| io_error(&e))?;
+    drop(out);
+    if hex::encode(h.finalize()) != sha256 {
+        let _ = tokio::fs::remove_file(&joined_path).await;
+        return fail("The download was damaged. Please download it again.".into());
+    }
+    Ok(joined_path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn full_disk_is_said_plainly() {
-        let e = std::io::Error::from(std::io::ErrorKind::StorageFull);
-        assert!(io_msg(&e).starts_with("Your disk is full"));
-        #[cfg(unix)]
-        assert!(io_msg(&std::io::Error::from_raw_os_error(28)).starts_with("Your disk is full"));
-        assert_eq!(io_msg(&std::io::Error::other("odd")), "odd");
-        assert!(not_enough_space(1_234_000_000).contains("about 1.3 GB more"));
-    }
-
-    #[test]
-    fn joining_deletes_each_piece_and_hashes() {
-        let dir = std::env::temp_dir().join(format!("nh-join-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let dest = dir.join("m.gguf");
-        std::fs::write(piece_path(&dest, 0), b"abc").unwrap();
-        std::fs::write(piece_path(&dest, 1), b"def").unwrap();
-        let joined = dest.with_extension("gguf.joining");
-        let h = tauri::async_runtime::block_on(join_pieces(&dest, &joined, 2)).unwrap();
-        assert_eq!(std::fs::read(&joined).unwrap(), b"abcdef");
-        assert_eq!(h, hex::encode(Sha256::digest(b"abcdef")));
-        assert!(!piece_path(&dest, 0).exists() && !piece_path(&dest, 1).exists(), "pieces deleted once joined");
-        // A missing piece: a plain message, and the caller removes the half file.
-        std::fs::write(piece_path(&dest, 0), b"abc").unwrap();
-        let err = tauri::async_runtime::block_on(join_pieces(&dest, &joined, 2)).unwrap_err();
-        assert!(err.contains("missing"), "{err}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn recommends_the_strongest_model_that_fits() {
@@ -915,7 +1056,108 @@ mod tests {
             .block_on(fetch_checked(&handle, "t", url, &dest, body.len() as u64, &sha, Arc::new(AtomicBool::new(false))))
             .unwrap();
         assert_eq!(std::fs::read(&joined).unwrap(), body);
+        std::fs::rename(&joined, &dest).unwrap(); // as download() does
         assert_eq!(partial_bytes(&dest, body.len() as u64), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn download_messages_are_plain() {
+        use reqwest::StatusCode;
+        assert!(http_error(StatusCode::SERVICE_UNAVAILABLE).contains("busy"));
+        assert!(http_error(StatusCode::TOO_MANY_REQUESTS).contains("busy"));
+        assert!(http_error(StatusCode::NOT_FOUND).contains("isn't working"));
+        assert!(retryable(StatusCode::BAD_GATEWAY) && !retryable(StatusCode::FORBIDDEN));
+        let full = std::io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 });
+        assert!(io_error(&full).contains("drive is full"), "{}", io_error(&full));
+        let m = space_error(8_000_000_000, 3_000_000_000);
+        assert!(m.contains("8.0 GB") && m.contains("3.0 GB free") && m.contains("Free up 5.0 GB"), "{m}");
+        // Joining needs one extra piece, not a second copy of the whole file.
+        assert_eq!(space_needed(16_000_000_000, 0), 16_000_000_000 + PIECE + 200_000_000);
+        assert_eq!(space_needed(16_000_000_000, 16_000_000_000), PIECE + 200_000_000);
+        assert_eq!([1, 2, 3, 4, 5, 9].map(|n| backoff(n).as_secs()), [2, 4, 8, 16, 30, 30]);
+    }
+
+    /// A join that was cut off (app closed while "Checking the download") carries on: the whole pieces
+    /// already in the half-joined file are kept, the rest are joined, and the SHA-256 still checks out.
+    #[test]
+    fn a_cut_off_join_carries_on() {
+        let dir = std::env::temp_dir().join(format!("nh-join-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("file.gguf");
+        let size = 2 * PIECE + 1000;
+        // All zeros (sparse files, so the test needs little disk until the join).
+        let set = |p: PathBuf, len: u64| std::fs::File::create(p).unwrap().set_len(len).unwrap();
+        set(joining_path(&dest), PIECE + 5); // one whole piece joined, a few bytes of the next
+        set(piece_path(&dest, 0), PIECE); // already in the joined file: removed
+        set(piece_path(&dest, 1), PIECE);
+        set(piece_path(&dest, 2), 1000);
+        assert_eq!(joined_pieces(&dest, size), 1);
+        assert_eq!(partial_bytes(&dest, size), size);
+        let mut h = Sha256::new();
+        let zeros = vec![0u8; 1 << 20];
+        let mut left = size;
+        while left > 0 {
+            let n = left.min(zeros.len() as u64) as usize;
+            h.update(&zeros[..n]);
+            left -= n as u64;
+        }
+        let sha = hex::encode(h.finalize());
+        let app = tauri::test::mock_app();
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        // Nothing is left to download, so the address is never used (nothing listens there).
+        let joined = rt
+            .block_on(fetch_checked(app.handle(), "t", "http://127.0.0.1:9/x.gguf", &dest, size, &sha, Arc::new(AtomicBool::new(false))))
+            .unwrap();
+        assert_eq!(std::fs::metadata(&joined).unwrap().len(), size);
+        assert!((0..3).all(|i| !piece_path(&dest, i).exists()), "pieces are gone");
+        remove_partial(&dest, size);
+        assert!(!joining_path(&dest).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A server that stops sending in the middle of a piece: after STALL the piece reconnects and finishes.
+    #[test]
+    fn a_stalled_connection_reconnects() {
+        use std::io::{Read, Write};
+        let body: Vec<u8> = (0..200_000u32).map(|i| (i % 253) as u8).collect();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let served = body.clone();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate().take(4) {
+                let Ok(mut s) = stream else { continue };
+                let mut buf = [0u8; 4096];
+                let len = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..len]).to_string();
+                let range = req.lines().find_map(|l| l.to_lowercase().strip_prefix("range: bytes=").map(String::from)).unwrap_or_default();
+                let (a, b) = range.trim().split_once('-').unwrap_or(("0", ""));
+                let a: usize = a.parse().unwrap_or(0);
+                let b: usize = b.parse().unwrap_or(served.len() - 1);
+                let part = &served[a..=b];
+                let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{b}/{}\r\n\r\n", part.len(), served.len());
+                let _ = s.write_all(head.as_bytes());
+                if n == 0 {
+                    // First connection: half the piece, then silence (connection kept open).
+                    let _ = s.write_all(&part[..part.len() / 2]);
+                    let _ = s.flush();
+                    std::thread::sleep(STALL + std::time::Duration::from_secs(5));
+                } else {
+                    let _ = s.write_all(part);
+                }
+            }
+        });
+        let url: &'static str = Box::leak(format!("http://127.0.0.1:{port}/file.gguf").into_boxed_str());
+        let dir = std::env::temp_dir().join(format!("nh-stall-{port}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("piece");
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let got = Arc::new(AtomicU64::new(0));
+        rt.block_on(fetch_segment(client, url, path.clone(), 0, body.len() as u64 - 1, got.clone(), Arc::new(AtomicBool::new(false))))
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        assert_eq!(got.load(Ordering::Relaxed), body.len() as u64);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
