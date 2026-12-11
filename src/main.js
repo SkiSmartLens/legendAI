@@ -957,10 +957,9 @@ function effortOptions() {
     const u = QWEN[effort];
     const depth = engine.model === "titan" ? u.depth : BONSAI_DEPTH[u.depth];
     if (depth && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = depth;
-    // Qwen's cards: thinking temp 1.0 / top_p 0.95, not thinking 0.7 / 0.8; for code (Coder) 0.6 when thinking.
-    const thinkTemp = engine.model === "coder" ? 0.6 : 1.0;
-    Object.assign(opts, e.think ? { temperature: thinkTemp, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
   }
+  // The model's own recommended sampling for this mode (sampling.js, from the model cards).
+  Object.assign(opts, window.NHSampling?.request(engine.model, e.think && engine.tools) || {});
   if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
   if (engine.model === "plus") opts.stop = ["<|user|>"]; // Falcon3's own turn marker
   // Against answers that repeat themselves (repeat.js).

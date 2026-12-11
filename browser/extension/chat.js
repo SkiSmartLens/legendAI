@@ -160,11 +160,16 @@
     if (thinker) body.chat_template_kwargs = { enable_thinking: e.think };
     // Pro and Ultra (Qwen models): Qwen's recommended sampling, and Ultra thinks at three depths (same as the app).
     if (thinker) {
-      const depth = { high: "low", xhigh: "medium", max: "xhigh" }[effortId];
+      // Ternary Bonsai 2.5 (Ultra, Coder) has no "low": PrismML's card says it then acts close to "xhigh",
+      // the slowest, so High thinks at "medium" there (as the app's BONSAI_DEPTH). Titan has all three.
+      const depth = { high: modelId === "legend-ai-titan" ? "low" : "medium", xhigh: "medium", max: "xhigh" }[effortId];
       if (depth && DEPTH.includes(modelId)) body.chat_template_kwargs.reasoning_effort = depth;
       Object.assign(body, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
     }
-    if (modelId === "legend-ai") body.stop = ["User:", "<|eot_id|>"];
+    // New Horizon (BitNet b1.58 2B4T): its generation_config.json, temperature 0.6 and top_p 0.9 (the app's
+    // src/sampling.js). Plus (Falcon3) has no published settings and stops at its own turn marker.
+    if (modelId === "legend-ai") Object.assign(body, { temperature: 0.6, top_p: 0.9, stop: ["User:", "<|eot_id|>"] });
+    if (modelId === "legend-ai-plus") body.stop = ["<|user|>"];
     return body;
   }
 
@@ -173,7 +178,10 @@
   /** Settings against repeats: DRY for the llama.cpp models, the classic repeat penalty for BitNet ones. */
   function repeatOptions(modelId, thinking) {
     if (modelId === "legend-ai" || modelId === "legend-ai-plus") return { repeat_penalty: 1.1, repeat_last_n: 64 };
-    return { dry_multiplier: 0.8, dry_base: 1.75, dry_allowed_length: 12, dry_penalty_last_n: 1024, repeat_penalty: 1.0, presence_penalty: thinking ? 0 : 1.5 };
+    // Presence penalty from the model cards: 1.5 when not thinking; when thinking 1.0 for Pro (PrismML's
+    // Ternary Bonsai 2 9B card), 0 for the Qwen3.8 models; Coder 0 (as the app's repeat.js).
+    const presence = modelId === "legend-ai-coder" ? 0 : thinking ? (modelId === "legend-ai-pro" ? 1.0 : 0) : 1.5;
+    return { dry_multiplier: 0.8, dry_base: 1.75, dry_allowed_length: 12, dry_penalty_last_n: 1024, repeat_penalty: 1.0, presence_penalty: presence };
   }
 
   /** Where a text that keeps repeating itself should be cut (after the first copy), or -1. The same piece

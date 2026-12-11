@@ -221,10 +221,8 @@ function coderMax() {
 function coderOptions() {
   const o = effortOptions();
   o.max_tokens = coderMax();
-  if (engine.model === "coder" && !isQwen()) {
-    const think = !!o.chat_template_kwargs?.enable_thinking;
-    Object.assign(o, think ? { temperature: 0.6, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
-  } else if (!coderIsQwen()) o.temperature = 0.2;
+  // The Qwen-family models get their cards' settings from effortOptions (sampling.js); others stay steady.
+  if (!coderIsQwen()) o.temperature = 0.2;
   return o;
 }
 /** How much of a tool's result goes back to the model. */
@@ -830,6 +828,7 @@ async function coderRequest(context, turn) {
   const body = { messages: context, tools: coderDefs(), ...coderOptions(), stream: true };
   if (turn.noThink) { // it went round in circles while thinking: this step without thinking
     body.chat_template_kwargs = { ...(body.chat_template_kwargs || {}), enable_thinking: false };
+    Object.assign(body, window.NHSampling?.request(engine.model, false) || {}); // and its non-thinking settings
     turn.noThink = false;
   }
   const post = (b) => fetch(`${baseUrl}/v1/chat/completions`, { method: "POST", headers: engineHeaders(), body: JSON.stringify(b), signal: abort.signal });

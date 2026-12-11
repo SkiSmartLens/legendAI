@@ -48,7 +48,9 @@
     // Qwen3.8 models (Ultra, Titan; Qwen3.8 and Bonsai 2.5 cards). Coder: 0, Qwen's setting for code (a
     // penalty on words already used hurts code, which reuses its names). Not for copying, which it would
     // hurt, nor for JSON answers (Study), whose keys must come back again and again.
-    if (!opts.copy) o.presence_penalty = opts.json || id === "coder" ? 0 : opts.think ? (id === "pro" ? 1.0 : 0) : 1.5;
+    // Copying: 0 said out loud, because the engine's own default is now the card's thinking value (lib.rs
+    // engine args from sampling.rs: 1.0 for Pro), which a copy must not get.
+    o.presence_penalty = opts.copy || opts.json || id === "coder" ? 0 : opts.think ? (id === "pro" ? 1.0 : 0) : 1.5;
     return o;
   }
 

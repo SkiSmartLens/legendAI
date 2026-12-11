@@ -24,6 +24,7 @@ mod folders;
 mod mcp;
 mod models;
 mod preview;
+mod sampling;
 mod share;
 mod starters;
 mod store;
@@ -200,7 +201,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         "--port".into(),
         port.to_string(),
         "-c".into(),
-        m.context.to_string(),
+        sampling::context(m).to_string(),
         "-t".into(),
         threads.0.to_string(),
         "-tb".into(),
@@ -219,6 +220,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         _ => None,
     };
     args.extend(repeat_guard(m.engine));
+    // The model's own recommended sampling as the engine's defaults (sampling.rs).
+    args.extend(sampling::engine_args(id));
     let sidecar = match m.engine {
         models::Engine::Bitnet => "bitnet-server",
         models::Engine::Gguf => {
@@ -435,7 +438,7 @@ fn engine_info(state: State<'_, AppState>) -> EngineInfo {
     let model = state.model.lock().unwrap().clone();
     let spec = model.as_deref().and_then(models::spec);
     let tools = spec.map(|m| m.tools).unwrap_or(false);
-    let context = spec.map(|m| m.context);
+    let context = spec.map(sampling::context);
     let port = *state.port.lock().unwrap();
     let vision = port.is_some() && vision::active(model.as_deref());
     let coder = spec.map(|m| m.coder).unwrap_or(false);
