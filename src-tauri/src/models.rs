@@ -22,6 +22,10 @@ pub enum Engine {
 pub struct ModelSpec {
     pub id: &'static str,
     pub name: &'static str,
+    /// The real model behind the tier, shown in gray under its name (e.g. "Gemma 4").
+    pub base: &'static str,
+    /// Its parameter count as people write it (e.g. "12B").
+    pub params: &'static str,
     pub detail: &'static str,
     pub engine: Engine,
     pub file: &'static str,
@@ -35,13 +39,19 @@ pub struct ModelSpec {
     pub min_ram_gb: u64,
     /// Memory the model itself uses while running (measured on a test PC).
     pub uses_gb: f32,
+    /// Memory the same model would need uncompressed: every weight at 16 bits (2 bytes per
+    /// parameter, counted from the GGUF file's tensors by scripts/gguf_info.py) plus the same
+    /// working memory as the compressed model. Shown struck through next to `uses_gb`.
+    pub full_gb: f32,
 }
 
 pub const CATALOG: &[ModelSpec] = &[
     ModelSpec {
         id: "legend",
         name: "New Horizon",
-        detail: "BitNet 2B · 1.58-bit · fast and light",
+        base: "Microsoft BitNet b1.58",
+        params: "2.4B",
+        detail: "1.58-bit · fast and light",
         engine: Engine::Bitnet,
         file: "ggml-model-i2_s.gguf",
         url: None,
@@ -51,11 +61,14 @@ pub const CATALOG: &[ModelSpec] = &[
         tools: false,
         min_ram_gb: 4,
         uses_gb: 1.5,
+        full_gb: FULL_LEGEND,
     },
     ModelSpec {
         id: "plus",
         name: "New Horizon Plus",
-        detail: "Falcon3 10B · 1.58-bit · smarter, still light",
+        base: "Falcon3 Instruct",
+        params: "10B",
+        detail: "1.58-bit · smarter, still light",
         engine: Engine::Bitnet,
         file: "falcon3-10b-instruct-1.58bit-i2_s.gguf",
         url: Some("https://huggingface.co/tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF/resolve/main/ggml-model-i2_s.gguf"),
@@ -65,22 +78,72 @@ pub const CATALOG: &[ModelSpec] = &[
         tools: false,
         min_ram_gb: 8,
         uses_gb: 4.7,
+        full_gb: FULL_PLUS,
     },
     ModelSpec {
         id: "pro",
         name: "New Horizon Pro",
-        detail: "Gemma 4 12B · 4-bit · smarter, works with files and tools",
+        base: "Ternary Bonsai 2 (Qwen3.5)",
+        params: "9B",
+        detail: "1.58-bit ternary · smarter, thinks before answering, works with files and tools",
         engine: Engine::Gguf,
-        file: "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
-        url: Some("https://huggingface.co/unsloth/gemma-4-12B-it-qat-GGUF/resolve/main/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf"),
-        size: 6_716_356_800,
-        sha256: "90fd44e29e0d7cffeb0fd00dc73cfdab9ed0b0e95306ecf7821ea634c940c370",
-        context: 8192,
+        file: "ternary-bonsai-2-9b-q2_0.gguf",
+        // PrismML's ternary conversion of Qwen3.5-9B, Apache 2.0 (replaced the 4-bit Gemma 4 12B in
+        // 0.5.4: about as smart on published benchmarks, a third of the download). Q2_0 is the file
+        // stock llama.cpp b11556+ runs; PQ2_0/PTQ1_0 need PrismML's fork.
+        url: Some(PRO_URL),
+        size: 2_556_640_128,
+        sha256: "1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d",
+        context: 16384,
         tools: true,
-        min_ram_gb: 12,
-        uses_gb: 8.5,
+        min_ram_gb: 8,
+        uses_gb: PRO_USES_GB,
+        full_gb: FULL_PRO,
+    },
+    ModelSpec {
+        id: "ultra",
+        name: "New Horizon Ultra",
+        base: "Ternary Bonsai 2.5 (Qwen3.8)",
+        params: "27B",
+        detail: "1.58-bit ternary · smartest, thinks before answering, works with files and tools",
+        engine: Engine::Gguf,
+        file: "ternary-bonsai-2.5-27b-q2_0.gguf",
+        // PrismML's ternary conversion of Qwen3.8-27B, Apache 2.0. Q2_0 (group 64) is the upstream
+        // llama.cpp packing; it needs llama.cpp b11556+ for the Hadamard-rotated weights (we pin
+        // v1.1.1 = b12977). The PQ2_0/PTQ1_0 files need PrismML's fork and would not load.
+        url: Some(ULTRA_URL),
+        size: ULTRA_SIZE,
+        sha256: ULTRA_SHA256,
+        context: 16384,
+        tools: true,
+        min_ram_gb: 16,
+        uses_gb: ULTRA_USES_GB,
+        full_gb: FULL_ULTRA,
     },
 ];
+
+// Pinned to the repo revision whose file facts we read (Hugging Face, Dec 2026).
+const PRO_URL: &str = "https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/5b2abb02362efbed46bbe204014b02837778b2c2/Ternary-Bonsai-2-9B-Q2_0.gguf";
+// Estimate: 2.56 GB file + 8-bit conversation memory for 16K tokens + working buffers.
+const PRO_USES_GB: f32 = 3.6;
+/// Model files the app no longer offers; deleted from the models folder to give the space back.
+const RETIRED_FILES: &[&str] = &["gemma-4-12B-it-qat-UD-Q4_K_XL.gguf"];
+
+// Pinned to the repo revision we tested (PrismML has renamed files in earlier repos).
+const ULTRA_URL: &str = "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf";
+const ULTRA_SIZE: u64 = 7_673_194_848;
+const ULTRA_SHA256: &str = "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa";
+// Estimate: 7.67 GB file + 8-bit conversation memory for 16K tokens + working buffers.
+const ULTRA_USES_GB: f32 = 9.0;
+
+// Uncompressed memory (see `full_gb`): parameters x 2 bytes + the compressed model's working
+// memory (uses_gb minus its file size). Parameter counts from scripts/gguf_info.py, Dec 2026:
+// BitNet 2,412,820,480 · Falcon3 10,305,653,760 · Bonsai 2.5 26,895,998,464 (Bonsai 2 9B: ~8.95B,
+// from PrismML's model card; the 4-bit Gemma 4 12B it replaced had 11,907,350,576).
+const FULL_LEGEND: f32 = 5.1; // 4.83 GB of weights + 0.31
+const FULL_PLUS: f32 = 21.3; // 20.61 + 0.71
+const FULL_PRO: f32 = 18.9; // 8.95B language-model parameters = 17.9 GB + (PRO_USES_GB - 2.56)
+const FULL_ULTRA: f32 = 55.1; // 53.79 + (ULTRA_USES_GB - 7.67)
 
 pub fn spec(id: &str) -> Option<&'static ModelSpec> {
     CATALOG.iter().find(|m| m.id == id)
@@ -118,6 +181,8 @@ pub fn total_ram_gb() -> u64 {
 pub struct ModelInfo {
     id: &'static str,
     name: &'static str,
+    base: &'static str,
+    params: &'static str,
     detail: &'static str,
     size: u64,
     installed: bool,
@@ -125,16 +190,32 @@ pub struct ModelInfo {
     tools: bool,
     min_ram_gb: u64,
     uses_gb: f32,
+    full_gb: f32,
     /// Bytes already downloaded of an unfinished download.
     partial: u64,
 }
 
+/// Deletes retired model files (and their unfinished download pieces) from the models folder.
+fn remove_retired<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(dir) = models_dir(app) else { return };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if RETIRED_FILES.iter().any(|f| name.starts_with(f)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
+    remove_retired(app);
     CATALOG
         .iter()
         .map(|m| ModelInfo {
             id: m.id,
             name: m.name,
+            base: m.base,
+            params: m.params,
             detail: m.detail,
             size: m.size,
             installed: installed(app, m),
@@ -142,6 +223,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             tools: m.tools,
             min_ram_gb: m.min_ram_gb,
             uses_gb: m.uses_gb,
+            full_gb: m.full_gb,
             partial: model_path(app, m).map(|p| partial_bytes(&p, m.size)).unwrap_or(0),
         })
         .collect()

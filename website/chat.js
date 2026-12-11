@@ -242,7 +242,7 @@ async function connectApp(key, port, button, box) {
   sessionStorage.setItem("nh-app-port", port);
   if (mode !== "app") return;
   resetChat();
-  const name = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro" }[id] || id;
+  const name = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra" }[id] || id;
   setStatus("Connected to your app · " + name);
   els.model.textContent = name + " on your computer · switch models in the app.";
   addBubble("assistant", "Connected to " + name + " on your computer. What would you like to do?");

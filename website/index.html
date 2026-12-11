@@ -249,7 +249,7 @@
 <p class="price">Free</p>
 </article>
 <article class="model reveal tilt" style="--d:.16s">
-<span class="tag">Smartest</span><h3>New Horizon Pro</h3><p class="spec">Gemma 4 12B · 4-bit · 6.7 GB · 16 GB RAM</p>
+<span class="tag">Smartest</span><h3>New Horizon Pro</h3><p class="spec">Ternary Bonsai 2 9B · 1.58-bit · 2.6 GB · 8 GB RAM</p>
 <p>Much smarter. Works with your files, runs commands you approve and uses plugins.</p>
 <ul><li>Workspace mode and plugins</li><li>Thinks before it answers</li></ul>
 <p class="price">Free</p>
@@ -291,9 +291,10 @@
 <tbody>
 <tr><td><strong>New Horizon</strong></td><td>about 1.5 GB</td><td>4 GB+</td><td>1.2 GB (included)</td><td>Quick answers, rewriting, older laptops</td></tr>
 <tr><td><strong>New Horizon Plus</strong></td><td>about 4.7 GB</td><td>8 GB+</td><td>4.0 GB</td><td>Better writing and reasoning</td></tr>
-<tr><td><strong>New Horizon Pro</strong></td><td>about 8.5 GB</td><td>12 GB+</td><td>6.7 GB</td><td>Smartest; works with your files and plugins</td></tr>
+<tr><td><strong>New Horizon Pro</strong></td><td>about 3.6 GB</td><td>8 GB+</td><td>2.6 GB</td><td>Works with your files and plugins</td></tr>
+<tr><td><strong>New Horizon Ultra</strong></td><td>about 9 GB</td><td>16 GB+</td><td>7.7 GB</td><td>Smartest; thinks before answering, files and plugins</td></tr>
 </tbody></table></div>
-<p class="req-note">All three models together need about 12 GB of disk space. Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
+<p class="req-note">All four models together need about 16 GB of disk space. Processor: any 64-bit PC from about 2013 or newer (AVX2), or a Mac with Apple Silicon (M1 or newer). No graphics card needed.</p>
 </div>
 </section>
 
@@ -313,9 +314,9 @@
 <div class="reveal">
 <details><summary>Does it really work without internet?</summary><p class="ans">Yes. The model runs on your own processor. You only need internet to download the app and the optional bigger models.</p></details>
 <details><summary>What answers the chat on this page?</summary><p class="ans">In "Demo in browser" mode, a small open model (Qwen2.5, 0.5B or 1.5B) runs inside your browser using WebGPU. Its files download once from Hugging Face and your browser keeps them for next time. It's smaller than the app's own models, so its answers are simpler. In "My app" mode, the page talks to New Horizon on your own computer through the app's API, so you get your real model.</p></details>
-<details><summary>Is it as smart as ChatGPT?</summary><p class="ans">No. New Horizon is a small model built for speed and privacy: drafting, rewriting and quick answers. New Horizon Pro (Gemma 4 12B) is much smarter if your computer has 16 GB of memory.</p></details>
+<details><summary>Is it as smart as ChatGPT?</summary><p class="ans">No. New Horizon is a small model built for speed and privacy: drafting, rewriting and quick answers. New Horizon Pro (8 GB of memory) and New Horizon Ultra (16 GB) are much smarter.</p></details>
 <details><summary>What is BitNet?</summary><p class="ans">A way of building AI models with weights of only −1, 0 or +1. That makes the model several times smaller than usual, so it fits on ordinary computers.</p></details>
-<details><summary>How do I switch between models?</summary><p class="ans">In the app, click the model name under the message box. Pick a model, and choose how hard it tries: Low, Medium, High, Extra high or Max. From High up, New Horizon Pro thinks before it answers. Bigger models download from the same menu, or press Download all.</p></details>
+<details><summary>How do I switch between models?</summary><p class="ans">In the app, click the model name under the message box. Pick a model, and choose how hard it tries: Low, Medium, High, Extra high or Max. From High up, New Horizon Pro and Ultra think before they answer. Bigger models download from the same menu, or press Download all.</p></details>
 <details><summary>Why does my computer warn me when installing?</summary><p class="ans">Windows and Mac warn about apps that aren't signed with a paid certificate yet. New Horizon is open source, and you can read every line of its code on GitHub.</p></details>
 <details><summary>How do I get updates?</summary><p class="ans">New Horizon updates itself: it downloads new versions in the background and installs them when you close the app (or press Restart now). Your chats and downloaded models stay. If you have a version older than 0.4.1, download it once more from this page.</p></details>
 <details><summary>Can my own programs use it?</summary><p class="ans">Yes. Open API keys in the app and turn on the API. It works like OpenAI's API, with a base URL on your computer and a private key, so most tools that let you set a base URL can use New Horizon. You can also allow it through Share online.</p></details>
@@ -327,7 +328,7 @@
 
 <footer class="site-footer">
 <div class="wrap">
-<p>© 2026 New Horizon. Includes Microsoft BitNet b1.58 2B4T (MIT). New Horizon Pro uses Google Gemma 4 (Apache 2.0). New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute. The browser demo runs Qwen2.5 (Apache 2.0) with WebLLM (Apache 2.0).</p>
+<p>© 2026 New Horizon. Includes Microsoft BitNet b1.58 2B4T (MIT). New Horizon Pro and Ultra use PrismML Ternary Bonsai 2 and 2.5, based on Qwen3.5 and Qwen3.8 (Apache 2.0). New Horizon Plus is built using artificial intelligence technology from the Technology Innovation Institute. The browser demo runs Qwen2.5 (Apache 2.0) with WebLLM (Apache 2.0).</p>
 <p><a href="/privacy.html">Privacy</a> · <a href="https://github.com/SkiSmartLens/legendAI/blob/main/src-tauri/resources/THIRD-PARTY-NOTICES.txt">Licenses</a> · <a href="https://github.com/SkiSmartLens/legendAI/issues">Contact</a></p>
 </div>
 </footer>

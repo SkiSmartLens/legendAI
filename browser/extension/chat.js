@@ -9,8 +9,8 @@
     "You are New Horizon, a helpful assistant running fully offline on the user's computer. " +
     "Answer clearly and concisely. If you are not sure, say so.";
   // Context sizes of the app's models (tokens). Unknown models get the smallest.
-  const CONTEXT = { "legend-ai": 4096, "legend-ai-plus": 4096, "legend-ai-pro": 8192 };
-  const NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro" };
+  const CONTEXT = { "legend-ai": 4096, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384 };
+  const NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra" };
   // The same five effort levels as the app (src/main.js EFFORTS).
   const EFFORTS = {
     low: { label: "Low", max: 512, temp: 0.4, think: false, note: "Answer briefly, in a few sentences at most." },
@@ -113,9 +113,16 @@
     while (out.length && out[0].role !== "user") out.shift();
     // The small models ignore system messages, so the effort note rides on the last question.
     const last = out[out.length - 1];
-    if (e.note && modelId !== "legend-ai-pro" && last?.role === "user") last.content += `\n\n(${e.note})`;
+    const thinker = modelId === "legend-ai-pro" || modelId === "legend-ai-ultra";
+    if (e.note && !thinker && last?.role === "user") last.content += `\n\n(${e.note})`;
     const body = { messages: [{ role: "system", content: SYSTEM }, ...out], stream: true, max_tokens: maxTokens, temperature: e.temp };
-    if (modelId === "legend-ai-pro") body.chat_template_kwargs = { enable_thinking: e.think };
+    if (thinker) body.chat_template_kwargs = { enable_thinking: e.think };
+    // Pro and Ultra (Qwen models): Qwen's recommended sampling, and Ultra thinks at three depths (same as the app).
+    if (thinker) {
+      const depth = { high: "low", xhigh: "medium", max: "xhigh" }[effortId];
+      if (depth && modelId === "legend-ai-ultra") body.chat_template_kwargs.reasoning_effort = depth;
+      Object.assign(body, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
+    }
     if (modelId === "legend-ai") body.stop = ["User:", "<|eot_id|>"];
     return body;
   }

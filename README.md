@@ -6,7 +6,8 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | --- | --- | --- | --- | --- |
 | **New Horizon** | Microsoft BitNet b1.58 2B4T, 1.58-bit (MIT) | 1.2 GB | 4 GB | Inside the installer |
 | **New Horizon Plus** | TII Falcon3 10B Instruct, 1.58-bit (TII Falcon License) | 4.0 GB | 8 GB | Download in the app |
-| **New Horizon Pro** | Google Gemma 4 12B, 4-bit QAT (Apache 2.0) | 6.7 GB | 16 GB | Download in the app |
+| **New Horizon Pro** | PrismML Ternary Bonsai 2 9B (Qwen3.5 9B), 1.58-bit ternary (Apache 2.0) | 2.6 GB | 8 GB | Download in the app |
+| **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
 
 Switch models from the menu at the top of the app (one click for downloaded models). **Download all**
 gets every model in one go, one after another in the background, over 6 parallel connections per
@@ -14,20 +15,22 @@ file (~40 MB/s measured), with pause/resume and a SHA-256 check.
 
 **Modes**
 - **Chat:** ask anything, attach a text file. Works with both models.
-- **Workspace** (New Horizon Pro): pick a folder; the AI lists, reads and searches files, writes files and
+- **Workspace** (New Horizon Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
 - **Plugins:** local MCP servers (an open standard many AI apps share) add tools in Workspace mode,
   and in chats when switched on in the **Tools** menu. Set them up in **Plugins** in the sidebar.
   Many plugins need Node.js installed.
-- **Tools in chat (New Horizon Pro):** the Tools menu next to the + button lets the AI use its own
+- **Tools in chat (New Horizon Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
   **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (a separate
   window without your logins, for reading and using web pages; needs Chrome or Edge and the internet)
   and your plugins. It asks before running a command, opening a page, clicking, typing or using a plugin.
 
 **Model and effort picker** (under the message box, like Claude): switch models in one click and
 choose how hard the AI tries, with Claude's effort levels: Low, Medium, High, Extra high or Max
-(from High up, New Horizon Pro thinks before answering).
-Each model shows the memory it uses, and the real figure measured on this computer.
+(from High up, New Horizon Pro and Ultra think before answering; Ultra thinks at three depths).
+Under each model's name, in lighter gray, is the real model and its size in parameters ("Ternary Bonsai 2 (Qwen3.5) · 9B").
+Each model shows the memory it would need uncompressed (every weight at 16 bits), struck through,
+next to what it needs compressed, or the real figure once measured on this computer.
 
 **Projects** (sidebar): group chats about one thing. Each project has its own instructions and a few
 small reference files (text or code, 6,000 characters in all), and every chat in it follows them.
@@ -115,7 +118,7 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
 - **Processors.** Built for x86-64 with AVX2 (most PCs since about 2013) and Apple Silicon.
   Intel Macs are not built.
 - **Licenses.** `resources/THIRD-PARTY-NOTICES.txt` ships in the app. Credit Microsoft BitNet and
-  Google Gemma on your website (already in the footer). Falcon (New Horizon Plus) requires the line
+  PrismML Ternary Bonsai (Qwen) on your website (already in the footer). Falcon (New Horizon Plus) requires the line
   "New Horizon Plus is built using artificial intelligence technology from the Technology Innovation
   Institute" in public statements, and your terms of use must pass on TII's Acceptable Use Policy.
 - **Privacy wording.** The app sends nothing anywhere except: downloading models from
