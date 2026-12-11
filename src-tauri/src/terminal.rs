@@ -359,7 +359,8 @@ mod tests {
         let running = Arc::new(Mutex::new(None));
         let (d, cwd) = run_with(&running, &dir, "echo hello & cd \"Ünï 子\"", Duration::from_secs(20), |_, _| {}).unwrap();
         assert!(d.output.contains("hello") && !d.output.contains(MARK), "{}", d.output);
-        assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.join("Ünï 子").as_path()), "{}", d.output);
+        let raw = shell(&script(&dir, "cd \"Ünï 子\"")).output().unwrap();
+        assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.join("Ünï 子").as_path()), "{}\nraw: {:?}\nerr: {:?}", d.output, raw.stdout, String::from_utf8_lossy(&raw.stderr));
         let (d, _) = run_with(&running, &dir, "echo Привет 你好", Duration::from_secs(20), |_, _| {}).unwrap();
         assert!(d.output.contains("Привет 你好"), "{}", d.output);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());

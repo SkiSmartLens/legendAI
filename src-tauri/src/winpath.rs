@@ -433,6 +433,8 @@ mod tests {
         if let Some(sp) = short_path(&out_file) {
             assert!(sp.ends_with("not-made-yet.png"));
         }
+        // Free space is found for such a folder too (models.rs, used before every download).
+        assert!(crate::models::free_space(&dir).is_some_and(|b| b > 0));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

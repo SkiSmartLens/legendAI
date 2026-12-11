@@ -40,6 +40,7 @@ jobs:
           cargo test --locked --lib -- winpath terminal 2>&1 | tail -60
           exit ${PIPESTATUS[0]}
       - name: all lib tests (for information)
+        if: always()
         continue-on-error: true
         working-directory: src-tauri
         shell: bash
