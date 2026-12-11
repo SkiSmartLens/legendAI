@@ -9,26 +9,12 @@ jobs:
           git clone -q --depth 1 --branch v1.1.1 https://github.com/ggml-org/llama.cpp.git lc
           cd lc
           echo "== describe"; git log -1 --format='%H %cd'
-          echo "== args"; grep -n -o '"--[a-z0-9-]*"' common/arg.cpp | grep -E "repeat|dry|presence|frequency|draft|spec|mtp|cache-type|predict|ngld|lookup|ngram|fit|reasoning|parallel" | head -120
-          echo "== spec-type parse"; grep -n -A40 '"--spec-type"' common/arg.cpp | head -70
-          echo "== spec names"; grep -rn '"mtp"\|"draft-simple"\|"draft"\|"ngram[a-z-]*"\|"eagle3"\|"dflash[0-9]*"' common/*.cpp | head -30
-          echo "== draft model args"; grep -n -B2 -A12 '"--model-draft"' common/arg.cpp | head -40
-          echo "== dry args"; grep -n -B2 -A8 '"--dry-multiplier"' common/arg.cpp | head -30
-          echo "== repeat args"; grep -n -B2 -A8 '"--repeat-penalty"' common/arg.cpp | head -20
-          echo "== n-predict"; grep -n -B2 -A10 '"--n-predict"' common/arg.cpp | head -20
-          echo "== kv types"; sed -n 281,300p common/arg.cpp
-          echo "== qwen35 mtp"; ls src/models | grep -i qwen; grep -n -i "mtp\|nextn" src/models/qwen35.cpp 2>/dev/null | head -20
-          echo "== mtp loading"; grep -rn -i "mtp" common/speculative.cpp | head -30
-          echo "== server draft"; grep -rn -i "model_draft\|mparams_dft\|speculative.model" tools/server/server-context.cpp | head -30
-          echo "== tokenizer compat"; grep -rn -i "vocab.*compat\|SPEC_VOCAB\|vocab_dft" common/speculative.cpp | head -20
-          echo "== tq1 cpu"; grep -rln "tq1_0" ggml/src/ggml-cpu | head; grep -rln "tq1_0\|TQ1_0" ggml/src/ggml-metal | head
-          echo "== q1_0 q2_0 cpu"; grep -rln "q2_0" ggml/src/ggml-cpu ggml/src/ggml-metal | head
+          echo "== spec names"; sed -n 60,95p common/speculative.cpp
+          echo "== spec select"; sed -n 2985,3070p common/speculative.cpp
+          echo "== spec init"; sed -n 3225,3320p common/speculative.cpp
+          echo "== draft defaults"; grep -n "n_max\|n_min\|p_min" common/common.h | head -20
+          echo "== server spec load"; grep -n -i "speculative\|draft" tools/server/server-context.cpp | head -60
+          echo "== dflash arch"; grep -rn '"dflash' src/llama-arch.cpp | head; grep -n "dflash" common/speculative.cpp | head -20
+          echo "== spec ctk"; grep -n -A6 '"--spec-draft-type-k"' common/arg.cpp | head -10
+          echo "== cache type check fa"; grep -rn -i "quantized v cache\|requires flash\|V cache quantization" src/*.cpp common/*.cpp | head
           cd ..
-          git clone -q https://github.com/microsoft/BitNet.git bn
-          cd bn && git checkout -q 01eb415772c342d9f20dc42772f1583ae1e5b102 && git submodule update --init --recursive -q
-          cd 3rdparty/llama.cpp; echo "== bitnet llama.cpp"; git log -1 --format='%H %cd %s'
-          echo "== bitnet server json keys"; grep -rn -o '"dry_[a-z_]*"\|"repeat_[a-z_]*"\|"presence_penalty"\|"frequency_penalty"\|"n_predict"\|"penalty_[a-z_]*"' examples/server/*.cpp common/*.cpp 2>/dev/null | sort -u | head -40
-          echo "== bitnet repeat arg"; grep -n -B3 -A10 '"--repeat-penalty"' common/arg.cpp | head -30
-          echo "== bitnet presence arg"; grep -n -A10 '"--presence-penalty"' common/arg.cpp | head -14
-          echo "== bitnet n-predict"; grep -n -A10 '"--n-predict"' common/arg.cpp | head -14
-          echo "== bitnet server params"; sed -n 855,880p examples/server/server.cpp; sed -n 1185,1210p examples/server/server.cpp
