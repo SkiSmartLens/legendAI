@@ -41,14 +41,14 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn load(app: &AppHandle) -> Settings {
     settings_path(app)
         .ok()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::store::read_file(&p))
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
 }
 
 fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
     let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(settings_path(app)?, text).map_err(|e| format!("Couldn't save the setting: {e}"))
+    crate::store::write_file(&settings_path(app)?, text.as_bytes(), false).map_err(|e| format!("Couldn't save the setting: {e}"))
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

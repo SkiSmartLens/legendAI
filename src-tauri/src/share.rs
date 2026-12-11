@@ -83,7 +83,7 @@ fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 pub fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
     settings_path(app)
         .ok()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::store::read_file(&p))
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
 }

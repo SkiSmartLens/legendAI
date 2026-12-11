@@ -197,6 +197,10 @@ Details: docs/BROWSER.md.
 (or press Restart now). The update is saved to disk (resumable), not kept in memory. **Settings → Updates**
 shows the last check and has Check now. Setup for the owner: docs/UPDATES.md.
 
+**Nothing lost when it closes:** closing the window, Cmd+Q, Quit in the Dock, Alt+F4 or an update restart
+first saves the last change. Settings, memory facts, a message you haven't sent and an open canvas come back
+after a restart or a crash; the app's own settings files keep a backup copy like the chats.
+
 **Share online** (sidebar → More): one button puts the AI on the internet through Cloudflare, with no
 terminal. The app runs a small chat page with limits (questions per visitor per hour, answer
 length, a waiting line), downloads Cloudflare's connector the first time, and shows the public
@@ -323,6 +327,8 @@ src/a11y.js                  keyboard and screen reader help: menus, panels, the
 src/a11y.css                 contrast fixes for both themes (loaded last); docs/accessibility.md has the check
 src-tauri/src/crashlog.rs    a short note in crash-log.txt (app data) if the app itself crashes
 src-tauri/src/store.rs, src/store.js  chats and projects saved as files in app data (atomic, with a .bak)
+src-tauri/src/quit.rs        every way of quitting (close, Cmd+Q, Dock, exit) lets the page save first
+src/keep.js                  the unsent message and an open canvas come back after a restart
 scripts/build_engine.py      builds bitnet-server and gguf-server (and sd-cli with --engine image)
 scripts/fetch_model.py       downloads the bundled BitNet model
 web-demo/                    online demo page + Cloudflare Tunnel guide
@@ -335,6 +341,7 @@ web-demo/                    online demo page + Cloudflare Tunnel guide
 cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
 cargo test --lib store; cargo test --lib mcp; cargo test --lib extension   # saved chats, plugins starting, extension status
+cargo test --lib quit                                                       # nothing lost when the app closes
 cargo test --lib sampling; cargo test --lib api_fills                       # each model's settings and context
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 cargo test --lib crashlog; cargo test --lib api; cargo test --lib share; cargo test --lib browser  # security fixes (docs/security-review.md)

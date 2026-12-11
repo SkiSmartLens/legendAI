@@ -2986,6 +2986,7 @@ $("update-btn").onclick = async () => {
   btn.disabled = true;
   btn.textContent = "Restarting…";
   setStatus("starting", "Installing the update…");
+  try { await window.NHStore?.flush?.(); } catch { /* still update */ } // nothing waiting is lost in the restart (n-quit)
   try { await invoke("update_install_now"); }
   catch (e) { if (!window.NHSetup?.installFailed(e)) { alert(e); btn.disabled = false; btn.textContent = "Restart now"; } waitForEngine(); }
 };

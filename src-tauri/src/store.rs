@@ -8,18 +8,23 @@
 //! readable copy: loading takes the main file, else a complete `.tmp` (a crash between the two
 //! renames), else the `.bak`. A damaged main file is kept aside as `<name>.json.damaged`.
 //! Saving runs on a worker thread (async command + spawn_blocking), never the window's thread.
+//! `settings.json` is a copy of the page's localStorage (n-quit). Every way of quitting asks the
+//! page to write what's waiting first (quit.rs). `write_file`/`read_file` give the app's own small
+//! settings files (plugins, API key, web search...) the same crash safety.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
-/// The lists the page may save. Anything else is refused (the name becomes a file name).
-const NAMES: &[&str] = &["chats", "projects"];
+/// What the page may save. Anything else is refused (the name becomes a file name).
+/// "settings": a copy of the page's localStorage (preferences, memory facts, tool switches, the
+/// unsent message and the canvas), so a setting changed just before a crash or a quit isn't lost
+/// when the web view hadn't written its localStorage to the disk yet (src/store.js; n-quit).
+const NAMES: &[&str] = &["chats", "projects", "settings"];
 /// One save or load at a time, so two saves never write the same .tmp file together.
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -120,55 +125,76 @@ pub fn load(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+// ---------------- the app's own settings files ----------------
+
+/// Writes one of the app's settings files (mcp.json, api.json, ...) so that a crash or a power cut
+/// at any moment leaves a readable copy: a temporary file, flushed to the disk, renamed into place,
+/// with the last good copy kept as `<file>.bak`. `private`: only this user may read it (a key).
+pub fn write_file(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let tmp = dir.join(format!("{name}.tmp"));
+    let bak = dir.join(format!("{name}.bak"));
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            opts.mode(0o600);
+            // A .tmp left by a crash may be readable by others: narrow it before writing the key.
+            if tmp.exists() {
+                let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+            }
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    if path.exists() {
+        #[cfg(unix)]
+        if private {
+            // A file made by an older version may be readable by others; it becomes the .bak.
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+        // Keep the old copy only when it is whole, so a damaged file never replaces a good backup.
+        if fs::read(path).map(|b| valid(&b)).unwrap_or(false) {
+            rename(path, &bak)?;
+        }
+    }
+    rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    let _ = private;
+    Ok(())
+}
+
+/// A settings file written by `write_file`: the file itself when it is whole JSON, else a complete
+/// `.tmp` (a crash between the renames), else the `.bak`, else whatever the file holds (None when
+/// there is none: the caller uses its defaults).
+pub fn read_file(path: &Path) -> Option<String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let main = fs::read(path).ok();
+    if let Some(b) = &main {
+        if valid(b) {
+            return String::from_utf8(b.clone()).ok();
+        }
+    }
+    for other in [dir.join(format!("{name}.tmp")), dir.join(format!("{name}.bak"))] {
+        if let Some(b) = fs::read(&other).ok().filter(|b| valid(b)) {
+            return String::from_utf8(b).ok();
+        }
+    }
+    main.and_then(|b| String::from_utf8(b).ok())
+}
+
 fn dir_of<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("store"))
-}
-
-// ---------------- saving before the window closes ----------------
-
-/// The page saves a moment after each change (debounced, src/store.js). When the window is closed
-/// in that moment, the close waits (at most 2 s) for the page to write what's left.
-#[derive(Default)]
-pub struct Closing {
-    /// The page uses file storage (it asked for its chats).
-    page: AtomicBool,
-    /// Waiting for the page to say it has saved.
-    waiting: AtomicBool,
-    saved: AtomicBool,
-    /// The next close request goes through (the one this module makes after saving).
-    pass: AtomicBool,
-}
-
-const CLOSE_WAIT: Duration = Duration::from_secs(2);
-
-pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
-    let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
-    if window.label() != "main" {
-        return;
-    }
-    let st = window.state::<Closing>();
-    if !st.page.load(Ordering::SeqCst) || st.pass.swap(false, Ordering::SeqCst) {
-        return;
-    }
-    api.prevent_close();
-    if st.waiting.swap(true, Ordering::SeqCst) {
-        return; // already asked the page
-    }
-    st.saved.store(false, Ordering::SeqCst);
-    if window.emit("nh-store-flush", ()).is_err() {
-        st.saved.store(true, Ordering::SeqCst);
-    }
-    let w = window.clone();
-    std::thread::spawn(move || {
-        let st = w.state::<Closing>();
-        let start = Instant::now();
-        while !st.saved.load(Ordering::SeqCst) && start.elapsed() < CLOSE_WAIT {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        st.waiting.store(false, Ordering::SeqCst);
-        st.pass.store(true, Ordering::SeqCst);
-        let _ = w.close();
-    });
 }
 
 // ---------------- commands ----------------
@@ -176,7 +202,7 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::Win
 /// The saved list as raw bytes (an empty answer = nothing saved yet).
 #[tauri::command]
 pub async fn store_load(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
-    app.state::<Closing>().page.store(true, Ordering::SeqCst);
+    crate::quit::page_ready(&app);
     let dir = dir_of(&app)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || load(&dir, &name)).await.map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes.unwrap_or_default()))
@@ -192,12 +218,6 @@ pub async fn store_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
     let bytes = bytes.clone();
     let dir = dir_of(&app)?;
     tauri::async_runtime::spawn_blocking(move || save(&dir, &name, &bytes)).await.map_err(|e| e.to_string())?
-}
-
-/// The page wrote everything after "nh-store-flush"; the window may close.
-#[tauri::command]
-pub fn store_flushed(app: AppHandle) {
-    app.state::<Closing>().saved.store(true, Ordering::SeqCst);
 }
 
 #[cfg(test)]
@@ -224,7 +244,7 @@ mod tests {
         // Lists are separate files; unknown names and broken JSON are refused and change nothing.
         save(&d, "projects", b"[]").unwrap();
         assert_eq!(load(&d, "projects").unwrap().unwrap(), b"[]");
-        assert!(save(&d, "../evil", b"[]").is_err() && load(&d, "settings").is_err());
+        assert!(save(&d, "../evil", b"[]").is_err() && load(&d, "secrets").is_err());
         assert!(save(&d, "chats", b"[{\"id\":").is_err());
         assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"b","title":"Two","items":[]}]"#);
         // A big save (about 30 MB, far past what localStorage held).
@@ -280,6 +300,66 @@ mod tests {
         let blocked = d.join("file-not-folder");
         fs::write(&blocked, b"x").unwrap();
         assert!(save(&blocked.join("store"), "chats", b"[]").is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The app's own settings files (plugins, API key, web search...) keep a readable copy through
+    /// a crash at any moment, like the chats (n-quit).
+    #[test]
+    fn settings_files_survive_a_crash() {
+        let d = temp_dir("files");
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("mcp.json");
+        assert_eq!(read_file(&f), None, "nothing saved yet: the caller's defaults");
+        write_file(&f, br#"{"servers":{"a":1}}"#, false).unwrap();
+        write_file(&f, br#"{"servers":{"b":2}}"#, false).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"b":2}}"#);
+        assert_eq!(fs::read(d.join("mcp.json.bak")).unwrap(), br#"{"servers":{"a":1}}"#);
+        assert!(!d.join("mcp.json.tmp").exists());
+        // Cut short (written in place by an older version when the power went): the .bak is used.
+        fs::write(&f, b"{\"servers\":{\"c").unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        // The next save doesn't push the damaged file into the .bak.
+        write_file(&f, br#"{"servers":{"d":4}}"#, false).unwrap();
+        assert_eq!(fs::read(d.join("mcp.json.bak")).unwrap(), br#"{"servers":{"a":1}}"#);
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"d":4}}"#);
+        // A crash between the two renames: no file, a complete .tmp (the newest).
+        fs::remove_file(&f).unwrap();
+        fs::write(d.join("mcp.json.tmp"), br#"{"servers":{"e":5}}"#).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"e":5}}"#);
+        // An empty file and a .tmp cut short: the .bak.
+        fs::write(&f, b"").unwrap();
+        fs::write(d.join("mcp.json.tmp"), b"{\"ser").unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"servers":{"a":1}}"#);
+        // Saving again over a leftover .tmp works.
+        write_file(&f, br#"{"ok":true}"#, false).unwrap();
+        assert_eq!(read_file(&f).unwrap(), r#"{"ok":true}"#);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let k = d.join("api.json");
+            fs::write(&k, br#"{"key":"old"}"#).unwrap();
+            fs::set_permissions(&k, fs::Permissions::from_mode(0o644)).unwrap();
+            write_file(&k, br#"{"key":"new"}"#, true).unwrap();
+            let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&k), 0o600, "the key file is private");
+            assert_eq!(mode(&d.join("api.json.bak")), 0o600, "and so is its backup");
+            assert_eq!(read_file(&k).unwrap(), r#"{"key":"new"}"#);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The copy of the page's localStorage is one more list name, an object rather than an array.
+    #[test]
+    fn settings_copy_is_saved_like_the_chats() {
+        let d = temp_dir("lscopy");
+        let copy = br#"{"rev":3,"items":{"legend-ai-prefs":"Be brief","nh-draft":"half a question"}}"#;
+        save(&d, "settings", copy).unwrap();
+        save(&d, "settings", br#"{"rev":4,"items":{}}"#).unwrap();
+        assert_eq!(fs::read(d.join("settings.json.bak")).unwrap(), copy);
+        // A crash mid-write of the newest copy: the one before is read.
+        fs::write(d.join("settings.json"), br#"{"rev":4,"ite"#).unwrap();
+        assert_eq!(load(&d, "settings").unwrap().unwrap(), copy);
         let _ = fs::remove_dir_all(&d);
     }
 }

@@ -49,6 +49,10 @@ open = "5"
 # Offline speech to text (voice.rs): builds whisper.cpp from source, CPU only
 whisper-rs = { version = "0.16", optional = true }
 
+# macOS: answers "may the app quit?" (Cmd+Q, Quit in the Dock) so the page saves first (quit.rs)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 # Linux: switch on the webview's microphone support (off by default in WebKitGTK), voice.rs
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3"

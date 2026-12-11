@@ -33,7 +33,7 @@ fn settings_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
 
 fn settings<R: Runtime>(app: &AppHandle<R>) -> Value {
     settings_file(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::store::read_file(&p))
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}))
@@ -151,7 +151,7 @@ pub fn faster_set(app: AppHandle, model: String, on: bool) -> Result<bool, Strin
     let mut s = settings(&app);
     s[model.as_str()] = json!(on);
     let file = settings_file(&app).ok_or("No settings folder")?;
-    std::fs::write(file, s.to_string()).map_err(|e| e.to_string())?;
+    crate::store::write_file(&file, s.to_string().as_bytes(), false).map_err(|e| e.to_string())?;
     Ok(running_one_of(&app, &[model.as_str()]))
 }
 
@@ -185,7 +185,7 @@ pub async fn faster_download(app: AppHandle, state: State<'_, crate::AppState>, 
         s[id] = json!(true);
     }
     if let Some(file) = settings_file(&app) {
-        let _ = std::fs::write(file, s.to_string());
+        let _ = crate::store::write_file(&file, s.to_string().as_bytes(), false);
     }
     Ok(running_one_of(&app, &same_draft(&model)))
 }

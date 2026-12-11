@@ -1,0 +1,312 @@
+//! Nothing typed or changed is lost when the app closes (n-quit).
+//!
+//! The page saves a moment after each change (src/store.js: 300 ms, at most 2 s while changes keep
+//! coming), so a quit in that moment used to lose the last change. Now every way of quitting first
+//! asks the page to write what's waiting (event "nh-store-flush"), waits until it says it has
+//! (`store_flushed`), at most 2 s, and then goes on:
+//! - the window's close button, Alt+F4, Cmd+W, "Close window" in the taskbar: `CloseRequested`;
+//! - the last window gone, or `app.exit()` anywhere: `RunEvent::ExitRequested`;
+//! - macOS Cmd+Q (the app menu's Quit), Quit in the Dock, logging out or shutting down: AppKit asks
+//!   the app delegate `applicationShouldTerminate:`, which tao doesn't answer (it goes straight to
+//!   `RunEvent::Exit`, too late to ask the page). `mac::install` adds that answer to tao's delegate.
+//!   It holds the quit only while the page has changes not written yet (`store_dirty`), so logging
+//!   out is never held up by an app that has nothing to save.
+//! - installing an update: the page writes everything before it asks for the restart (main.js), and
+//!   `restart()` can't be held anyway.
+//!
+//! A crash or a power cut can't be asked: then the files' .tmp/.bak copies (store.rs) and the page's
+//! saves on losing focus or being hidden (store.js) keep what they can.
+
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+/// How long a quit waits for the page at most (a page that hangs mustn't stop the app closing).
+pub const WAIT: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+pub struct Quit {
+    /// The page keeps its data in the app's files (it read them), so it can be asked.
+    page: AtomicBool,
+    /// The page has changes it hasn't written yet (it says so with store_dirty).
+    dirty: AtomicBool,
+    /// The page was asked; its answer or the time limit is awaited.
+    waiting: AtomicBool,
+    /// The page answered: everything is written.
+    saved: AtomicBool,
+    /// The page has written: the close or quit that follows goes straight through.
+    pass: AtomicBool,
+}
+
+/// The page read its saved chats: from now on a quit asks it first.
+pub fn page_ready<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(q) = app.try_state::<Quit>() {
+        q.page.store(true, SeqCst);
+    }
+}
+
+/// Before the window closes or the app quits. `true`: hold it; the page is asked to write what's
+/// waiting and `then` runs once it has (or after WAIT). `false`: nothing to wait for, go ahead now.
+/// `only_if_dirty`: hold only when the page said it has unwritten changes (macOS quit, see above).
+pub fn hold<R: Runtime>(app: &AppHandle<R>, only_if_dirty: bool, then: impl FnOnce(&AppHandle<R>) + Send + 'static) -> bool {
+    let Some(q) = app.try_state::<Quit>() else { return false };
+    if q.pass.load(SeqCst) || !q.page.load(SeqCst) || app.get_webview_window("main").is_none() {
+        return false;
+    }
+    if only_if_dirty && !q.dirty.load(SeqCst) {
+        return false;
+    }
+    if q.waiting.swap(true, SeqCst) {
+        return true; // asked already: the first quit finishes the job
+    }
+    q.saved.store(false, SeqCst);
+    if app.emit_to("main", "nh-store-flush", ()).is_err() {
+        q.saved.store(true, SeqCst);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let q = app.state::<Quit>();
+        let start = Instant::now();
+        while !q.saved.load(SeqCst) && start.elapsed() < WAIT {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        q.pass.store(true, SeqCst);
+        q.waiting.store(false, SeqCst);
+        then(&app);
+    });
+    true
+}
+
+/// The close button, Alt+F4, Cmd+W, the taskbar's Close window.
+pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
+    let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
+    if window.label() != "main" {
+        return;
+    }
+    let w = window.clone();
+    if hold(window.app_handle(), false, move |_| {
+        let _ = w.close();
+    }) {
+        api.prevent_close();
+    }
+}
+
+/// `RunEvent::ExitRequested`: the last window closed, or `app.exit(code)` was called. A restart
+/// (the update) can't be held; the page saved before asking for it.
+pub fn on_exit_requested<R: Runtime>(app: &AppHandle<R>, code: Option<i32>, api: &tauri::ExitRequestApi) {
+    if code == Some(tauri::RESTART_EXIT_CODE) {
+        return;
+    }
+    if hold(app, false, move |app| app.exit(code.unwrap_or(0))) {
+        api.prevent_exit();
+    }
+}
+
+/// The page wrote everything after "nh-store-flush"; the window may close.
+#[tauri::command(async)] // off the window's thread, like the other commands called on load
+pub fn store_flushed(app: AppHandle) {
+    app.state::<Quit>().saved.store(true, SeqCst);
+}
+
+/// The page has changes not written yet (`true`, sent once when the first one waits) or has
+/// written them all (`false`).
+#[tauri::command(async)] // off the window's thread, like the other commands called on load
+pub fn store_dirty(app: AppHandle, dirty: bool) {
+    let q = app.state::<Quit>();
+    q.dirty.store(dirty, SeqCst);
+    if dirty && !q.waiting.load(SeqCst) {
+        q.pass.store(false, SeqCst); // the page lives on (a quit was cancelled): ask it again next time
+    }
+}
+
+/// macOS: Cmd+Q, Quit in the Dock and logging out reach the app as `applicationShouldTerminate:`.
+#[cfg(target_os = "macos")]
+pub mod mac {
+    use std::sync::OnceLock;
+
+    use objc2::runtime::{AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, sel};
+    use tauri::AppHandle;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    const TERMINATE_CANCEL: usize = 0;
+    const TERMINATE_NOW: usize = 1;
+
+    extern "C-unwind" fn should_terminate(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
+        let Some(app) = APP.get() else { return TERMINATE_NOW };
+        // Changes waiting: cancel this quit, let the page write them, then quit ourselves (tao's
+        // exit stops the run loop; it doesn't ask applicationShouldTerminate: again).
+        if super::hold(app, true, |app| app.exit(0)) {
+            TERMINATE_CANCEL
+        } else {
+            TERMINATE_NOW
+        }
+    }
+
+    /// Adds applicationShouldTerminate: to tao's application delegate. Call on the main thread
+    /// (setup). Does nothing when the delegate already answers it.
+    pub fn install(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        unsafe {
+            let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            if ns_app.is_null() {
+                return;
+            }
+            let delegate: *mut AnyObject = msg_send![ns_app, delegate];
+            if delegate.is_null() {
+                return;
+            }
+            let cls = (*delegate).class();
+            let imp: Imp = std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize, Imp>(should_terminate);
+            let added = objc2::ffi::class_addMethod(
+                cls as *const objc2::runtime::AnyClass as *mut objc2::runtime::AnyClass,
+                sel!(applicationShouldTerminate:),
+                imp,
+                c"Q@:@".as_ptr(),
+            );
+            if added.as_bool() {
+                // AppKit notes which questions a delegate answers when it is set: set it again.
+                let _: () = msg_send![ns_app, setDelegate: delegate];
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
+    use tauri::Listener;
+
+    /// A mock app with the main window and the page's side of the conversation: `answer` is how
+    /// long the page takes to write and say so (None: it never answers).
+    fn app_with_page(answer: Option<u64>) -> (tauri::App<tauri::test::MockRuntime>, Arc<AtomicUsize>) {
+        let app = tauri::test::mock_app();
+        app.manage(Quit::default());
+        tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (h, n) = (app.handle().clone(), asked.clone());
+        app.listen_any("nh-store-flush", move |_| {
+            n.fetch_add(1, SeqCst);
+            if let Some(ms) = answer {
+                let h = h.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(ms));
+                    h.state::<Quit>().saved.store(true, SeqCst); // what store_flushed does
+                });
+            }
+        });
+        (app, asked)
+    }
+
+    fn done_flag() -> (Arc<AtomicBool>, impl Fn() -> bool) {
+        let f = Arc::new(AtomicBool::new(false));
+        let g = f.clone();
+        (f, move || g.load(SeqCst))
+    }
+
+    fn wait_until(cond: impl Fn() -> bool, ms: u64) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(ms) {
+            if cond() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        cond()
+    }
+
+    #[test]
+    fn closing_waits_for_the_page_to_write() {
+        let (app, asked) = app_with_page(Some(150));
+        let h = app.handle();
+        // Before the page read its chats there is nothing to ask (an old page, the browser version).
+        assert!(!hold(h, false, |_| {}));
+        page_ready(h);
+        let (f, done) = done_flag();
+        let start = Instant::now();
+        assert!(hold(h, false, move |_| f.store(true, SeqCst)), "the close is held");
+        assert!(wait_until(&done, 1500), "the window closes once the page has written");
+        assert!(start.elapsed() >= Duration::from_millis(140), "not before: {:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_millis(1500), "and not after the time limit: {:?}", start.elapsed());
+        assert_eq!(asked.load(SeqCst), 1);
+        // The close that follows (and the exit after the last window) goes straight through.
+        assert!(!hold(h, false, |_| {}));
+        assert_eq!(asked.load(SeqCst), 1, "the page isn't asked twice");
+    }
+
+    #[test]
+    fn a_page_that_never_answers_doesnt_stop_the_app_closing() {
+        let (app, _) = app_with_page(None);
+        let h = app.handle();
+        page_ready(h);
+        let (f, done) = done_flag();
+        let start = Instant::now();
+        assert!(hold(h, false, move |_| f.store(true, SeqCst)));
+        assert!(wait_until(&done, 3000));
+        let took = start.elapsed();
+        assert!(took >= WAIT && took < WAIT + Duration::from_millis(800), "closes after the time limit: {took:?}");
+    }
+
+    #[test]
+    fn a_second_quit_while_waiting_asks_once() {
+        // Cmd+Q right after the close button, or Alt+F4 twice: one question, one finish.
+        let (app, asked) = app_with_page(Some(100));
+        let h = app.handle();
+        page_ready(h);
+        let finished = Arc::new(AtomicUsize::new(0));
+        let (a, b) = (finished.clone(), finished.clone());
+        assert!(hold(h, false, move |_| { a.fetch_add(1, SeqCst); }));
+        assert!(hold(h, false, move |_| { b.fetch_add(1, SeqCst); }), "still held while the page writes");
+        assert!(wait_until(|| finished.load(SeqCst) == 1, 1500));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!((asked.load(SeqCst), finished.load(SeqCst)), (1, 1));
+    }
+
+    #[test]
+    fn mac_quit_is_held_only_with_changes_waiting() {
+        // Cmd+Q, the Dock, logging out: with nothing waiting the quit goes ahead at once (logging
+        // out isn't held up); with a change from the last moment the page writes it first.
+        let (app, asked) = app_with_page(Some(50));
+        let h = app.handle();
+        page_ready(h);
+        assert!(!hold(h, true, |_| {}), "nothing waiting: quit now");
+        assert_eq!(asked.load(SeqCst), 0);
+        h.state::<Quit>().dirty.store(true, SeqCst); // store_dirty(true)
+        let (f, done) = done_flag();
+        assert!(hold(h, true, move |_| f.store(true, SeqCst)), "a change waiting: held");
+        assert!(wait_until(&done, 1500));
+        assert_eq!(asked.load(SeqCst), 1);
+    }
+
+    #[test]
+    fn a_page_that_lives_on_is_asked_again() {
+        // The quit went through on our side but the window stayed (another handler stopped it):
+        // a new change from the page means the next quit asks again.
+        let (app, asked) = app_with_page(Some(20));
+        let h = app.handle();
+        page_ready(h);
+        let (f, done) = done_flag();
+        assert!(hold(h, false, move |_| f.store(true, SeqCst)));
+        assert!(wait_until(&done, 1500));
+        assert!(!hold(h, false, |_| {}));
+        let q = h.state::<Quit>();
+        q.dirty.store(true, SeqCst);
+        q.pass.store(false, SeqCst); // what store_dirty(true) does when no quit is waiting
+        let (f, done) = done_flag();
+        assert!(hold(h, false, move |_| f.store(true, SeqCst)));
+        assert!(wait_until(&done, 1500));
+        assert_eq!(asked.load(SeqCst), 2);
+    }
+
+    #[test]
+    fn no_window_no_wait() {
+        // The window is already gone (the exit after the last window closed): nothing to ask.
+        let app = tauri::test::mock_app();
+        app.manage(Quit::default());
+        page_ready(app.handle());
+        assert!(!hold(app.handle(), false, |_| {}));
+    }
+}

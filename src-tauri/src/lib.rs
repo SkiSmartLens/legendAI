@@ -25,6 +25,7 @@ mod folders;
 mod mcp;
 mod models;
 mod preview;
+mod quit;
 mod sampling;
 mod share;
 mod starters;
@@ -85,7 +86,7 @@ fn config_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
 
 fn saved_model(app: &AppHandle) -> String {
     data_file(app, "settings.json")
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| store::read_file(&p))
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .and_then(|v| v["model"].as_str().map(String::from))
         .unwrap_or_else(|| "legend".into())
@@ -93,7 +94,7 @@ fn saved_model(app: &AppHandle) -> String {
 
 fn save_model(app: &AppHandle, id: &str) {
     if let Some(p) = data_file(app, "settings.json") {
-        let _ = std::fs::write(p, json!({ "model": id }).to_string());
+        let _ = store::write_file(&p, json!({ "model": id }).to_string().as_bytes(), false);
     }
 }
 
@@ -643,14 +644,14 @@ fn chrome_close(app: AppHandle) {
 #[tauri::command]
 fn mcp_get_config(app: AppHandle) -> Result<Value, String> {
     let path = config_file(&app, "mcp.json")?;
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| mcp::EXAMPLE_CONFIG.to_string());
+    let text = store::read_file(&path).unwrap_or_else(|| mcp::EXAMPLE_CONFIG.to_string());
     Ok(json!({ "path": path.to_string_lossy(), "text": text }))
 }
 
 #[tauri::command]
 fn mcp_save_config(app: AppHandle, text: String) -> Result<(), String> {
     serde_json::from_str::<mcp::Config>(&text).map_err(|e| format!("That isn't valid settings JSON: {e}"))?;
-    std::fs::write(config_file(&app, "mcp.json")?, text).map_err(|e| e.to_string())
+    store::write_file(&config_file(&app, "mcp.json")?, text.as_bytes(), false).map_err(|e| e.to_string())
 }
 
 // mcp_start, mcp_stop, mcp_status and mcp_call are in mcp.rs (plugins start when first switched on or used).
@@ -968,9 +969,9 @@ pub fn run() {
             std::thread::spawn(move || responder.respond(preview::protocol(&app, req)));
         })
         .manage(agent::Agent::default())
-        .manage(store::Closing::default())
-        // Chats are saved a moment after each change; a close in that moment waits for the save (store.rs).
-        .on_window_event(store::on_window_event)
+        .manage(quit::Quit::default())
+        // Saved a moment after each change: every way of quitting waits for the page to write first (quit.rs).
+        .on_window_event(quit::on_window_event)
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_log,
@@ -1062,7 +1063,8 @@ pub fn run() {
             docs::read_document,
             store::store_load,
             store::store_save,
-            store::store_flushed,
+            quit::store_flushed,
+            quit::store_dirty,
             voice::voice_info,
             voice::voice_download,
             voice::voice_cancel,
@@ -1090,6 +1092,8 @@ pub fn run() {
             _ => tauri::webview::PermissionResponse::Default,
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            quit::mac::install(app.handle()); // Cmd+Q, Quit in the Dock: the page saves first (quit.rs)
             let handle = app.handle().clone();
             crashlog::install(&handle); // a note in crash-log.txt if the app itself ever crashes
             voice::enable_microphone(&handle);
@@ -1124,6 +1128,9 @@ pub fn run() {
         .expect("error while building New Horizon");
 
     app.run(|handle, event| {
+        if let RunEvent::ExitRequested { code, api, .. } = &event {
+            quit::on_exit_requested(handle, *code, api); // the page saves what's waiting first (quit.rs)
+        }
         if let RunEvent::Exit = event {
             share::stop(handle);
             api::stop(handle);
