@@ -427,7 +427,11 @@ mod tests {
     /// A tiny MCP server in Python (one tool, `echo`), so starting and stopping can be tested
     /// without Node.js or the internet. Skipped where python3 isn't installed.
     fn fake_server(extra: &str) -> Option<ServerConfig> {
-        if cfg!(windows) || !has_program("python3") {
+        if cfg!(windows) {
+            return None;
+        }
+        if !has_program("python3") {
+            assert!(std::env::var_os("CI").is_none(), "python3 should be on the CI machine, so this test runs there");
             return None;
         }
         let script = r#"

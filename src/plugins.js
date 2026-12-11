@@ -6,6 +6,8 @@
 // - The plugins panel lists what is built in, offers common MCP plugins with one click (mcp.rs
 //   PRESETS: no account or key needed) and keeps the settings file under "Advanced".
 // - Plugins the person adds are switched on in chats too (they ask before each use).
+// - Plugins start only when needed (mcp.rs): switched on here or in the Tools menu, or first used by a
+//   message (main.js ensurePlugins). Leaving Workspace mode stops the ones not switched on for chats.
 // Loaded after search.js, coder.js and folders.js.
 
 const PLUGIN_DEFAULTS_KEY = "legend-ai-tools-defaults"; // set once the defaults below were applied
@@ -64,8 +66,15 @@ window.nhToolsMenu = (row, can) => {
 
 // Plugins the person adds are on in chats too, the first time they show up.
 const plPrevAfterMode = window.nhAfterMode;
+let plLastMode = mode;
 window.nhAfterMode = () => {
   plPrevAfterMode?.();
+  // Workspace mode started every plugin; back in chats, stop the ones switched off in the Tools menu.
+  if (plLastMode === "work" && mode !== "work" && invoke) {
+    const off = pluginList.filter((p) => p.running && !toolPrefs.plugins[p.server]).map((p) => p.server);
+    if (off.length) invoke("mcp_stop", { servers: off }).then(renderPluginReport).catch(() => {});
+  }
+  plLastMode = mode;
   const servers = pluginServers();
   if (!servers.length) return;
   let seen;
@@ -199,12 +208,16 @@ async function plRenderQuick() {
   box.appendChild(list);
 }
 
-async function plRestart(msg) {
-  els.mcpMsg.textContent = "Starting plugins…";
+/** After a change in the settings: list the plugins again (stopping ones switched off) and start
+ *  `start`, the one just added or switched on, so a problem shows right away. */
+async function plRestart(msg, start) {
+  els.mcpMsg.textContent = start ? "Starting the plugin…" : "Saving…";
   try {
     const cfg = await invoke("mcp_get_config");
     els.mcpText.value = cfg.text;
-    await startPlugins();
+    if (start) delete pluginFailed[start];
+    await startPlugins(start ? [start] : undefined);
+    if (start && pluginFailed[start]) msg = `${start} couldn't start: ${pluginFailed[start]}`;
     els.mcpMsg.textContent = msg;
   } catch (e) {
     els.mcpMsg.textContent = String(e);
@@ -222,12 +235,12 @@ async function plAdd(p, btn) {
   try { await invoke("mcp_add_preset", { id: p.id, folder: dir }); } catch (e) { els.mcpMsg.textContent = String(e); btn.disabled = false; btn.textContent = "Add"; return; }
   toolPrefs.plugins[p.id] = true;
   saveToolPrefs();
-  await plRestart(`Added ${p.name}. It works in Workspace mode and in chats with New Horizon Pro, Ultra or Coder, and asks before each use.`);
+  await plRestart(`Added ${p.name}. It works in Workspace mode and in chats with New Horizon Pro, Ultra or Coder, and asks before each use.`, p.id);
 }
 async function plSwitch(name, on) {
   try { await invoke("mcp_set_enabled", { server: name, enabled: on }); } catch (e) { els.mcpMsg.textContent = String(e); return; }
   if (on) { toolPrefs.plugins[name] = true; saveToolPrefs(); }
-  await plRestart(on ? `${name} is on.` : `${name} is off.`);
+  await plRestart(on ? `${name} is on.` : `${name} is off.`, on ? name : undefined);
 }
 
 if (invoke) {

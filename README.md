@@ -301,6 +301,7 @@ src-tauri/src/imagegen.rs    New Horizon Imagine: pinned picture model files, do
 src/imagine.js, imagine.css  picture requests in chat, progress, Save / Make another, model card, Tools entry
 src/a11y.js                  keyboard and screen reader help: menus, panels, the + button, answer announcer
 src-tauri/src/crashlog.rs    a short note in crash-log.txt (app data) if the app itself crashes
+src-tauri/src/store.rs, src/store.js  chats and projects saved as files in app data (atomic, with a .bak)
 scripts/build_engine.py      builds bitnet-server and gguf-server (and sd-cli with --engine image)
 scripts/fetch_model.py       downloads the bundled BitNet model
 web-demo/                    online demo page + Cloudflare Tunnel guide
@@ -312,6 +313,7 @@ web-demo/                    online demo page + Cloudflare Tunnel guide
 ```bash
 cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
+cargo test --lib store; cargo test --lib mcp; cargo test --lib extension   # saved chats, plugins starting, extension status
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 LEGEND_DOWNLOAD_TEST=1 cargo test --lib download_pro -- --nocapture             # 6.7 GB download
 LEGEND_SHARE_TEST_ENGINE=<engine port> cargo test --lib -- --nocapture          # sharing server + API keys

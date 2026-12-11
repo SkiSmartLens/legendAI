@@ -133,7 +133,9 @@ let abort = null;
 let live = null;                    // {chat, row}: the plain chat answer being written now (sendChat)
 let mode = "chat";
 let folder = null;
-let pluginTools = [];               // [{server, tool, def}]
+let pluginTools = [];               // [{server, tool, def}] of the plugins running now
+let pluginList = [];                // [{server, running}]: every plugin switched on in Manage plugins
+const pluginFailed = {};            // server -> why it couldn't start (not tried again until switched on again)
 const alwaysAllow = new Set();      // tool names the user allowed for this session
 let models = [];
 let ramGb = 0;
@@ -1150,7 +1152,7 @@ let toolPrefs = (() => {
 })();
 let chromeName = undefined;          // which browser the app found; null = none
 function saveToolPrefs() { try { localStorage.setItem(TOOLS_KEY, JSON.stringify(toolPrefs)); } catch { /* full */ } }
-function pluginServers() { return [...new Set(pluginTools.map((p) => p.server))]; }
+function pluginServers() { return pluginList.map((p) => p.server); }
 
 function toolDefs() {
   const defs = BUILTIN_TOOLS.map((t) => ({ type: "function", function: t }));
@@ -1364,12 +1366,15 @@ function renderToolsMenu() {
   const servers = pluginServers();
   for (const sv of servers) {
     const n = pluginTools.filter((p) => p.server === sv).length;
-    row(`Plugin: ${sv}`, `${n} tool${n === 1 ? "" : "s"}. Asks you before each use.`, !!toolPrefs.plugins[sv], (v) => { toolPrefs.plugins[sv] = v; }, !can);
+    const sub = pluginFailed[sv] ? `Couldn't start: ${pluginFailed[sv]}`
+      : pluginList.find((p) => p.server === sv)?.running ? `${n} tool${n === 1 ? "" : "s"}. Asks you before each use.`
+      : "Starts when you switch it on. Asks you before each use.";
+    row(`Plugin: ${sv}`, sub, !!toolPrefs.plugins[sv], (v) => { toolPrefs.plugins[sv] = v; switchPlugin(sv, v); }, !can);
   }
   if (!servers.length) {
     const p = document.createElement("p");
     p.className = "menu-note";
-    p.textContent = "No plugins running. Add MCP servers in Manage plugins.";
+    p.textContent = "No plugins yet. Add them in Manage plugins.";
     box.appendChild(p);
   }
   window.nhToolsMenu?.(row, can); // search.js: web search as a tool
@@ -1487,6 +1492,7 @@ async function send(text, opts = {}) {
   let failed = null;
   try {
     const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
+    if (mode !== "work" || !special) await ensurePlugins(); // plugins start when first used
     if (special) await special();
     else if (mode === "work") await sendWork(text);
     else if (chatToolDefs().length) await sendToolChat(text, opts);
@@ -1522,7 +1528,8 @@ function updateMode() {
   els.emptyText.textContent = work
     ? `${engine.tools ? modelName() : "New Horizon Pro or Ultra"} can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything.`
     : "Everything runs on this computer, and nothing you type leaves it. Start with an idea below, or ask anything.";
-  els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready` : "";
+  els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready`
+    : pluginList.length ? `${pluginList.length} plugin${pluginList.length === 1 ? "" : "s"}, started when first used` : "";
   updateToolsButton();
   renderGetMore();
   updateSend();
@@ -1916,14 +1923,20 @@ async function openPlugins() {
 function renderPluginReport(report) {
   els.mcpList.innerHTML = "";
   pluginTools = [];
+  pluginList = report.map((r) => ({ server: r.server, running: r.running !== false }));
   for (const r of report) {
+    if (r.error) pluginFailed[r.server] = r.error;
+    else if (r.running !== false) delete pluginFailed[r.server];
+    const err = pluginFailed[r.server];
     const item = document.createElement("div");
-    item.className = "mcp-item" + (r.error ? " err" : "");
+    item.className = "mcp-item" + (err ? " err" : "");
     const strong = document.createElement("strong");
     strong.textContent = r.server;
     item.appendChild(strong);
-    if (r.error) {
-      item.append(": " + r.error);
+    if (err) {
+      item.append(": " + err);
+    } else if (r.running === false) {
+      item.append(" · starts when it's first used");
     } else {
       item.append(` · ${r.tools.length} tools: ${r.tools.map((t) => t.name).join(", ")}`);
       for (const t of r.tools) {
@@ -1939,15 +1952,35 @@ function renderPluginReport(report) {
   updateMode();
 }
 
-async function startPlugins() {
+/** Plugins (mcp.rs) start only when needed. With `names`: start those now; without: list them all
+ *  without starting any (and stop ones switched off or changed in the settings). */
+async function startPlugins(names) {
   if (!invoke) return;
-  try { renderPluginReport(await invoke("mcp_start")); } catch (err) { els.mcpMsg.textContent = String(err); }
+  try { renderPluginReport(await invoke(names ? "mcp_start" : "mcp_status", names ? { servers: names } : {})); } catch (err) { els.mcpMsg.textContent = String(err); }
+  if (!$("tools-menu").hidden) renderToolsMenu();
+}
+/** Before a message: start the plugins it may use (Workspace mode: all; chats: those switched on in Tools). */
+async function ensurePlugins() {
+  if (!invoke || !engine.tools) return;
+  const want = pluginList.filter((p) => !p.running && !pluginFailed[p.server] && (mode === "work" || toolPrefs.plugins[p.server])).map((p) => p.server);
+  if (!want.length) return;
+  setToast(want.length === 1 ? `Starting the plugin ${want[0]}…` : "Starting plugins…", 4000);
+  // A slow first start (npx downloading) doesn't hold the message up for long: it keeps going and is ready next time.
+  await Promise.race([startPlugins(want), new Promise((r) => setTimeout(r, 20000))]);
+}
+/** Tools menu: on starts the plugin now (so a problem shows right away), off stops it. */
+async function switchPlugin(server, on) {
+  if (!invoke) return;
+  if (on) { delete pluginFailed[server]; await startPlugins([server]); return; }
+  if (mode === "work") return; // Workspace mode uses every plugin
+  try { renderPluginReport(await invoke("mcp_stop", { servers: [server] })); } catch (err) { els.mcpMsg.textContent = String(err); }
 }
 
 els.mcpSave.onclick = async () => {
   els.mcpMsg.textContent = "Starting plugins…";
   try {
     await invoke("mcp_save_config", { text: els.mcpText.value });
+    for (const k of Object.keys(pluginFailed)) delete pluginFailed[k]; // the settings changed: try again
     await startPlugins();
     els.mcpMsg.textContent = "Saved. Plugins work in Workspace mode, and in chats when you turn them on in the Tools menu.";
   } catch (err) {

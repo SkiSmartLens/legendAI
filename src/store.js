@@ -18,7 +18,8 @@
 
   async function read(name) {
     const r = await call("store_load", { name });
-    const bytes = r instanceof ArrayBuffer ? new Uint8Array(r) : ArrayBuffer.isView(r) ? r : Array.isArray(r) ? Uint8Array.from(r) : null;
+    const kind = Object.prototype.toString.call(r);
+    const bytes = kind === "[object ArrayBuffer]" ? new Uint8Array(r) : ArrayBuffer.isView(r) ? r : Array.isArray(r) ? Uint8Array.from(r) : null;
     if (!bytes) throw new Error("unexpected answer");
     return bytes.length ? dec.decode(bytes) : null;
   }
