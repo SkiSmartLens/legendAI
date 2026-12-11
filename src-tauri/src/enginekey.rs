@@ -1166,7 +1166,7 @@ mod tests {
                     let start = Instant::now();
                     let mut n = 0;
                     while start.elapsed() < Duration::from_secs(6) && (long || n < 3) {
-                        if s.write_all(b"8\r\ndata: x\n\n\r\n").is_err() {
+                        if s.write_all(b"9\r\ndata: x\n\n\r\n").is_err() {
                             let _ = closed.send(());
                             return;
                         }
