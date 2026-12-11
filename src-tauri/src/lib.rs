@@ -8,6 +8,7 @@
 //! - Stops everything when the app closes, and cleans up after a crash.
 
 mod agent;
+mod crashlog;
 mod api;
 mod armpack;
 mod browser;
@@ -467,7 +468,7 @@ async fn choose_workspace(app: AppHandle, state: State<'_, AppState>) -> Result<
     let path = path.canonicalize().map_err(|e| e.to_string())?;
     *state.workspace.lock().unwrap() = Some(path.clone());
     terminal::set_cwd(&app, &path); // the terminal starts in the chosen folder
-    Ok(Some(path.to_string_lossy().to_string()))
+    Ok(Some(dunce::simplified(&path).to_string_lossy().to_string())) // C:\... rather than \\?\C:\... on Windows
 }
 
 /// Runs one built-in tool. Writing files and running commands are approved in the UI first.
@@ -493,7 +494,7 @@ async fn run_tool(app: AppHandle, state: State<'_, AppState>, name: String, args
 
 #[tauri::command]
 fn terminal_cwd(app: AppHandle) -> String {
-    terminal::cwd(&app).to_string_lossy().to_string()
+    dunce::simplified(&terminal::cwd(&app)).to_string_lossy().to_string()
 }
 
 /// Runs a command in the terminal (the person's own, or the AI's after it was approved).
@@ -523,7 +524,7 @@ fn terminal_set_cwd(app: AppHandle, path: String) -> Result<String, String> {
         return Err("That isn't a folder.".into());
     }
     terminal::set_cwd(&app, &p);
-    Ok(p.to_string_lossy().to_string())
+    Ok(dunce::simplified(&p).to_string_lossy().to_string())
 }
 
 // ---------------- commands: Chrome ----------------
@@ -875,6 +876,15 @@ fn open_update(app: AppHandle) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // One copy at a time: a second copy would stop this one's AI (kill_stale_engine) and load a second
+        // model into memory. Opening the app again just brings the open window to the front.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -994,6 +1004,7 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            crashlog::install(&handle); // a note in crash-log.txt if the app itself ever crashes
             voice::enable_microphone(&handle);
             preview::setup(&handle);
             kill_stale_engine(&handle);

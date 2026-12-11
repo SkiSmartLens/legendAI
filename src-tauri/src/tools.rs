@@ -142,7 +142,7 @@ pub fn run_command(root: &Path, command: &str) -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let out = cmd.current_dir(root).output().map_err(|e| format!("Could not run it: {e}"))?;
+    let out = cmd.current_dir(dunce::simplified(root)).output().map_err(|e| format!("Could not run it: {e}"))?;
     let mut text = String::new();
     text.push_str(&String::from_utf8_lossy(&out.stdout));
     if !out.stderr.is_empty() {

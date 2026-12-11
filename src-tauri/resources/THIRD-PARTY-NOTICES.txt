@@ -81,7 +81,7 @@ FLUX.1 autoencoder (VAE) from FLUX.1 [schnell] (downloaded with New Horizon Imag
   https://huggingface.co/black-forest-labs/FLUX.1-schnell  (as shipped in https://huggingface.co/Comfy-Org/z_image_turbo)
   License: Apache License 2.0. Copyright Black Forest Labs.
 
-Tauri application framework
+Tauri application framework and its plugins (shell, dialog, updater, single-instance)
   https://tauri.app  License: MIT or Apache 2.0.
 
 ed25519-dalek and curve25519-dalek (checking licence keys offline)
@@ -113,6 +113,9 @@ similar (New Horizon Coder: showing file changes as diffs)
 
 open (opening a file found by Ask a folder)
   https://github.com/Byron/open-rs  License: MIT. Copyright (c) Sebastian Thiel.
+
+dunce (Windows folder names in the terminal)
+  https://gitlab.com/kornelski/dunce  License: CC0 1.0, MIT-0 or Apache 2.0. By Kornel Lesinski.
 
 MCP reference plugins (not included; downloaded by npx or uvx only when you add one in Plugins)
   https://github.com/modelcontextprotocol/servers  License: MIT. Copyright (c) Anthropic, PBC.
