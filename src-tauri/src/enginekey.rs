@@ -292,6 +292,7 @@ pub const PIECE_MAX: usize = 6 * 1024;
 /// they pour in, see `FLUSH_EVERY`), then `{"end": true}` (or `{"error"}` if the answer broke off).
 /// An Err means the engine couldn't be reached and nothing was sent.
 /// `send` returns false when the window no longer listens; the request then stops.
+#[cfg_attr(not(test), allow(dead_code))] // the window uses relay_from
 pub fn relay(
     port: u16,
     id: u32,
