@@ -2113,6 +2113,7 @@ dependencies = [
  "tokio",
  "tungstenite",
  "ureq",
+ "url",
  "webkit2gtk",
  "whisper-rs",
  "zip",

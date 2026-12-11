@@ -30,6 +30,7 @@ flate2 = "1"
 tar = "0.4"
 getrandom = "0.2"
 tauri-plugin-updater = "2"
+url = "2"
 # Reading PDF and Word files attached to a message (docs.rs)
 pdf-extract = "0.12"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

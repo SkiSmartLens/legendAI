@@ -36,6 +36,22 @@ next to what it needs compressed, or the real figure once measured on this compu
 small reference files (text or code, 6,000 characters in all), and every chat in it follows them.
 
 **Settings → Personal preferences:** a few lines about you and how you like answers, used in every chat.
+**Settings → Memory** (off until you turn it on): a short list of facts about you, used in every chat. Add, edit
+or delete them in Settings. With memory on, say "remember that ..." in a chat and New Horizon offers a
+"Save to memory" chip with the fact; nothing is saved unless you press it. Kept on this computer only.
+
+**Study** (Tools menu, any model): "Study: quiz me" or "Make flashcards", then paste notes, type a topic or attach
+files and send. New Horizon makes a multiple-choice quiz (right answers and short explanations) or flashcards
+(5 by default, up to 15) shown as cards in the chat: pick answers or flip cards, go back and forth, score at the end.
+
+**Writing canvas:** long answers, essays and code get "Open in canvas": an editable page beside the chat
+(monospace for code) with Copy, Download, Undo and "Ask New Horizon to change it". On narrow windows it covers
+the chat, with a back button.
+
+**Web search** (optional, off by default; Settings → "Let New Horizon search the web"): the Tools menu gets
+"Search the web" for the next question. The app asks DuckDuckGo, reads the top 5 results and the first 2 or 3
+pages (https only), and the answer lists its numbered sources as links. New Horizon Pro and Ultra can also search by
+themselves when it's on (untick Web search in the Tools menu to stop that).
 **Styles** (in the model menu): Normal, Concise, Explanatory, Formal or Learning (a step-by-step tutor).
 
 **Edit and versions:** edit any message you sent and New Horizon answers again. Try again and edits keep
@@ -149,7 +165,7 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
   Institute" in public statements, and your terms of use must pass on TII's Acceptable Use Policy.
 - **Privacy wording.** The app sends nothing anywhere except: downloading models from
   Hugging Face when the user presses Download, a version check with GitHub at startup, and
-  whatever plugins, sharing or API access the user turns on.
+  whatever plugins, sharing, API access or web search (questions to DuckDuckGo) the user turns on.
 - **Payments and license keys** are not built in yet. Sell through a merchant of record
   (Paddle, Lemon Squeezy, Gumroad) and gate the download, or add key checks later.
 
@@ -167,6 +183,8 @@ src-tauri/src/docs.rs        reads attached PDF, Word, OpenDocument and RTF file
 src-tauri/src/voice.rs       speech to text (whisper.cpp via whisper-rs), speech model download
 src/files.js, src/voice.js   attachments of PDF/Word files; microphone, Read aloud, Voice settings
 src-tauri/src/browser.rs     Use in browser: the app's own page on 127.0.0.1, behind a private key
+src-tauri/src/websearch.rs   optional web search: DuckDuckGo's HTML results, page text, the on/off switch
+src/assist.js (+ study.js, memory.js, canvas.js, search.js, assist.css)  Study, Memory, Canvas, Web search
 src-tauri/src/extension.rs   Browser side panel extension: connect page, one-time pairing codes, extension files
 browser/                     the extension's connect page (page.html) and the extension (extension/, chat.js shared)
 scripts/build_engine.py      builds bitnet-server and gguf-server

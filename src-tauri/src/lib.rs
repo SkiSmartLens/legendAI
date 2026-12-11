@@ -21,6 +21,7 @@ mod tools;
 mod updates;
 mod voice;
 mod vision;
+mod websearch;
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -842,7 +843,12 @@ pub fn run() {
             voice::voice_download,
             voice::voice_cancel,
             voice::voice_delete,
-            voice::voice_transcribe
+            voice::voice_transcribe,
+            websearch::web_search_get,
+            websearch::web_search_set,
+            websearch::web_search,
+            websearch::web_open,
+            save_text_file
         ])
         // The microphone (for talking to New Horizon) is the only device permission the app's own
         // page uses. WebKitGTK refuses unhandled requests, so allow it here; the OS may still ask.
