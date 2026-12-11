@@ -1,0 +1,16 @@
+name: Check nh-057
+on: { push: { branches: [nh-057] } }
+jobs:
+  hf-revision:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Starter model's pinned revision and file details on Hugging Face
+        run: |
+          R=microsoft/bitnet-b1.58-2B-4T-gguf
+          curl -sf "https://huggingface.co/api/models/$R" | python3 -c 'import sys,json; d=json.load(sys.stdin); print("SHA", d["sha"])'
+          SHA=$(curl -sf "https://huggingface.co/api/models/$R" | python3 -c 'import sys,json; print(json.load(sys.stdin)["sha"])')
+          curl -sf "https://huggingface.co/api/models/$R/tree/$SHA" | python3 -c '
+          import sys,json
+          for f in json.load(sys.stdin):
+              if f["path"]=="ggml-model-i2_s.gguf": print("FILE", f["path"], f.get("size"), (f.get("lfs") or {}).get("oid"))'
+          curl -sfI -o /dev/null -w "HEAD %{http_code} %{size_download}\n" -L "https://huggingface.co/$R/resolve/$SHA/ggml-model-i2_s.gguf"
