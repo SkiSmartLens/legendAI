@@ -1,6 +1,6 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.5.3), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.5.4), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Theme (since 0.5.3)
@@ -64,7 +64,10 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - The published `ggml-model-i2_s.gguf` is packed for x86 (128-weight blocks). The pinned engine's ARM
   kernels read 64-weight blocks (QK_I2_S = 64), so on Apple Silicon it answered random words. CI runs
   `scripts/repack_i2s_arm.py` on the bundled model for Mac builds (not token_embd). Models downloaded in
-  the app (New Horizon Plus) are NOT repacked yet, so they will answer nonsense on Mac until that's added.
+  the app (New Horizon Plus) are repacked by the app itself since 0.5.4 (src-tauri/src/armpack.rs, the Rust twin of
+  the script): after the download's SHA-256 check, before the file gets its final name; marker `<file>.gguf.arm`.
+  Older Mac downloads are hash-checked and repacked once before the engine starts. mac-plus-test.yml (edit
+  `.github/test-mac-plus`) checks script and Rust give the same bytes and asks Plus 21 questions on the owner's Mac.
 - The BitNet engine version does not accept `--no-webui`.
 - Apple Silicon crash (signal 11, 0.4.2-0.5.0): the pinned ARM I2_S batch kernel (gemm, 8 tokens per block,
   PARALLEL_SIZE 8) sends a leftover block of 4 prompt tokens to the 1x1 kernel, which reads them as weight
