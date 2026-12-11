@@ -196,7 +196,7 @@
 
   if (invoke && !WEB) {
     buildUpdates();
-    invoke("update_status").then((u) => { if (u) { lastUpdate = u; renderUpdates(); } }).catch(() => {});
+    (window.nhUpdateStatus || invoke("update_status")).then((u) => { if (u) { lastUpdate = u; renderUpdates(); } }).catch(() => {}); // main.js asked already
     $("open-settings")?.addEventListener("click", () => {
       const v = $("updates-version");
       if (v) v.textContent = $("app-version")?.textContent || "New Horizon";

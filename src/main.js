@@ -275,6 +275,7 @@ function addRestart(bubble, text) {
   log.textContent = "Copy engine log";
   log.onclick = async () => flash(log, await copyText((await invoke("engine_log")).join("\n") || "(no engine output)"), "Copy engine log");
   row.appendChild(log);
+  return [b, log];
 }
 
 // ---------------- chats ----------------
@@ -394,44 +395,109 @@ function deleteChat(id) {
   if (!c || !confirm(`Delete "${c.title}"?`)) return;
   chats = chats.filter((x) => x.id !== id);
   saveChats();
-  if (current.id === id) newChat(); else render();
+  if (current.id === id) newChat(); else renderList(); // the open chat stays as it is
 }
 
+// The chat is drawn again after every answer, chat switch and edit. Rows of messages that didn't change
+// are kept (n-render): each row remembers what it was made from (rowKey), and only new or changed
+// messages get a new row, so the redraw at the end of an answer no longer rebuilds a long chat.
+let shownRows = new Map(); // item -> its row on the page now
+/** What a message's row is made from: the item (other versions only by their count, attached files by
+ *  name and size), its place, the chat's mode, and for the notes under the newest answer, being last. */
+function rowKey(it, i, n) {
+  const json = JSON.stringify(it, (k, v) => (k === "alts" && Array.isArray(v) ? v.length
+    : k === "files" && Array.isArray(v) ? v.map((f) => [f?.name, f?.text?.length]) : v));
+  return `${json}|${i}|${current.mode}|${(it.cut || it.looped) && i === n - 1 ? "last" : ""}`;
+}
+/** The row's own parts, to see that nothing replaced them since it was made (Edit, Save to memory). */
+function rowShape(row) {
+  const col = row.lastElementChild?.classList.contains("bot-col") ? row.lastElementChild : null;
+  return [...row.children, ...(col ? col.children : [])];
+}
+const sameShape = (a, b) => a.length === b.length && a.every((n, k) => n === b[k]);
+/** A new row for message i (added at the end of the chat; render puts it in its place). */
+function makeRow(it, i) {
+  if (it.kind === "tool") return addToolCard(it.label, it.detail, it.result, it.denied, it);
+  const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
+  if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
+  if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = window.NHChat?.thoughtLabel(it.thinkSecs) || "Thought it through";
+  window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
+  return b.closest(".msg");
+}
+/** The newest answer's extras (Try again or Restart, and .last) come off a row that is no longer newest. */
+function dropExtras(row) {
+  row.classList.remove("last");
+  row._nhExtras?.forEach((b) => b.remove());
+  row._nhExtras = null;
+  row._nhExtra = undefined;
+}
 function render() {
   els.title.textContent = current.title;
-  els.messages.querySelectorAll(".msg, .tool").forEach((n) => n.remove());
   els.empty.hidden = current.items.length > 0;
-  let lastAi = null;
+  const n = current.items.length;
+  const rows = [];
+  const kept = new Map();
   current.items.forEach((it, i) => {
-    if (it.kind === "tool") addToolCard(it.label, it.detail, it.result, it.denied, it);
-    else {
-      const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
-      if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
-      if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = window.NHChat?.thoughtLabel(it.thinkSecs) || "Thought it through";
-      window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
-      lastAi = it.role === "assistant" ? b : null;
+    const key = rowKey(it, i, n);
+    let row = shownRows.get(it);
+    // Rows whose look depends on things outside the item are always made again.
+    const fresh = it.imagineOffer || (it.kind === "tool" && it.label === "Start server");
+    if (!row || fresh || row._nhKey !== key || row.parentNode !== els.messages || !sameShape(row._nhShape, rowShape(row))) {
+      row = makeRow(it, i);
+      row._nhKey = key;
+      row._nhShape = rowShape(row);
     }
+    kept.set(it, row);
+    rows.push(row);
   });
-  renderProjectBits();
-  // A failed newest answer keeps its "Restart the AI" button (it used to vanish when the turn ended).
-  if (lastAi?.classList.contains("error") && !busy) {
-    const q = current.items.map((it) => it.role).lastIndexOf("user");
-    addRestart(lastAi, q >= 0 ? current.items[q].content : "");
-  }
-  // The newest answer keeps its buttons in view, and a chat answer can be asked again.
-  if (lastAi) {
-    const row = lastAi.closest(".msg");
-    row.classList.add("last");
-    if (current.mode !== "work" && !busy && !lastAi.classList.contains("error")) {
-      const again = document.createElement("button");
-      again.type = "button";
-      again.textContent = "Try again";
-      again.onclick = retryLast;
-      row.querySelector(".msg-actions")?.appendChild(again);
-    }
-  }
+  shownRows = kept;
   // An answer still being written for this chat (the person went to another chat and came back).
-  if (live && live.chat === current) els.messages.appendChild(live.row);
+  if (live && live.chat === current) rows.push(live.row);
+  // Rows that aren't wanted go (old rows, rows made while answering, another chat's live answer);
+  // the rest are put in order, moving only those out of place.
+  const want = new Set(rows);
+  for (const node of [...els.messages.children]) if (node.matches(".msg, .tool") && !want.has(node)) node.remove();
+  let at = els.messages.firstElementChild;
+  const nextRow = (node) => { while (node && !want.has(node)) node = node.nextElementSibling; return node; };
+  at = nextRow(at);
+  for (const row of rows) {
+    if (row === at) { at = nextRow(at.nextElementSibling); continue; }
+    els.messages.insertBefore(row, at);
+  }
+  // Anything else in the chat area (the start screen) stays above the messages.
+  if (rows[0]) for (let node = rows[0].nextElementSibling; node;) { const next = node.nextElementSibling; if (!want.has(node)) els.messages.insertBefore(node, rows[0]); node = next; }
+  renderProjectBits();
+  // The newest answer keeps its buttons in view; a failed one keeps its "Restart the AI" button, and a
+  // chat answer can be asked again.
+  let last = null; // the newest message that isn't a tool step
+  for (const it of current.items) if (it.kind !== "tool") last = it;
+  const lastRow = last?.role === "assistant" ? kept.get(last) : null;
+  for (const row of rows) if (row !== lastRow && row._nhExtra !== undefined) dropExtras(row);
+  if (lastRow) {
+    const bubble = lastRow.querySelector(".bubble");
+    const failed = bubble.classList.contains("error");
+    const extra = busy ? "" : failed ? "restart" : current.mode !== "work" ? "again" : "";
+    const intact = (lastRow._nhExtras || []).every((b) => lastRow.contains(b) && !b.disabled && b.textContent === b._nhLabel);
+    if (lastRow._nhExtra !== extra || !intact) {
+      dropExtras(lastRow);
+      let made = [];
+      if (extra === "restart") {
+        const q = current.items.map((it) => it.role).lastIndexOf("user");
+        made = addRestart(bubble, q >= 0 ? current.items[q].content : "") || [];
+      } else if (extra === "again") {
+        const again = document.createElement("button");
+        again.type = "button";
+        again.textContent = "Try again";
+        again.onclick = retryLast;
+        lastRow.querySelector(".msg-actions")?.appendChild(again);
+        made = [again];
+      }
+      made.forEach((b) => { b._nhLabel = b.textContent; });
+      lastRow._nhExtras = made;
+      lastRow._nhExtra = extra;
+    }
+    lastRow.classList.add("last");
+  }
   renderList();
   scrollDown(true);
 }
@@ -611,45 +677,78 @@ function startRename(row, c, after) {
 }
 const LIST_BATCH = 100;
 let listRoom = LIST_BATCH;
+// Rows of chats that didn't change are kept (n-render): a pin, a rename, a delete or opening another
+// chat changes only the rows it touches instead of drawing the whole list again.
+let listNodes = new Map(); // chat (or "head:Pinned", "more:...", "empty:...") -> its node in the list now
+const listKey = (c) => `${c.title}\n${c.pinned ? 1 : 0}\n${c.mode}\n${c.id === current.id ? 1 : 0}`;
 function renderList() {
   if (document.activeElement?.matches?.("#history input.rename:not(.done)")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
   const list = chats.filter((c) => chatMatches(c, q) && (!activeProject || c.project === activeProject));
-  els.history.innerHTML = "";
+  const nodes = [];
+  const kept = new Map();
+  /** The node for `key`: the one shown now if it still fits, else a new one from make(). */
+  const node = (key, sig, make) => {
+    let n = listNodes.get(key);
+    if (!n || n._nhSig !== sig || n.parentNode !== els.history || (n._nhOpen && n.firstElementChild !== n._nhOpen)) {
+      n = make();
+      n._nhSig = sig;
+    }
+    kept.set(key, n);
+    nodes.push(n);
+    return n;
+  };
   // With many chats only the first ones are drawn (and the open one), with Show more under them.
   if (renderList.q !== q) { renderList.q = q; listRoom = LIST_BATCH; }
   let room = listRoom, hidden = 0;
   const group = (name, arr) => {
     if (!arr.length) return;
-    const head = document.createElement("div");
-    head.className = "list-head";
-    head.textContent = name;
-    els.history.appendChild(head);
+    node("head:" + name, name, () => {
+      const head = document.createElement("div");
+      head.className = "list-head";
+      head.textContent = name;
+      return head;
+    });
     for (const c of arr) {
-      if (room-- > 0 || c === current) els.history.appendChild(chatItem(c));
+      if (room-- > 0 || c === current) node(c, listKey(c), () => { const row = chatItem(c); row._nhOpen = row.firstElementChild; return row; });
       else hidden++;
     }
   };
   group("Pinned", list.filter((c) => c.pinned));
   group(q ? "Matches" : "Recent", list.filter((c) => !c.pinned));
   if (hidden) {
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "list-more";
-    more.textContent = `Show more (${hidden} more chat${hidden === 1 ? "" : "s"})`;
-    more.onclick = () => {
-      const shown = els.history.querySelectorAll(".chat-item").length;
-      listRoom += LIST_BATCH * 2;
-      renderList();
-      els.history.querySelectorAll(".chat-item .open")[shown]?.focus(); // keyboard: on to the first new chat
-    };
-    els.history.appendChild(more);
+    const text = `Show more (${hidden} more chat${hidden === 1 ? "" : "s"})`;
+    node("more", text, () => {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "list-more";
+      more.textContent = text;
+      more.onclick = () => {
+        const shown = els.history.querySelectorAll(".chat-item").length;
+        listRoom += LIST_BATCH * 2;
+        renderList();
+        els.history.querySelectorAll(".chat-item .open")[shown]?.focus(); // keyboard: on to the first new chat
+      };
+      return more;
+    });
   }
   if (!list.length) {
-    const p = document.createElement("p");
-    p.className = "list-empty";
-    p.textContent = q ? "No chats match that." : activeProject ? "Chats in this project will show up here." : "Your chats will show up here.";
-    els.history.appendChild(p);
+    const text = q ? "No chats match that." : activeProject ? "Chats in this project will show up here." : "Your chats will show up here.";
+    node("empty", text, () => {
+      const p = document.createElement("p");
+      p.className = "list-empty";
+      p.textContent = text;
+      return p;
+    });
+  }
+  listNodes = kept;
+  // Only what changed moves: nodes no longer wanted go, new ones go in their place.
+  const want = new Set(nodes);
+  for (const n of [...els.history.childNodes]) if (!want.has(n)) n.remove();
+  let at = els.history.firstChild;
+  for (const n of nodes) {
+    if (n === at) { at = at.nextSibling; continue; }
+    els.history.insertBefore(n, at);
   }
 }
 
@@ -2398,8 +2497,7 @@ function enterProject(id) {
 function leaveProject() {
   activeProject = null;
   if (!current.items.length) current.project = undefined;
-  render();
-  renderList();
+  render(); // draws the list too
 }
 function renderProjectBits() {
   const p = projects.find((x) => x.id === activeProject);
@@ -2534,8 +2632,7 @@ function deleteProject(id) {
   saveProjects();
   saveChats();
   renderProjectList();
-  render();
-  renderList();
+  render(); // draws the list too
 }
 $("open-projects").onclick = openProjects;
 
@@ -2864,7 +2961,9 @@ $("update-btn").onclick = async () => {
   catch (e) { if (!window.NHSetup?.installFailed(e)) { alert(e); btn.disabled = false; btn.textContent = "Restart now"; } waitForEngine(); }
 };
 if (listen) listen("update-status", (e) => renderUpdate(e.payload));
-if (invoke) invoke("update_status").then(renderUpdate).catch(() => {});
+// Asked once on load; setup.js uses the same answer (window.nhUpdateStatus).
+window.nhUpdateStatus = invoke ? invoke("update_status") : null;
+window.nhUpdateStatus?.then(renderUpdate).catch(() => {});
 
 // ---------------- events ----------------
 els.form.addEventListener("submit", (e) => {
