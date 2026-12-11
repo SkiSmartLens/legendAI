@@ -956,3 +956,22 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   sd-cli output, short-name fallback, message; all platforms) and Windows-only tests (real folder "José Иван 张伟":
   relative open, cmd `type`, `cd` decoding, short names, free space; terminal `cd` into "Ünï 子" and `echo José`).
   Not run on a real Windows PC with such a user name; GitHub's Windows runner only.
+
+## Leftovers from the second review (branch n-fixes2)
+- Coder checks on Windows: `quick_check` gives node/python/bash a `dunce::simplified` path (canonicalize's
+  `\\?\C:\...` made `node --check` fail with "EISDIR lstat 'C:'"). `checks_never_install` wrote `tsc`, but on
+  Windows the check looks for `node_modules/.bin/tsc.cmd` (as npm makes it); the test now writes that.
+- `src-tauri/src/fsretry.rs`: store.rs's Windows rename retry as a shared helper. `rename` (5 x 40 ms, chats,
+  settings, verify.rs's record) and `rename_download` / `rename_download_blocking` (about 5 s, for finished
+  downloads: models, vision, speed, imagegen, voice, updates, cloudflared). No retry on macOS/Linux or for a
+  missing source. Windows test holds the file with `share_mode(0)` as a scanner does.
+- keep.js: store.js `flush(why)` passes "quit" (nh-store-flush), "leave" (pagehide/beforeunload) or "hidden"
+  (blur, hidden, freeze) to the beforeFlush hooks. On "hidden" keep.js writes only the message box and canvas,
+  so an alt-tab while an answer streams no longer saves the whole chat; `nh-sending` still covers a crash and a
+  quit still saves the chat.
+- main.js Esc: while answering, Esc with focus inside #canvas-panel doesn't stop the answer (canvas Esc then Tab).
+- keep.js `nh-sending`: if #stop was already hidden when the submit's tick ran (answer done at once), it is
+  forgotten 3 s later like any answer (before, the watcher had seen no question and it stayed set).
+- store.js loadCopy collects the keys first, then removes (a removal can reorder localStorage's indexes).
+- folders.rs `runs_as_program`: the name before the first ":" counts too ("a.exe::$DATA", "a.exe:x" = a.exe).
+- jsdom: /home/claude/jsd-n-fixes2/n-fixes2/test.mjs (outside the repo) covers the four page fixes.

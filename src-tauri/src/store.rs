@@ -16,7 +16,6 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -51,16 +50,7 @@ fn valid(bytes: &[u8]) -> bool {
 
 /// Windows: a virus scanner or the search indexer can hold a file for a moment; try a few times.
 fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match fs::rename(from, to) {
-            Err(_) if tries < 5 && cfg!(windows) => {
-                tries += 1;
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            r => return r,
-        }
-    }
+    crate::fsretry::rename(from, to)
 }
 
 /// Saves `bytes` (JSON) as `name`, so that a crash at any moment leaves a readable copy.
@@ -227,6 +217,7 @@ pub async fn store_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("nh-store-{tag}-{}", std::process::id()));

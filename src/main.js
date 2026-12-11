@@ -3094,7 +3094,8 @@ document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented) return;
     const open = [...document.querySelectorAll(".overlay")].some((o) => !o.hidden) || !els.modelMenu.hidden || !$("tools-menu").hidden || !$("chat-menu").hidden || els.app.classList.contains("drawer");
     if (open) { document.querySelectorAll(".overlay").forEach((o) => (o.hidden = true)); closeMenu(); closeToolsMenu(); closeChatMenu(); closeDrawer(); return; }
-    if (busy) { abort?.abort(); return; }
+    // Esc in the canvas is the canvas's own (Esc then Tab leaves the box): it doesn't stop the answer.
+    if (busy) { if (!document.activeElement?.closest?.("#canvas-panel")) abort?.abort(); return; }
     if (!$("doc-panel").hidden) closeDoc();
     else if (!$("canvas-panel").hidden && !document.activeElement?.closest?.("#canvas-panel")) window.closeCanvas?.();
     else if (!$("term-panel").hidden && document.activeElement !== $("term-input")) closeTerm();

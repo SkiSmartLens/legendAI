@@ -299,6 +299,7 @@ src-tauri/src/enginekey.rs, src/enginelink.js  the engine's private key (new eac
 src-tauri/src/models.rs      model catalog, resumable download with SHA-256 check
 src-tauri/src/verify.rs      download checks: size + SHA-256 before use, one retry, checks remembered in verified.json
 src-tauri/src/winpath.rs     Windows: engines start in the model folder with plain relative paths (user folders like C:\Users\José)
+src-tauri/src/fsretry.rs     Windows: renames that wait a moment for a file a virus scanner holds (saves, finished downloads)
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
 src-tauri/src/coder.rs       New Horizon Coder's checks: paths and symlinks, blocked commands, edits, diffs, project overview
@@ -350,6 +351,7 @@ cd src-tauri
 LEGEND_MCP_TEST=/some/folder/with/notes.txt cargo test --lib mcp -- --nocapture   # plugins
 cargo test --lib store; cargo test --lib mcp; cargo test --lib extension   # saved chats, plugins starting, extension status
 cargo test --lib quit                                                       # nothing lost when the app closes
+cargo test --lib fsretry                                                    # renames that wait for a held file (Windows)
 cargo test --lib sampling; cargo test --lib api_fills                       # each model's settings and context
 cargo test --lib code; cargo test --lib folders                                                         # Coder: paths, commands, search, symbols, docs
 cargo test --lib crashlog; cargo test --lib api; cargo test --lib share; cargo test --lib browser  # security fixes (docs/security-review.md)

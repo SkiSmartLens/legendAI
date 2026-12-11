@@ -249,7 +249,7 @@ async fn download_to(app: &AppHandle, update: &Update, file: &Path) -> Result<()
         drop(out);
         let whole = total.is_none_or(|t| have >= t);
         if !broke && whole {
-            tokio::fs::rename(&part, file).await.map_err(|e| format!("Couldn't save the update: {e}"))?;
+            crate::fsretry::rename_download(&part, file).await.map_err(|e| format!("Couldn't save the update: {e}"))?;
             return Ok(());
         }
         tries += 1;

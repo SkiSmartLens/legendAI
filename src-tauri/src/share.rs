@@ -440,7 +440,7 @@ fn ensure_cloudflared<R: Runtime>(app: &AppHandle<R>, status: &dyn Fn(&str, Opti
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
-    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    crate::fsretry::rename_download_blocking(&tmp, &dest).map_err(|e| e.to_string())?;
     crate::verify::forget(&tmp);
     crate::verify::remember(&dest, c.bin_sha256);
     Ok(dest)

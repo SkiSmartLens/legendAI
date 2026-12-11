@@ -266,7 +266,7 @@ async fn download_all(app: &AppHandle, cancel: Arc<AtomicBool>) -> Result<(), St
         }
         let event_id = format!("{ID}-{}", f.role);
         let joined = crate::models::fetch_checked(app, &event_id, f.url, &dest, f.size, f.sha256, cancel.clone()).await?;
-        tokio::fs::rename(&joined, &dest).await.map_err(|e| e.to_string())?;
+        crate::fsretry::rename_download(&joined, &dest).await.map_err(|e| e.to_string())?;
         crate::verify::remember(&dest, f.sha256); // checked while joining
 
         let _ = app.emit("download-progress", json!({ "id": event_id, "received": f.size, "total": f.size, "stage": "done" }));

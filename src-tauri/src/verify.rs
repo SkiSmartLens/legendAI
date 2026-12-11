@@ -58,7 +58,7 @@ fn save(rec: &Path, map: &BTreeMap<String, Seen>) {
     let Ok(text) = serde_json::to_string_pretty(map) else { return };
     let tmp = rec.with_extension("json.tmp");
     if std::fs::write(&tmp, text).is_ok() {
-        let _ = std::fs::rename(&tmp, rec);
+        let _ = crate::fsretry::rename(&tmp, rec);
     }
 }
 

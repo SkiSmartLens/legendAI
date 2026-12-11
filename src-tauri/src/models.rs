@@ -781,7 +781,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
             return Err(e);
         }
     }
-    tokio::fs::rename(&joined, &dest).await.map_err(|e| io_error(&e))?;
+    crate::fsretry::rename_download(&joined, &dest).await.map_err(|e| io_error(&e))?;
     if crate::armpack::needed(m) {
         let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
     }

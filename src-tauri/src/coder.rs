@@ -1440,7 +1440,9 @@ pub fn first_errors(text: &str, max_lines: usize) -> String {
 /// `node --check`, Python through `compile()`, shell scripts through `bash -n`, CSS braces are
 /// counted. None when there is no quick check for the file's type.
 pub fn quick_check(root: &Path, rel_path: &str) -> Option<QuickCheck> {
-    let full = inside(root, rel_path).ok()?;
+    // Node, Python and bash get a plain C:\... path on Windows, not canonicalize's \\?\C:\... form (node --check
+    // fails on that with "EISDIR lstat 'C:'").
+    let full = dunce::simplified(&inside(root, rel_path).ok()?).to_path_buf();
     let text = std::fs::read_to_string(&full).ok()?.replace("\r\n", "\n");
     let name = full.file_name()?.to_string_lossy().to_lowercase();
     let done = |ok: bool, what: String, output: String| Some(QuickCheck { ok, what, output, skipped: false });
@@ -2016,7 +2018,8 @@ mod tests {
         assert!(c.iter().any(|c| c.skip.as_deref() == Some("tsc isn't installed in this project")), "{c:?}");
         assert!(c.iter().any(|c| c.skip.as_deref().unwrap_or("").contains("aren't installed yet")), "{c:?}");
         std::fs::create_dir_all(root.join("node_modules/.bin")).unwrap();
-        std::fs::write(root.join("node_modules/.bin/tsc"), "").unwrap();
+        // npm puts tsc.cmd next to tsc on Windows; that is the one the check looks for there.
+        std::fs::write(root.join("node_modules/.bin").join(if cfg!(windows) { "tsc.cmd" } else { "tsc" }), "").unwrap();
         let c = check_plan(&root, &["a.ts".into()]);
         assert_eq!(c.iter().map(|c| c.command.as_str()).collect::<Vec<_>>(), vec!["npx --no -- tsc --noEmit", "npm test"], "{c:?}");
     }

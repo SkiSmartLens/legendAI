@@ -530,10 +530,17 @@ pub fn runs_as_program(path: &Path) -> bool {
     // Windows drops dots and spaces at the end of a name, so "a.exe." and "a.exe " open as "a.exe".
     // Trimmed on every system: elsewhere it only makes the check a little more careful.
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let name = name.trim_end_matches(['.', ' ']);
-    let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext_of = |n: &str| Path::new(n.trim_end_matches(['.', ' '])).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = ext_of(&name);
     if RUNS_AS_PROGRAM.contains(&ext.as_str()) {
         return true;
+    }
+    // Windows alternate data streams: "a.exe::$DATA" and "a.exe:x" open a.exe's data, so the name
+    // before the first ":" counts too (the whole name above still catches "notes.txt:x.exe").
+    if let Some((base, _)) = name.split_once(':') {
+        if RUNS_AS_PROGRAM.contains(&ext_of(base).as_str()) {
+            return true;
+        }
     }
     // A file with no extension marked as a program (macOS opens those in Terminal and runs them).
     #[cfg(unix)]
@@ -573,7 +580,11 @@ mod tests {
         for name in ["a.exe.", "a.exe ", "run.bat. .", "a.EXE...", "s.cmd  "] {
             assert!(runs_as_program(&d.join(name)), "{name:?}");
         }
-        for name in ["notes.md.", "report.pdf ", "a.exe.txt."] {
+        // Windows alternate data streams open the file's own data ("a.exe::$DATA" is a.exe).
+        for name in ["a.exe::$DATA", "a.exe:x", "Run.BAT:Zone.Identifier", "a.exe.::$DATA", "notes.txt:x.exe"] {
+            assert!(runs_as_program(&d.join(name)), "{name:?}");
+        }
+        for name in ["notes.md.", "report.pdf ", "a.exe.txt.", "notes.md::$DATA", "report.pdf:x"] {
             assert!(!runs_as_program(&d.join(name)), "{name:?}");
         }
         #[cfg(unix)]
