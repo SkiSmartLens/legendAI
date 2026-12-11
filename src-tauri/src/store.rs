@@ -27,6 +27,10 @@ use tauri::{AppHandle, Manager, Runtime};
 const NAMES: &[&str] = &["chats", "projects", "settings"];
 /// One save or load at a time, so two saves never write the same .tmp file together.
 static LOCK: Mutex<()> = Mutex::new(());
+/// The same for the app's own settings files (`write_file`). Not `LOCK`: those are written by commands
+/// that run on the window's thread (web search, Faster answers, plugins, API...), which must never wait
+/// for a big chat save on a slow disk (n-review2).
+static FILES: Mutex<()> = Mutex::new(());
 
 fn check_name(name: &str) -> Result<(), String> {
     if NAMES.contains(&name) {
@@ -135,7 +139,7 @@ pub fn write_file(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<(
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = dir.join(format!("{name}.tmp"));
     let bak = dir.join(format!("{name}.bak"));
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = FILES.lock().unwrap_or_else(|e| e.into_inner());
     {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
@@ -346,6 +350,30 @@ mod tests {
             assert_eq!(mode(&d.join("api.json.bak")), 0o600, "and so is its backup");
             assert_eq!(read_file(&k).unwrap(), r#"{"key":"new"}"#);
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Settings files are written by commands on the window's thread (web search, Faster answers,
+    /// plugins, API key...): they must not wait while a big chat save holds the disk (a slow disk can
+    /// take seconds with its fsync), or the window freezes (n-review2).
+    #[test]
+    fn settings_files_dont_wait_for_a_chat_save() {
+        let d = temp_dir("nowait");
+        fs::create_dir_all(&d).unwrap();
+        let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let saving = std::thread::spawn(move || {
+            let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner()); // a chat save in progress
+            held.0.send(()).unwrap();
+            let _ = release.1.recv_timeout(Duration::from_secs(3));
+        });
+        held.1.recv().unwrap();
+        let start = std::time::Instant::now();
+        write_file(&d.join("websearch.json"), br#"{"enabled":true}"#, false).unwrap();
+        let took = start.elapsed();
+        let _ = release.0.send(());
+        saving.join().unwrap();
+        assert!(took < Duration::from_millis(1500), "the setting waited for the chat save: {took:?}");
+        assert_eq!(read_file(&d.join("websearch.json")).unwrap(), r#"{"enabled":true}"#);
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -212,6 +212,9 @@
   window.NHStore = api;
 
   if (file) {
+    // A page that went away with a change waiting (a reload) never said "all written": start clean, or
+    // every later Mac quit or log out would be held for nothing (quit.rs; n-review2).
+    call("store_dirty", { dirty: false }).catch(() => {});
     if (ls && origSet && origRemove && origClear) {
       // Every change to localStorage (this page's scripts write it directly) updates the copy.
       proto.setItem = function (k, v) {
