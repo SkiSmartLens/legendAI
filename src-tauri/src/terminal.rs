@@ -351,10 +351,11 @@ mod tests {
     }
 
     /// A folder named with non-English letters (C:\Users\Иван): commands run there and `cd` is followed.
+    /// 上 (0A 4E in UTF-16) holds the byte "\n", which used to cut the folder line in two (n-review3).
     #[cfg(windows)]
     #[test]
     fn windows_folder_with_non_english_letters() {
-        let dir = std::env::temp_dir().join(format!("nh-term-{}", std::process::id())).join("José Иван 张伟");
+        let dir = std::env::temp_dir().join(format!("nh-term-{}", std::process::id())).join("José Иван 张伟 上海");
         std::fs::create_dir_all(dir.join("Ünï 子")).unwrap();
         let dir = dunce::canonicalize(&dir).unwrap();
         let running = Arc::new(Mutex::new(None));
