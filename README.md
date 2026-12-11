@@ -262,7 +262,11 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
 - **Code signing.** Unsigned installers show "unknown publisher" on Windows, and Mac users must
   right-click → Open the first time. Get a Windows code-signing certificate and an Apple Developer
   account ($99/year), then add the secrets listed in `.github/workflows/release.yml`.
-- **Processors.** Built for x86-64 with AVX2 (most PCs since about 2013) and Apple Silicon.
+- **Processors.** x86-64 and Apple Silicon. PCs get three builds of the llama.cpp engine (AVX2, AVX, plain
+  x86-64); `cpu.rs` picks the best one the processor supports and steps down if one stops with an illegal
+  instruction. The BitNet engine (New Horizon, Plus) and Imagine need AVX2; without it the starter is Mini.
+- **Low memory.** No graphics card is used on a PC. Under 6 GB of memory the app starts with and suggests
+  Mini; under 8 GB the llama.cpp models use an 8K context.
   Intel Macs are not built.
 - **Licenses.** `resources/THIRD-PARTY-NOTICES.txt` ships in the app. Credit Microsoft BitNet and
   PrismML Ternary Bonsai (Qwen) on your website (already in the footer). Falcon (New Horizon Plus) requires the line

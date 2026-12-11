@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/bitnet-server",
+      "binaries/gguf-server",
+      "binaries/gguf-server-avx",
+      "binaries/gguf-server-x64",
+      "binaries/sd-cli"
+    ]
+  }
+}

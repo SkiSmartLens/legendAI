@@ -133,6 +133,10 @@ const LONG: u32 = 32_768;
 /// b1.58 2B4T's whole window; Falcon3 takes 32K, but its 16-bit memory is 160 KB a token on the BitNet
 /// engine, whose long prompts crashed before, so it stays where it was measured).
 pub fn context_for(m: &crate::models::ModelSpec, ram_gb: u64) -> u32 {
+    // Under 8 GB the conversation memory of a 16K context is too much to spare: 8K is plenty for chat.
+    if m.engine == crate::models::Engine::Gguf && ram_gb > 0 && ram_gb < 8 {
+        return m.context.min(LOW_RAM_CONTEXT);
+    }
     let long = matches!(m.id, "mini" | "lite" | "pro" | "ultra" | "coder");
     if long && ram_gb >= m.min_ram_gb + 8 {
         LONG.max(m.context)
@@ -143,9 +147,9 @@ pub fn context_for(m: &crate::models::ModelSpec, ram_gb: u64) -> u32 {
 
 /// `context_for` on this computer (its memory is read once).
 pub fn context(m: &crate::models::ModelSpec) -> u32 {
-    static RAM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    context_for(m, *RAM.get_or_init(crate::models::total_ram_gb))
+    context_for(m, crate::models::ram_gb())
 }
+const LOW_RAM_CONTEXT: u32 = 8192;
 
 // ---------------- shared links (share.rs) ----------------
 
@@ -256,8 +260,14 @@ mod tests {
         let m = |id| spec(id).unwrap();
         // At each model's minimum: exactly what uses_gb was worked out for.
         for x in CATALOG {
-            assert_eq!(context_for(x, x.min_ram_gb), x.context, "{}", x.id);
+            // Never more than uses_gb was worked out for (less under 8 GB).
+            assert!(context_for(x, x.min_ram_gb) <= x.context, "{}", x.id);
         }
+        // Little memory: 8K for the llama.cpp models, BitNet's 4K unchanged.
+        assert_eq!(context_for(m("mini"), 4), 8192);
+        assert_eq!(context_for(m("lite"), 6), 8192);
+        assert_eq!(context_for(m("mini"), 8), 16_384);
+        assert_eq!(context_for(m("legend"), 4), 4096);
         assert_eq!(context_for(m("pro"), 8), 16_384);
         assert_eq!(context_for(m("pro"), 16), 32_768);
         assert_eq!(context_for(m("ultra"), 16), 16_384);

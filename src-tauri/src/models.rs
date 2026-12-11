@@ -432,6 +432,12 @@ pub fn check_on_disk(path: &std::path::Path, m: &ModelSpec) -> Result<(), String
     crate::verify::ensure(path, m.size, m.sha256, m.name)
 }
 
+/// `total_ram_gb`, read once.
+pub fn ram_gb() -> u64 {
+    static RAM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *RAM.get_or_init(total_ram_gb)
+}
+
 pub fn total_ram_gb() -> u64 {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
@@ -445,11 +451,17 @@ pub fn total_ram_gb() -> u64 {
 /// spare. Apart from Mini and Lite (skipped), the catalog is ordered weakest to strongest. With unknown memory it plays safe. The Coder is
 /// a specialist, never the general recommendation.
 pub fn recommended(ram_gb: u64, free_bytes: u64, installed: impl Fn(&ModelSpec) -> bool) -> &'static str {
+    // A computer with little memory: Mini, the lightest model, leaves room for Windows and the browser.
+    if ram_gb > 0 && ram_gb < crate::cpu::LOW_RAM_GB {
+        return "mini";
+    }
     CATALOG
         .iter()
         .filter(|m| !m.coder)
         // Mini and Lite are there for people who want a small download; the suggestions stay as before.
         .filter(|m| !matches!(m.id, "mini" | "lite"))
+        // A PC without AVX2 can't run the BitNet models (cpu.rs).
+        .filter(|m| m.engine != Engine::Bitnet || crate::cpu::avx2())
         .filter(|m| {
             let memory = ram_gb >= m.min_ram_gb && f64::from(m.uses_gb) <= ram_gb as f64 * 0.6;
             let disk = installed(m) || m.size + 2_000_000_000 <= free_bytes;
@@ -457,7 +469,7 @@ pub fn recommended(ram_gb: u64, free_bytes: u64, installed: impl Fn(&ModelSpec) 
         })
         .last()
         .map(|m| m.id)
-        .unwrap_or("legend")
+        .unwrap_or(crate::cpu::starter())
 }
 
 #[derive(Serialize)]
@@ -485,6 +497,8 @@ pub struct ModelInfo {
     shares: Vec<&'static str>,
     /// "Faster answers" (speed.rs): its extra download and switch, if the model has one.
     faster: Option<serde_json::Value>,
+    /// Set when this computer's processor can't run the model (cpu.rs): why, in plain words.
+    cpu_note: Option<&'static str>,
 }
 
 /// Deletes retired model files (and their unfinished download pieces) from the models folder.
@@ -525,6 +539,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             coder: m.coder,
             shares: sharing(m).map(|o| o.id).collect(),
             faster: crate::speed::info(app, m),
+            cpu_note: (m.engine == Engine::Bitnet && !crate::cpu::avx2()).then_some(crate::cpu::BITNET_NEEDS_AVX2),
         })
         .collect()
 }
@@ -1135,7 +1150,8 @@ mod tests {
         let all = |_: &ModelSpec| true;
         let big_disk = 500_000_000_000;
         assert_eq!(recommended(0, big_disk, none), "legend"); // memory unknown
-        assert_eq!(recommended(4, big_disk, none), "legend");
+        assert_eq!(recommended(4, big_disk, none), "mini"); // little memory: the lightest model
+        assert_eq!(recommended(2, big_disk, none), "mini");
         assert_eq!(recommended(6, big_disk, none), "legend");
         assert_eq!(recommended(8, big_disk, none), "pro");
         assert_eq!(recommended(12, big_disk, none), "pro");

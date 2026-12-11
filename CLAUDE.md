@@ -1,6 +1,6 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.5.7), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.5.8), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
 
 ## Small installers: the starter model downloads on first start (0.5.7, branch nh-057)
@@ -18,6 +18,24 @@ models. See README.md for features and build steps.
   If the update removed it, the app downloads it once.
 - delete_model refuses to remove the only installed model.
 - Website: sizes under 1 GB show in MB (site.js bytes()); copy says the model downloads the first time.
+
+## Engines for older PC processors (0.5.8)
+- A user's 16 GB Windows PC stopped the engine with code -1073741795 = 0xC000001D (STATUS_ILLEGAL_INSTRUCTION)
+  on New Horizon Mini, and the app blamed memory. Ollama ran there: it ships several CPU builds.
+- scripts/build_engine.py now builds gguf-server three ways on x86-64 Windows/Linux (X86_LEVELS: full = AVX2+FMA+
+  F16C+BMI2, avx, x64), each with every ggml instruction option set explicitly (GGML_NATIVE=OFF turns them on).
+- tauri.windows.conf.json / tauri.linux.conf.json list the extra sidecars; the Mac keeps tauri.conf.json's three.
+- cpu.rs: `detected()` (is_x86_feature_detected), `gguf_sidecar()`, `step_down()` after an illegal-instruction exit
+  (lib.rs Terminated handler restarts with the next build), `starter()` = Mini without AVX2.
+- BitNet models and Imagine need AVX2: start_engine / imagegen refuse with a plain message; ModelInfo.cpu_note marks
+  them in Models; first_model and recommended() pass over them; firstrun.js takes engine_info.starter.
+- engine_stopped() names the processor, not memory, for 0xC000001D and signal 4.
+
+- Low memory (0.5.8): under 6 GB (`cpu::LOW_RAM_GB`, rounded GB, 0 = unknown) the starter and the
+  recommendation are Mini (`cpu::starter_for`, `models::recommended`); under 8 GB the llama.cpp models
+  run with an 8K context (`sampling::context_for`, LOW_RAM_CONTEXT). Memory messages name Mini
+  (`SMALLEST` in lib.rs). PCs never use a graphics card: the Windows/Linux engines are CPU-only builds;
+  only Macs pass -ngl 99 (Metal). `models::ram_gb()` reads memory once.
 
 ## Easier API key setup (0.5.7)
 - The user asked for setting up the API key to be easier. The API keys panel (main.js `openApi`) had a
