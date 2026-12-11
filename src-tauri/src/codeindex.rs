@@ -531,12 +531,31 @@ fn brace_end(lines: &[&str], i: usize, lang: Lang) -> usize {
     let mut opened = false;
     let mut in_str: Option<char> = None;
     let mut block_comment = false;
+    let mut prev: Option<char> = None; // last character that wasn't space, for telling a regex from a division
+    let mut raw_hashes: Option<usize> = None; // inside a Rust raw string r#"..."# with this many #
     for (j, line) in lines.iter().enumerate().skip(i).take(5000) {
         let chars: Vec<char> = line.chars().collect();
         let mut k = 0;
         while k < chars.len() {
             let c = chars[k];
             let next = chars.get(k + 1).copied();
+            if let Some(h) = raw_hashes {
+                if c == '"' && chars.len() >= k + 1 + h && chars[k + 1..k + 1 + h].iter().all(|x| *x == '#') {
+                    raw_hashes = None;
+                    k += h;
+                }
+                k += 1;
+                continue;
+            }
+            // Rust raw strings: r"..." and r#"..."# (no escapes inside, quotes allowed with #).
+            if lang == Lang::Rust && c == 'r' && (k == 0 || !(chars[k - 1].is_alphanumeric() || chars[k - 1] == '_')) {
+                let h = chars[k + 1..].iter().take_while(|x| **x == '#').count();
+                if chars.get(k + 1 + h) == Some(&'"') {
+                    raw_hashes = Some(h);
+                    k += h + 2;
+                    continue;
+                }
+            }
             if block_comment {
                 if c == '*' && next == Some('/') {
                     block_comment = false;
@@ -552,6 +571,7 @@ fn brace_end(lines: &[&str], i: usize, lang: Lang) -> usize {
                 }
                 if c == q {
                     in_str = None;
+                    prev = Some(q);
                 }
                 k += 1;
                 continue;
@@ -562,6 +582,12 @@ fn brace_end(lines: &[&str], i: usize, lang: Lang) -> usize {
                 '/' if next == Some('*') => {
                     block_comment = true;
                     k += 1;
+                }
+                // A JavaScript regex like /\(/ or /[:(]/ holds brackets that don't count.
+                '/' if lang == Lang::Js && regex_can_start(&chars, k, prev) => {
+                    k = regex_end(&chars, k) + 1;
+                    prev = Some('/');
+                    continue;
                 }
                 '"' => in_str = Some('"'),
                 '`' if matches!(lang, Lang::Js | Lang::Go) => in_str = Some('`'),
@@ -594,13 +620,16 @@ fn brace_end(lines: &[&str], i: usize, lang: Lang) -> usize {
                 ';' if !opened && depth <= 0 => return j,
                 _ => {}
             }
+            if !c.is_whitespace() {
+                prev = Some(c);
+            }
             k += 1;
         }
         // Template strings and Go raw strings run over lines; other quotes end with the line.
         if in_str.is_some() && !matches!(in_str, Some('`')) {
             in_str = None;
         }
-        if !opened && depth <= 0 && in_str.is_none() && !block_comment {
+        if !opened && depth <= 0 && in_str.is_none() && !block_comment && raw_hashes.is_none() {
             let t = line.trim_end();
             let goes_on = ["=", "=>", "(", ",", "+", "-", "*", "&&", "||", "?", ":", "->", "\\", "|"].iter().any(|e| t.ends_with(e)) || t.is_empty() || t.trim() == "where";
             let next_line = lines.get(j + 1).map(|l| l.trim_start()).unwrap_or("");
@@ -611,6 +640,47 @@ fn brace_end(lines: &[&str], i: usize, lang: Lang) -> usize {
         }
     }
     lines.len().saturating_sub(1).min(i + 4999)
+}
+
+/// Whether a `/` at `k` starts a regex literal (not a division), going by what comes before it.
+fn regex_can_start(chars: &[char], k: usize, prev: Option<char>) -> bool {
+    let Some(p) = prev else { return true };
+    if "(,=:[!&|?{};+-*%<>~^".contains(p) {
+        return true;
+    }
+    if !p.is_alphanumeric() {
+        return false;
+    }
+    let mut e = k;
+    while e > 0 && chars[e - 1].is_whitespace() {
+        e -= 1;
+    }
+    let mut b = e;
+    while b > 0 && (chars[b - 1].is_alphanumeric() || chars[b - 1] == '_' || chars[b - 1] == '$') {
+        b -= 1;
+    }
+    let word: String = chars[b..e].iter().collect();
+    matches!(word.as_str(), "return" | "typeof" | "case" | "in" | "of" | "void" | "yield" | "await" | "delete" | "throw" | "new" | "else" | "do")
+}
+
+/// The index of the `/` that closes the regex starting at `k` (or the line's end).
+fn regex_end(chars: &[char], k: usize) -> usize {
+    let mut m = k + 1;
+    let mut class = false;
+    while m < chars.len() {
+        match chars[m] {
+            '\\' => {
+                m += 2;
+                continue;
+            }
+            ']' if class => class = false,
+            '[' if !class => class = true,
+            '/' if !class => return m,
+            _ => {}
+        }
+        m += 1;
+    }
+    chars.len()
 }
 
 /// Python: the body is everything indented more than the `def` (after its signature).
@@ -1022,7 +1092,9 @@ pub fn find_symbol(root: &Path, idx: &SymIndex, name: &str) -> String {
         out.push_str(&format!("Defined in ({}):\n", defs.len()));
         for (rel, s) in defs.iter().take(12) {
             let range = if s.end > s.line { format!("{}-{}", s.line, s.end) } else { s.line.to_string() };
-            out.push_str(&format!("  {rel}:{range} {} {}\n", s.kind, s.sig));
+            // The signature usually names its kind already ("async function x", "class Y").
+            let kind = if s.sig.split_whitespace().any(|w| w == s.kind || (s.kind == "function" && matches!(w, "fn" | "def" | "func"))) { String::new() } else { format!("{} ", s.kind) };
+            out.push_str(&format!("  {rel}:{range} {kind}{}\n", s.sig));
         }
         if defs.len() > 12 {
             out.push_str(&format!("  …({} more)\n", defs.len() - 12));
@@ -1358,6 +1430,22 @@ mod tests {
     }
 
     #[test]
+    fn rust_raw_strings() {
+        let rs = "fn pats() -> Vec<&'static str> {\n    vec![\n        r#\"^(?:extern\\s+\"[^\"]*\"\\s+)?fn\\s+(\\w+)\"#,\n        r\"^\\s*(struct|enum)\\s+(\\w+)\",\n    ]\n}\nfn after() {}\n";
+        let o = outline("a.rs", rs);
+        let got: Vec<(String, u32, u32)> = o.iter().map(|s| (s.name.clone(), s.line, s.end)).collect();
+        assert_eq!(got, vec![("pats".into(), 1, 6), ("after".into(), 7, 7)], "{got:?}");
+    }
+
+    #[test]
+    fn js_regex_literals() {
+        let js = "function a(r) {\n  const m = /^([^\\s:]+):\\d+ \\(/.exec(r);\n  const e = /[:(]\\d+/.test(r) ? x / 2 : 1;\n  return m;\n}\nfunction b() {\n  return /[{]/;\n}\nconst half = (n) => n / 2 / 1;\nfunction c() {}\n";
+        let o = outline("a.js", js);
+        let got: Vec<(String, u32, u32)> = o.iter().map(|s| (s.name.clone(), s.line, s.end)).collect();
+        assert_eq!(got, vec![("a".into(), 1, 5), ("b".into(), 6, 8), ("half".into(), 9, 9), ("c".into(), 10, 10)], "{got:?}");
+    }
+
+    #[test]
     fn js_outline() {
         let js = "import x from 'y';\nconst MAX = 5;\n\n/** Adds. */\nexport async function addTodo(list, text) {\n  if (!text) { return list; }\n  return [...list, text];\n}\n\nconst double = (n) => n * 2;\n\nclass Game {\n  constructor() {\n    this.score = 0;\n  }\n  update(dt) {\n    if (dt > 1) {\n      this.score++;\n    }\n  }\n}\nwindow.nhHook = (a) => {\n  return a;\n};\nconst str = \"}\";\nfunction later() { return `}${1}`; }\n";
         let n = names("a.js", js);
@@ -1436,7 +1524,7 @@ mod tests {
         let (idx3, read) = refresh(&root, Some(idx2)).unwrap();
         assert_eq!(read, 1);
         let f = find_symbol(&root, &idx3, "addTodo");
-        assert!(f.contains("src/todo.js:1-3 function export function addTodo(list, text)"), "{f}");
+        assert!(f.contains("src/todo.js:1-3 export function addTodo(list, text)"), "{f}");
         assert!(f.contains("Used in 2 places") && f.contains("src/app.js:3:"), "{f}");
         let f = find_symbol(&root, &idx3, "addTodos");
         assert!(f.contains("No definition") && f.contains("addTodo"), "{f}");
