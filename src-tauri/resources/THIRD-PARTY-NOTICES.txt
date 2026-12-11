@@ -12,6 +12,17 @@ llama.cpp engine (bundled, "gguf-server")
   https://github.com/ggml-org/llama.cpp
   License: MIT. Copyright (c) the ggml authors.
 
+whisper.cpp speech-to-text engine (built into the app, for talking to New Horizon)
+  https://github.com/ggml-org/whisper.cpp (through the whisper-rs crate, Unlicense)
+  License: MIT. Copyright (c) the ggml authors.
+
+OpenAI Whisper base.en speech model (downloaded on first use as "ggml-base.en.bin")
+  https://github.com/openai/whisper  https://huggingface.co/ggerganov/whisper.cpp
+  License: MIT. Copyright (c) OpenAI.
+
+pdf-extract and lopdf (reading PDF files you attach)
+  https://github.com/jrmuizel/pdf-extract  https://github.com/J-F-Liu/lopdf  License: MIT.
+
 Falcon3 10B Instruct 1.58-bit model (downloaded on request as "New Horizon Plus")
   https://huggingface.co/tiiuae/Falcon3-10B-Instruct-1.58bit-GGUF
   License: TII Falcon License (https://falconllm.tii.ae/falcon-terms-and-conditions.html).

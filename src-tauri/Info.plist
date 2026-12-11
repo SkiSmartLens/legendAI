@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged by Tauri into the Mac app's Info.plist (Tauri picks up an Info.plist next to tauri.conf.json). -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>New Horizon uses the microphone only after you press its microphone button, to turn what you say into text. Your voice stays on this Mac.</string>
+</dict>
+</plist>

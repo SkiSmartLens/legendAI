@@ -12,12 +12,14 @@ mod armpack;
 mod browser;
 mod extension;
 mod chrome;
+mod docs;
 mod mcp;
 mod models;
 mod share;
 mod terminal;
 mod tools;
 mod updates;
+mod voice;
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -810,10 +812,23 @@ pub fn run() {
             browser_save,
             browser_open,
             browser_new_key,
-            save_text_file
+            save_text_file,
+            docs::read_document,
+            voice::voice_info,
+            voice::voice_download,
+            voice::voice_cancel,
+            voice::voice_delete,
+            voice::voice_transcribe
         ])
+        // The microphone (for talking to New Horizon) is the only device permission the app's own
+        // page uses. WebKitGTK refuses unhandled requests, so allow it here; the OS may still ask.
+        .on_permission_request(|_, kind| match kind {
+            tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+            _ => tauri::webview::PermissionResponse::Default,
+        })
         .setup(|app| {
             let handle = app.handle().clone();
+            voice::enable_microphone(&handle);
             kill_stale_engine(&handle);
             let mut id = saved_model(&handle);
             if !models::spec(&id).map(|m| models::installed(&handle, m)).unwrap_or(false) {

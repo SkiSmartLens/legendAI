@@ -30,6 +30,22 @@ flate2 = "1"
 tar = "0.4"
 getrandom = "0.2"
 tauri-plugin-updater = "2"
+# Reading PDF and Word files attached to a message (docs.rs)
+pdf-extract = "0.12"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+quick-xml = "0.42"
+# Offline speech to text (voice.rs): builds whisper.cpp from source, CPU only
+whisper-rs = { version = "0.16", optional = true }
+
+# Linux: switch on the webview's microphone support (off by default in WebKitGTK), voice.rs
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3"
+
+[features]
+default = ["listen"]
+# Speech to text with whisper.cpp. Build with --no-default-features to leave it out;
+# the microphone button then stays hidden.
+listen = ["dep:whisper-rs"]
 
 [profile.release]
 codegen-units = 1

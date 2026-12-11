@@ -40,7 +40,28 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
   with `data-nh-id`. It refuses non-http(s) addresses and won't type into password boxes. Only tested
   against a fake DevTools server (no Chrome in the test VM).
 - Left out on purpose: images (small models can't see them; Pro needs an untested vision file), web
-  search (offline app), voice typing (no offline speech engine), memory across chats (small context).
+  search (offline app), memory across chats (small context). Voice typing was added later (see below).
+
+## PDF/Word attachments and voice (branch f-files-voice)
+- docs.rs `read_document`: the page sends the file bytes as a raw IPC body (`invoke(cmd, Uint8Array,
+  {headers: {"x-kind": ext}})`) and gets {text, pages, words, kind, scanned}. PDF via pdf-extract/lopdf,
+  page by page inside catch_unwind (they panic on odd files); docx/odt via zip + quick-xml 0.42 (str API);
+  RTF by a small parser. Pages only for PDF (Word's stored page count is often stale), words otherwise.
+  "Scanned" = PDF with fewer than 5 letters per page. 20 MB limit; text cut to the 8,000-character room.
+  main.js `readTextFiles` hands such files to src/files.js (`window.NHDocs`); chips show `info`.
+- voice.rs: whisper-rs 0.16 (builds whisper.cpp 1.8.3 with CMake, bindgen needs libclang) behind cargo
+  feature `listen` (default on; `--no-default-features` hides the microphone). Repo-root
+  `.cargo/config.toml` sets GGML_NATIVE=OFF (+AVX2/FMA/F16C) so builds don't use the CI machine's
+  AVX-512. Model ggml-base.en.bin from ggerganov/whisper.cpp revision 98aa99a0, 147,964,211 bytes,
+  SHA-256 a03779c8…d002, saved in the models folder (never bundled). Chosen from published WER
+  (base.en 4.3% LibriSpeech clean vs tiny 7.5%); never run by Claude.
+- Microphone: lib.rs `on_permission_request` allows Microphone (WebKitGTK denies unhandled requests),
+  voice::enable_microphone switches on WebKitGTK's media stream setting. Mac: src-tauri/Info.plist
+  (NSMicrophoneUsageDescription, merged by Tauri) and Entitlements.plist (audio-input, for the hardened runtime).
+- src/voice.js: mic button added to `.box-bar` (app only), status line under the attachments, 16 kHz
+  16-bit PCM from a ScriptProcessor, 2-minute cap, Esc cancels. Read aloud = speechSynthesis in short
+  pieces, added to `.msg-actions` by a MutationObserver (only set text when it changes, or it loops).
+  Settings → Voice is injected into the settings panel. localStorage `legend-ai-voice` = voiceURI.
 
 ## Name (since 0.5.0)
 - Shown name is New Horizon (white and blue design taken from the user's New Horizon web app).

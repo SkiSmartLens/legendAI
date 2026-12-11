@@ -1861,8 +1861,16 @@ function looksBinary(text) {
 async function readTextFiles(fileList, room) {
   const out = [];
   const skipped = [];
+  const docNotes = [];
   let cut = false;
   for (const f of fileList) {
+    if (window.NHDocs?.isDoc(f)) { // PDF and Word files: read by the app (src/files.js)
+      const d = await window.NHDocs.read(f, room);
+      if (d.note) docNotes.push(d.note);
+      if (d.cut) cut = true;
+      if (d.file) { room -= d.file.text.length; out.push(d.file); }
+      continue;
+    }
     if (f.size > 20 * 1024 * 1024 || (!TEXT_EXT.test(f.name) && f.type && !f.type.startsWith("text/") && !/json|xml|javascript|svg/.test(f.type))) { skipped.push(f.name); continue; }
     let text;
     try { text = await f.text(); } catch { skipped.push(f.name); continue; }
@@ -1872,8 +1880,8 @@ async function readTextFiles(fileList, room) {
     room -= text.length;
     out.push({ name: f.name, text });
   }
-  const notes = [];
-  if (skipped.length) notes.push(`Only text and code files can be attached, so I left out ${skipped.join(", ")}.`);
+  const notes = docNotes;
+  if (skipped.length) notes.push(`Only text, code, PDF and Word files can be attached, so I left out ${skipped.join(", ")}.`);
   if (cut) notes.push("The files were long, so only the first part is attached.");
   return { files: out, note: notes.join(" ") };
 }
@@ -1896,6 +1904,7 @@ function renderAttachments(note) {
     x.textContent = "×";
     x.onclick = () => { attachments.splice(i, 1); renderAttachments(); updateSend(); };
     chip.append(name, x);
+    if (a.info) chip.insertBefore(Object.assign(document.createElement("span"), { className: "chip-info", textContent: a.info }), x);
     box.appendChild(chip);
   });
   if (note) {
@@ -2362,7 +2371,7 @@ if (WEB) {
   document.querySelector(".modes")?.setAttribute("hidden", "");
   const foot = document.querySelector("#model-menu .menu-foot");
   if (foot) foot.innerHTML = '<p class="menu-note">To switch models, use the New Horizon app.</p>';
-  $("attach-label").title = "Attach text or code files";
+  $("attach-label").title = "Attach text or code files (PDF and Word files need the app)";
 }
 
 // ---------------- ideas and updates ----------------
