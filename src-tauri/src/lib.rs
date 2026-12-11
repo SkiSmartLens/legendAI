@@ -453,6 +453,9 @@ fn engine_missing(detail: &str) -> String {
     )
 }
 
+/// The model to suggest when memory is short.
+const SMALLEST: &str = "New Horizon Mini (it needs the least memory)";
+
 /// The status line when the engine stopped by itself, in plain words with what to do next.
 fn engine_stopped(code: Option<i32>, signal: Option<i32>) -> String {
     // Windows 0xC000001D / signal 4: not memory, the processor (cpu.rs).
@@ -463,9 +466,9 @@ fn engine_stopped(code: Option<i32>, signal: Option<i32>) -> String {
     }
     match (code, signal) {
         // 9 = killed, which on Linux almost always means the system ran out of memory.
-        (_, Some(9)) => "The AI stopped because the computer ran out of memory. Close other apps or pick a smaller model in Models, then press Restart the AI.".into(),
-        (_, Some(sig)) => format!("The AI engine crashed (signal {sig}). Press Restart the AI to try again. If it keeps happening, pick a smaller model in Models."),
-        (Some(c), None) => format!("The AI engine stopped (code {c}). The computer may not have enough memory for this model: close other apps or pick a smaller model in Models, then press Restart the AI."),
+        (_, Some(9)) => format!("The AI stopped because the computer ran out of memory. Close other apps, or pick {SMALLEST} in Models, then press Restart the AI."),
+        (_, Some(sig)) => format!("The AI engine crashed (signal {sig}). Press Restart the AI to try again. If it keeps happening, pick {SMALLEST} in Models."),
+        (Some(c), None) => format!("The AI engine stopped (code {c}). The computer may not have enough memory for this model: close other apps, or pick {SMALLEST} in Models, then press Restart the AI."),
         (None, None) => "The AI engine stopped. Press Restart the AI to try again.".into(),
     }
 }

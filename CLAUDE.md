@@ -31,6 +31,12 @@ models. See README.md for features and build steps.
   them in Models; first_model and recommended() pass over them; firstrun.js takes engine_info.starter.
 - engine_stopped() names the processor, not memory, for 0xC000001D and signal 4.
 
+- Low memory (0.5.8): under 6 GB (`cpu::LOW_RAM_GB`, rounded GB, 0 = unknown) the starter and the
+  recommendation are Mini (`cpu::starter_for`, `models::recommended`); under 8 GB the llama.cpp models
+  run with an 8K context (`sampling::context_for`, LOW_RAM_CONTEXT). Memory messages name Mini
+  (`SMALLEST` in lib.rs). PCs never use a graphics card: the Windows/Linux engines are CPU-only builds;
+  only Macs pass -ngl 99 (Metal). `models::ram_gb()` reads memory once.
+
 ## Easier API key setup (0.5.7)
 - The user asked for setting up the API key to be easier. The API keys panel (main.js `openApi`) had a
   separate Save button that turning the API on needed.

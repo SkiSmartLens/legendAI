@@ -103,9 +103,18 @@ pub fn avx2() -> bool {
     detected() == Level::Full
 }
 
-/// The model a new install downloads first: New Horizon, or Mini on a processor without AVX2.
+/// Below this much memory (GB, as the app rounds it) New Horizon starts with Mini, the lightest model.
+pub const LOW_RAM_GB: u64 = 6;
+
+/// The model a new install downloads first: New Horizon, or Mini on a processor without AVX2 or a
+/// computer with little memory.
 pub fn starter() -> &'static str {
-    if avx2() { "legend" } else { "mini" }
+    starter_for(avx2(), crate::models::ram_gb())
+}
+
+pub fn starter_for(avx2: bool, ram_gb: u64) -> &'static str {
+    let low_ram = ram_gb > 0 && ram_gb < LOW_RAM_GB;
+    if avx2 && !low_ram { "legend" } else { "mini" }
 }
 
 /// Shown for New Horizon and Plus on a processor without AVX2.
@@ -141,7 +150,12 @@ mod tests {
 
     #[test]
     fn starter_follows_avx2() {
-        assert_eq!(starter(), if avx2() { "legend" } else { "mini" });
         assert!(crate::models::spec(starter()).is_some());
+        assert_eq!(starter_for(true, 16), "legend");
+        assert_eq!(starter_for(true, 0), "legend"); // memory unknown
+        assert_eq!(starter_for(false, 16), "mini");
+        assert_eq!(starter_for(true, 4), "mini");
+        assert_eq!(starter_for(true, 3), "mini");
+        assert_eq!(starter_for(true, 6), "legend");
     }
 }

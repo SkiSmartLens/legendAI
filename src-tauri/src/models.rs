@@ -432,6 +432,12 @@ pub fn check_on_disk(path: &std::path::Path, m: &ModelSpec) -> Result<(), String
     crate::verify::ensure(path, m.size, m.sha256, m.name)
 }
 
+/// `total_ram_gb`, read once.
+pub fn ram_gb() -> u64 {
+    static RAM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *RAM.get_or_init(total_ram_gb)
+}
+
 pub fn total_ram_gb() -> u64 {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
@@ -445,6 +451,10 @@ pub fn total_ram_gb() -> u64 {
 /// spare. Apart from Mini and Lite (skipped), the catalog is ordered weakest to strongest. With unknown memory it plays safe. The Coder is
 /// a specialist, never the general recommendation.
 pub fn recommended(ram_gb: u64, free_bytes: u64, installed: impl Fn(&ModelSpec) -> bool) -> &'static str {
+    // A computer with little memory: Mini, the lightest model, leaves room for Windows and the browser.
+    if ram_gb > 0 && ram_gb < crate::cpu::LOW_RAM_GB {
+        return "mini";
+    }
     CATALOG
         .iter()
         .filter(|m| !m.coder)
@@ -1140,7 +1150,8 @@ mod tests {
         let all = |_: &ModelSpec| true;
         let big_disk = 500_000_000_000;
         assert_eq!(recommended(0, big_disk, none), "legend"); // memory unknown
-        assert_eq!(recommended(4, big_disk, none), "legend");
+        assert_eq!(recommended(4, big_disk, none), "mini"); // little memory: the lightest model
+        assert_eq!(recommended(2, big_disk, none), "mini");
         assert_eq!(recommended(6, big_disk, none), "legend");
         assert_eq!(recommended(8, big_disk, none), "pro");
         assert_eq!(recommended(12, big_disk, none), "pro");
