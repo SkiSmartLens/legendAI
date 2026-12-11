@@ -1,7 +1,28 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.5.8), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.6.0), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
+
+## 0.6: memory, tabs and your own browser (branch nh-060)
+- Memory (idle.rs): the app opens with the model asleep (`idle::asleep`); typing calls engine_wake (main.js
+  `wakeEngine`, throttled), and any engine request (enginekey::engine_fetch, api.rs forward, share.rs) loads it
+  through `idle::port` -> the waker (lib.rs `ensure_engine`, under `WAKE`). /health and "ready" never wake it.
+  `start_idle_watch` unloads after `idle::minutes()` (memory.json `idle_minutes`, 5/15/30/60/0 = never; 0
+  loads at launch). `idle::Busy` holds it loaded during an answer. Settings rows: src/memuse.js (Free memory now).
+- Picture reader: vision.rs `want()` adds --mmproj only when a picture is sent (`idle::has_pictures`). Faster
+  answers: speed.rs `chosen()`.
+- Browser bridge (tabsbridge.rs): the extension long-polls GET /nh/tabs/next (key + X-NH-Extension) and posts
+  POST /nh/tabs/result. chrome.rs `call()` sends Workspace's browser_* steps there while it's connected
+  (`chrome_available` = "your browser"), else the separate Chrome window. Coder gets browser_* tools only then
+  (coder.js `coderBrowser`). Approvals stay in the app; background.js refuses password/card fields.
+- Extension: pagefns.js (page helpers, shared by background.js and the side panel), manifest has tabs,
+  tabGroups, alarms and all-sites host access (needed for the app's steps without a click). Side panel:
+  "Use open tabs" picker (up to 8, read together), tab tools list/switch/new/close/group, each approved.
+- Setup: extension_setup opens the connect page and the extensions page in the person's Chrome/Edge/Brave
+  (chrome.rs `open_in_your_browser`, `browser_kind`); browserpanel.js copies the folder path.
+- Mac: movemac.rs offers Move to Applications once (ditto, older copy to Trash, relaunch).
+- Not checked on a real machine: Windows user names with accented letters (n-winpath fix), Move to Applications.
+- Tests: jsd-063/ext06 (work loop, tab picker, asleep/memory), branch CI ran cargo tests on all three.
 
 ## Small installers: the starter model downloads on first start (0.5.7, branch nh-057)
 - The starter model (legend, BitNet b1.58 2B4T i2_s, 1,187,801,280 bytes, SHA-256 4221b252...) is no longer

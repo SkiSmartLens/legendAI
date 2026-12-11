@@ -206,8 +206,8 @@ async function followEngine() {
         baseUrl = `http://127.0.0.1:${engine.port}`;
         updateSend();
         try { if ((await engineFetch(`${baseUrl}/health`)).ok) { setStatus("ready", "Running offline"); return; } } catch { /* loading */ }
-        setStatus("starting", "Loading the AI…");
       }
+      setStatus("starting", "Loading the AI…");
       await new Promise((r) => setTimeout(r, 800));
     }
   } finally { following = false; }

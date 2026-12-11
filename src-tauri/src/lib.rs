@@ -676,7 +676,7 @@ fn engine_info(app: AppHandle, state: State<'_, AppState>) -> EngineInfo {
 }
 
 /// Load the model now (the person started typing), without waiting for it.
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread (n-perf)
 fn engine_wake(app: AppHandle) {
     let asleep = idle::asleep() && app.state::<AppState>().port.lock().unwrap().is_none();
     if asleep {
@@ -695,18 +695,18 @@ fn engine_sleep(app: AppHandle) {
 }
 
 /// Something in the window is still using the model (a long Coder task between requests).
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread (n-perf)
 fn engine_touch() {
     idle::touch();
 }
 
 /// Settings: minutes without a question before the model is unloaded (0 = never) and the choices.
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread (n-perf)
 fn memory_settings() -> Value {
     json!({ "minutes": idle::minutes(), "choices": idle::CHOICES })
 }
 
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread (n-perf)
 fn memory_settings_save(app: AppHandle, minutes: u64) -> Value {
     let m = idle::set_minutes(minutes);
     idle::touch(); // the new time counts from now
@@ -882,7 +882,7 @@ fn chrome_available() -> Option<String> {
 
 /// Where the Chrome tools work now: "yours" (your own Chrome through the extension), "window" (a
 /// separate Chrome window) or "none".
-#[tauri::command]
+#[tauri::command(async)] // off the window's thread (n-perf)
 fn chrome_mode() -> &'static str {
     chrome::mode()
 }

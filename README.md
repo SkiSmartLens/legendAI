@@ -53,8 +53,9 @@ fits (and says so once), and an answer that hits its length limit says so.
   and in chats when switched on in the **Tools** menu. Set them up in **Plugins** (sidebar → More, or Settings → Tools and plugins).
   Many plugins need Node.js installed.
 - **Tools in chat (New Horizon Mini, Lite, Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
-  **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (a separate
-  window without your logins, for reading and using web pages; needs Chrome or Edge and the internet)
+  **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (your own browser
+  through the New Horizon extension when it's connected, in a tab of its own; otherwise a separate window
+  without your logins; needs Chrome or Edge and the internet)
   and your plugins. It asks before running a command, opening a page, clicking, typing or using a plugin.
   Terminal, Chrome and **Files** (the Workspace file tools, for the folder chosen there) start switched on.
 - **New Horizon Coder** (model menu, under the models): a coding agent for a project folder. It reads the
@@ -188,11 +189,13 @@ It can turn on with the app, and **Make a new private link** stops old links wor
 model name for another app. Optionally reachable through Share online.
 
 **Use in browser** (sidebar → More, or Tools menu): one **Set up** button saves a Chrome/Edge/Brave side panel
-extension to Downloads, turns on the local API and opens a connect page; load the folder with
-chrome://extensions → Developer mode → Load unpacked and it connects by itself. The side panel can
+extension to Downloads, copies its folder location, and opens the connect page and your browser's extensions
+page; turn on Developer mode, press Load unpacked, paste the location and it connects by itself. The side panel can
 summarize or answer questions about the page you're on (long pages are read in parts), and can click,
 type, scroll and open addresses for you, with an Allow / Don't allow card before each step (never in
-password or card fields). It reconnects by itself and updates itself when the app updates.
+password or card fields). **Use open tabs** reads several tabs at once to compare or sum them up, and while
+acting it can switch, open, close or group tabs, each after you allow it. While it's connected, Workspace and
+Coder open web pages in your own browser too. It reconnects by itself and updates itself when the app updates.
 The private-link chat page is under **More** in the same panel.
 Details: docs/BROWSER.md.
 
@@ -267,6 +270,9 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
   instruction. The BitNet engine (New Horizon, Plus) and Imagine need AVX2; without it the starter is Mini.
 - **Low memory.** No graphics card is used on a PC. Under 6 GB of memory the app starts with and suggests
   Mini; under 8 GB the llama.cpp models use an 8K context.
+- **Memory when idle (0.6).** The model isn't loaded when the app opens. It loads when you start typing (or a
+  request arrives) and unloads after 5 minutes with no question (Settings → Speed and memory: 15, 30, 60
+  minutes or never). The picture reader and Faster answers load only when used. **Free memory now** unloads it.
   Intel Macs are not built.
 - **Licenses.** `resources/THIRD-PARTY-NOTICES.txt` ships in the app. Credit Microsoft BitNet and
   PrismML Ternary Bonsai (Qwen) on your website (already in the footer). Falcon (New Horizon Plus) requires the line
