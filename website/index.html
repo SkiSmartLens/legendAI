@@ -19,7 +19,7 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/site.css?v=8">
+<link rel="stylesheet" href="/site.css?v=9">
 </head>
 <body>
 <a class="skip-link" href="#top">Skip to content</a>
@@ -79,10 +79,10 @@
 
 <section class="stats">
 <div class="wrap">
-<div class="stat"><b><span data-count="1.58">0</span>-bit</b><span>BitNet model, runs on your processor</span></div>
-<div class="stat"><b><span data-count="100">0</span>%</b><span>Offline once it's set up</span></div>
-<div class="stat"><b><span data-count="8" id="chat-model-count">0</span> AI models</b><span>From light and fast to most capable, plus one that makes pictures</span></div>
-<div class="stat"><b><span data-count="0">0</span> accounts</b><span>Nothing to sign up for</span></div>
+<div class="stat"><b><span class="num" data-count="1.58">0</span><small>-bit</small></b><span class="cap">BitNet model, runs on your processor</span></div>
+<div class="stat"><b><span class="num" data-count="100">0</span><small>%</small></b><span class="cap">Offline once it's set up</span></div>
+<div class="stat"><b><span class="num" data-count="8" id="chat-model-count">0</span><small>AI models</small></b><span class="cap">From light and fast to most capable, plus one that makes pictures</span></div>
+<div class="stat"><b><span class="num" data-count="0">0</span><small>accounts</small></b><span class="cap">Nothing to sign up for</span></div>
 </div>
 </section>
 
@@ -205,7 +205,7 @@
 <div class="live reveal" style="--d:.1s" id="live">
 <div class="live-top">
 <img src="/favicon.svg" alt="" width="28" height="28" loading="lazy" decoding="async">
-<div class="name">New Horizon <small id="live-status">Not started</small></div>
+<div class="name">New Horizon <small id="live-status">Demo · ready to start</small></div>
 <div class="seg" role="group" aria-label="Which AI answers">
 <button type="button" id="mode-web" aria-pressed="true">Demo in browser</button>
 <button type="button" id="mode-app" aria-pressed="false">My app</button>
@@ -419,6 +419,6 @@
 </footer>
 
 <script src="/site.js?v=8" defer></script>
-<script type="module" src="/chat.js?v=7"></script>
+<script type="module" src="/chat.js?v=8"></script>
 </body>
 </html>

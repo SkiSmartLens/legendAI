@@ -95,7 +95,19 @@ function startScreenWeb() {
   go.addEventListener("click", () => startWeb(box, go));
   box.append(choices, go, el("p", "fine", "Works in Chrome and Edge on most computers. Your browser keeps the model, so next time it starts in seconds."));
   els.msgs.appendChild(box);
-  setStatus("Not started");
+  setStatus("Demo · ready to start");
+  // Say up front when this browser can't run the demo, instead of after pressing Start.
+  if (!("gpu" in navigator)) {
+    go.disabled = true;
+    box.querySelectorAll("input").forEach((i) => (i.disabled = true));
+    const why = el("p", "fine", "This browser can't run the demo because it doesn't have WebGPU. Open this page in Chrome or Edge on a computer, or connect your New Horizon app.");
+    why.style.color = "var(--text)";
+    const useApp = el("button", "btn btn-ghost", "Use my app"); useApp.type = "button";
+    useApp.style.marginTop = "12px";
+    useApp.addEventListener("click", () => setMode("app"));
+    box.append(why, useApp);
+    setStatus("Demo · needs Chrome or Edge");
+  }
   els.model.textContent = "Answers can be wrong.";
   enableInput(false);
 }
@@ -118,7 +130,7 @@ function startScreenApp() {
   form.addEventListener("submit", (e) => { e.preventDefault(); connectApp(key.value.trim(), port.value.trim(), go, box); });
   box.append(form, note);
   els.msgs.appendChild(box);
-  setStatus("Not connected");
+  setStatus("My app · connect below");
   els.model.textContent = "Uses the model that's selected in your app.";
   enableInput(false, "Connect to your app to chat");
 }
@@ -197,7 +209,7 @@ async function startWeb(box, button) {
     useApp.addEventListener("click", () => setMode("app"));
     row.append(retry, useApp);
     box.appendChild(row);
-    setStatus("Couldn't start");
+    setStatus("Demo · see the message below");
   } finally {
     web.loading = false;
     els.modeApp.disabled = false;
@@ -229,7 +241,7 @@ async function* askWeb(messages) {
 // ---------- the visitor's own New Horizon app ----------
 async function connectApp(key, port, button, box) {
   box.querySelectorAll(".fine.err-note").forEach((n) => n.remove());
-  const fail = (t) => { const n = el("p", "fine err-note", t); n.style.color = "#FECACA"; box.appendChild(n); button.disabled = false; setStatus("Not connected"); };
+  const fail = (t) => { const n = el("p", "fine err-note", t); n.style.color = "#FECACA"; box.appendChild(n); button.disabled = false; setStatus("My app · connect below"); };
   if (!/^\d{2,5}$/.test(port)) return fail("The port should be a number, like 8788.");
   if (!key) return fail("Paste the API key from New Horizon → API keys.");
   button.disabled = true;
