@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Build the BitNet inference engine (llama-server from microsoft/BitNet) and
-place it where Tauri expects its sidecar:
+"""Build the AI engines and place them where Tauri expects its sidecars:
 
-    src-tauri/binaries/llama-server-<rust-target-triple>[.exe]
+    src-tauri/binaries/bitnet-server-<rust-target-triple>[.exe]   (microsoft/BitNet)
+    src-tauri/binaries/gguf-server-<rust-target-triple>[.exe]     (llama.cpp)
+    src-tauri/binaries/sd-cli-<rust-target-triple>[.exe]          (stable-diffusion.cpp, pictures;
+                                                                   only with --engine image)
 
 Runs on Windows (Visual Studio 2022 with the ClangCL toolset), macOS (Xcode
 command line tools) and Linux (clang, cmake). Needs Python 3.9+, git, cmake.
 
-Usage:  python scripts/build_engine.py [--src PATH_TO_EXISTING_BITNET_CHECKOUT]
+Usage:  python scripts/build_engine.py [--engine bitnet|standard|image|all] [--src PATH_TO_EXISTING_BITNET_CHECKOUT]
+        ("all" = bitnet + standard, as before; the picture engine is its own step in CI)
 """
 import argparse
 import os
@@ -203,6 +206,48 @@ def build_standard(src: Path) -> Path:
     sys.exit("Build finished but the standard llama-server was not found.")
 
 
+SDCPP_REPO = "https://github.com/leejet/stable-diffusion.cpp.git"
+# Pinned release tag (2026-12-10). Needs Z-Image support (added 2025-12-01) and the --mmap /
+# --max-ram weight residency used by imagegen.rs. Only the ggml submodule is fetched.
+SDCPP_TAG = "master-1218-1f84309"
+SDCPP_COMMIT = "1f843098c1f25f432846aa7e4fc11011b53ff51c"
+
+
+def build_image(src: Path) -> Path:
+    """stable-diffusion.cpp's command-line tool (sd-cli), used for making pictures with
+    New Horizon Imagine. CPU on Windows/Linux (AVX2 baseline), Metal on Apple Silicon."""
+    if not src.exists():
+        run(["git", "clone", "--depth", "1", "--branch", SDCPP_TAG, SDCPP_REPO, src])
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=src, capture_output=True, text=True, check=True).stdout.strip()
+    if head != SDCPP_COMMIT:
+        sys.exit(f"stable-diffusion.cpp checkout is at {head}, expected {SDCPP_COMMIT} ({SDCPP_TAG}).")
+    # Only ggml is needed: the web UI, WebP/WebM and CUDA (cutlass) submodules stay out.
+    run(["git", "submodule", "update", "--init", "--depth", "1", "ggml"], cwd=src)
+    system = platform.system()
+    build_dir = src / "build"
+    flags = [
+        "-DCMAKE_BUILD_TYPE=Release", "-DSD_BUILD_SHARED_LIBS=OFF", "-DBUILD_SHARED_LIBS=OFF",
+        "-DSD_BUILD_EXAMPLES=ON",            # sd-cli lives in examples/
+        "-DSD_SERVER_BUILD_FRONTEND=OFF",    # no web UI (needs pnpm); we only build sd-cli
+        "-DSD_OPENSSL=OFF",                  # no model downloads from the tool itself
+        "-DSD_WEBP=OFF", "-DSD_WEBM=OFF",    # PNG output is all the app needs
+        "-DGGML_NATIVE=OFF",                 # don't tune for the build machine's CPU
+    ]
+    if arch() == "x86_64":
+        # AVX2 baseline, same as the other engines (~2013+ PCs).
+        flags += ["-DGGML_AVX=ON", "-DGGML_AVX2=ON", "-DGGML_FMA=ON", "-DGGML_F16C=ON", "-DGGML_BMI2=ON"]
+    if system == "Darwin":
+        # Apple Silicon GPU: many times faster than the CPU for pictures.
+        flags += ["-DSD_METAL=ON", "-DGGML_METAL_EMBED_LIBRARY=ON", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"]
+    run(["cmake", "-S", src, "-B", build_dir, *flags])
+    run(["cmake", "--build", build_dir, "--config", "Release", "--target", "sd-cli", "-j", str(os.cpu_count() or 2)])
+    exe = "sd-cli.exe" if system == "Windows" else "sd-cli"
+    for candidate in (build_dir / "bin" / "Release" / exe, build_dir / "bin" / exe):
+        if candidate.exists():
+            return candidate
+    sys.exit("Build finished but sd-cli was not found.")
+
+
 def install(built: Path, name: str):
     BIN_DIR.mkdir(parents=True, exist_ok=True)
     suffix = ".exe" if platform.system() == "Windows" else ""
@@ -213,10 +258,11 @@ def install(built: Path, name: str):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--engine", choices=["bitnet", "standard", "all"], default="all")
+    parser.add_argument("--engine", choices=["bitnet", "standard", "image", "all"], default="all")
     parser.add_argument("--src", type=Path, default=ROOT / ".engine" / "BitNet",
                         help="where to clone microsoft/BitNet (or an existing checkout)")
     parser.add_argument("--llamacpp-src", type=Path, default=ROOT / ".engine" / "llama.cpp")
+    parser.add_argument("--sdcpp-src", type=Path, default=ROOT / ".engine" / "stable-diffusion.cpp")
     parser.add_argument("--skip-checkout", action="store_true")
     args = parser.parse_args()
 
@@ -235,6 +281,12 @@ def main():
         src.parent.mkdir(parents=True, exist_ok=True)
         install(build_standard(src), "gguf-server")
         shutil.copy2(src / "LICENSE", BIN_DIR / "LLAMACPP-LICENSE.txt")
+
+    if args.engine == "image":
+        src = args.sdcpp_src.resolve()
+        src.parent.mkdir(parents=True, exist_ok=True)
+        install(build_image(src), "sd-cli")
+        shutil.copy2(src / "LICENSE", BIN_DIR / "SDCPP-LICENSE.txt")
 
 
 if __name__ == "__main__":

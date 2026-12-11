@@ -10,6 +10,7 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
 | **New Horizon Coder** | The same file as Ultra, set up for writing and fixing code | (Ultra's) | 16 GB | Download in the app |
 | **New Horizon Titan** | Qwen3.8 27B, 4-bit (Unsloth UD-Q4_K_M GGUF, Apache 2.0) | 16.6 GB | 32 GB | Download in the app |
+| **New Horizon Imagine** (pictures, not chat) | Alibaba Tongyi Z-Image-Turbo 6B Q4_K + Qwen3-4B Q4_K_M text encoder + FLUX.1 VAE (Apache 2.0) | 6.7 GB | 8 GB | Download in the app (not part of Download all) |
 
 Switch models from the menu at the top of the app (one click for downloaded models). **Download all**
 gets every model in one go, one after another in the background, over 6 parallel connections per
@@ -118,6 +119,16 @@ downloaded; the engine then starts with `--mmproj` (src-tauri/src/vision.rs, src
 in use can't see pictures, the box says which one can and offers to switch (or download it). Only small
 thumbnails are saved with the chat; the full pictures are kept until the app closes.
 
+**Making pictures** (New Horizon Imagine, any chat model): download it from the model menu or the Models panel
+(it sits under the chat models and never replaces the one in use). Then ask "draw a lighthouse at dusk" or
+"make a picture of a red fox in the snow", or pick **Make an image** in the Tools menu and describe it. The
+answer shows "Making your picture… step 3 of 8" and then the picture, with **Save** and **Make another**
+(and **Open in panel** when the preview panel is there). If it isn't downloaded, the answer offers the
+download with its size. New Horizon Pro and Ultra can also call a `make_image` tool (Tools menu switch
+"Make pictures", off by default). Pictures are 1024 px on Apple Silicon (Metal) and 512 px elsewhere;
+on a PC CPU one takes several minutes. They are kept in the app's data folder (`pictures/`, the newest 300).
+Engine: stable-diffusion.cpp's `sd-cli` sidecar (src-tauri/src/imagegen.rs, src/imagine.js).
+
 **Recommended for this computer:** the app reads the total memory and free disk space and suggests the
 strongest model that runs comfortably (needs no more memory than the computer has, uses at most 60% of
 it, and fits on the drive with 2 GB to spare; models.rs `recommended`). On first start a small card on
@@ -180,6 +191,7 @@ Needs Python 3.9+, Node 20+, Rust, CMake, git and clang
 ```bash
 npm install
 python scripts/build_engine.py   # builds both engines (10–30 min)
+python scripts/build_engine.py --engine image   # the picture engine, sd-cli (5–15 min)
 python scripts/fetch_model.py    # downloads the 1.2 GB bundled model and checks it
 npm run dev                      # run the app
 npm run build                    # installer in src-tauri/target/release/bundle/
@@ -254,7 +266,9 @@ src-tauri/src/extension.rs   Browser side panel extension: connect page, one-tim
 src-tauri/src/licence.rs     Licence keys (offline Ed25519 check) and the 14-day trial; ENFORCE switch (off)
 scripts/licence_keys.py      owner's tool: make the key pair once, then a key for each buyer
 browser/                     the extension's connect page (page.html) and the extension (extension/, chat.js shared)
-scripts/build_engine.py      builds bitnet-server and gguf-server
+src-tauri/src/imagegen.rs    New Horizon Imagine: pinned picture model files, download, sd-cli runs, Save
+src/imagine.js, imagine.css  picture requests in chat, progress, Save / Make another, model card, Tools entry
+scripts/build_engine.py      builds bitnet-server and gguf-server (and sd-cli with --engine image)
 scripts/fetch_model.py       downloads the bundled BitNet model
 web-demo/                    online demo page + Cloudflare Tunnel guide
 .github/workflows/release.yml  Windows, Mac and Linux installers

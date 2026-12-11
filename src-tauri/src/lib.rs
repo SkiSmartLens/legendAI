@@ -12,6 +12,7 @@ mod api;
 mod armpack;
 mod browser;
 mod extension;
+mod imagegen;
 mod licence;
 mod chrome;
 mod coder;
@@ -908,6 +909,13 @@ pub fn run() {
             vision::vision_download,
             speed::faster_set,
             speed::faster_download,
+            imagegen::image_model_info,
+            imagegen::image_model_download,
+            imagegen::image_model_delete,
+            imagegen::image_generate,
+            imagegen::image_cancel,
+            imagegen::image_read,
+            imagegen::image_save,
             choose_workspace,
             run_tool,
             terminal_cwd,
@@ -1020,6 +1028,7 @@ pub fn run() {
             agent::stop_server(handle);
             chrome::close(handle);
             stop_engine(handle);
+            imagegen::stop(); // a picture being made
             handle.state::<AppState>().mcp.lock().unwrap().clear();
             // A downloaded update installs as the app closes; the next start is the new version.
             let _ = updates::install_pending(handle);

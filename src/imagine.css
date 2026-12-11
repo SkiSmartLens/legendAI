@@ -1,0 +1,18 @@
+/* New Horizon Imagine (imagine.js): pictures in the chat and the picture model's card.
+   Uses the same colors and parts as styles.css. */
+
+/* a picture under its answer */
+.nh-picture { margin: 8px 0 0; max-width: min(560px, 100%); }
+.nh-picture img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2);
+  animation: up .35s cubic-bezier(.2,.8,.2,1) both; }
+.nh-picture img.can-open { cursor: zoom-in; }
+.nh-picture figcaption { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.nh-picture-note { margin: 6px 0 0; color: var(--faint); font-size: 12.5px; }
+.nh-picture-status { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+
+/* "Download New Horizon Imagine" under the answer that offers it */
+.img-offer { margin-top: 10px; }
+
+/* the picture model in the models panel and the model menu */
+.img-label { margin-top: 12px; }
+.model-list .img-label { margin: 6px 2px 0; }

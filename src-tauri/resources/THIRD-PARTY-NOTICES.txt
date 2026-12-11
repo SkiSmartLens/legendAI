@@ -62,6 +62,24 @@ Qwen3.8-27B model, its picture reader ("mmproj-F16.gguf") and its multi-token-pr
   License: Apache License 2.0. Copyright Alibaba Cloud.
   GGUF files (4-bit "UD-Q4_K_M") from https://huggingface.co/unsloth/Qwen3.8-27B-GGUF,
   converted by Unsloth AI, Apache License 2.0.
+stable-diffusion.cpp picture engine (bundled, "sd-cli", for New Horizon Imagine)
+  https://github.com/leejet/stable-diffusion.cpp  (built from tag master-1218-1f84309)
+  License: MIT. Copyright (c) 2023 leejet. Includes ggml, MIT, Copyright (c) the ggml authors.
+
+Z-Image-Turbo picture model (downloaded on request as "New Horizon Imagine",
+"imagine-z-image-turbo-q4_k.gguf")
+  https://huggingface.co/Tongyi-MAI/Z-Image-Turbo  (4-bit GGUF: https://huggingface.co/leejet/Z-Image-Turbo-GGUF)
+  License: Apache License 2.0. Copyright Tongyi-MAI, Alibaba Group.
+
+Qwen3-4B-Instruct-2507 (downloaded with New Horizon Imagine to read the picture description,
+"imagine-qwen3-4b-instruct-2507-q4_k_m.gguf")
+  https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507  (GGUF: https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)
+  License: Apache License 2.0. Copyright Alibaba Cloud.
+
+FLUX.1 autoencoder (VAE) from FLUX.1 [schnell] (downloaded with New Horizon Imagine,
+"imagine-flux-ae.safetensors")
+  https://huggingface.co/black-forest-labs/FLUX.1-schnell  (as shipped in https://huggingface.co/Comfy-Org/z_image_turbo)
+  License: Apache License 2.0. Copyright Black Forest Labs.
 
 Tauri application framework
   https://tauri.app  License: MIT or Apache 2.0.

@@ -1402,6 +1402,7 @@ function renderMenu() {
     };
     box.appendChild(b);
   }
+  window.NHImagine?.cards(box, "menu"); // imagine.js: the picture model (doesn't replace the chat model)
   if (WEB) {
     const b = document.createElement("div");
     b.className = "menu-item current";
@@ -1569,6 +1570,7 @@ function renderModels() {
     card.append(info, actions);
     els.modelList.appendChild(card);
   }
+  window.NHImagine?.cards(els.modelList, "panel"); // imagine.js: the picture model, after the chat models
 }
 
 async function openModels(message) {

@@ -129,6 +129,11 @@ jobs:
       - name: Build the BitNet engine
         run: python scripts/build_engine.py
 
+      # New Horizon Imagine (optional picture model): stable-diffusion.cpp's sd-cli sidecar,
+      # pinned in scripts/build_engine.py. Only the program ships; the model is downloaded in the app.
+      - name: Build the picture engine (stable-diffusion.cpp)
+        run: python scripts/build_engine.py --engine image
+
       - name: Download the model
         shell: bash
         run: |

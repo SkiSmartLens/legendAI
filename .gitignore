@@ -8,3 +8,4 @@ src-tauri/binaries/BITNET-LICENSE.txt
 src-tauri/resources/models/*.gguf
 src-tauri/resources/models/*.part
 app-icon.png
+src-tauri/binaries/sd-cli-*
