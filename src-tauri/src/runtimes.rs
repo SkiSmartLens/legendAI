@@ -313,6 +313,156 @@ pub fn launch(base: &Path, kind: Kind, command: &str) -> (PathBuf, Vec<String>) 
     }
 }
 
+/// What `npx -y <package> <args…>` asks for: the npm package and the plugin's own arguments.
+/// None for anything else npx can be given (a path, a URL, a git repository, other flags); npx runs those.
+pub fn npx_package(args: &[String]) -> Option<(String, Vec<String>)> {
+    let mut i = 0;
+    while args.get(i).is_some_and(|a| a == "-y" || a == "--yes") {
+        i += 1;
+    }
+    let spec = args.get(i)?;
+    let plain = !spec.is_empty()
+        && !spec.starts_with(['-', '.', '/', '~'])
+        && !spec.contains([':', '\\', ' '])
+        && spec.matches('/').count() == usize::from(spec.starts_with('@'));
+    plain.then(|| (spec.clone(), args[i + 1..].to_vec()))
+}
+
+/// "@scope/name@1.2.3" -> "@scope/name", "name@1.2.3" -> "name".
+pub fn package_name(spec: &str) -> &str {
+    match spec.get(1..).and_then(|s| s.find('@')) {
+        Some(i) => &spec[..i + 1],
+        None => spec,
+    }
+}
+
+/// The program a package's package.json names to run, picked the way npx picks it:
+/// its only one, or else the one named after the package.
+pub fn pick_bin(pkg: &serde_json::Value, name: &str) -> Option<String> {
+    match &pkg["bin"] {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Object(m) if m.len() == 1 => m.values().next()?.as_str().map(String::from),
+        serde_json::Value::Object(m) => {
+            let short = name.rsplit('/').next().unwrap_or(name);
+            m.get(short)?.as_str().map(String::from)
+        }
+        _ => None,
+    }
+}
+
+fn plugin_dir(base: &Path, spec: &str) -> PathBuf {
+    root(base).join("npm-plugins").join(spec.replace(['/', '\\', ':'], "+"))
+}
+
+/// Installs an npm plugin into its own folder in app data (once; a package with no version is looked
+/// at again after a week) and returns the script Node.js runs for it. This is what npx does, done by
+/// the app itself: npx starts the plugin through `cmd` on Windows, which fails when a folder name has
+/// a space in it (a user name like "Jane Smith"), so New Horizon runs the script with Node.js directly.
+pub fn npm_plugin(base: &Path, spec: &str) -> Result<PathBuf, String> {
+    let name = package_name(spec);
+    let dir = plugin_dir(base, spec);
+    let pkg_dir = |d: &Path| name.split('/').fold(d.join("node_modules"), |p, part| p.join(part));
+    let pinned = spec.len() > name.len();
+    let marker = dir.join(".nh-installed");
+    let fresh = pkg_dir(&dir).join("package.json").is_file()
+        && marker.is_file()
+        && (pinned
+            || std::fs::metadata(&marker)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age.as_secs() < 7 * 24 * 3600));
+    if !fresh {
+        if let Err(e) = npm_install(base, spec, &dir) {
+            if !marker.is_file() {
+                return Err(e); // nothing older to fall back on
+            }
+        }
+    }
+    let pd = pkg_dir(&dir);
+    let pkg: serde_json::Value = std::fs::read_to_string(pd.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or_else(|| format!("{name} didn't install properly."))?;
+    let bin = pick_bin(&pkg, name).ok_or_else(|| format!("{name} has no program to start."))?;
+    Ok(pd.join(bin))
+}
+
+fn npm_install(base: &Path, spec: &str, dir: &Path) -> Result<(), String> {
+    let parent = dir.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = parent.join(format!(".tmp-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let (node, pre) = launch(base, Kind::Node, "npm");
+    let mut cmd = std::process::Command::new(node);
+    cmd.args(pre)
+        .args(["install", "--no-save", "--no-package-lock", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error", "--prefix"])
+        .arg(&tmp)
+        .arg(spec)
+        .current_dir(&tmp)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    for (k, v) in env_for(base) {
+        cmd.env(k, v);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let fail = |msg: String| {
+        let _ = std::fs::remove_dir_all(&tmp);
+        Err(msg)
+    };
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return fail(format!("Could not start npm: {e}")),
+    };
+    let mut err = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = err.as_mut() {
+            let _ = e.read_to_string(&mut s);
+        }
+        s
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if start.elapsed().as_secs() > 600 => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return fail(format!("Installing {} took too long.", package_name(spec)));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(e) => return fail(e.to_string()),
+        }
+    };
+    let said = reader.join().unwrap_or_default();
+    if !status.success() {
+        let last: Vec<&str> = said.lines().filter(|l| !l.trim().is_empty()).rev().take(3).collect();
+        let last: Vec<&str> = last.into_iter().rev().collect();
+        return fail(format!("Could not install {}: {}", package_name(spec), last.join(" / ")));
+    }
+    let _ = std::fs::write(tmp.join(".nh-installed"), spec);
+    let old = parent.join(format!(".old-{}-{stamp}", std::process::id()));
+    let had_old = dir.exists() && std::fs::rename(dir, &old).is_ok();
+    if std::fs::rename(&tmp, dir).is_err() {
+        let _ = std::fs::remove_dir_all(&tmp); // another start installed it at the same time
+    }
+    if had_old {
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&old);
+        } else {
+            let _ = std::fs::rename(&old, dir);
+        }
+    }
+    Ok(())
+}
+
 /// Removes runtimes of older versions (a new app version may pin newer ones).
 pub fn tidy(base: &Path) {
     let keep = [home(base, Kind::Node), home(base, Kind::Uv)];
@@ -328,11 +478,47 @@ pub fn tidy(base: &Path) {
             let _ = std::fs::remove_file(e.path());
         }
     }
+    // Half-finished plugin installs (the app was closed while one ran).
+    let Ok(rd) = std::fs::read_dir(root(base).join("npm-plugins")) else { return };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() > 3600);
+        if (n.starts_with(".tmp-") || n.starts_with(".old-")) && old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn npx_asks_for_a_package() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(npx_package(&a(&["-y", "@scope/pkg@1.2.3", "--x", "C:\\a b"])), Some(("@scope/pkg@1.2.3".into(), a(&["--x", "C:\\a b"]))));
+        assert_eq!(npx_package(&a(&["--yes", "pkg"])), Some(("pkg".into(), vec![])));
+        assert_eq!(npx_package(&a(&["pkg@2", "a"])), Some(("pkg@2".into(), a(&["a"]))));
+        for odd in [&["-p", "pkg", "cmd"][..], &["./local"], &["user/repo"], &["git+https://x/y.git"], &["C:\\x"], &["-y"], &[]] {
+            assert_eq!(npx_package(&a(odd)), None, "{odd:?}");
+        }
+        assert_eq!(package_name("@scope/pkg@1.2.3"), "@scope/pkg");
+        assert_eq!(package_name("@scope/pkg"), "@scope/pkg");
+        assert_eq!(package_name("pkg@1"), "pkg");
+        assert_eq!(package_name("pkg"), "pkg");
+    }
+
+    #[test]
+    fn the_program_is_picked_like_npx() {
+        let j = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert_eq!(pick_bin(&j(r#"{"bin":"dist/index.js"}"#), "@a/b"), Some("dist/index.js".into()));
+        assert_eq!(pick_bin(&j(r#"{"bin":{"mcp-server-x":"dist/x.js"}}"#), "@a/server-x"), Some("dist/x.js".into()));
+        assert_eq!(pick_bin(&j(r#"{"bin":{"b":"1.js","other":"2.js"}}"#), "@a/b"), Some("1.js".into()));
+        assert_eq!(pick_bin(&j(r#"{"bin":{"x":"1.js","y":"2.js"}}"#), "z"), None);
+        assert_eq!(pick_bin(&j(r#"{}"#), "z"), None);
+        let base = Path::new("/data");
+        assert_eq!(plugin_dir(base, "@a/b@1"), Path::new("/data/runtimes/npm-plugins/@a+b@1"));
+    }
 
     #[test]
     fn every_build_is_pinned_and_this_computer_has_one() {

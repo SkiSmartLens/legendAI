@@ -151,13 +151,22 @@ impl Server {
             Some(b) => t.replace("{data}", &b.to_string_lossy()),
             None => t.to_string(),
         };
-        let args: Vec<String> = cfg.args.iter().map(|a| expand(a)).collect();
+        let mut args: Vec<String> = cfg.args.iter().map(|a| expand(a)).collect();
         let env: HashMap<String, String> = cfg.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
         // npx, node and uvx: the app's own copies, fetched the first time (runtimes.rs).
         let managed = match (base, crate::runtimes::needed_by(&cfg.command)) {
             (Some(b), Some(kind)) if crate::runtimes::build(kind).is_some() => {
                 crate::runtimes::ensure(b, kind)?;
-                Some((b, crate::runtimes::launch(b, kind, &cfg.command)))
+                let mut how = crate::runtimes::launch(b, kind, &cfg.command);
+                let is_npx = std::path::Path::new(&cfg.command).file_stem().is_some_and(|s| s.eq_ignore_ascii_case("npx"));
+                if let Some((spec, rest)) = is_npx.then(|| crate::runtimes::npx_package(&args)).flatten() {
+                    // The package's own script, run with Node.js (npx would start it through `cmd` on Windows).
+                    let script = crate::runtimes::npm_plugin(b, &spec)?;
+                    how = crate::runtimes::launch(b, kind, "node");
+                    how.1 = vec![script.to_string_lossy().into_owned()];
+                    args = rest;
+                }
+                Some((b, how))
             }
             _ => None,
         };
