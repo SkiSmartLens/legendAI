@@ -1,0 +1,31 @@
+name: Check nh-070
+# Branch checks for 0.7.0 (removed before merging). No model is run.
+on: { push: { branches: [nh-070] } }
+jobs:
+  facts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hugging Face and runtime facts
+        run: |
+          H=https://huggingface.co/api
+          j() { echo "=== $1"; curl -sL --max-time 60 "$1" | head -c ${2:-20000}; echo; }
+          j "$H/models/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ1_M"
+          j "$H/models/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ1_S"
+          j "$H/models/unsloth/Qwen4-35B-A3B-GGUF/revision/main" 1500
+          for r in synthetic0x/Qwen4-35B-A3B-Heretic-GGUF orcarouter/Qwen4-35B-A3B-abliterated-GGUF; do
+            j "$H/models/$r?blobs=true&cardData=true" 6000
+            j "$H/models/$r/tree/main?recursive=1" 40000
+            echo "=== README $r"; curl -sL --max-time 60 "https://huggingface.co/$r/raw/main/README.md" | head -c 12000; echo
+          done
+          j "$H/models?search=Qwen4-35B-A3B&filter=gguf&sort=downloads&direction=-1&limit=60" 30000
+          j "$H/models?search=qwen4%20abliterated&sort=downloads&direction=-1&limit=30" 15000
+          j "$H/models?search=qwen4%20heretic&sort=downloads&direction=-1&limit=30" 15000
+          j "$H/models?search=qwen4%20uncensored&sort=downloads&direction=-1&limit=30" 15000
+          # Shapes the app's model import uses
+          j "$H/models?search=llama&filter=gguf&sort=downloads&direction=-1&limit=3&full=true" 6000
+          j "$H/models/unsloth/Qwen3.5-4B-GGUF/tree/main?recursive=1" 6000
+          # Runtimes the app fetches for plugins
+          for f in uv-x86_64-pc-windows-msvc.zip uv-aarch64-apple-darwin.tar.gz uv-x86_64-unknown-linux-gnu.tar.gz uv-x86_64-apple-darwin.tar.gz uv-aarch64-unknown-linux-gnu.tar.gz; do
+            echo "=== uv $f"; curl -sL --max-time 60 "https://github.com/astral-sh/uv/releases/latest/download/$f.sha256"; echo
+          done
+          curl -sI https://github.com/astral-sh/uv/releases/latest | grep -i '^location'
