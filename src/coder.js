@@ -97,7 +97,8 @@ function coderPick() {
   const fits = (m) => !ramGb || !m.min_ram_gb || m.min_ram_gb <= ramGb;
   const size = (m) => Number(m.full_gb || m.uses_gb || 0);
   const list = models.filter((m) => m.tools && m.installed);
-  list.sort((a, b) => (fits(b) - fits(a)) || (size(b) - size(a)));
+  // Qwen 4 is an optional extra (slow on 16 GB): used only when nothing else that can use tools is there.
+  list.sort((a, b) => (fits(b) - fits(a)) || (!!a.optional - !!b.optional) || (size(b) - size(a)));
   return list[0] || null;
 }
 const coderInCatalog = () => models.some((m) => m.id === "coder");

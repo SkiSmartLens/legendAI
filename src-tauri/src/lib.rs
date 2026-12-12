@@ -74,6 +74,8 @@ struct AppState {
     plain_kv: AtomicBool,
     /// Set if the engine refused 4-bit conversation memory (Ultra, Coder): 8-bit from then on.
     kv8: AtomicBool,
+    /// Set if the engine couldn't use the MoE cache (`moe_args`): Qwen 4 runs without it from then on.
+    no_moe_cache: AtomicBool,
 }
 
 // ---------------- helpers ----------------
@@ -198,6 +200,58 @@ fn performance_cores() -> Option<usize> {
 fn engine_memory_args(ram_gb: u64) -> Vec<String> {
     let cache_mb = (ram_gb.max(8) * 64).min(2048);
     vec!["--cache-ram".into(), cache_mb.to_string()]
+}
+
+/// Qwen 4 on a Mac: which parts of the model run where. A Mac's graphics chip may only use part of the
+/// memory (macOS's limit, about two thirds of it on a 16 GB Mac; `sudo sysctl iogpu.wired_limit_mb=N`
+/// raises it until the next restart, and New Horizon never runs that itself). When the whole model fits
+/// under the limit (`gpu_budget`), everything runs on the graphics chip as for the other models: the
+/// fastest. When it doesn't (Qwen 4's 11.9 GB on a 16 GB Mac at the usual limit), the experts (most of
+/// the model, only 8 of 256 used for each word) stay in ordinary memory and the processor works on them
+/// (`-cmoe`), while the rest runs on the graphics chip, and the MoE cache (llama.cpp v1.1.1,
+/// `--moe-cache-mib`) keeps the experts used most often on the graphics chip too: every part of the
+/// computer works on each answer. Unsloth measured the cache at about twice the speed on graphics cards;
+/// nobody has published Mac numbers yet, so this is our best setting, not a measured one. The cache
+/// size is an eighth of the memory (2 GB on 16 GB): it is a copy, so a bigger one would push more of
+/// the model itself out of memory. PCs run every model on the processor, and the cache needs a graphics
+/// chip, so nothing changes there. If the engine can't use the cache, `no_moe_cache` starts it without.
+fn moe_args(m: &models::ModelSpec, mac: bool, ram_gb: u64, gpu_budget: u64, cache: bool) -> Vec<String> {
+    if !mac || !m.optional || m.engine != models::Engine::Gguf {
+        return vec![];
+    }
+    // The model plus its conversation memory and working buffers (see the catalog's estimates).
+    if m.size + 1_200_000_000 <= gpu_budget {
+        return vec![];
+    }
+    let mut a = vec!["-cmoe".to_string()];
+    if cache {
+        a.extend(["--moe-cache-mib".to_string(), (ram_gb * 128).clamp(1024, 8192).to_string()]);
+    }
+    a
+}
+
+/// Bytes of memory the Mac's graphics chip may use: macOS's `iogpu.wired_limit_mb` when someone raised
+/// it, otherwise its default (about two thirds of the memory up to 36 GB, three quarters above).
+fn gpu_budget(ram_gb: u64) -> u64 {
+    let set = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "iogpu.wired_limit_mb"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    default_gpu_budget(ram_gb, set)
+}
+
+fn default_gpu_budget(ram_gb: u64, wired_limit_mb: u64) -> u64 {
+    if wired_limit_mb > 0 {
+        return wired_limit_mb * 1024 * 1024;
+    }
+    let bytes = ram_gb * 1_073_741_824;
+    if ram_gb <= 36 {
+        bytes / 3 * 2
+    } else {
+        bytes / 4 * 3
+    }
 }
 
 /// One engine start at a time (the start at launch runs beside the window, and a model switch could
@@ -409,6 +463,11 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             // copy of the Qwen models' DeltaNet state. Requests from the API or extension just wait.
             args.extend(["--parallel", "1"].map(String::from));
             args.extend(engine_memory_args(models::total_ram_gb()));
+            // Qwen 4 on a Mac: split between the graphics chip and the processor when it doesn't fit.
+            if cfg!(target_os = "macos") && m.optional {
+                let ram = models::total_ram_gb();
+                args.extend(moe_args(m, true, ram, gpu_budget(ram), !state.no_moe_cache.load(Ordering::Relaxed)));
+            }
             // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
             args.extend(speed::engine_args(app, id, kv.is_some()));
             cpu::gguf_sidecar() // the build this processor can run (cpu.rs)
@@ -420,6 +479,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     // A new private key for this start, in the engine's environment (enginekey.rs), so websites can't use it.
     let key = enginekey::for_start();
     // Windows user folders with non-English letters (C:\Users\José): see winpath.rs.
+    let moe_cache = args.iter().any(|a| a == "--moe-cache-mib");
     let plan = winpath::for_engine(args)?;
     let mut command = app.shell().sidecar(sidecar).map_err(|e| engine_missing(&e.to_string()))?.args(plan.args);
     if let Some(dir) = &plan.cwd {
@@ -480,6 +540,19 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     } else {
                         state.plain_kv.store(true, Ordering::Relaxed);
                     }
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
+                // Qwen 4 on a Mac: if the engine couldn't use the MoE cache, start it again without it.
+                if moe_cache
+                    && log.lock().unwrap().iter().any(|x| x.contains("MoE cache"))
+                    && *state.port.lock().unwrap() == Some(port)
+                {
+                    state.no_moe_cache.store(true, Ordering::Relaxed);
+                    log.lock().unwrap().push_back("New Horizon: the engine couldn't use the MoE cache; it is off until the app restarts.".into());
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -797,6 +870,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
         std::fs::remove_file(path).map_err(|e| format!("Couldn't remove the model file ({e}). Close other programs that may be using it, then try again."))?;
     }
     speed::remove(&app, &id);
+    models::remove_shard(&app, m);
     Ok(())
 }
 
@@ -1458,6 +1532,24 @@ mod setup_tests {
         assert_eq!(a[0], "--cache-ram");
         // 0.6: unloading after idle minutes is the app's (idle.rs), not the engine's own sleep.
         assert_eq!(a.len(), 2);
+    }
+
+    #[test]
+    fn qwen4_splits_across_the_mac_only_when_it_has_to() {
+        let q = models::spec("qwen4").unwrap();
+        let gb16 = default_gpu_budget(16, 0);
+        // A 16 GB Mac at macOS's usual limit (about 10.7 GB): experts on the processor, 2 GB cache.
+        assert_eq!(moe_args(q, true, 16, gb16, true), ["-cmoe", "--moe-cache-mib", "2048"]);
+        assert_eq!(moe_args(q, true, 16, gb16, false), ["-cmoe"]);
+        // After sudo sysctl iogpu.wired_limit_mb=13312: the whole model fits on the graphics chip.
+        assert!(moe_args(q, true, 16, default_gpu_budget(16, 13312), true).is_empty());
+        // PCs, and every other model, never change.
+        assert!(moe_args(q, false, 16, 0, true).is_empty());
+        assert!(moe_args(models::spec("titan").unwrap(), true, 16, 0, true).is_empty());
+        // Bigger Macs: the size listed for them, a bigger cache.
+        assert_eq!(moe_args(models::spec("qwen4-iq3").unwrap(), true, 24, default_gpu_budget(24, 0), true), ["-cmoe", "--moe-cache-mib", "3072"]);
+        assert!(moe_args(models::spec("qwen4-iq4").unwrap(), true, 64, default_gpu_budget(64, 0), true).is_empty());
+        assert_eq!(default_gpu_budget(64, 0), 64 * 1_073_741_824 / 4 * 3);
     }
 
     #[test]

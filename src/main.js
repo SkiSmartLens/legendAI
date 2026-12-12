@@ -33,8 +33,9 @@ const EFFORTS = {
 // New Horizon Mini, Lite, Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
 // answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8),
 // and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
-const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder"];
-const DEPTH_MODELS = ["ultra", "titan", "coder"];
+const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"];
+const DEPTH_MODELS = ["ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"];
+const isQwen4 = (id) => id === "qwen4" || String(id).startsWith("qwen4-");
 // Thinking needs room: PrismML's card for Pro asks for at least 8,192 tokens when it thinks (simple questions can
 // use 3,000+ just thinking). These are ceilings; an easy question still ends early.
 const QWEN = {
@@ -47,6 +48,9 @@ const QWEN = {
 // Ultra and Coder (Ternary Bonsai 2.5): PrismML's card says "low" isn't supported and then behaves close to
 // "xhigh", the slowest, so they think at "medium" for High. Titan (Qwen3.8 itself) supports all three.
 const BONSAI_DEPTH = { low: "medium", medium: "medium", xhigh: "xhigh" };
+// Qwen 4's template takes off, low, high and xhigh (no medium): High thinks at low, Extra high at high, Max at
+// xhigh. Sent only while thinking: its template refuses a depth with enable_thinking false.
+const QWEN4_DEPTH = { low: "low", medium: "high", xhigh: "xhigh" };
 // Names from before 0.5.3, so a saved choice carries over.
 const OLD_EFFORTS = { quick: "low", balanced: "medium", thorough: "high" };
 const EFFORT_KEY = "legend-ai-effort";
@@ -1120,8 +1124,8 @@ function effortOptions() {
   if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro and Ultra
   if (isQwen()) {
     const u = QWEN[effort];
-    const depth = engine.model === "titan" ? u.depth : BONSAI_DEPTH[u.depth];
-    if (depth && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = depth;
+    const depth = engine.model === "titan" ? u.depth : isQwen4(engine.model) ? QWEN4_DEPTH[u.depth] : BONSAI_DEPTH[u.depth];
+    if (depth && e.think && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = depth;
   }
   // The model's own recommended sampling for this mode (sampling.js, from the model cards).
   Object.assign(opts, window.NHSampling?.request(engine.model, e.think && engine.tools) || {});
@@ -1867,7 +1871,8 @@ async function loadModels() {
 // Some models are one file (Coder is Ultra's): downloading one downloads both.
 const sameFile = (id) => [id, ...(models.find((m) => m.id === id)?.shares || [])];
 const isDownloading = (id) => sameFile(id).some((x) => activeDownload === x || queue.includes(x));
-const missing = () => models.filter((m, i) => m.downloadable && !m.installed && (window.NHSetup?.fits(m) ?? true)
+// Download all leaves out optional extras (Qwen 4): each is picked on its own in Models.
+const missing = () => models.filter((m, i) => m.downloadable && !m.installed && !m.optional && (window.NHSetup?.fits(m) ?? true)
   && !models.slice(0, i).some((o) => (m.shares || []).includes(o.id) && o.downloadable && !o.installed));
 const missingBytes = () => missing().reduce((t, m) => t + m.size - (m.partial || 0), 0);
 

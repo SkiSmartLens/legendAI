@@ -9,11 +9,12 @@
     "You are New Horizon, a helpful assistant running fully offline on the user's computer. " +
     "Answer clearly and concisely. If you are not sure, say so.";
   // Context sizes of the app's models (tokens). Unknown models get the smallest.
-  const CONTEXT = { "legend-ai-mini": 16384, "legend-ai": 4096, "legend-ai-lite": 16384, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384, "legend-ai-titan": 32768, "legend-ai-coder": 16384 };
-  const NAMES = { "legend-ai-mini": "New Horizon Mini", "legend-ai": "New Horizon", "legend-ai-lite": "New Horizon Lite", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder" };
+  const CONTEXT = { "legend-ai-mini": 16384, "legend-ai": 4096, "legend-ai-lite": 16384, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384, "legend-ai-titan": 32768, "legend-ai-coder": 16384, "legend-ai-qwen4": 8192, "legend-ai-qwen4-iq3": 16384, "legend-ai-qwen4-iq4": 32768 };
+  const NAMES = { "legend-ai-mini": "New Horizon Mini", "legend-ai": "New Horizon", "legend-ai-lite": "New Horizon Lite", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder", "legend-ai-qwen4": "New Horizon Qwen 4", "legend-ai-qwen4-iq3": "New Horizon Qwen 4", "legend-ai-qwen4-iq4": "New Horizon Qwen 4" };
   // The Qwen-based models (llama.cpp engine), and those of them that think at three depths.
-  const QWEN = ["legend-ai-mini", "legend-ai-lite", "legend-ai-pro", "legend-ai-ultra", "legend-ai-titan", "legend-ai-coder"];
-  const DEPTH = ["legend-ai-ultra", "legend-ai-titan", "legend-ai-coder"];
+  const QWEN4 = ["legend-ai-qwen4", "legend-ai-qwen4-iq3", "legend-ai-qwen4-iq4"];
+  const QWEN = ["legend-ai-mini", "legend-ai-lite", "legend-ai-pro", "legend-ai-ultra", "legend-ai-titan", "legend-ai-coder", ...QWEN4];
+  const DEPTH = ["legend-ai-ultra", "legend-ai-titan", "legend-ai-coder", ...QWEN4];
   // The same five effort levels as the app (src/main.js EFFORTS).
   const EFFORTS = {
     low: { label: "Low", max: 512, temp: 0.4, think: false, note: "Answer briefly, in a few sentences at most." },
@@ -23,7 +24,7 @@
     max: { label: "Max", max: 8192, temp: 0.6, think: true, note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
   };
   // Models that can call tools (OpenAI-style). Used when the app is too old to say so in /nh/info.
-  const TOOLS = { "legend-ai-mini": true, "legend-ai-lite": true, "legend-ai-pro": true, "legend-ai-ultra": true, "legend-ai-titan": true, "legend-ai-coder": true };
+  const TOOLS = { "legend-ai-mini": true, "legend-ai-lite": true, "legend-ai-pro": true, "legend-ai-ultra": true, "legend-ai-titan": true, "legend-ai-coder": true, "legend-ai-qwen4": true, "legend-ai-qwen4-iq3": true, "legend-ai-qwen4-iq4": true };
   const MAX_CHATS = 40;
   // Acting on the page (the same sizes as the app's own Chrome tools, src-tauri/src/chrome.rs).
   const TEXT_PART = 2500; // characters of page text per view
@@ -162,9 +163,13 @@
     if (thinker) {
       // Ternary Bonsai 2.5 (Ultra, Coder) has no "low": PrismML's card says it then acts close to "xhigh",
       // the slowest, so High thinks at "medium" there (as the app's BONSAI_DEPTH). Titan has all three.
-      const depth = { high: modelId === "legend-ai-titan" ? "low" : "medium", xhigh: "medium", max: "xhigh" }[effortId];
-      if (depth && DEPTH.includes(modelId)) body.chat_template_kwargs.reasoning_effort = depth;
-      Object.assign(body, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: 0 });
+      // Qwen 4 has low, high and xhigh (no medium), and refuses a depth when it isn't thinking.
+      const depth = QWEN4.includes(modelId)
+        ? { high: "low", xhigh: "high", max: "xhigh" }[effortId]
+        : { high: modelId === "legend-ai-titan" ? "low" : "medium", xhigh: "medium", max: "xhigh" }[effortId];
+      if (depth && e.think && DEPTH.includes(modelId)) body.chat_template_kwargs.reasoning_effort = depth;
+      // Qwen 4's 2-bit size: Unsloth's min_p 0.01 for 1- and 2-bit files.
+      Object.assign(body, e.think ? { temperature: 1.0, top_p: 0.95 } : { temperature: 0.7, top_p: 0.8 }, { top_k: 20, min_p: modelId === "legend-ai-qwen4" ? 0.01 : 0 });
     }
     // New Horizon (BitNet b1.58 2B4T): its generation_config.json, temperature 0.6 and top_p 0.9 (the app's
     // src/sampling.js). Plus (Falcon3) has no published settings and stops at its own turn marker.
@@ -180,7 +185,7 @@
     if (modelId === "legend-ai" || modelId === "legend-ai-plus") return { repeat_penalty: 1.1, repeat_last_n: 64 };
     // Presence penalty from the model cards: 1.5 when not thinking; when thinking 1.0 for Pro (PrismML's
     // Ternary Bonsai 2 9B card), 0 for the Qwen3.8 models; Coder 0 (as the app's repeat.js).
-    const presence = modelId === "legend-ai-coder" ? 0 : thinking ? (["legend-ai-mini", "legend-ai-lite", "legend-ai-pro"].includes(modelId) ? 1.0 : 0) : 1.5;
+    const presence = modelId === "legend-ai-coder" ? 0 : thinking ? (["legend-ai-mini", "legend-ai-lite", "legend-ai-pro"].includes(modelId) ? 1.0 : modelId === "legend-ai-qwen4" ? 1.5 : 0) : 1.5;
     return { dry_multiplier: 0.8, dry_base: 1.75, dry_allowed_length: 12, dry_penalty_last_n: 1024, repeat_penalty: 1.0, presence_penalty: presence };
   }
 

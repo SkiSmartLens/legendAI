@@ -519,17 +519,22 @@ mod tests {
             let shared = seen_files.contains(&m.file);
             assert!(row.contains(&format!("<s>{:.1} GB</s>about {:.1} GB", m.full_gb, m.uses_gb)), "{}: memory in {row}", m.id);
             assert!(row.contains(&format!("<td>{} GB+</td>", m.min_ram_gb)), "{}: computer memory in {row}", m.id);
-            let disk = if shared { "none extra".to_string() } else if m.url.is_none() { format!("{} (included)", gb(m.size)) } else { gb(m.size) };
+            let size = crate::models::total_size(m);
+            let disk = if shared { "none extra".to_string() } else if m.url.is_none() { format!("{} (included)", gb(size)) } else { gb(size) };
             assert!(row.contains(&format!("<td>{disk}")), "{}: disk {disk} in {row}", m.id);
             if !shared {
-                all += m.size;
+                // Optional extras (Qwen 4's sizes) are in neither total: the page says so beside them.
+                if !m.optional {
+                    all += m.size;
+                }
                 // Download all gets what's missing; the starter downloads the first time the app opens.
-                if m.url.is_some() && m.id != "legend" {
+                if m.url.is_some() && m.id != "legend" && !m.optional {
                     download_all += m.size;
                 }
-                // A card for each model with its own file (Coder is described on Ultra's card).
-                let card = block("data-card", m.id, "</article>");
-                assert!(card.contains(m.base) && card.contains(m.params) && card.contains(&gb(m.size)), "{}: card {card}", m.id);
+                // A card for each model with its own file (Coder is described on Ultra's card, Qwen 4's
+                // three sizes on one card).
+                let card = block("data-card", if m.optional { m.base.to_lowercase() } else { m.id.to_string() }.as_str(), "</article>");
+                assert!(card.contains(m.base) && card.contains(m.params) && card.contains(&gb(size)), "{}: card {card}", m.id);
                 assert!(card.contains(&format!("{} GB+", m.min_ram_gb)), "{}: card memory {card}", m.id);
                 assert!(card.contains(&format!("<s>{:.1} GB</s>{:.1} GB", m.full_gb, m.uses_gb)), "{}: card memory {card}", m.id);
             }
@@ -544,7 +549,9 @@ mod tests {
         // Totals, rounded to whole GB.
         assert!(site.contains(&format!("data-total=\"download-all\">{} GB<", (download_all as f64 / 1e9).round())), "Download all total ({download_all} bytes)");
         assert!(site.contains(&format!("data-total=\"chat\">{} GB<", (all as f64 / 1e9).round())), "all chat models total ({all} bytes)");
-        assert!(site.contains(&format!("data-count=\"{}\" id=\"chat-model-count\"", crate::models::CATALOG.len())), "model count");
+        // Qwen 4's three sizes count as one model.
+        let count = crate::models::CATALOG.iter().filter(|m| !m.optional).count() + 1;
+        assert!(site.contains(&format!("data-count=\"{count}\" id=\"chat-model-count\"")), "model count");
     }
 
     #[test]

@@ -48,7 +48,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Private, offline AI on your own computer",
-    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT), whisper.cpp (MIT); downloads PrismML Ternary Bonsai 2 and 2.5 with their picture readers (Apache 2.0), Qwen3.8 27B by Alibaba Cloud in Unsloth's GGUF files (Apache 2.0) and OpenAI Whisper base.en (MIT). Live preview includes React, ReactDOM, Babel and Mermaid (MIT); downloads Pyodide (MPL 2.0) with numpy and matplotlib on request. Makes pictures with stable-diffusion.cpp (MIT) and downloads Z-Image-Turbo, Qwen3-4B and the FLUX.1 VAE (Apache 2.0). Created using Bonsai by Prism ML.",
+    "copyright": "© 2026 New Horizon. Includes Microsoft BitNet (MIT), llama.cpp (MIT), whisper.cpp (MIT); downloads PrismML Ternary Bonsai 2 and 2.5 with their picture readers (Apache 2.0), Qwen3.8 27B and Qwen4 35B-A3B by Alibaba Cloud in Unsloth's GGUF files (Apache 2.0) and OpenAI Whisper base.en (MIT). Live preview includes React, ReactDOM, Babel and Mermaid (MIT); downloads Pyodide (MPL 2.0) with numpy and matplotlib on request. Makes pictures with stable-diffusion.cpp (MIT) and downloads Z-Image-Turbo, Qwen3-4B and the FLUX.1 VAE (Apache 2.0). Created using Bonsai by Prism ML.",
     "windows": {
       "nsis": {
         "installMode": "currentUser"

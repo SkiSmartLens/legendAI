@@ -1,7 +1,28 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.6.0), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.6.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
+
+## 0.6.1: Qwen 4 as an optional extra (branch nh-061)
+- Catalog: `qwen4` (UD-IQ2_XXS, 16 GB, 8K), `qwen4-iq3` (UD-IQ3_XXS, 24 GB, 16K), `qwen4-iq4` (UD-IQ4_XS,
+  32 GB, 32K) from unsloth/Qwen4-35B-A3B-GGUF rev 3260a77d. `optional: true`: never `recommended`, not in
+  Download all (main.js `missing`), last in coder.js `coderPick`, and `models::listed` shows only the size
+  for this computer's memory (plus any installed one). Website: one card `data-card="qwen4"`, three rows.
+- Two files each (`ModelSpec::shard`): part 1 = model, part 2 = the 11.5 GB per-layer token table (same bytes
+  for every size, kept per size because llama.cpp finds part 2 by part 1's name; files keep HF's
+  `-0000N-of-00002.gguf` ending). `download` fetches part 2 then part 1 with one progress bar (`Span`,
+  `fetch_checked_in`); `installed`, `check_on_disk`, `partial_of`, `total_size`, `remove_shard` (delete_model)
+  cover both. The table is TENSOR_READ_LAZY and stays on the CPU (qwen4exp.cpp), so no -ot is needed.
+- Engine: v1.1.1 (b12977) already has qwen4exp (b12969), so no engine change. Mac only (lib.rs `moe_args`):
+  when the model + 1.2 GB doesn't fit the graphics chip's limit (`gpu_budget`: `iogpu.wired_limit_mb` if set,
+  else 2/3 of memory up to 36 GB, 3/4 above), `-cmoe --moe-cache-mib <ram GB x 128, 1024-8192>`; restart
+  without the cache if the log says "MoE cache" (`no_moe_cache`). The cache needs a GPU backend, so PCs get
+  nothing. Mac speed is untested (Unsloth's 2x is on NVIDIA). The app never runs the sysctl itself; the
+  16 GB size's detail mentions `sudo sysctl iogpu.wired_limit_mb=13312`.
+- Sampling (sampling.rs/js, repeat.js, extension): Unsloth's Qwen 4 numbers; the 2-bit size gets min_p 0.01
+  and presence 1.5 in both modes. Depth (template: off, low, high, xhigh): High=low, Extra high=high,
+  Max=xhigh, sent only while thinking (the template throws on a depth with enable_thinking false).
+- Never downloaded or run by Claude; sizes and SHA-256 from HF's LFS listing.
 
 ## 0.6: memory, tabs and your own browser (branch nh-060)
 - Memory (idle.rs): the app opens with the model asleep (`idle::asleep`); typing calls engine_wake (main.js

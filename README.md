@@ -12,6 +12,7 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
 | **New Horizon Coder** | The same file as Ultra, set up for writing and fixing code | (Ultra's) | 16 GB | Download in the app |
 | **New Horizon Titan** | Qwen3.8 27B, 4-bit (Unsloth UD-Q4_K_M GGUF, Apache 2.0) | 16.6 GB | 32 GB | Download in the app |
+| **New Horizon Qwen 4** (optional extra) | Qwen4 35B-A3B (Unsloth UD-IQ2_XXS / UD-IQ3_XXS / UD-IQ4_XS GGUF, Apache 2.0); the app offers the size for your memory | 23.4 / 28.7 / 32.0 GB | 16 / 24 / 32 GB | Download in the app (not part of Download all) |
 | **New Horizon Imagine** (pictures, not chat) | Alibaba Tongyi Z-Image-Turbo 6B Q4_K + Qwen3-4B Q4_K_M text encoder + FLUX.1 VAE (Apache 2.0) | 6.7 GB | 8 GB | Download in the app (not part of Download all) |
 
 Switch models from the menu at the top of the app (one click for downloaded models). The start screen

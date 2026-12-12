@@ -70,6 +70,11 @@ Qwen3.8-27B model, its picture reader ("mmproj-F16.gguf") and its multi-token-pr
   License: Apache License 2.0. Copyright Alibaba Cloud.
   GGUF files (4-bit "UD-Q4_K_M") from https://huggingface.co/unsloth/Qwen3.8-27B-GGUF,
   converted by Unsloth AI, Apache License 2.0.
+Qwen4-35B-A3B model (downloaded on request as "New Horizon Qwen 4", in one of three sizes)
+  https://huggingface.co/Qwen/Qwen4-35B-A3B by the Qwen team (Alibaba Cloud).
+  License: Apache License 2.0. Copyright Alibaba Cloud.
+  GGUF files ("UD-IQ2_XXS", "UD-IQ3_XXS", "UD-IQ4_XS", each in two parts) from
+  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF, converted by Unsloth AI, Apache License 2.0.
 stable-diffusion.cpp picture engine (bundled, "sd-cli", for New Horizon Imagine)
   https://github.com/leejet/stable-diffusion.cpp  (built from tag master-1218-1f84309)
   License: MIT. Copyright (c) 2023 leejet. Includes ggml, MIT, Copyright (c) the ggml authors.

@@ -40,7 +40,7 @@ const fn qwen(temperature: f32, top_p: f32, presence_penalty: f32) -> Sampling {
 /// The models that think before answering unless a request says `enable_thinking: false` (Qwen3.5 and
 /// Qwen3.8 templates: thinking is the default).
 pub fn thinks_by_default(id: &str) -> bool {
-    matches!(id, "mini" | "lite" | "pro" | "ultra" | "titan" | "coder")
+    matches!(id, "mini" | "lite" | "pro" | "ultra" | "titan" | "coder" | "qwen4" | "qwen4-iq3" | "qwen4-iq4")
 }
 
 /// The publisher's settings for model `id`, thinking or not.
@@ -54,9 +54,15 @@ pub fn thinks_by_default(id: &str) -> bool {
 ///   give no separate coding setting (Bonsai 2.5's coding scores were measured with the general one).
 ///   Coder keeps presence 0 when not thinking: a presence penalty over the last 64 tokens pushes a model
 ///   away from the brackets and names code keeps reusing (Qwen3.5's card sets 0 for precise coding).
+/// - qwen4, qwen4-iq3, qwen4-iq4 (Qwen4-35B-A3B, Unsloth's guide, Dec 2026): thinking 1.0 / 0.95 / 20 / 0 /
+///   presence 0; not thinking 0.7 / 0.8 / 20 / 0 / presence 1.5. For its 1- and 2-bit files (our 16 GB
+///   size, UD-IQ2_XXS) the guide adds min_p 0.01 and presence 1.5 in both modes, against loops.
 pub fn for_model(id: &str, thinking: bool) -> Sampling {
     match id {
         "legend" => Sampling { temperature: Some(0.6), top_p: Some(0.9), ..NONE },
+        "qwen4" => Sampling { min_p: Some(0.01), ..if thinking { qwen(1.0, 0.95, 1.5) } else { qwen(0.7, 0.8, 1.5) } },
+        "qwen4-iq3" | "qwen4-iq4" if thinking => qwen(1.0, 0.95, 0.0),
+        "qwen4-iq3" | "qwen4-iq4" => qwen(0.7, 0.8, 1.5),
         "mini" | "lite" | "pro" if thinking => qwen(1.0, 0.95, 1.0),
         "ultra" | "titan" | "coder" if thinking => qwen(1.0, 0.95, 0.0),
         "coder" => qwen(0.7, 0.8, 0.0),
@@ -131,7 +137,8 @@ const LONG: u32 = 32_768;
 /// 0.29 GB for Pro (8 layers, 8-bit) and 0.30 GB for Ultra/Coder (16 layers, 4-bit), well inside the
 /// spare 8 GB. Titan keeps 32K (its 32 GB tier is planned for it); the BitNet models keep 4,096 (BitNet
 /// b1.58 2B4T's whole window; Falcon3 takes 32K, but its 16-bit memory is 160 KB a token on the BitNet
-/// engine, whose long prompts crashed before, so it stays where it was measured).
+/// engine, whose long prompts crashed before, so it stays where it was measured). Qwen 4 keeps its
+/// catalog window: 8K for the 16 GB size, whose model barely fits, 16K for 24 GB and 32K for 32 GB.
 pub fn context_for(m: &crate::models::ModelSpec, ram_gb: u64) -> u32 {
     // Under 8 GB the conversation memory of a 16K context is too much to spare: 8K is plenty for chat.
     if m.engine == crate::models::Engine::Gguf && ram_gb > 0 && ram_gb < 8 {
@@ -206,13 +213,22 @@ mod tests {
         assert_eq!(for_model("ultra", false), qwen(0.7, 0.8, 1.5));
         assert_eq!(for_model("titan", false), qwen(0.7, 0.8, 1.5));
         assert_eq!(for_model("coder", false).presence_penalty, Some(0.0));
+        // Qwen 4 (Unsloth's guide); the 2-bit size gets the guide's settings against loops.
+        assert_eq!(for_model("qwen4-iq4", true), qwen(1.0, 0.95, 0.0));
+        assert_eq!(for_model("qwen4-iq3", false), qwen(0.7, 0.8, 1.5));
+        assert_eq!(for_model("qwen4", true), Sampling { min_p: Some(0.01), ..qwen(1.0, 0.95, 1.5) });
+        assert_eq!(args("qwen4"), "--temp 1 --top-p 0.95 --top-k 20 --min-p 0.01 --presence-penalty 1.5");
         // BitNet b1.58 2B4T generation_config.json.
         assert_eq!(for_model("legend", false), Sampling { temperature: Some(0.6), top_p: Some(0.9), ..NONE });
         // Falcon3: nothing published.
         assert_eq!(for_model("plus", false), NONE);
         // Every catalog model is covered on purpose.
         for m in CATALOG {
-            assert!(matches!(m.id, "mini" | "legend" | "lite" | "plus" | "pro" | "ultra" | "titan" | "coder"), "{}: add its settings", m.id);
+            assert!(
+                matches!(m.id, "mini" | "legend" | "lite" | "plus" | "pro" | "ultra" | "titan" | "coder" | "qwen4" | "qwen4-iq3" | "qwen4-iq4"),
+                "{}: add its settings",
+                m.id
+            );
             assert_eq!(thinks_by_default(m.id), m.tools, "{}", m.id);
         }
     }
@@ -276,6 +292,10 @@ mod tests {
         assert_eq!(context_for(m("titan"), 64), 32_768);
         assert_eq!(context_for(m("legend"), 64), 4096);
         assert_eq!(context_for(m("plus"), 64), 4096);
+        // Qwen 4: a shorter window on smaller computers (8K on 16 GB), its memory is the model's.
+        assert_eq!(context_for(m("qwen4"), 16), 8192);
+        assert_eq!(context_for(m("qwen4-iq3"), 24), 16_384);
+        assert_eq!(context_for(m("qwen4-iq4"), 64), 32_768);
         // The extra memory a 32K context needs stays far inside the 8 GB more the rule asks for:
         // KV numbers per token x bytes per number x 16,384 more tokens.
         let pro = 8.0 * 4.0 * 256.0 * 2.0 * (34.0 / 32.0) * 16_384.0 / 1e9; // 8-bit

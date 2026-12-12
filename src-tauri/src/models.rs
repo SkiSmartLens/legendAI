@@ -50,6 +50,21 @@ pub struct ModelSpec {
     pub kv4: bool,
     /// Optional small extra download that makes answers come faster (speculative decoding, speed.rs).
     pub draft: Option<&'static Draft>,
+    /// A second file the model can't run without, downloaded and removed with it (Qwen 4's per-layer
+    /// token table, published as part 2 of a two-part GGUF). Named `<prefix>-00002-of-00002.gguf` beside
+    /// `file` (`<prefix>-00001-of-00002.gguf`), so llama.cpp finds it by itself when it loads part 1.
+    pub shard: Option<&'static Shard>,
+    /// An extra the user picks on purpose: never suggested (`recommended`), left out of "Download all",
+    /// and only the size that fits this computer's memory is listed (`list`).
+    pub optional: bool,
+}
+
+/// Part 2 of a two-part model (see `ModelSpec::shard`).
+pub struct Shard {
+    pub file: &'static str,
+    pub url: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
 }
 
 /// A small model (or a model's own prediction head) that guesses the next few words for the big
@@ -118,6 +133,8 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: false,
         kv4: false,
         draft: None,
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "legend",
@@ -141,6 +158,8 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: false,
         kv4: false,
         draft: None,
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "lite",
@@ -161,6 +180,8 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: false,
         kv4: false,
         draft: None,
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "plus",
@@ -182,6 +203,8 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: false,
         kv4: false,
         draft: None,
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "pro",
@@ -208,6 +231,8 @@ pub const CATALOG: &[ModelSpec] = &[
         // their PQ2_0 file and a DFlash2 drafter), which their model card says need PrismML's llama.cpp
         // fork, and a separate 2B draft would be a fifth of Pro's size: on a CPU that leaves little to gain.
         draft: None,
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "ultra",
@@ -231,6 +256,8 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: false,
         kv4: true,
         draft: Some(&DRAFT_BONSAI_2B),
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "titan",
@@ -256,6 +283,8 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: false,
         kv4: false,
         draft: Some(&DRAFT_TITAN_MTP),
+        shard: None,
+        optional: false,
     },
     ModelSpec {
         id: "coder",
@@ -282,6 +311,85 @@ pub const CATALOG: &[ModelSpec] = &[
         coder: true,
         kv4: true,
         draft: Some(&DRAFT_BONSAI_2B),
+        shard: None,
+        optional: false,
+    },
+    // Qwen4-35B-A3B (Qwen, Apache 2.0, Dec 4 2026), in Unsloth's dynamic quants: an optional extra
+    // (`optional`), three sizes of one model, and the picker lists only the one that fits this
+    // computer's memory (Unsloth's guide: about 2-bit for 16 GB, 3-bit for 24 GB, 4-bit for 32 GB and up).
+    // A mixture of experts: 35B parameters, about 3B used for each word, so it answers faster than its
+    // size suggests, but on 16 GB it barely fits and runs slowly. Our engine (llama.cpp v1.1.1 = b12977)
+    // already runs it: Qwen 4 support came in b12969 (arch "qwen4exp"). Unsloth's own scores (average of
+    // GSM8K, MATH-500, CRUXEval-O and MMLU-Pro, BF16 95.3%): UD-IQ2_XXS 93.6%, UD-IQ3_XXS 94.8%,
+    // UD-IQ4_XS 95.2% (UD-Q4_K_XL, 4.2 GB bigger, scores 95.0%). Each comes as two files: the model and
+    // its per-layer token table (the same 11.5 GB part 2 for every size), see `shard`. The picture reader
+    // (mmproj) isn't offered. Pinned to revision 3260a77d; sizes and SHA-256 from Hugging Face's LFS listing.
+    ModelSpec {
+        id: "qwen4",
+        name: "New Horizon Qwen 4 (2-bit)",
+        base: "Qwen4",
+        params: "35B-A3B",
+        detail: "2-bit · optional extra, Qwen's newest model, thinks before answering, works with files and tools · slow on 16 GB computers. On a Mac, running sudo sysctl iogpu.wired_limit_mb=13312 in Terminal lets it use more memory (until the Mac restarts)",
+        engine: Engine::Gguf,
+        file: "qwen4-35b-a3b-ud-iq2_xxs-00001-of-00002.gguf",
+        url: Some(QWEN4_IQ2_URL),
+        size: 11_876_524_128,
+        sha256: "a3279790ac5ed52479275f9d7877f473f98261620541184d51a46d4414e2cc3b",
+        // A shorter window on 16 GB: every token of window takes memory the model needs.
+        context: 8192,
+        tools: true,
+        min_ram_gb: 16,
+        uses_gb: 13.0,
+        full_gb: FULL_QWEN4_8K,
+        coder: false,
+        kv4: false,
+        draft: None,
+        shard: Some(&QWEN4_IQ2_PART2),
+        optional: true,
+    },
+    ModelSpec {
+        id: "qwen4-iq3",
+        name: "New Horizon Qwen 4 (3-bit)",
+        base: "Qwen4",
+        params: "35B-A3B",
+        detail: "3-bit · optional extra, Qwen's newest model, for computers with 24 GB, thinks before answering, works with files and tools",
+        engine: Engine::Gguf,
+        file: "qwen4-35b-a3b-ud-iq3_xxs-00001-of-00002.gguf",
+        url: Some(QWEN4_IQ3_URL),
+        size: 17_214_963_808,
+        sha256: "baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30",
+        context: 16384,
+        tools: true,
+        min_ram_gb: 24,
+        uses_gb: 18.4,
+        full_gb: FULL_QWEN4_16K,
+        coder: false,
+        kv4: false,
+        draft: None,
+        shard: Some(&QWEN4_IQ3_PART2),
+        optional: true,
+    },
+    ModelSpec {
+        id: "qwen4-iq4",
+        name: "New Horizon Qwen 4 (4-bit)",
+        base: "Qwen4",
+        params: "35B-A3B",
+        detail: "4-bit · optional extra, Qwen's newest model, for computers with 32 GB or more, thinks before answering, works with files and tools",
+        engine: Engine::Gguf,
+        file: "qwen4-35b-a3b-ud-iq4_xs-00001-of-00002.gguf",
+        url: Some(QWEN4_IQ4_URL),
+        size: 20_516_282_464,
+        sha256: "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832",
+        context: 32768,
+        tools: true,
+        min_ram_gb: 32,
+        uses_gb: 21.9,
+        full_gb: FULL_QWEN4_32K,
+        coder: false,
+        kv4: false,
+        draft: None,
+        shard: Some(&QWEN4_IQ4_PART2),
+        optional: true,
     },
 ];
 
@@ -341,6 +449,44 @@ const FULL_ULTRA: f32 = 54.8; // 53.79 + (ULTRA_USES_GB - 7.67)
 // Face's metadata for Unsloth's repo says 27,320,697,856; that would make it 54.6 GB of weights, 56.6 in all).
 const FULL_TITAN: f32 = 55.7; // 53.79 + (TITAN_USES_GB - 16.56)
 
+// Qwen 4 (see its catalog entries). Pinned to Unsloth's repo revision 3260a77d (Hugging Face API, Dec 12 2026).
+const QWEN4_IQ2_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf";
+const QWEN4_IQ3_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf";
+const QWEN4_IQ4_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+// Part 2 is the same bytes for every size, but each size keeps its own copy: llama.cpp finds part 2 by
+// part 1's name. Only one size is listed on a computer, so two copies are rare.
+const QWEN4_PART2_SIZE: u64 = 11_520_258_240;
+const QWEN4_PART2_SHA256: &str = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4";
+pub const QWEN4_IQ2_PART2: Shard = Shard {
+    file: "qwen4-35b-a3b-ud-iq2_xxs-00002-of-00002.gguf",
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
+    size: QWEN4_PART2_SIZE,
+    sha256: QWEN4_PART2_SHA256,
+};
+pub const QWEN4_IQ3_PART2: Shard = Shard {
+    file: "qwen4-35b-a3b-ud-iq3_xxs-00002-of-00002.gguf",
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf",
+    size: QWEN4_PART2_SIZE,
+    sha256: QWEN4_PART2_SHA256,
+};
+pub const QWEN4_IQ4_PART2: Shard = Shard {
+    file: "qwen4-35b-a3b-ud-iq4_xs-00002-of-00002.gguf",
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf",
+    size: QWEN4_PART2_SIZE,
+    sha256: QWEN4_PART2_SHA256,
+};
+// Estimates, never measured (no model runs). Conversation memory: 10 of 40 layers keep one (full attention
+// every 4th layer), 2 KV heads of 256: 10 x 2 x 256 x 2 (K and V) = 10,240 numbers a token, 10.9 KB at
+// 8 bits: 0.09 GB for 8K tokens, 0.18 for 16K, 0.36 for 32K. Plus about 0.75 GB of working buffers (the
+// 248K-word output layer, as for the other Qwen models) and about 0.25 GB of the part-2 token table read
+// while it runs (the rest of its 11.5 GB stays on the drive: llama.cpp reads only the rows it needs).
+// 2-bit: 11.88 + 0.09 + 0.75 + 0.25 = 13.0; 3-bit: 17.21 + 0.18 + 1.0 = 18.4; 4-bit: 20.52 + 0.36 + 1.0 = 21.9.
+// Uncompressed: the BF16 model's own two parts are 71.85 GB (Unsloth's listing; its 41 GB token table
+// stays on the drive either way, so it is left out on both sides), plus the same working memory.
+const FULL_QWEN4_8K: f32 = 73.0; // 71.85 + 1.1
+const FULL_QWEN4_16K: f32 = 73.0; // 71.85 + 1.2
+const FULL_QWEN4_32K: f32 = 73.2; // 71.85 + 1.4
+
 pub fn spec(id: &str) -> Option<&'static ModelSpec> {
     CATALOG.iter().find(|m| m.id == id)
 }
@@ -368,7 +514,31 @@ pub fn model_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Result<PathB
 }
 
 pub fn installed<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> bool {
-    model_path(app, m).map(|p| p.exists()).unwrap_or(false)
+    model_path(app, m).map(|p| p.exists()).unwrap_or(false) && shard_path(app, m).map_or(true, |p| p.exists())
+}
+
+/// Where a two-part model's part 2 lives (beside part 1), if it has one.
+pub fn shard_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Option<PathBuf> {
+    let s = m.shard?;
+    models_dir(app).ok().map(|d| d.join(s.file))
+}
+
+/// The whole download: the model file and its part 2, if it has one.
+pub fn total_size(m: &ModelSpec) -> u64 {
+    m.size + m.shard.map_or(0, |s| s.size)
+}
+
+/// Whether the picker lists model `m` on a computer with `ram_gb` of memory. Every model is listed,
+/// except the sizes of an optional model (Qwen 4) other than the one that fits this memory: the biggest
+/// whose `min_ram_gb` fits, or the smallest when none does. One already on the computer is always listed.
+pub fn listed(m: &ModelSpec, ram_gb: u64, installed: bool) -> bool {
+    if !m.optional || installed {
+        return true;
+    }
+    let family: Vec<&ModelSpec> = CATALOG.iter().filter(|o| o.optional && o.base == m.base).collect();
+    let fits = family.iter().filter(|o| ram_gb >= o.min_ram_gb).max_by_key(|o| o.min_ram_gb);
+    let pick = fits.or_else(|| family.iter().min_by_key(|o| o.min_ram_gb));
+    pick.is_some_and(|o| o.id == m.id)
 }
 
 /// No model is on this computer yet: a new install since 0.5.7, where the starter model is downloaded
@@ -429,7 +599,13 @@ pub fn check_on_disk(path: &std::path::Path, m: &ModelSpec) -> Result<(), String
         }
         return Ok(());
     }
-    crate::verify::ensure(path, m.size, m.sha256, m.name)
+    crate::verify::ensure(path, m.size, m.sha256, m.name)?;
+    if let Some(s) = m.shard {
+        // Part 2 sits beside part 1 (see `ModelSpec::shard`).
+        let p = path.with_file_name(s.file);
+        crate::verify::ensure(&p, s.size, s.sha256, m.name)?;
+    }
+    Ok(())
 }
 
 /// `total_ram_gb`, read once.
@@ -457,14 +633,14 @@ pub fn recommended(ram_gb: u64, free_bytes: u64, installed: impl Fn(&ModelSpec) 
     }
     CATALOG
         .iter()
-        .filter(|m| !m.coder)
+        .filter(|m| !m.coder && !m.optional)
         // Mini and Lite are there for people who want a small download; the suggestions stay as before.
         .filter(|m| !matches!(m.id, "mini" | "lite"))
         // A PC without AVX2 can't run the BitNet models (cpu.rs).
         .filter(|m| m.engine != Engine::Bitnet || crate::cpu::avx2())
         .filter(|m| {
             let memory = ram_gb >= m.min_ram_gb && f64::from(m.uses_gb) <= ram_gb as f64 * 0.6;
-            let disk = installed(m) || m.size + 2_000_000_000 <= free_bytes;
+            let disk = installed(m) || total_size(m) + 2_000_000_000 <= free_bytes;
             memory && disk
         })
         .last()
@@ -499,6 +675,8 @@ pub struct ModelInfo {
     faster: Option<serde_json::Value>,
     /// Set when this computer's processor can't run the model (cpu.rs): why, in plain words.
     cpu_note: Option<&'static str>,
+    /// An extra picked on purpose (Qwen 4): left out of "Download all" and of the Coder's picks.
+    optional: bool,
 }
 
 /// Deletes retired model files (and their unfinished download pieces) from the models folder.
@@ -515,22 +693,24 @@ fn remove_retired<R: Runtime>(app: &AppHandle<R>) {
 
 pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
     remove_retired(app);
+    let ram = ram_gb();
     CATALOG
         .iter()
+        .filter(|m| listed(m, ram, installed(app, m)))
         .map(|m| ModelInfo {
             id: m.id,
             name: m.name,
             base: m.base,
             params: m.params,
             detail: m.detail,
-            size: m.size,
+            size: total_size(m),
             installed: installed(app, m),
             downloadable: m.url.is_some(),
             tools: m.tools,
             min_ram_gb: m.min_ram_gb,
             uses_gb: m.uses_gb,
             full_gb: m.full_gb,
-            partial: model_path(app, m).map(|p| partial_bytes(&p, m.size)).unwrap_or(0),
+            partial: partial_of(app, m),
             engine: match m.engine {
                 Engine::Bitnet => "bitnet",
                 Engine::Gguf => "gguf",
@@ -540,8 +720,29 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             shares: sharing(m).map(|o| o.id).collect(),
             faster: crate::speed::info(app, m),
             cpu_note: (m.engine == Engine::Bitnet && !crate::cpu::avx2()).then_some(crate::cpu::BITNET_NEEDS_AVX2),
+            optional: m.optional,
         })
         .collect()
+}
+
+/// Bytes already downloaded of model `m` (both parts of a two-part model; a finished part counts whole).
+fn partial_of<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> u64 {
+    let main = model_path(app, m).map(|p| partial_bytes(&p, m.size)).unwrap_or(0);
+    let part2 = match (m.shard, shard_path(app, m)) {
+        (Some(s), Some(p)) if p.exists() => s.size,
+        (Some(s), Some(p)) => partial_bytes(&p, s.size),
+        _ => 0,
+    };
+    main + part2
+}
+
+/// Removes a two-part model's part 2 and its unfinished download pieces.
+pub fn remove_shard<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) {
+    if let (Some(s), Some(p)) = (m.shard, shard_path(app, m)) {
+        remove_partial(&p, s.size);
+        let _ = std::fs::remove_file(&p);
+        crate::verify::forget(&p);
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -882,16 +1083,42 @@ async fn fetch_whole(
 pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let m = spec(&id).ok_or("Unknown model")?;
     let url = m.url.ok_or("This model is already part of the app")?;
-    let dest = models_dir(&app)?.join(m.file);
+    let dir = models_dir(&app)?;
+    let dest = dir.join(m.file);
+    let total = total_size(m);
+    let emit = |received: u64, stage: &'static str, message: Option<String>| {
+        let _ = app.emit("download-progress", Progress { id: id.clone(), received, total, stage, message });
+    };
+    let have = |p: &std::path::Path, size: u64| std::fs::metadata(p).map(|f| f.len() == size).unwrap_or(false);
+    let have_main = have(&dest, m.size);
+    // A two-part model: part 2 first (see `ModelSpec::shard`), then the model itself. Room for both is
+    // checked up front, so a full drive shows before the first part, not after it.
+    if let Some(s) = m.shard {
+        let part2 = dir.join(s.file);
+        if !have(&part2, s.size) {
+            let mut need = space_needed(s.size, partial_bytes(&part2, s.size));
+            if !have_main {
+                need += m.size.saturating_sub(partial_bytes(&dest, m.size));
+            }
+            if let Some(free) = free_space(&dir) {
+                if free < need {
+                    let e = space_error(need, free);
+                    emit(0, "error", Some(e.clone()));
+                    return Err(e);
+                }
+            }
+            let joined = fetch_checked_in(&app, &id, s.url, &part2, s.size, s.sha256, cancel.clone(), Span { before: 0, total }).await?;
+            crate::fsretry::rename_download(&joined, &part2).await.map_err(|e| io_error(&e))?;
+            crate::verify::remember(&part2, s.sha256);
+        }
+    }
     // Already here (Coder and Ultra are one file): nothing to fetch.
-    if tokio::fs::metadata(&dest).await.map(|f| f.len() == m.size).unwrap_or(false) {
-        let _ = app.emit("download-progress", Progress { id: id.clone(), received: m.size, total: m.size, stage: "done", message: None });
+    if have_main {
+        emit(total, "done", None);
         return Ok(());
     }
-    let joined = fetch_checked(&app, &id, url, &dest, m.size, m.sha256, cancel).await?;
-    let emit = |received: u64, stage: &'static str, message: Option<String>| {
-        let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: m.size, stage, message });
-    };
+    let before = total - m.size;
+    let joined = fetch_checked_in(&app, &id, url, &dest, m.size, m.sha256, cancel, Span { before, total }).await?;
     // Apple Silicon: rearrange the weights for the Mac engine (see armpack.rs) before the file
     // gets its final name, so a half-done rearrangement is never used.
     if crate::armpack::needed(m) {
@@ -899,7 +1126,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
         let res = tauri::async_runtime::spawn_blocking(move || crate::armpack::repack_file(&j)).await.map_err(|e| e.to_string());
         if let Err(e) = res.and_then(|r| r) {
             let _ = tokio::fs::remove_file(&joined).await;
-            emit(0, "error", Some(e.clone()));
+            emit(before, "error", Some(e.clone()));
             return Err(e);
         }
     }
@@ -909,7 +1136,7 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
     }
     // Checked while joining: remembered, so loading it doesn't read it all again (verify.rs).
     crate::verify::remember(&dest, m.sha256);
-    emit(m.size, "done", None);
+    emit(total, "done", None);
     Ok(())
 }
 
@@ -927,15 +1154,38 @@ pub async fn fetch_checked<R: Runtime>(
     sha256: &str,
     cancel: Arc<AtomicBool>,
 ) -> Result<PathBuf, String> {
+    fetch_checked_in(app, event_id, url, dest, size, sha256, cancel, Span { before: 0, total: size }).await
+}
+
+/// Where one file's progress sits in a download of several (a two-part model): `before` bytes come
+/// ahead of it, out of `total`. The page sees one bar for the whole download.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub before: u64,
+    pub total: u64,
+}
+
+/// `fetch_checked` for one file of a bigger download: progress is reported within `span`.
+#[allow(clippy::too_many_arguments)]
+pub async fn fetch_checked_in<R: Runtime>(
+    app: &AppHandle<R>,
+    event_id: &str,
+    url: &'static str,
+    dest: &std::path::Path,
+    size: u64,
+    sha256: &str,
+    cancel: Arc<AtomicBool>,
+    span: Span,
+) -> Result<PathBuf, String> {
     let mut tries = 0;
     loop {
-        match fetch_once(app, event_id, url, dest, size, sha256, cancel.clone()).await {
+        match fetch_once(app, event_id, url, dest, size, sha256, cancel.clone(), span).await {
             Err(e) if e == crate::verify::DAMAGED => {
                 // Nothing of the bad copy is kept: the next try starts from nothing.
                 remove_partial(dest, size);
                 tries += 1;
                 if tries >= 2 || cancel.load(Ordering::Relaxed) {
-                    let _ = app.emit("download-progress", Progress { id: event_id.to_string(), received: 0, total: size, stage: "error", message: Some(e.clone()) });
+                    let _ = app.emit("download-progress", Progress { id: event_id.to_string(), received: span.before, total: span.total, stage: "error", message: Some(e.clone()) });
                     return Err(e);
                 }
             }
@@ -944,6 +1194,7 @@ pub async fn fetch_checked<R: Runtime>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn fetch_once<R: Runtime>(
     app: &AppHandle<R>,
     event_id: &str,
@@ -952,6 +1203,7 @@ async fn fetch_once<R: Runtime>(
     size: u64,
     sha256: &str,
     cancel: Arc<AtomicBool>,
+    span: Span,
 ) -> Result<PathBuf, String> {
     let dest = dest.to_path_buf();
     // Pieces from older versions used a different layout: start those over.
@@ -961,7 +1213,7 @@ async fn fetch_once<R: Runtime>(
     }
     let id = event_id.to_string();
     let emit = |received: u64, stage: &'static str, message: Option<String>| {
-        let _ = app.emit("download-progress", Progress { id: id.clone(), received, total: size, stage, message });
+        let _ = app.emit("download-progress", Progress { id: id.clone(), received: span.before + received, total: span.total, stage, message });
     };
     let fail = |msg: String| {
         emit(0, "error", Some(msg.clone()));
@@ -1049,7 +1301,7 @@ async fn fetch_once<R: Runtime>(
             while !finished.load(Ordering::Relaxed) {
                 let _ = app.emit(
                     "download-progress",
-                    Progress { id: id.clone(), received: received.load(Ordering::Relaxed), total: size, stage: "downloading", message: None },
+                    Progress { id: id.clone(), received: span.before + received.load(Ordering::Relaxed), total: span.total, stage: "downloading", message: None },
                 );
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
@@ -1190,7 +1442,43 @@ mod tests {
             assert!(!(m.kv4 && matches!(m.engine, Engine::Bitnet)));
         }
         let ids: Vec<_> = CATALOG.iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["mini", "legend", "lite", "plus", "pro", "ultra", "titan", "coder"]);
+        assert_eq!(ids, ["mini", "legend", "lite", "plus", "pro", "ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"]);
+        for m in CATALOG.iter().filter(|m| m.shard.is_some()) {
+            let s = m.shard.unwrap();
+            assert_eq!(s.sha256.len(), 64);
+            assert!(s.url.split("/resolve/").nth(1).unwrap().split('/').next().unwrap().len() == 40, "{}", m.id);
+            // llama.cpp finds part 2 by part 1's name.
+            let prefix = m.file.strip_suffix("-00001-of-00002.gguf").expect("part 1 name");
+            assert_eq!(s.file, format!("{prefix}-00002-of-00002.gguf"), "{}", m.id);
+            // Both parts come from the same folder of the same revision.
+            let folder = |u: &str| u.rsplit_once('/').unwrap().0.to_string();
+            assert_eq!(folder(s.url), folder(m.url.unwrap()), "{}", m.id);
+        }
+    }
+
+    #[test]
+    fn qwen4_is_an_optional_extra_sized_for_the_computer() {
+        let q: Vec<&ModelSpec> = CATALOG.iter().filter(|m| m.optional).collect();
+        assert_eq!(q.iter().map(|m| m.id).collect::<Vec<_>>(), ["qwen4", "qwen4-iq3", "qwen4-iq4"]);
+        assert!(q.iter().all(|m| m.shard.is_some() && m.tools && !m.coder && m.base == "Qwen4"));
+        // Never suggested, whatever the computer.
+        for ram in [16, 24, 32, 64, 128] {
+            assert!(!spec(recommended(ram, 500_000_000_000, |_| false)).unwrap().optional);
+        }
+        // The picker lists the one size that fits; the others only once they're on the computer.
+        let shown = |ram: u64| q.iter().filter(|m| listed(m, ram, false)).map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(shown(8), ["qwen4"]);
+        assert_eq!(shown(16), ["qwen4"]);
+        assert_eq!(shown(24), ["qwen4-iq3"]);
+        assert_eq!(shown(32), ["qwen4-iq4"]);
+        assert_eq!(shown(128), ["qwen4-iq4"]);
+        assert!(listed(spec("qwen4").unwrap(), 64, true));
+        assert!(CATALOG.iter().filter(|m| !m.optional).all(|m| listed(m, 4, false)));
+        // The whole download is both parts: 23.4 GB for the 16 GB size.
+        assert_eq!(total_size(spec("qwen4").unwrap()), 23_396_782_368);
+        assert_eq!(total_size(spec("titan").unwrap()), spec("titan").unwrap().size);
+        // Shorter window on smaller computers.
+        assert_eq!(q.iter().map(|m| m.context).collect::<Vec<_>>(), [8192, 16384, 32768]);
     }
 
     #[test]
