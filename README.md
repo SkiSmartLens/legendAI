@@ -286,7 +286,9 @@ stand-alone Python version for running without the app (see `web-demo/README.md`
   Institute" in public statements, and your terms of use must pass on TII's Acceptable Use Policy.
 - **Privacy wording.** The app sends nothing anywhere except: downloading models (and the optional
   picture readers, Imagine, Faster answers and speech model) from Hugging Face when the user asks,
-  a version check with GitHub at startup, Python from jsDelivr on request, and whatever plugins,
+  a version check with GitHub at startup, Python from jsDelivr on request, Node.js (nodejs.org) and
+  uv and Python (GitHub) the first time a plugin needs them, Hugging Face searches and MCP Registry searches
+  the user types, and whatever plugins,
   Chrome, sharing, API access or web search (questions to DuckDuckGo) the user turns on. The
   website's privacy page (website/privacy.html) says the same.
 - **Payments** are not built in. Sell through a merchant of record (Paddle, Lemon Squeezy,
