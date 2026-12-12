@@ -14,7 +14,7 @@ const SYSTEM = "You are the New Horizon web demo: a small AI model running insid
   "website, and that the New Horizon desktop app runs bigger models privately and offline on the visitor's computer.";
 const MAX_TURNS = 12; // messages kept in the conversation sent to the model
 // The app's API model ids (src-tauri/src/api.rs model_id) and their names.
-const APP_NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder", "legend-ai-qwen4": "New Horizon Qwen 4", "legend-ai-qwen4-iq3": "New Horizon Qwen 4", "legend-ai-qwen4-iq4": "New Horizon Qwen 4" };
+const APP_NAMES = { "legend-ai": "New Horizon", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder", "legend-ai-qwen4-iq1": "New Horizon Qwen 4", "legend-ai-qwen4": "New Horizon Qwen 4", "legend-ai-qwen4-heretic": "New Horizon Qwen 4 Uncensored", "legend-ai-qwen4-iq3": "New Horizon Qwen 4", "legend-ai-qwen4-iq4": "New Horizon Qwen 4" };
 const BITNET = ["legend-ai", "legend-ai-plus"]; // the others are Qwen models that think unless told not to
 
 /** Request settings like the app's own: no long thinking for this quick chat, and repeat protection. */

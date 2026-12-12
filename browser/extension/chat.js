@@ -9,10 +9,10 @@
     "You are New Horizon, a helpful assistant running fully offline on the user's computer. " +
     "Answer clearly and concisely. If you are not sure, say so.";
   // Context sizes of the app's models (tokens). Unknown models get the smallest.
-  const CONTEXT = { "legend-ai-mini": 16384, "legend-ai": 4096, "legend-ai-lite": 16384, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384, "legend-ai-titan": 32768, "legend-ai-coder": 16384, "legend-ai-qwen4": 8192, "legend-ai-qwen4-iq3": 16384, "legend-ai-qwen4-iq4": 32768 };
-  const NAMES = { "legend-ai-mini": "New Horizon Mini", "legend-ai": "New Horizon", "legend-ai-lite": "New Horizon Lite", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder", "legend-ai-qwen4": "New Horizon Qwen 4", "legend-ai-qwen4-iq3": "New Horizon Qwen 4", "legend-ai-qwen4-iq4": "New Horizon Qwen 4" };
+  const CONTEXT = { "legend-ai-mini": 16384, "legend-ai": 4096, "legend-ai-lite": 16384, "legend-ai-plus": 4096, "legend-ai-pro": 16384, "legend-ai-ultra": 16384, "legend-ai-titan": 32768, "legend-ai-coder": 16384, "legend-ai-qwen4-iq1": 8192, "legend-ai-qwen4": 8192, "legend-ai-qwen4-heretic": 8192, "legend-ai-qwen4-iq3": 16384, "legend-ai-qwen4-iq4": 32768 };
+  const NAMES = { "legend-ai-mini": "New Horizon Mini", "legend-ai": "New Horizon", "legend-ai-lite": "New Horizon Lite", "legend-ai-plus": "New Horizon Plus", "legend-ai-pro": "New Horizon Pro", "legend-ai-ultra": "New Horizon Ultra", "legend-ai-titan": "New Horizon Titan", "legend-ai-coder": "New Horizon Coder", "legend-ai-qwen4-iq1": "New Horizon Qwen 4", "legend-ai-qwen4": "New Horizon Qwen 4", "legend-ai-qwen4-heretic": "New Horizon Qwen 4 Uncensored", "legend-ai-qwen4-iq3": "New Horizon Qwen 4", "legend-ai-qwen4-iq4": "New Horizon Qwen 4" };
   // The Qwen-based models (llama.cpp engine), and those of them that think at three depths.
-  const QWEN4 = ["legend-ai-qwen4", "legend-ai-qwen4-iq3", "legend-ai-qwen4-iq4"];
+  const QWEN4 = ["legend-ai-qwen4-iq1", "legend-ai-qwen4", "legend-ai-qwen4-iq3", "legend-ai-qwen4-iq4", "legend-ai-qwen4-heretic"];
   const QWEN = ["legend-ai-mini", "legend-ai-lite", "legend-ai-pro", "legend-ai-ultra", "legend-ai-titan", "legend-ai-coder", ...QWEN4];
   const DEPTH = ["legend-ai-ultra", "legend-ai-titan", "legend-ai-coder", ...QWEN4];
   // The same five effort levels as the app (src/main.js EFFORTS).
@@ -24,7 +24,7 @@
     max: { label: "Max", max: 8192, temp: 0.6, think: true, note: "Take your time. Work through the problem step by step, consider other approaches, check your work carefully, then give a thorough, well-organized final answer." },
   };
   // Models that can call tools (OpenAI-style). Used when the app is too old to say so in /nh/info.
-  const TOOLS = { "legend-ai-mini": true, "legend-ai-lite": true, "legend-ai-pro": true, "legend-ai-ultra": true, "legend-ai-titan": true, "legend-ai-coder": true, "legend-ai-qwen4": true, "legend-ai-qwen4-iq3": true, "legend-ai-qwen4-iq4": true };
+  const TOOLS = { "legend-ai-mini": true, "legend-ai-lite": true, "legend-ai-pro": true, "legend-ai-ultra": true, "legend-ai-titan": true, "legend-ai-coder": true, "legend-ai-qwen4-iq1": true, "legend-ai-qwen4": true, "legend-ai-qwen4-heretic": true, "legend-ai-qwen4-iq3": true, "legend-ai-qwen4-iq4": true };
   const MAX_CHATS = 40;
   // Acting on the page (the same sizes as the app's own Chrome tools, src-tauri/src/chrome.rs).
   const TEXT_PART = 2500; // characters of page text per view
@@ -185,7 +185,7 @@
     if (modelId === "legend-ai" || modelId === "legend-ai-plus") return { repeat_penalty: 1.1, repeat_last_n: 64 };
     // Presence penalty from the model cards: 1.5 when not thinking; when thinking 1.0 for Pro (PrismML's
     // Ternary Bonsai 2 9B card), 0 for the Qwen3.8 models; Coder 0 (as the app's repeat.js).
-    const presence = modelId === "legend-ai-coder" ? 0 : thinking ? (["legend-ai-mini", "legend-ai-lite", "legend-ai-pro"].includes(modelId) ? 1.0 : modelId === "legend-ai-qwen4" ? 1.5 : 0) : 1.5;
+    const presence = modelId === "legend-ai-coder" || modelId === "legend-ai-qwen4-heretic" ? 0 : thinking ? (["legend-ai-mini", "legend-ai-lite", "legend-ai-pro"].includes(modelId) ? 1.0 : ["legend-ai-qwen4", "legend-ai-qwen4-iq1"].includes(modelId) ? 1.5 : 0) : 1.5;
     return { dry_multiplier: 0.8, dry_base: 1.75, dry_allowed_length: 12, dry_penalty_last_n: 1024, repeat_penalty: 1.0, presence_penalty: presence };
   }
 

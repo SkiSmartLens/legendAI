@@ -1,7 +1,28 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.6.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.7.0), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
+
+## 0.7.0: one-click plugins, any Hugging Face model, Qwen 4 smallest and uncensored (branch nh-070)
+- Plugins need nothing installed: runtimes.rs fetches the app's own Node.js v26.15.0 and uv 0.13.15 into app
+  data `runtimes/` (pinned SHA-256) the first time a plugin's command is npx/node/uvx; `env_for` points npm and
+  uv caches there, `UV_PYTHON_PREFERENCE=only-managed`, `UV_PYTHON=3.13` (3.15 broke markitdown's onnxruntime).
+- builtin.rs: 10 plugins run inside the app (command "nh-builtin"), read-only ones skip the approval card
+  (plugins.js `nhPluginSafe`). catalog.rs: 27 shown entries (+2 hidden from 0.6), `Entry::with` pins helper
+  packages for uvx (`--with mcp==1.30.0` for YouTube: mcp 2 moved FastMCP); Registry search reads
+  registry.modelcontextprotocol.io. mcp.json keeps `plugins` (catalog id, name, icon, source) beside `servers`.
+- Plugins page: src/plugins.js + plugins.css (Discover / Yours tabs, search, categories, switches, key form).
+  The AI is told which plugins are on (`nhPluginNote`) so "do you have plugins?" gets a true answer.
+- hfimport.rs: Models -> Search Hugging Face (pasted link or search, GGUF only, public, LFS SHA-256 required,
+  pinned to the repo's revision); saved in `custom-models.json`, ids "hf-...", `models::all()` = catalog + those.
+  Two-part GGUFs work; 3+ parts are listed but not offered.
+- Qwen 4: `qwen4-iq1` (UD-IQ1_M, 16 GB pick, 93.4% on Unsloth's tests vs 93.6% for 2-bit); `qwen4` (2-bit) now
+  20 GB. `qwen4-heretic` (synthetic0x Heretic IQ2_M, own base "Qwen4 Heretic" so it is always listed): one file
+  with the token table inside (`table_in_file`, left out of the Mac `-cmoe` check), plus the V2 LoRA
+  (`models::lora`, `--lora-scaled FILE:1.5`, lora.rs drops it for the session if the engine refuses it; winpath
+  keeps the `:1.5`). IQ1_M was skipped on the publisher's own numbers (KLD 1.28, 55.8% same top word).
+  Sampling: publisher's 0.7 / 0.85 / 20 / min_p 0.05, no presence penalty.
+- Branch check (.github/workflows/check-nh-070.yml) is temporary: remove it before merging to main.
 
 ## 0.6.1: Qwen 4 as an optional extra (branch nh-061)
 - Catalog: `qwen4` (UD-IQ2_XXS, 16 GB, 8K), `qwen4-iq3` (UD-IQ3_XXS, 24 GB, 16K), `qwen4-iq4` (UD-IQ4_XS,

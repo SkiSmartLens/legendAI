@@ -50,9 +50,9 @@
     // hurt, nor for JSON answers (Study), whose keys must come back again and again.
     // Copying: 0 said out loud, because the engine's own default is now the card's thinking value (lib.rs
     // engine args from sampling.rs: 1.0 for Pro), which a copy must not get.
-    // Qwen 4's 2-bit size (id "qwen4", UD-IQ2_XXS): Unsloth's guide gives its 1- and 2-bit files 1.5 in both
-    // modes, against loops.
-    o.presence_penalty = opts.copy || opts.json || id === "coder" ? 0 : opts.think ? (["mini", "lite", "pro"].includes(id) ? 1.0 : id === "qwen4" ? 1.5 : 0) : 1.5;
+    // Qwen 4's 1- and 2-bit sizes (ids "qwen4-iq1" and "qwen4"): Unsloth's guide gives its 1- and 2-bit
+    // files 1.5 in both modes, against loops. Qwen 4 Uncensored: 0, as its publisher's card sets none.
+    o.presence_penalty = opts.copy || opts.json || id === "coder" || id === "qwen4-heretic" ? 0 : opts.think ? (["mini", "lite", "pro"].includes(id) ? 1.0 : ["qwen4", "qwen4-iq1"].includes(id) ? 1.5 : 0) : 1.5;
     return o;
   }
 

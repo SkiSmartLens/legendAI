@@ -28,6 +28,7 @@ Where the settings live in the code:
 | B2S | https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf (PrismML card) |
 | B4 | https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf (PrismML card) |
 | UQ4 | https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF (Unsloth card and guide), https://huggingface.co/Qwen/Qwen4-35B-A3B (`config.json`), llama.cpp v1.1.1 `models/templates/Qwen4-35B-A3B.jinja` |
+| HQ4 | https://huggingface.co/synthetic0x/Qwen4-35B-A3B-Heretic-GGUF (publisher card at rev 92d5a6c6: sampling, quality table per size, V2 adapter usage and its own test results) |
 | LC | llama.cpp tag v1.1.1 (our gguf-server): `common/arg.cpp`, `common/common.cpp`, `tools/server/server-schema.cpp` |
 | BE | microsoft/BitNet 01eb415's llama.cpp (Eddie-Wang1120/llama.cpp 1f86f058, our bitnet-server): `common/arg.cpp`, `common/common.h`, `examples/server/server.cpp` |
 
@@ -51,6 +52,8 @@ Where the settings live in the code:
 | | not thinking | 0.7 | 0.8 | 20 | 0 | 1.5 | 1.0 | UQ4 |
 | New Horizon Qwen 4 2-bit (qwen4), UD-IQ2_XXS | thinking (default) | 1.0 | 0.95 | 20 | **0.01** | **1.5** | 1.0 | UQ4: for the 1- and 2-bit files, min_p 0.01 and presence 1.5 against loops |
 | | not thinking | 0.7 | 0.8 | 20 | **0.01** | 1.5 | 1.0 | UQ4 |
+| New Horizon Qwen 4 1-bit (qwen4-iq1), UD-IQ1_M (0.7.0) | both | as the 2-bit size | | | **0.01** | **1.5** | 1.0 | UQ4 (same advice for 1- and 2-bit files) |
+| New Horizon Qwen 4 Uncensored (qwen4-heretic), Qwen4-35B-A3B-Heretic IQ2_M + V2 adapter (0.7.0) | thinking or not | 0.7 | 0.85 | 20 | 0.05 | 0 | 1.0 | HQ4: the publisher's card gives these for both modes and no penalties |
 | Faster answers draft, Ternary Bonsai 2 2B | (draft only) | n/a | | | | | | B2S. A draft only proposes words; the answer uses the big model's sampling. B2S itself recommends plain decoding for the 2B and says nothing about using it as a draft. |
 | Picture readers (mmproj for Mini, Lite, Pro, Ultra, Titan) | | n/a | | | | | | Projectors, not chat models: the answer uses the model's sampling. B2 recommends the Q8_0 projector over BF16 (BF16 "can crash llama-server when several image requests run at once"); the app uses Q8_0 for Pro/Ultra and runs `--parallel 1` |
 
@@ -70,7 +73,7 @@ Other card notes the app follows:
 | mini, lite, pro | on by default; `chat_template_kwargs.enable_thinking: false` per request; no `/think` `/nothink` soft switch | History should hold only final answers, not earlier thinking (Q35); the app sends only answers | template's own | B2, Q35 |
 | ultra, coder | on by default; `reasoning_effort` xhigh (default) or medium; **`low` not supported** (acts close to xhigh) | Qwen3.8 keeps earlier thinking by default (`preserve_thinking`); the app sends only answers (saves context; left as is) | template's own | B25, Q38 |
 | titan | as ultra, but `low` exists (low, medium, xhigh) | as ultra | template's own | Q38, U38 |
-| qwen4, qwen4-iq3, qwen4-iq4 | on by default; `reasoning_effort` off, low, high (default), xhigh; no medium. The template throws when `enable_thinking: false` comes with any depth but off (and `true` with off), so the app sends a depth only while thinking: High = low, Extra high = high, Max = xhigh | `preserve_thinking` on by default; the app sends only answers | template's own | UQ4 |
+| qwen4-iq1, qwen4, qwen4-iq3, qwen4-iq4, qwen4-heretic | on by default; `reasoning_effort` off, low, high (default), xhigh; no medium. The template throws when `enable_thinking: false` comes with any depth but off (and `true` with off), so the app sends a depth only while thinking: High = low, Extra high = high, Max = xhigh | `preserve_thinking` on by default; the app sends only answers | template's own | UQ4 |
 
 ## Context and answer length
 
@@ -83,7 +86,8 @@ Other card notes the app follows:
 | pro | 262,144 | `-c 32768` | 16,384 | 16,384; **32,768 on 16 GB+** | 8 GB+, about 3.6 GB | B2, Q35 |
 | ultra, coder | 262,144 | `-c 32768`, `-n 16384` | 16,384 | 16,384; **32,768 on 24 GB+** | 16 GB+, about 8.7 GB | B25, Q38 |
 | titan | 262,144 | none | 32,768 | 32,768 | 32 GB+, about 18.5 GB | Q38, U38 |
-| qwen4 / qwen4-iq3 / qwen4-iq4 | 1,048,576 (`max_position_embeddings`) | | new in 0.6.1 | 8,192 / 16,384 / 32,768 | 16 / 24 / 32 GB+, about 13.0 / 18.4 / 21.9 GB | UQ4 config.json; shorter on smaller computers, where the model barely fits |
+| qwen4 / qwen4-iq3 / qwen4-iq4 | 1,048,576 (`max_position_embeddings`) | | new in 0.6.1 | 8,192 / 16,384 / 32,768 | 20 (was 16) / 24 / 32 GB+, about 13.0 / 18.4 / 21.9 GB | UQ4 config.json; shorter on smaller computers, where the model barely fits |
+| qwen4-iq1, qwen4-heretic | as qwen4 | | new in 0.7.0 | 8,192 | 16 GB+, about 11.9 / 13.6 GB | UQ4, HQ4 |
 
 Why the context depends on memory: the picker's memory number (`uses_gb`) was worked out for the catalog
 context, so a computer at a model's minimum gets exactly that. With 8 GB more than the minimum there is room

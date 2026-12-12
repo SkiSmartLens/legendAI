@@ -33,8 +33,8 @@ const EFFORTS = {
 // New Horizon Mini, Lite, Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
 // answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8),
 // and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
-const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"];
-const DEPTH_MODELS = ["ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"];
+const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
+const DEPTH_MODELS = ["ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
 const isQwen4 = (id) => id === "qwen4" || String(id).startsWith("qwen4-");
 // Thinking needs room: PrismML's card for Pro asks for at least 8,192 tokens when it thinks (simple questions can
 // use 3,000+ just thinking). These are ceilings; an easy question still ends early.
@@ -1063,6 +1063,8 @@ function guidance() {
   if (STYLES[style].note) parts.push(STYLES[style].note);
   const visual = window.nhPreviewNote?.(); // preview.js: "draw me a horse" for the small models, which skip the system message
   if (visual) parts.push(visual);
+  const plugins = window.nhPluginNote?.(); // plugins.js: which plugins are on, and where to get more
+  if (plugins) parts.push(plugins);
   return parts;
 }
 function projectFiles() {
@@ -1414,7 +1416,7 @@ function describeCall(name, args) {
       const extra = window.nhToolHandlers?.[name];
       if (extra) return extra.describe(args);
       const p = pluginTools.find((x) => x.def.name === name);
-      return [p ? `Plugin ${p.server}: ${p.tool}` : name, JSON.stringify(args).slice(0, 160)];
+      return [p ? `${window.nhPluginNames?.[p.server] || p.server}: ${p.tool.replace(/_/g, " ")}` : name, JSON.stringify(args).slice(0, 160)];
     }
   }
 }
@@ -1462,7 +1464,8 @@ async function runToolCall(name, args) {
   const card = addToolCard(label, detail);
   scrollDown();
   const plugin = pluginTools.find((x) => x.def.name === name);
-  const needsOk = (NEEDS_APPROVAL.has(name) || plugin) && !alwaysAllow.has(name);
+  // Built-in plugins that only look things up (calculator, weather...) don't ask; every other plugin does.
+  const needsOk = (NEEDS_APPROVAL.has(name) || (plugin && !window.nhPluginSafe?.(plugin.server, plugin.tool))) && !alwaysAllow.has(name);
   if (needsOk) {
     const answer = await askApproval(card, name, args);
     if (answer === "stop") throw new DOMException("Stopped", "AbortError");
@@ -2115,6 +2118,8 @@ function renderModels() {
     if (!m.installed && m.partial && !isDownloading(m.id) && window.NHSetup) btn("Discard", "btn-outline small", () => window.NHSetup.discard(m));
     if (m.installed && !active) btn("Use this model", "btn-primary small", () => useModel(m.id));
     if (m.installed && !active && m.downloadable) btn("Remove", "btn-outline small", () => removeModel(m.id));
+    // Added from Hugging Face (hfmodels.js): it can also come off the list once its file is gone.
+    if (m.custom && !m.installed && !isDownloading(m.id)) btn("Take off the list", "btn-outline small", () => window.nhForgetModel?.(m));
     card.append(info, actions);
     els.modelList.appendChild(card);
   }
@@ -2211,7 +2216,7 @@ document.addEventListener("click", (e) => {
 
 // ---------------- plugins panel ----------------
 const EXAMPLE_SERVER = {
-  files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "PUT/A/FOLDER/PATH/HERE"] },
+  files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "PUT/A/FOLDER/PATH/HERE"] },
 };
 
 async function openPlugins() {
@@ -2295,7 +2300,7 @@ els.mcpExample.onclick = () => {
   try { cfg = JSON.parse(els.mcpText.value || "{}"); } catch { cfg = {}; }
   cfg.servers = { ...(cfg.servers || {}), ...EXAMPLE_SERVER };
   els.mcpText.value = JSON.stringify(cfg, null, 2);
-  els.mcpMsg.textContent = "Change the folder path, then save. This example needs Node.js installed.";
+  els.mcpMsg.textContent = "Change the folder path, then save. New Horizon gets what it needs to run it the first time it starts.";
 };
 
 

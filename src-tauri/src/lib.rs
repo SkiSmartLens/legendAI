@@ -27,7 +27,12 @@ mod idle;
 mod movemac;
 mod fsretry;
 mod mcp;
+mod runtimes;
+mod builtin;
+mod catalog;
 mod models;
+mod hfimport;
+mod lora;
 mod preview;
 mod quit;
 mod sampling;
@@ -119,10 +124,11 @@ fn first_model(app: &AppHandle) -> Option<String> {
     if here(cpu::starter()) {
         return Some(cpu::starter().into());
     }
-    models::CATALOG
-        .iter()
+    let all = models::all();
+    all.iter()
+        .copied()
         .find(|m| models::installed(app, m) && runs(m))
-        .or_else(|| models::CATALOG.iter().find(|m| models::installed(app, m)))
+        .or_else(|| all.iter().copied().find(|m| models::installed(app, m)))
         .map(|m| m.id.to_string())
 }
 
@@ -220,7 +226,7 @@ fn moe_args(m: &models::ModelSpec, mac: bool, ram_gb: u64, gpu_budget: u64, cach
         return vec![];
     }
     // The model plus its conversation memory and working buffers (see the catalog's estimates).
-    if m.size + 1_200_000_000 <= gpu_budget {
+    if m.size - models::table_in_file(m) + 1_200_000_000 <= gpu_budget {
         return vec![];
     }
     let mut a = vec!["-cmoe".to_string()];
@@ -470,6 +476,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             }
             // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
             args.extend(speed::engine_args(app, id, kv.is_some()));
+            // The model's adapter (Qwen 4 Uncensored's V2), see lora.rs.
+            args.extend(lora::engine_args(app, id));
             cpu::gguf_sidecar() // the build this processor can run (cpu.rs)
         }
     };
@@ -565,6 +573,19 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                 {
                     vision::disable();
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
+                // If the engine couldn't load the model's adapter, start it again without it.
+                if lora::active(Some(&model_id))
+                    && lora::load_failed(log.lock().unwrap().iter())
+                    && *state.port.lock().unwrap() == Some(port)
+                {
+                    lora::disable();
+                    log.lock().unwrap().push_back("New Horizon: the engine couldn't use the model's adapter; it is off until the app restarts.".into());
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -853,7 +874,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
         return Err("The built-in model can't be removed.".into());
     }
     // The starter model is a download since 0.5.7 too, but the app always keeps one model to answer with.
-    let others = models::CATALOG.iter().any(|o| o.file != m.file && models::installed(&app, o));
+    let others = models::all().into_iter().any(|o| o.file != m.file && models::installed(&app, o));
     if !others {
         return Err(format!("{} is the only model on this computer, so New Horizon keeps it. Download another model first.", m.name));
     }
@@ -1398,8 +1419,16 @@ pub fn run() {
             agent::folder_forget,
             agent::folder_search,
             agent::folder_open_file,
-            agent::mcp_presets,
-            agent::mcp_add_preset,
+            agent::plugin_catalog,
+            agent::plugin_add,
+            agent::plugin_add_found,
+            agent::plugin_remove,
+            agent::plugin_search,
+            agent::plugin_progress,
+            hfimport::hf_search,
+            hfimport::hf_files,
+            hfimport::hf_add,
+            hfimport::hf_forget,
             agent::mcp_set_enabled,
             share_get,
             share_save_settings,
@@ -1459,6 +1488,13 @@ pub fn run() {
             preview::setup(&handle);
             kill_stale_engine(&handle);
             licence::init(&handle);
+            // 0.7.0: where plugins' Node.js and Python tools live (runtimes.rs); old versions tidied away.
+            if let (Ok(dir), Ok(cfg)) = (handle.path().app_data_dir(), handle.path().app_config_dir()) {
+                builtin::init(dir.clone(), cfg);
+                runtimes::init(dir.clone());
+                hfimport::init(&dir); // models added from Hugging Face come back into Models
+                std::thread::spawn(move || runtimes::tidy(&dir));
+            }
             load_idle_minutes(&handle); // before the engine thread reads it (idle.rs)
             // Start the engine beside the window instead of before it (the window says "Starting the AI...";
             // on a Mac, a model downloaded by an old version is checked and rearranged first, which takes time).
@@ -1549,6 +1585,12 @@ mod setup_tests {
         // Bigger Macs: the size listed for them, a bigger cache.
         assert_eq!(moe_args(models::spec("qwen4-iq3").unwrap(), true, 24, default_gpu_budget(24, 0), true), ["-cmoe", "--moe-cache-mib", "3072"]);
         assert!(moe_args(models::spec("qwen4-iq4").unwrap(), true, 64, default_gpu_budget(64, 0), true).is_empty());
+        // Qwen 4 Uncensored keeps its token table inside its one file; it stays on the drive, so it
+        // doesn't count against the graphics chip: a 32 GB Mac runs it whole.
+        let h = models::spec("qwen4-heretic").unwrap();
+        assert!(moe_args(h, true, 32, default_gpu_budget(32, 0), true).is_empty());
+        assert_eq!(moe_args(h, true, 16, gb16, false), ["-cmoe"]);
+        assert_eq!(moe_args(models::spec("qwen4-iq1").unwrap(), true, 16, gb16, false), ["-cmoe"]);
         assert_eq!(default_gpu_budget(64, 0), 64 * 1_073_741_824 / 4 * 3);
     }
 

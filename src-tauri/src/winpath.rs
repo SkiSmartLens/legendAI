@@ -33,7 +33,20 @@
 use std::path::{Component, Path, PathBuf};
 
 /// The flags after which the engines take a file path (llama.cpp, BitNet and sd-cli).
-const PATH_FLAGS: &[&str] = &["-m", "--model", "--mmproj", "-md", "--model-draft", "--diffusion-model", "--llm", "--vae", "-o", "--output"];
+const PATH_FLAGS: &[&str] = &["-m", "--model", "--mmproj", "-md", "--model-draft", "--diffusion-model", "--llm", "--vae", "-o", "--output", "--lora-scaled"];
+
+/// The file part of an argument: llama.cpp's `--lora-scaled FILE:SCALE` carries the scale after the
+/// last colon (so `C:\...\a.gguf:1.5` still has its drive letter). Other arguments are the file itself.
+fn file_part<'a>(flag: &str, arg: &'a str) -> (&'a str, &'a str) {
+    if flag == "--lora-scaled" {
+        if let Some(i) = arg.rfind(':') {
+            if arg[i + 1..].parse::<f32>().is_ok() {
+                return (&arg[..i], &arg[i..]);
+            }
+        }
+    }
+    (arg, "")
+}
 
 /// What to start an engine with: the arguments, and the folder to start it in (None = unchanged).
 #[derive(Debug, Clone, PartialEq)]
@@ -102,26 +115,29 @@ fn trouble(file: &Path) -> String {
 /// For the rest the engine starts in the folder of the first such file and gets relative paths, or
 /// short names (`short`) where a relative path would still have other letters.
 pub fn plan(args: &[String], short: &dyn Fn(&Path) -> Option<PathBuf>) -> Result<Plan, String> {
-    let is_path = |i: usize| i > 0 && PATH_FLAGS.contains(&args[i - 1].as_str()) && Path::new(&args[i]).is_absolute();
+    let file = |i: usize| file_part(if i > 0 { &args[i - 1] } else { "" }, &args[i]);
+    let is_path = |i: usize| i > 0 && PATH_FLAGS.contains(&args[i - 1].as_str()) && Path::new(file(i).0).is_absolute();
     let first = (0..args.len()).find(|&i| is_path(i) && !args[i].is_ascii());
     let Some(first) = first else {
         return Ok(Plan { cwd: None, args: args.to_vec() });
     };
-    let cwd = dunce::simplified(Path::new(&args[first])).parent().map(Path::to_path_buf);
+    let cwd = dunce::simplified(Path::new(file(first).0)).parent().map(Path::to_path_buf);
     let mut out = args.to_vec();
     for (i, arg) in args.iter().enumerate() {
         if !is_path(i) || arg.is_ascii() {
             continue;
         }
-        let p = Path::new(arg);
+        let (name, rest) = file(i);
+        let p = Path::new(name);
         let rel = cwd.as_deref().and_then(|d| relative(d, p)).map(|r| r.to_string_lossy().into_owned());
-        out[i] = match rel.filter(|r| r.is_ascii()) {
+        let new = match rel.filter(|r| r.is_ascii()) {
             Some(r) => r,
             None => match short(p).map(|s| s.to_string_lossy().into_owned()).filter(|s| s.is_ascii()) {
                 Some(s) => s,
                 None => return Err(trouble(p)),
             },
         };
+        out[i] = format!("{new}{rest}");
     }
     Ok(Plan { cwd, args: out })
 }
@@ -369,6 +385,24 @@ mod tests {
             // The relative paths point at the same files from the new working folder.
             assert_eq!(p.cwd.unwrap().join(&p.args[1]), models.join("ggml-model-i2_s.gguf"));
         }
+    }
+
+    #[test]
+    fn a_lora_keeps_its_scale() {
+        for name in NAMES {
+            let models = abs(&["Users", name, "AppData", "Roaming", "com.newhorizon.app", "models"]);
+            let args: Vec<String> = vec![
+                "-m".into(),
+                s(&models.join("m.gguf")),
+                "--lora-scaled".into(),
+                format!("{}:1.5", s(&models.join("v2.gguf"))),
+            ];
+            let p = plan(&args, &no_short).unwrap();
+            assert_eq!(p.args[3], "v2.gguf:1.5", "{name}");
+        }
+        let plain = abs(&["Users", "Jose", "v2.gguf"]);
+        assert_eq!(file_part("--lora-scaled", &format!("{}:1.5", s(&plain))), (s(&plain).as_str(), ":1.5"));
+        assert_eq!(file_part("-m", "a:1.5"), ("a:1.5", ""));
     }
 
     #[test]
