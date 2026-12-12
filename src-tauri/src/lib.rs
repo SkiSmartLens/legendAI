@@ -31,6 +31,7 @@ mod runtimes;
 mod builtin;
 mod catalog;
 mod models;
+mod hfimport;
 mod preview;
 mod quit;
 mod sampling;
@@ -122,10 +123,11 @@ fn first_model(app: &AppHandle) -> Option<String> {
     if here(cpu::starter()) {
         return Some(cpu::starter().into());
     }
-    models::CATALOG
-        .iter()
+    let all = models::all();
+    all.iter()
+        .copied()
         .find(|m| models::installed(app, m) && runs(m))
-        .or_else(|| models::CATALOG.iter().find(|m| models::installed(app, m)))
+        .or_else(|| all.iter().copied().find(|m| models::installed(app, m)))
         .map(|m| m.id.to_string())
 }
 
@@ -856,7 +858,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
         return Err("The built-in model can't be removed.".into());
     }
     // The starter model is a download since 0.5.7 too, but the app always keeps one model to answer with.
-    let others = models::CATALOG.iter().any(|o| o.file != m.file && models::installed(&app, o));
+    let others = models::all().into_iter().any(|o| o.file != m.file && models::installed(&app, o));
     if !others {
         return Err(format!("{} is the only model on this computer, so New Horizon keeps it. Download another model first.", m.name));
     }
@@ -1407,6 +1409,10 @@ pub fn run() {
             agent::plugin_remove,
             agent::plugin_search,
             agent::plugin_progress,
+            hfimport::hf_search,
+            hfimport::hf_files,
+            hfimport::hf_add,
+            hfimport::hf_forget,
             agent::mcp_set_enabled,
             share_get,
             share_save_settings,
@@ -1470,6 +1476,7 @@ pub fn run() {
             if let (Ok(dir), Ok(cfg)) = (handle.path().app_data_dir(), handle.path().app_config_dir()) {
                 builtin::init(dir.clone(), cfg);
                 runtimes::init(dir.clone());
+                hfimport::init(&dir); // models added from Hugging Face come back into Models
                 std::thread::spawn(move || runtimes::tidy(&dir));
             }
             load_idle_minutes(&handle); // before the engine thread reads it (idle.rs)

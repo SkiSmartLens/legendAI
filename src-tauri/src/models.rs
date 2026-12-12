@@ -487,13 +487,40 @@ const FULL_QWEN4_8K: f32 = 73.0; // 71.85 + 1.1
 const FULL_QWEN4_16K: f32 = 73.0; // 71.85 + 1.2
 const FULL_QWEN4_32K: f32 = 73.2; // 71.85 + 1.4
 
-pub fn spec(id: &str) -> Option<&'static ModelSpec> {
-    CATALOG.iter().find(|m| m.id == id)
+/// Models the person added from Hugging Face (hfimport.rs), after the catalog. Their ids start "hf-".
+static CUSTOM: std::sync::RwLock<Vec<&'static ModelSpec>> = std::sync::RwLock::new(Vec::new());
+
+/// Every model: the catalog, then the ones added from Hugging Face.
+pub fn all() -> Vec<&'static ModelSpec> {
+    let mut v: Vec<&'static ModelSpec> = CATALOG.iter().collect();
+    v.extend(CUSTOM.read().unwrap_or_else(|e| e.into_inner()).iter().copied());
+    v
 }
 
-/// Other catalog models that are the same file (Coder is Ultra's file): one download serves them all.
+/// Adds (or replaces) a model from Hugging Face. Its strings live as long as the app (a few bytes each).
+pub fn add_custom(m: ModelSpec) -> &'static ModelSpec {
+    let m: &'static ModelSpec = Box::leak(Box::new(m));
+    let mut c = CUSTOM.write().unwrap_or_else(|e| e.into_inner());
+    c.retain(|o| o.id != m.id);
+    c.push(m);
+    m
+}
+
+pub fn remove_custom(id: &str) {
+    CUSTOM.write().unwrap_or_else(|e| e.into_inner()).retain(|o| o.id != id);
+}
+
+pub fn is_custom(id: &str) -> bool {
+    id.starts_with("hf-")
+}
+
+pub fn spec(id: &str) -> Option<&'static ModelSpec> {
+    CATALOG.iter().find(|m| m.id == id).or_else(|| CUSTOM.read().unwrap_or_else(|e| e.into_inner()).iter().copied().find(|m| m.id == id))
+}
+
+/// Other models that are the same file (Coder is Ultra's file): one download serves them all.
 pub fn sharing(m: &ModelSpec) -> impl Iterator<Item = &'static ModelSpec> + '_ {
-    CATALOG.iter().filter(move |o| o.id != m.id && o.file == m.file && o.url == m.url)
+    all().into_iter().filter(move |o| o.id != m.id && o.file == m.file && o.url == m.url)
 }
 
 pub fn models_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -532,10 +559,11 @@ pub fn total_size(m: &ModelSpec) -> u64 {
 /// except the sizes of an optional model (Qwen 4) other than the one that fits this memory: the biggest
 /// whose `min_ram_gb` fits, or the smallest when none does. One already on the computer is always listed.
 pub fn listed(m: &ModelSpec, ram_gb: u64, installed: bool) -> bool {
-    if !m.optional || installed {
+    // Models added from Hugging Face are each their own pick, whatever their size.
+    if !m.optional || installed || is_custom(m.id) {
         return true;
     }
-    let family: Vec<&ModelSpec> = CATALOG.iter().filter(|o| o.optional && o.base == m.base).collect();
+    let family: Vec<&ModelSpec> = all().into_iter().filter(|o| o.optional && o.base == m.base).collect();
     let fits = family.iter().filter(|o| ram_gb >= o.min_ram_gb).max_by_key(|o| o.min_ram_gb);
     let pick = fits.or_else(|| family.iter().min_by_key(|o| o.min_ram_gb));
     pick.is_some_and(|o| o.id == m.id)
@@ -544,7 +572,7 @@ pub fn listed(m: &ModelSpec, ram_gb: u64, installed: bool) -> bool {
 /// No model is on this computer yet: a new install since 0.5.7, where the starter model is downloaded
 /// on first start instead of coming inside the installer.
 pub fn none_installed<R: Runtime>(app: &AppHandle<R>) -> bool {
-    !CATALOG.iter().any(|m| installed(app, m))
+    !all().into_iter().any(|m| installed(app, m))
 }
 
 /// 0.5.6 and older shipped the starter model inside the app (resources/models/). If an update left
@@ -677,6 +705,8 @@ pub struct ModelInfo {
     cpu_note: Option<&'static str>,
     /// An extra picked on purpose (Qwen 4): left out of "Download all" and of the Coder's picks.
     optional: bool,
+    /// Added by the person from Hugging Face (hfimport.rs): "Remove" takes it off the list too.
+    custom: bool,
 }
 
 /// Deletes retired model files (and their unfinished download pieces) from the models folder.
@@ -694,8 +724,8 @@ fn remove_retired<R: Runtime>(app: &AppHandle<R>) {
 pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
     remove_retired(app);
     let ram = ram_gb();
-    CATALOG
-        .iter()
+    all()
+        .into_iter()
         .filter(|m| listed(m, ram, installed(app, m)))
         .map(|m| ModelInfo {
             id: m.id,
@@ -721,6 +751,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             faster: crate::speed::info(app, m),
             cpu_note: (m.engine == Engine::Bitnet && !crate::cpu::avx2()).then_some(crate::cpu::BITNET_NEEDS_AVX2),
             optional: m.optional,
+            custom: is_custom(m.id),
         })
         .collect()
 }

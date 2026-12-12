@@ -37,6 +37,7 @@ fn config_dir() -> Result<&'static Path, String> {
 
 pub const COMMAND: &str = "nh-builtin";
 
+#[cfg(test)]
 pub const IDS: &[&str] = &["calculator", "units", "clock", "weather", "wikipedia", "dictionary", "currency", "notes", "webpage", "maker"];
 
 fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value {

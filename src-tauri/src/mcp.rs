@@ -258,7 +258,9 @@ impl Server {
         Ok(Server { cfg: cfg.clone(), conn: Some(Arc::new(Mutex::new(conn))), builtin: None, tools })
     }
 
-    /// Calls one of its tools (waits only for an earlier call to this same plugin).
+    /// Calls one of its tools (waits only for an earlier call to this same plugin). The app calls
+    /// through `mcp_call`, which doesn't hold the plugin list while a tool runs; tests call this.
+    #[cfg(test)]
     pub fn call_tool(&self, name: &str, args: Value) -> Result<String, String> {
         match (&self.conn, &self.builtin) {
             (Some(c), _) => call_tool(c, name, args),

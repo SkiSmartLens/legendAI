@@ -56,3 +56,23 @@
   .pl-side { width: 100%; justify-content: flex-end; }
 }
 @media (prefers-reduced-motion: reduce) { .pl-card, .pl-switch input, .pl-switch input::after { transition: none; } }
+
+/* 0.7.0 Models: add any model from Hugging Face (hfmodels.js). */
+.hf-add { border: 1px dashed var(--line-strong); border-radius: 16px; padding: 14px 16px; margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.hf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hf-head .m-name { margin: 0; }
+.hf-head .m-sub { margin: 2px 0 0; }
+.hf-search { display: flex; gap: 8px; }
+.hf-search input { flex: 1; min-height: 40px; }
+.hf-list { display: flex; flex-direction: column; gap: 6px; }
+.hf-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 12px; color: var(--ink); font: inherit; }
+button.hf-row { cursor: pointer; }
+button.hf-row:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.hf-row.best { border-color: var(--brand); }
+.hf-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hf-row-text small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.hf-row-text small.warn { color: var(--warn); }
+.hf-go { color: var(--brand); font-weight: 600; font-size: 13px; flex: none; }
+.hf-repo { margin: 0; overflow-wrap: anywhere; }
+.hf-note { font-size: 12.5px; }
+.hf-add .link-btn { align-self: flex-start; padding-left: 0; }

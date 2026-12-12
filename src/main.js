@@ -2118,6 +2118,8 @@ function renderModels() {
     if (!m.installed && m.partial && !isDownloading(m.id) && window.NHSetup) btn("Discard", "btn-outline small", () => window.NHSetup.discard(m));
     if (m.installed && !active) btn("Use this model", "btn-primary small", () => useModel(m.id));
     if (m.installed && !active && m.downloadable) btn("Remove", "btn-outline small", () => removeModel(m.id));
+    // Added from Hugging Face (hfmodels.js): it can also come off the list once its file is gone.
+    if (m.custom && !m.installed && !isDownloading(m.id)) btn("Take off the list", "btn-outline small", () => window.nhForgetModel?.(m));
     card.append(info, actions);
     els.modelList.appendChild(card);
   }
