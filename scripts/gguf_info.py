@@ -91,7 +91,7 @@ def info(src):
     for _ in range(n_kv):
         key = r.string()
         meta[key] = r.value(r.u32())
-    params, by_type, groups = 0, Counter(), Counter()
+    params, by_type, groups, kinds = 0, Counter(), Counter(), Counter()
     for _ in range(n_tensors):
         name = r.string()
         dims = [r.u64() for _ in range(r.u32())]
@@ -101,8 +101,11 @@ def info(src):
         for d in dims:
             n *= d
         params += n
-        tname = TYPES.get(t, (f"type{t}", 1, 0))[0]
+        tname, block, per = TYPES.get(t, (f"type{t}", 1, 0))
         by_type[tname] += n
+        # Bytes on disk per kind of tensor (layer number left out), e.g. the per-layer token table.
+        kind = ".".join(p for p in name.split(".") if not p.isdigit())
+        kinds[f"{kind} ({tname})"] += int(n / block * per)
         groups["embedding/output" if name.startswith(("token_embd", "output.")) else
                "mtp" if ".nextn." in name or name.startswith("mtp") else "blocks"] += n
     arch = meta.get("general.architecture", "?")
@@ -116,6 +119,7 @@ def info(src):
         "params": params,
         "params_by_type": dict(by_type.most_common()),
         "params_by_group": dict(groups),
+        "bytes_by_kind": dict(kinds.most_common(12)),
         "context_length": meta.get(f"{arch}.context_length"),
         "uncompressed_16bit_bytes": params * 2,
         "chat_template": meta.get("tokenizer.chat_template"),

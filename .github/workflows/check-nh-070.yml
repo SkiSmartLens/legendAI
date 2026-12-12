@@ -29,6 +29,19 @@ jobs:
             echo "=== uv $f"; curl -sL --max-time 60 "https://github.com/astral-sh/uv/releases/latest/download/$f.sha256"; echo
           done
           curl -sI https://github.com/astral-sh/uv/releases/latest | grep -i '^location'
+  models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qwen 4 model facts (headers only, no model is run)
+        run: |
+          R=https://huggingface.co/synthetic0x/Qwen4-35B-A3B-Heretic-GGUF/resolve/92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5
+          U=https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad
+          for u in "$R/Qwen4-35B-A3B-Heretic-IQ1_M.gguf" "$U/UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00001-of-00002.gguf" "$U/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"; do
+            echo "=== $u"; python3 scripts/gguf_info.py "$u" --json | python3 -c "import json,sys; d=json.load(sys.stdin); d.pop('chat_template',None); print(json.dumps(d, indent=1))"
+          done
+          echo "=== Heretic files"; curl -sL "https://huggingface.co/api/models/synthetic0x/Qwen4-35B-A3B-Heretic-GGUF/tree/92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5?recursive=1" | head -c 20000; echo
+          for f in benchmarks.json README.md; do echo "=== $f"; curl -sL "$R/$f" | head -c 15000; echo; done
   rust:
     runs-on: ubuntu-latest
     env: { NH_NET_TEST: "1", NH_PLUGIN_SMOKE: "1" }
@@ -41,8 +54,9 @@ jobs:
           export NH_RUNTIME_TEST="$RUNNER_TEMP/nh data"
           T=$(rustc -vV | sed -n 's/^host: //p')
           for b in bitnet-server gguf-server gguf-server-avx gguf-server-x64 sd-cli; do touch binaries/$b-$T; done
-          cargo test --locked -- --nocapture --test-threads=1 2>&1 | grep -v '^\s*Compiling' | tail -150
-          exit ${PIPESTATUS[0]}
+          cargo test --locked -- --skip every_plugin_starts 2>&1 | grep -v '^\s*Compiling' | grep -vE '\.\.\. ok$' | tail -120; a=${PIPESTATUS[0]}
+          cargo test --locked --lib -- every_plugin_starts --nocapture 2>&1 | grep -E '^(OK|FAIL) |test result|panicked'; b=${PIPESTATUS[0]}
+          exit $((a|b))
   mac:
     runs-on: macos-latest
     env: { NH_NET_TEST: "1", NH_PLUGIN_SMOKE: "1" }
@@ -55,8 +69,9 @@ jobs:
           T=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p binaries
           touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
-          cargo test --locked --lib -- --nocapture --test-threads=1 2>&1 | grep -v '^\s*Compiling' | tail -150
-          exit ${PIPESTATUS[0]}
+          cargo test --locked --lib -- --skip every_plugin_starts 2>&1 | grep -v '^\s*Compiling' | grep -vE '\.\.\. ok$' | tail -120; a=${PIPESTATUS[0]}
+          cargo test --locked --lib -- every_plugin_starts --nocapture 2>&1 | grep -E '^(OK|FAIL) |test result|panicked'; b=${PIPESTATUS[0]}
+          exit $((a|b))
   windows:
     runs-on: windows-latest
     env: { NH_NET_TEST: "1", NH_PLUGIN_SMOKE: "1" }
@@ -70,8 +85,9 @@ jobs:
           T=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p binaries
           for b in bitnet-server gguf-server gguf-server-avx gguf-server-x64 sd-cli; do touch binaries/$b-$T.exe; done
-          cargo test --locked --lib -- --nocapture --test-threads=1 2>&1 | grep -v '^\s*Compiling' | tail -150
-          exit ${PIPESTATUS[0]}
+          cargo test --locked --lib -- --skip every_plugin_starts 2>&1 | grep -v '^\s*Compiling' | grep -vE '\.\.\. ok$' | tail -120; a=${PIPESTATUS[0]}
+          cargo test --locked --lib -- every_plugin_starts --nocapture 2>&1 | grep -E '^(OK|FAIL) |test result|panicked'; b=${PIPESTATUS[0]}
+          exit $((a|b))
   remote:
     runs-on: ubuntu-latest
     steps:
