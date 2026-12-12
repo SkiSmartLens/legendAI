@@ -634,37 +634,109 @@ pub fn folder_open_file(path: String, rel: String) -> Result<(), String> {
     open::that_detached(&file).map_err(|e| format!("Couldn't open it: {e}"))
 }
 
-// ---------------- one-click plugins ----------------
+// ---------------- the Plugins page (0.7.0) ----------------
 
-/// The plugins that can be added with one click, whether this computer can run each, and
-/// whether it is already added (and switched on).
+fn mcp_text(app: &AppHandle) -> Result<(std::path::PathBuf, String), String> {
+    let path = crate::config_file(app, "mcp.json")?;
+    let text = crate::store::read_file(&path).unwrap_or_default();
+    Ok((path, text))
+}
+
+fn save_mcp(path: &std::path::Path, text: &str) -> Result<(), String> {
+    crate::store::write_file(path, text.as_bytes(), false).map_err(|e| e.to_string())
+}
+
+/// Everything the Plugins page shows: the catalog (with what's added) and the person's plugins.
 #[tauri::command]
-pub fn mcp_presets(app: AppHandle) -> Result<Value, String> {
-    let text = crate::store::read_file(&crate::config_file(&app, "mcp.json")?).unwrap_or_default();
+pub fn plugin_catalog(app: AppHandle) -> Result<Value, String> {
+    let (_, text) = mcp_text(&app)?;
+    let v: Value = serde_json::from_str(&text).unwrap_or(json!({}));
     let cfg: mcp::Config = serde_json::from_str(&text).unwrap_or_default();
-    let mut runners: HashMap<&str, bool> = HashMap::new();
-    let list: Vec<Value> = mcp::PRESETS
+    let base = crate::runtimes::base();
+    let ready = |k: Option<crate::runtimes::Kind>| match (k, base) {
+        (None, _) => true,
+        (Some(k), Some(b)) => crate::runtimes::ready(b, k),
+        _ => false,
+    };
+    let catalog: Vec<Value> = crate::catalog::CATALOG
         .iter()
-        .map(|p| {
-            let has = *runners.entry(p.runner).or_insert_with(|| mcp::has_program(p.runner));
-            let added = cfg.servers.get(p.id);
+        .filter(|e| !e.hidden)
+        .map(|e| {
+            let added = cfg.servers.get(e.id);
+            let rt = e.runtime();
+            // First download: the plugin, plus Node.js or uv (and Python) if the app doesn't have them yet.
+            let first_mb = if matches!(e.kind, crate::catalog::Kind::Builtin) {
+                0
+            } else {
+                e.mb + if ready(rt) { 0 } else { rt.and_then(crate::runtimes::build).map(|b| b.mb).unwrap_or(0) + if rt == Some(crate::runtimes::Kind::Uv) { 30 } else { 0 } }
+            };
             json!({
-                "id": p.id, "name": p.name, "about": p.about, "runner": p.runner, "internet": p.internet,
-                "needs_folder": p.args.contains(&"{folder}"), "available": has,
+                "id": e.id, "name": e.name, "about": e.about, "category": e.category, "icon": e.icon,
+                "source": e.source(), "internet": e.internet, "needs_folder": e.needs_folder(), "sign_in": e.sign_in(),
+                "keys": e.keys.iter().map(|k| json!({ "env": k.env, "label": k.label, "url": k.url, "optional": k.optional })).collect::<Vec<_>>(),
+                "download_mb": first_mb,
                 "added": added.is_some(), "on": added.map(|s| !s.disabled).unwrap_or(false),
             })
         })
         .collect();
-    let servers: Vec<Value> = cfg.servers.iter().map(|(name, s)| json!({ "name": name, "on": !s.disabled })).collect();
-    Ok(json!({ "presets": list, "servers": servers }))
+    let mut yours: Vec<Value> = cfg
+        .servers
+        .iter()
+        .map(|(name, s)| {
+            let meta = &v["plugins"][name];
+            let cat = crate::catalog::entry(meta["catalog"].as_str().unwrap_or(name));
+            let label = meta["name"].as_str().map(String::from).or(cat.map(|c| c.name.to_string())).unwrap_or_else(|| name.clone());
+            let about = meta["about"].as_str().map(String::from).or(cat.map(|c| c.about.to_string())).unwrap_or_else(|| "Added in the settings file.".into());
+            let icon = meta["icon"].as_str().or(cat.map(|c| c.icon)).unwrap_or("🧩");
+            let source = meta["source"].as_str().or(cat.map(|c| c.source())).unwrap_or("settings");
+            json!({ "server": name, "name": label, "about": about, "icon": icon, "source": source, "on": !s.disabled, "catalog": cat.map(|c| c.id) })
+        })
+        .collect();
+    yours.sort_by(|a, b| a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase()));
+    Ok(json!({ "catalog": catalog, "yours": yours }))
 }
 
+/// Adds a catalog plugin, switched on. Returns the server's name in the settings.
 #[tauri::command]
-pub fn mcp_add_preset(app: AppHandle, id: String, folder: Option<String>) -> Result<(), String> {
-    let path = crate::config_file(&app, "mcp.json")?;
-    let text = crate::store::read_file(&path).unwrap_or_default();
-    let next = mcp::add_preset(&text, &id, folder.as_deref())?;
-    crate::store::write_file(&path, next.as_bytes(), false).map_err(|e| e.to_string())
+pub fn plugin_add(app: AppHandle, id: String, folder: Option<String>, keys: Option<HashMap<String, String>>) -> Result<String, String> {
+    let (path, text) = mcp_text(&app)?;
+    let next = crate::catalog::add(&text, &id, folder.as_deref(), &keys.unwrap_or_default())?;
+    save_mcp(&path, &next)?;
+    Ok(id)
+}
+
+/// Adds a plugin found in the MCP Registry, switched on. Returns the server's name in the settings.
+#[tauri::command]
+pub fn plugin_add_found(app: AppHandle, card: Value, keys: Option<HashMap<String, String>>) -> Result<String, String> {
+    let (path, text) = mcp_text(&app)?;
+    let (next, server) = crate::catalog::add_from_registry(&text, &card, &keys.unwrap_or_default())?;
+    save_mcp(&path, &next)?;
+    Ok(server)
+}
+
+/// Removes a plugin from the settings (a made plugin's file stays, so it can be added back by asking again).
+#[tauri::command]
+pub fn plugin_remove(app: AppHandle, state: tauri::State<'_, crate::AppState>, server: String) -> Result<(), String> {
+    let (path, text) = mcp_text(&app)?;
+    let next = crate::catalog::remove_server(&text, &server)?;
+    save_mcp(&path, &next)?;
+    state.mcp.lock().unwrap_or_else(|e| e.into_inner()).remove(&server);
+    Ok(())
+}
+
+/// Searches the official MCP Registry for more plugins.
+#[tauri::command]
+pub async fn plugin_search(query: String) -> Result<Vec<Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::catalog::search_registry(&query)).await.map_err(|e| e.to_string())?
+}
+
+/// While a plugin gets ready the first time: what is downloading, and how far along.
+#[tauri::command]
+pub fn plugin_progress() -> Value {
+    match crate::runtimes::progress() {
+        Some((name, done, total)) => json!({ "what": name, "done": done, "total": total }),
+        None => Value::Null,
+    }
 }
 
 #[tauri::command]

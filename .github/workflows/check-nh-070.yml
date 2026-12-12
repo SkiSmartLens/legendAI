@@ -1,5 +1,5 @@
 name: Check nh-070
-# Branch checks for 0.7.0 (removed before merging). No model is run.
+# Branch checks for 0.7.0: Rust tests and every one-click plugin on all three systems (removed before merging). No model is run.
 on: { push: { branches: [nh-070] } }
 jobs:
   facts:
@@ -29,3 +29,55 @@ jobs:
             echo "=== uv $f"; curl -sL --max-time 60 "https://github.com/astral-sh/uv/releases/latest/download/$f.sha256"; echo
           done
           curl -sI https://github.com/astral-sh/uv/releases/latest | grep -i '^location'
+  rust:
+    runs-on: ubuntu-latest
+    env: { NH_NET_TEST: "1", NH_PLUGIN_SMOKE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - working-directory: src-tauri
+        run: |
+          export NH_RUNTIME_TEST="$RUNNER_TEMP/nh data"
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          for b in bitnet-server gguf-server gguf-server-avx gguf-server-x64 sd-cli; do touch binaries/$b-$T; done
+          cargo test --locked -- --nocapture --test-threads=1 2>&1 | grep -v '^\s*Compiling' | tail -150
+          exit ${PIPESTATUS[0]}
+  mac:
+    runs-on: macos-latest
+    env: { NH_NET_TEST: "1", NH_PLUGIN_SMOKE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - working-directory: src-tauri
+        run: |
+          export NH_RUNTIME_TEST="$RUNNER_TEMP/nh data"
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p binaries
+          touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
+          cargo test --locked --lib -- --nocapture --test-threads=1 2>&1 | grep -v '^\s*Compiling' | tail -150
+          exit ${PIPESTATUS[0]}
+  windows:
+    runs-on: windows-latest
+    env: { NH_NET_TEST: "1", NH_PLUGIN_SMOKE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - working-directory: src-tauri
+        shell: bash
+        run: |
+          export NH_RUNTIME_TEST="$RUNNER_TEMP\\nh data"
+          T=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p binaries
+          for b in bitnet-server gguf-server gguf-server-avx gguf-server-x64 sd-cli; do touch binaries/$b-$T.exe; done
+          cargo test --locked --lib -- --nocapture --test-threads=1 2>&1 | grep -v '^\s*Compiling' | tail -150
+          exit ${PIPESTATUS[0]}
+  remote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sign-in plugins answer (401 means "sign in first", which is right)
+        run: |
+          for u in https://huggingface.co/mcp https://mcp.notion.com/mcp https://mcp.linear.app/mcp; do
+            echo "=== $u"; curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' --max-time 30 \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' "$u"
+          done

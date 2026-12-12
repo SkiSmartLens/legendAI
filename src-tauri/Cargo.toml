@@ -45,6 +45,9 @@ quick-xml = "0.42"
 # New Horizon Coder: diffs and search/replace hints (coder.rs); opening a found file (agent.rs)
 similar = "2"
 regex = "1"
+# Built-in plugins (builtin.rs): the time in any city, converting times between time zones
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
 open = "5"
 # Offline speech to text (voice.rs): builds whisper.cpp from source, CPU only
 whisper-rs = { version = "0.16", optional = true }

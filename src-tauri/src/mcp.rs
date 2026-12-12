@@ -3,7 +3,10 @@
 //!
 //! { "servers": { "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:/Notes"] } } }
 //!
-//! Each server runs as a child process speaking JSON-RPC over stdin/stdout.
+//! Each server runs as a child process speaking JSON-RPC over stdin/stdout, except built-in plugins
+//! (`"command": "nh-builtin"`, builtin.rs), whose tools run inside the app. 0.7.0: `npx`, `node` and
+//! `uvx` run on the app's own Node.js and uv (runtimes.rs), fetched the first time one is needed, and
+//! `{data}` in arguments and settings stands for the app's data folder.
 //!
 //! Servers start only when needed: when a plugin is switched on in the Tools menu, when Workspace
 //! mode first uses its tools, or when one of its tools is called. One switched off (Tools menu or
@@ -20,6 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// The first start can download the plugin, and Python for uvx ones.
+const FIRST_START: Duration = Duration::from_secs(300);
 
 #[derive(Deserialize, Serialize, Clone, Default, PartialEq, Debug)]
 pub struct ServerConfig {
@@ -44,32 +49,6 @@ pub const EXAMPLE_CONFIG: &str = r#"{
   }
 }
 "#;
-
-/// Plugins that need no account and no key, added with one click in Manage plugins. They run with
-/// Node.js (npx) or Python's uv (uvx), which the person may or may not have; the first start
-/// downloads the plugin once. `{folder}` is replaced by a folder the person picks.
-pub struct Preset {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub about: &'static str,
-    /// "npx" or "uvx"
-    pub runner: &'static str,
-    pub args: &'static [&'static str],
-    pub internet: bool,
-}
-
-// Pinned versions (n-verify), so a one-click plugin always starts the same, known release instead of
-// whatever was published last. Latest releases on Dec 11, 2026, from registry.npmjs.org (dist-tags
-// latest, all published 2026-12-05) and pypi.org (info.version, uploaded 2026-12-05). `npx -y pkg@x.y.z`
-// and `uvx pkg@x.y.z` both run exactly that version. Plugins added before this keep their saved settings.
-pub const PRESETS: &[Preset] = &[
-    Preset { id: "fetch", name: "Fetch web pages", about: "Reads a web page you name and turns it into text.", runner: "uvx", args: &["mcp-server-fetch@2026.12.5"], internet: true },
-    Preset { id: "filesystem", name: "Files in another folder", about: "Reads and changes files in one more folder you choose.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-filesystem@2.4.2", "{folder}"], internet: false },
-    Preset { id: "memory", name: "Memory notes", about: "Keeps notes about people and things across chats, on this computer.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-memory@2.2.3"], internet: false },
-    Preset { id: "time", name: "Time and time zones", about: "Tells the current time and converts between time zones.", runner: "uvx", args: &["mcp-server-time@2026.12.5"], internet: false },
-    Preset { id: "git", name: "Git", about: "Reads the history and changes of a git project you choose.", runner: "uvx", args: &["mcp-server-git@2026.12.5", "--repository", "{folder}"], internet: false },
-    Preset { id: "thinking", name: "Step-by-step thinking", about: "Helps the AI plan hard problems in steps.", runner: "npx", args: &["-y", "@modelcontextprotocol/server-sequential-thinking@2.2.1"], internet: false },
-];
 
 /// Folders where Node.js, uv and friends usually live, added to PATH when they're missing.
 fn extra_dirs() -> Vec<std::path::PathBuf> {
@@ -118,34 +97,12 @@ fn fuller_path() -> Option<std::ffi::OsString> {
     std::env::join_paths(dirs).ok()
 }
 
-/// Is `program` (npx, uvx) installed where New Horizon can start it?
+/// Is `program` installed where New Horizon can start it? (Tests: is python3 or node there.)
+#[cfg(test)]
 pub fn has_program(program: &str) -> bool {
     let path = fuller_path().unwrap_or_default();
     let names: Vec<String> = if cfg!(windows) { vec![format!("{program}.cmd"), format!("{program}.exe"), program.to_string()] } else { vec![program.to_string()] };
     std::env::split_paths(&path).any(|d| names.iter().any(|n| d.join(n).is_file()))
-}
-
-/// Add a preset to the settings JSON (keeping everything else), as server `id`.
-pub fn add_preset(text: &str, id: &str, folder: Option<&str>) -> Result<String, String> {
-    let p = PRESETS.iter().find(|p| p.id == id).ok_or("Unknown plugin.")?;
-    let mut v: serde_json::Value = if text.trim().is_empty() { json!({}) } else { serde_json::from_str(text).map_err(|e| format!("Your plugin settings aren't valid JSON: {e}"))? };
-    if !v.is_object() {
-        v = json!({});
-    }
-    if !v["servers"].is_object() {
-        v["servers"] = json!({});
-    }
-    let mut args = vec![];
-    for a in p.args {
-        if *a == "{folder}" {
-            let f = folder.filter(|f| !f.trim().is_empty()).ok_or("Choose a folder for this plugin first.")?;
-            args.push(f.to_string());
-        } else {
-            args.push(a.to_string());
-        }
-    }
-    v["servers"][p.id] = json!({ "command": p.runner, "args": args });
-    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
 }
 
 /// Switch a server on or off in the settings JSON without losing it.
@@ -165,7 +122,9 @@ pub fn set_disabled(text: &str, server: &str, disabled: bool) -> Result<String, 
 pub struct Server {
     /// The settings it was started with (a change in mcp.json restarts it).
     cfg: ServerConfig,
-    conn: Arc<Mutex<Conn>>,
+    /// None for a built-in plugin (its tools run in the app).
+    conn: Option<Arc<Mutex<Conn>>>,
+    builtin: Option<String>,
     pub tools: Vec<Value>,
 }
 
@@ -176,37 +135,82 @@ struct Conn {
     stdin: ChildStdin,
     lines: Receiver<String>,
     next_id: u64,
+    /// The plugin's last lines on stderr, to say why it didn't start.
+    errors: Arc<Mutex<std::collections::VecDeque<String>>>,
 }
 
 impl Server {
     pub fn start(cfg: &ServerConfig) -> Result<Server, String> {
-        let mut cmd = if cfg!(windows) {
-            // npx and similar are .cmd scripts on Windows.
-            let mut c = Command::new("cmd");
-            c.arg("/C").arg(&cfg.command).args(&cfg.args);
-            c
-        } else {
-            let mut c = Command::new(&cfg.command);
-            c.args(&cfg.args);
-            c
+        if cfg.command == crate::builtin::COMMAND {
+            let id = cfg.args.first().cloned().unwrap_or_default();
+            let tools = crate::builtin::tools(&id).ok_or_else(|| format!("There's no built-in plugin called `{id}`."))?;
+            return Ok(Server { cfg: cfg.clone(), conn: None, builtin: Some(id), tools });
+        }
+        let base = crate::runtimes::base();
+        let expand = |t: &str| match base {
+            Some(b) => t.replace("{data}", &b.to_string_lossy()),
+            None => t.to_string(),
+        };
+        let args: Vec<String> = cfg.args.iter().map(|a| expand(a)).collect();
+        let env: HashMap<String, String> = cfg.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
+        // npx, node and uvx: the app's own copies, fetched the first time (runtimes.rs).
+        let managed = match (base, crate::runtimes::needed_by(&cfg.command)) {
+            (Some(b), Some(kind)) if crate::runtimes::build(kind).is_some() => {
+                crate::runtimes::ensure(b, kind)?;
+                Some((b, crate::runtimes::launch(b, kind, &cfg.command)))
+            }
+            _ => None,
+        };
+        let mut cmd = match &managed {
+            Some((_, (program, pre))) => {
+                // Started directly, also on Windows (no `cmd /C`, so folder names with spaces are fine).
+                let mut c = Command::new(program);
+                c.args(pre).args(&args);
+                c
+            }
+            None if cfg!(windows) => {
+                // npx and similar are .cmd scripts on Windows.
+                let mut c = Command::new("cmd");
+                c.arg("/C").arg(&cfg.command).args(&args);
+                c
+            }
+            None => {
+                let mut c = Command::new(&cfg.command);
+                c.args(&args);
+                c
+            }
         };
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        if let Some(path) = fuller_path() {
-            cmd.env("PATH", path); // apps opened from the Dock or Start menu often get a short PATH
+        match &managed {
+            Some((b, _)) => {
+                for (k, v) in crate::runtimes::env_for(b) {
+                    cmd.env(k, v);
+                }
+            }
+            None => {
+                if let Some(path) = fuller_path() {
+                    cmd.env("PATH", path); // apps opened from the Dock or Start menu often get a short PATH
+                }
+            }
+        }
+        if let Some(b) = base {
+            let _ = std::fs::create_dir_all(b.join("plugin-data"));
+            cmd.current_dir(b.join("plugin-data")); // never the app's own folder
         }
         let mut child = cmd
-            .envs(&cfg.env)
+            .envs(&env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Could not start `{}`: {e}", cfg.command))?;
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
+        let stderr = child.stderr.take().ok_or("no stderr")?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -215,24 +219,52 @@ impl Server {
                 }
             }
         });
-        let mut conn = Conn { child, stdin, lines: rx, next_id: 1 };
-        conn.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": { "name": "New Horizon", "version": "0.2.0" }
-            }),
-        )?;
-        conn.notify("notifications/initialized", json!({}))?;
-        let listed = conn.request("tools/list", json!({}))?;
+        let errors: Arc<Mutex<std::collections::VecDeque<String>>> = Default::default();
+        let e2 = errors.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                let mut q = e2.lock().unwrap_or_else(|e| e.into_inner());
+                if q.len() >= 12 {
+                    q.pop_front();
+                }
+                q.push_back(line.chars().take(400).collect());
+            }
+        });
+        let mut conn = Conn { child, stdin, lines: rx, next_id: 1, errors };
+        let started = (|| {
+            // The first start may download the plugin (and Python, for uvx), so allow a few minutes.
+            conn.request_within(
+                "initialize",
+                json!({
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": { "name": "New Horizon", "version": "0.7.0" }
+                }),
+                FIRST_START,
+            )?;
+            conn.notify("notifications/initialized", json!({}))?;
+            conn.request("tools/list", json!({}))
+        })();
+        let listed = match started {
+            Ok(v) => v,
+            Err(e) => {
+                std::thread::sleep(Duration::from_millis(300)); // let its last words arrive
+                let tail: Vec<String> = conn.errors.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|l| !l.trim().is_empty()).cloned().collect();
+                let tail = tail.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join(" / ");
+                return Err(if tail.is_empty() { e } else { format!("{e} The plugin said: {tail}") });
+            }
+        };
         let tools = listed["tools"].as_array().cloned().unwrap_or_default();
-        Ok(Server { cfg: cfg.clone(), conn: Arc::new(Mutex::new(conn)), tools })
+        Ok(Server { cfg: cfg.clone(), conn: Some(Arc::new(Mutex::new(conn))), builtin: None, tools })
     }
 
     /// Calls one of its tools (waits only for an earlier call to this same plugin).
     pub fn call_tool(&self, name: &str, args: Value) -> Result<String, String> {
-        call_tool(&self.conn, name, args)
+        match (&self.conn, &self.builtin) {
+            (Some(c), _) => call_tool(c, name, args),
+            (None, Some(id)) => crate::builtin::call(id, name, &args),
+            _ => Err("The plugin isn't running.".into()),
+        }
     }
 }
 
@@ -266,14 +298,21 @@ impl Conn {
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.request_within(method, params, TIMEOUT)
+    }
+
+    fn request_within(&mut self, method: &str, params: Value, wait: Duration) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
         loop {
             let line = self
                 .lines
-                .recv_timeout(TIMEOUT)
-                .map_err(|_| format!("The plugin didn't answer within {} seconds ({method}).", TIMEOUT.as_secs()))?;
+                .recv_timeout(wait)
+                .map_err(|e| match e {
+                    mpsc::RecvTimeoutError::Disconnected => "The plugin stopped.".to_string(),
+                    mpsc::RecvTimeoutError::Timeout => format!("The plugin didn't answer within {} seconds ({method}).", wait.as_secs()),
+                })?;
             let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
             if msg.get("id").and_then(Value::as_u64) != Some(id) {
                 continue; // a notification or log line
@@ -419,48 +458,46 @@ pub fn call(map: &Servers, cfg: &Config, server: &str, tool: &str, args: Value) 
     if let Some(e) = ensure(map, cfg, Some(&only[..])).remove(server) {
         return Err(format!("Plugin `{server}` couldn't start: {e}"));
     }
-    let conn = {
+    let (conn, builtin) = {
         let m = map.lock().unwrap_or_else(|e| e.into_inner());
         let s = m.get(server).ok_or_else(|| format!("Plugin `{server}` is switched off in Manage plugins."))?;
-        Arc::clone(&s.conn)
+        (s.conn.clone(), s.builtin.clone())
     };
-    call_tool(&conn, tool, args)
+    match (conn, builtin) {
+        (Some(c), _) => call_tool(&c, tool, args),
+        (None, Some(id)) => crate::builtin::call(&id, tool, &args),
+        _ => Err("The plugin isn't running.".into()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Every one-click plugin names an exact version (n-verify), never "whatever is newest".
     #[test]
-    fn presets_are_pinned() {
-        for p in PRESETS {
-            let pkg = p.args.iter().find(|a| !a.starts_with('-') && !a.starts_with('{')).unwrap();
-            let version = pkg.rsplit_once('@').filter(|(name, _)| !name.is_empty()).map(|(_, v)| v);
-            let v = version.unwrap_or_else(|| panic!("{} is not pinned: {pkg}", p.id));
-            assert!(v.split('.').count() == 3 && v.split('.').all(|n| n.parse::<u32>().is_ok()), "{pkg}");
-        }
-        let t = add_preset("", "memory", None).unwrap();
-        assert!(t.contains("@modelcontextprotocol/server-memory@2.2.3"), "{t}");
-    }
-
-    #[test]
-    fn presets_add_and_switch_off() {
-        let t = add_preset("", "memory", None).unwrap();
-        let cfg: Config = serde_json::from_str(&t).unwrap();
-        assert_eq!(cfg.servers["memory"].command, "npx");
-        assert!(add_preset(&t, "filesystem", None).is_err()); // needs a folder
-        let t = add_preset(&t, "filesystem", Some("/home/me/Notes")).unwrap();
-        let cfg: Config = serde_json::from_str(&t).unwrap();
-        assert_eq!(cfg.servers.len(), 2);
-        assert_eq!(cfg.servers["filesystem"].args.last().unwrap(), "/home/me/Notes");
+    fn plugins_switch_off_and_on() {
+        let none = HashMap::new();
+        let t = crate::catalog::add("", "memory", None, &none).unwrap();
+        let t = crate::catalog::add(&t, "filesystem", Some("/home/me/Notes"), &none).unwrap();
         let t = set_disabled(&t, "memory", true).unwrap();
         let cfg: Config = serde_json::from_str(&t).unwrap();
         assert!(cfg.servers["memory"].disabled && !cfg.servers["filesystem"].disabled);
         let t = set_disabled(&t, "memory", false).unwrap();
         assert!(!t.contains("disabled"));
-        assert!(add_preset("{not json", "memory", None).is_err());
-        assert!(add_preset("", "nope", None).is_err());
+        assert!(set_disabled(&t, "nope", true).is_err());
+    }
+
+    #[test]
+    fn builtin_plugins_run_in_the_app() {
+        let cfg = ServerConfig { command: "nh-builtin".into(), args: vec!["calculator".into()], ..Default::default() };
+        let s = Server::start(&cfg).unwrap();
+        assert_eq!(s.tools[0]["name"], "calculate");
+        assert_eq!(s.call_tool("calculate", json!({ "expression": "6*7" })).unwrap(), "42");
+        let mut c = Config::default();
+        c.servers.insert("calculator".into(), cfg);
+        let servers: Servers = Default::default();
+        assert_eq!(call(&servers, &c, "calculator", "calculate", json!({ "expression": "2^10" })).unwrap(), "1024");
+        assert!(Server::start(&ServerConfig { command: "nh-builtin".into(), args: vec!["nope".into()], ..Default::default() }).is_err());
     }
 
     /// A tiny MCP server in Python (one tool, `echo`), so starting and stopping can be tested
@@ -513,9 +550,9 @@ for line in sys.stdin:
         assert_eq!(r[0]["tools"][0]["name"], "echo");
         assert_eq!(r[1]["running"], false);
         // Asking again doesn't restart it; a tool call works.
-        let pid = servers.lock().unwrap()["alpha"].conn.lock().unwrap().child.id();
+        let pid = servers.lock().unwrap()["alpha"].conn.as_ref().unwrap().lock().unwrap().child.id();
         ensure(&servers, &cfg, Some(&["alpha".to_string()]));
-        assert_eq!(servers.lock().unwrap()["alpha"].conn.lock().unwrap().child.id(), pid);
+        assert_eq!(servers.lock().unwrap()["alpha"].conn.as_ref().unwrap().lock().unwrap().child.id(), pid);
         let out = servers.lock().unwrap().get_mut("alpha").unwrap().call_tool("echo", json!({ "x": 1 })).unwrap();
         assert!(out.contains("echo {\"x\": 1}"), "{out}");
         // Workspace mode: everything switched on; the broken one says why, the switched-off one never starts.
@@ -551,7 +588,7 @@ for line in sys.stdin:
         assert!(took < Duration::from_millis(1500), "the quick plugin waited for the slow one: {took:?}");
         assert!(!slow.is_finished(), "the slow call is still running");
         // Stopped while its tool runs: the call still gets its answer, then the plugin stops.
-        assert!(servers.lock().unwrap()["slow"].conn.try_lock().is_err(), "the slow plugin's connection is busy with its call");
+        assert!(servers.lock().unwrap()["slow"].conn.as_ref().unwrap().try_lock().is_err(), "the slow plugin's connection is busy with its call");
         servers.lock().unwrap().remove("slow");
         assert!(slow.join().unwrap().unwrap().contains("sleep"));
         assert!(call(&servers, &cfg, "slow", "echo", json!({})).is_ok(), "it starts again when needed");
@@ -567,7 +604,7 @@ for line in sys.stdin:
             env: HashMap::new(),
             disabled: false,
         };
-        let mut s = Server::start(&cfg).expect("server starts");
+        let s = Server::start(&cfg).expect("server starts");
         let names: Vec<String> = s.tools.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect();
         println!("tools: {names:?}");
         assert!(names.iter().any(|n| n == "read_text_file" || n == "read_file"));

@@ -1063,6 +1063,8 @@ function guidance() {
   if (STYLES[style].note) parts.push(STYLES[style].note);
   const visual = window.nhPreviewNote?.(); // preview.js: "draw me a horse" for the small models, which skip the system message
   if (visual) parts.push(visual);
+  const plugins = window.nhPluginNote?.(); // plugins.js: which plugins are on, and where to get more
+  if (plugins) parts.push(plugins);
   return parts;
 }
 function projectFiles() {
@@ -1414,7 +1416,7 @@ function describeCall(name, args) {
       const extra = window.nhToolHandlers?.[name];
       if (extra) return extra.describe(args);
       const p = pluginTools.find((x) => x.def.name === name);
-      return [p ? `Plugin ${p.server}: ${p.tool}` : name, JSON.stringify(args).slice(0, 160)];
+      return [p ? `${window.nhPluginNames?.[p.server] || p.server}: ${p.tool.replace(/_/g, " ")}` : name, JSON.stringify(args).slice(0, 160)];
     }
   }
 }
@@ -1462,7 +1464,8 @@ async function runToolCall(name, args) {
   const card = addToolCard(label, detail);
   scrollDown();
   const plugin = pluginTools.find((x) => x.def.name === name);
-  const needsOk = (NEEDS_APPROVAL.has(name) || plugin) && !alwaysAllow.has(name);
+  // Built-in plugins that only look things up (calculator, weather...) don't ask; every other plugin does.
+  const needsOk = (NEEDS_APPROVAL.has(name) || (plugin && !window.nhPluginSafe?.(plugin.server, plugin.tool))) && !alwaysAllow.has(name);
   if (needsOk) {
     const answer = await askApproval(card, name, args);
     if (answer === "stop") throw new DOMException("Stopped", "AbortError");
@@ -2211,7 +2214,7 @@ document.addEventListener("click", (e) => {
 
 // ---------------- plugins panel ----------------
 const EXAMPLE_SERVER = {
-  files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "PUT/A/FOLDER/PATH/HERE"] },
+  files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "PUT/A/FOLDER/PATH/HERE"] },
 };
 
 async function openPlugins() {
@@ -2295,7 +2298,7 @@ els.mcpExample.onclick = () => {
   try { cfg = JSON.parse(els.mcpText.value || "{}"); } catch { cfg = {}; }
   cfg.servers = { ...(cfg.servers || {}), ...EXAMPLE_SERVER };
   els.mcpText.value = JSON.stringify(cfg, null, 2);
-  els.mcpMsg.textContent = "Change the folder path, then save. This example needs Node.js installed.";
+  els.mcpMsg.textContent = "Change the folder path, then save. New Horizon gets what it needs to run it the first time it starts.";
 };
 
 

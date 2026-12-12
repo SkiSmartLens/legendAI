@@ -27,6 +27,9 @@ mod idle;
 mod movemac;
 mod fsretry;
 mod mcp;
+mod runtimes;
+mod builtin;
+mod catalog;
 mod models;
 mod preview;
 mod quit;
@@ -1398,8 +1401,12 @@ pub fn run() {
             agent::folder_forget,
             agent::folder_search,
             agent::folder_open_file,
-            agent::mcp_presets,
-            agent::mcp_add_preset,
+            agent::plugin_catalog,
+            agent::plugin_add,
+            agent::plugin_add_found,
+            agent::plugin_remove,
+            agent::plugin_search,
+            agent::plugin_progress,
             agent::mcp_set_enabled,
             share_get,
             share_save_settings,
@@ -1459,6 +1466,12 @@ pub fn run() {
             preview::setup(&handle);
             kill_stale_engine(&handle);
             licence::init(&handle);
+            // 0.7.0: where plugins' Node.js and Python tools live (runtimes.rs); old versions tidied away.
+            if let (Ok(dir), Ok(cfg)) = (handle.path().app_data_dir(), handle.path().app_config_dir()) {
+                builtin::init(dir.clone(), cfg);
+                runtimes::init(dir.clone());
+                std::thread::spawn(move || runtimes::tidy(&dir));
+            }
             load_idle_minutes(&handle); // before the engine thread reads it (idle.rs)
             // Start the engine beside the window instead of before it (the window says "Starting the AI...";
             // on a Mac, a model downloaded by an old version is checked and rearranged first, which takes time).
