@@ -32,6 +32,7 @@ mod builtin;
 mod catalog;
 mod models;
 mod hfimport;
+mod lora;
 mod preview;
 mod quit;
 mod sampling;
@@ -225,7 +226,7 @@ fn moe_args(m: &models::ModelSpec, mac: bool, ram_gb: u64, gpu_budget: u64, cach
         return vec![];
     }
     // The model plus its conversation memory and working buffers (see the catalog's estimates).
-    if m.size + 1_200_000_000 <= gpu_budget {
+    if m.size - models::table_in_file(m) + 1_200_000_000 <= gpu_budget {
         return vec![];
     }
     let mut a = vec!["-cmoe".to_string()];
@@ -475,6 +476,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
             }
             // Faster answers: the model's draft, once downloaded and switched on (speed.rs).
             args.extend(speed::engine_args(app, id, kv.is_some()));
+            // The model's adapter (Qwen 4 Uncensored's V2), see lora.rs.
+            args.extend(lora::engine_args(app, id));
             cpu::gguf_sidecar() // the build this processor can run (cpu.rs)
         }
     };
@@ -570,6 +573,19 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                 {
                     vision::disable();
+                    if let Err(e) = start_engine(&handle, &model_id) {
+                        *state.port.lock().unwrap() = None;
+                        *state.error.lock().unwrap() = Some(e);
+                    }
+                    break;
+                }
+                // If the engine couldn't load the model's adapter, start it again without it.
+                if lora::active(Some(&model_id))
+                    && lora::load_failed(log.lock().unwrap().iter())
+                    && *state.port.lock().unwrap() == Some(port)
+                {
+                    lora::disable();
+                    log.lock().unwrap().push_back("New Horizon: the engine couldn't use the model's adapter; it is off until the app restarts.".into());
                     if let Err(e) = start_engine(&handle, &model_id) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
@@ -1569,6 +1585,12 @@ mod setup_tests {
         // Bigger Macs: the size listed for them, a bigger cache.
         assert_eq!(moe_args(models::spec("qwen4-iq3").unwrap(), true, 24, default_gpu_budget(24, 0), true), ["-cmoe", "--moe-cache-mib", "3072"]);
         assert!(moe_args(models::spec("qwen4-iq4").unwrap(), true, 64, default_gpu_budget(64, 0), true).is_empty());
+        // Qwen 4 Uncensored keeps its token table inside its one file; it stays on the drive, so it
+        // doesn't count against the graphics chip: a 32 GB Mac runs it whole.
+        let h = models::spec("qwen4-heretic").unwrap();
+        assert!(moe_args(h, true, 32, default_gpu_budget(32, 0), true).is_empty());
+        assert_eq!(moe_args(h, true, 16, gb16, false), ["-cmoe"]);
+        assert_eq!(moe_args(models::spec("qwen4-iq1").unwrap(), true, 16, gb16, false), ["-cmoe"]);
         assert_eq!(default_gpu_budget(64, 0), 64 * 1_073_741_824 / 4 * 3);
     }
 

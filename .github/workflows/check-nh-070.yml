@@ -54,6 +54,7 @@ jobs:
           export NH_RUNTIME_TEST="$RUNNER_TEMP/nh data"
           T=$(rustc -vV | sed -n 's/^host: //p')
           for b in bitnet-server gguf-server gguf-server-avx gguf-server-x64 sd-cli; do touch binaries/$b-$T; done
+          set +e
           cargo test --locked -- --skip every_plugin_starts 2>&1 | grep -v '^\s*Compiling' | grep -vE '\.\.\. ok$' | tail -120; a=${PIPESTATUS[0]}
           cargo test --locked --lib -- every_plugin_starts --nocapture 2>&1 | grep -E '^(OK|FAIL) |test result|panicked'; b=${PIPESTATUS[0]}
           exit $((a|b))
@@ -69,6 +70,7 @@ jobs:
           T=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p binaries
           touch binaries/bitnet-server-$T binaries/gguf-server-$T binaries/sd-cli-$T
+          set +e
           cargo test --locked --lib -- --skip every_plugin_starts 2>&1 | grep -v '^\s*Compiling' | grep -vE '\.\.\. ok$' | tail -120; a=${PIPESTATUS[0]}
           cargo test --locked --lib -- every_plugin_starts --nocapture 2>&1 | grep -E '^(OK|FAIL) |test result|panicked'; b=${PIPESTATUS[0]}
           exit $((a|b))
@@ -85,6 +87,7 @@ jobs:
           T=$(rustc -vV | sed -n 's/^host: //p')
           mkdir -p binaries
           for b in bitnet-server gguf-server gguf-server-avx gguf-server-x64 sd-cli; do touch binaries/$b-$T.exe; done
+          set +e
           cargo test --locked --lib -- --skip every_plugin_starts 2>&1 | grep -v '^\s*Compiling' | grep -vE '\.\.\. ok$' | tail -120; a=${PIPESTATUS[0]}
           cargo test --locked --lib -- every_plugin_starts --nocapture 2>&1 | grep -E '^(OK|FAIL) |test result|panicked'; b=${PIPESTATUS[0]}
           exit $((a|b))

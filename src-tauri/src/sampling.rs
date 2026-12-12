@@ -40,7 +40,7 @@ const fn qwen(temperature: f32, top_p: f32, presence_penalty: f32) -> Sampling {
 /// The models that think before answering unless a request says `enable_thinking: false` (Qwen3.5 and
 /// Qwen3.8 templates: thinking is the default).
 pub fn thinks_by_default(id: &str) -> bool {
-    matches!(id, "mini" | "lite" | "pro" | "ultra" | "titan" | "coder" | "qwen4" | "qwen4-iq3" | "qwen4-iq4")
+    matches!(id, "mini" | "lite" | "pro" | "ultra" | "titan" | "coder" | "qwen4-iq1" | "qwen4" | "qwen4-iq3" | "qwen4-iq4" | "qwen4-heretic")
 }
 
 /// The publisher's settings for model `id`, thinking or not.
@@ -56,11 +56,15 @@ pub fn thinks_by_default(id: &str) -> bool {
 ///   away from the brackets and names code keeps reusing (Qwen3.5's card sets 0 for precise coding).
 /// - qwen4, qwen4-iq3, qwen4-iq4 (Qwen4-35B-A3B, Unsloth's guide, Dec 2026): thinking 1.0 / 0.95 / 20 / 0 /
 ///   presence 0; not thinking 0.7 / 0.8 / 20 / 0 / presence 1.5. For its 1- and 2-bit files (our 16 GB
-///   size, UD-IQ2_XXS) the guide adds min_p 0.01 and presence 1.5 in both modes, against loops.
+///   size, UD-IQ2_XXS) the guide adds min_p 0.01 and presence 1.5 in both modes, against loops; the
+///   1-bit size (qwen4-iq1, UD-IQ1_M) gets the same.
+/// - qwen4-heretic (Qwen4-35B-A3B-Heretic, its publisher's card, Dec 2026): temp 0.7 / top_p 0.85 /
+///   top_k 20 / min_p 0.05, thinking or not; no presence or repetition penalty given.
 pub fn for_model(id: &str, thinking: bool) -> Sampling {
     match id {
         "legend" => Sampling { temperature: Some(0.6), top_p: Some(0.9), ..NONE },
-        "qwen4" => Sampling { min_p: Some(0.01), ..if thinking { qwen(1.0, 0.95, 1.5) } else { qwen(0.7, 0.8, 1.5) } },
+        "qwen4-heretic" => Sampling { min_p: Some(0.05), presence_penalty: None, ..qwen(0.7, 0.85, 0.0) },
+        "qwen4" | "qwen4-iq1" => Sampling { min_p: Some(0.01), ..if thinking { qwen(1.0, 0.95, 1.5) } else { qwen(0.7, 0.8, 1.5) } },
         "qwen4-iq3" | "qwen4-iq4" if thinking => qwen(1.0, 0.95, 0.0),
         "qwen4-iq3" | "qwen4-iq4" => qwen(0.7, 0.8, 1.5),
         "mini" | "lite" | "pro" if thinking => qwen(1.0, 0.95, 1.0),
@@ -218,6 +222,11 @@ mod tests {
         assert_eq!(for_model("qwen4-iq3", false), qwen(0.7, 0.8, 1.5));
         assert_eq!(for_model("qwen4", true), Sampling { min_p: Some(0.01), ..qwen(1.0, 0.95, 1.5) });
         assert_eq!(args("qwen4"), "--temp 1 --top-p 0.95 --top-k 20 --min-p 0.01 --presence-penalty 1.5");
+        assert_eq!(for_model("qwen4-iq1", false), for_model("qwen4", false));
+        // Qwen 4 Uncensored: its publisher's card.
+        assert_eq!(for_model("qwen4-heretic", true), for_model("qwen4-heretic", false));
+        assert_eq!(for_model("qwen4-heretic", true).min_p, Some(0.05));
+        assert_eq!(for_model("qwen4-heretic", true).top_p, Some(0.85));
         // BitNet b1.58 2B4T generation_config.json.
         assert_eq!(for_model("legend", false), Sampling { temperature: Some(0.6), top_p: Some(0.9), ..NONE });
         // Falcon3: nothing published.
@@ -225,7 +234,7 @@ mod tests {
         // Every catalog model is covered on purpose.
         for m in CATALOG {
             assert!(
-                matches!(m.id, "mini" | "legend" | "lite" | "plus" | "pro" | "ultra" | "titan" | "coder" | "qwen4" | "qwen4-iq3" | "qwen4-iq4"),
+                matches!(m.id, "mini" | "legend" | "lite" | "plus" | "pro" | "ultra" | "titan" | "coder" | "qwen4-iq1" | "qwen4" | "qwen4-iq3" | "qwen4-iq4" | "qwen4-heretic"),
                 "{}: add its settings",
                 m.id
             );
@@ -294,6 +303,8 @@ mod tests {
         assert_eq!(context_for(m("plus"), 64), 4096);
         // Qwen 4: a shorter window on smaller computers (8K on 16 GB), its memory is the model's.
         assert_eq!(context_for(m("qwen4"), 16), 8192);
+        assert_eq!(context_for(m("qwen4-iq1"), 16), 8192);
+        assert_eq!(context_for(m("qwen4-heretic"), 64), 8192);
         assert_eq!(context_for(m("qwen4-iq3"), 24), 16_384);
         assert_eq!(context_for(m("qwen4-iq4"), 64), 32_768);
         // The extra memory a 32K context needs stays far inside the 8 GB more the rule asks for:

@@ -54,12 +54,15 @@ pub struct Entry {
     pub mb: u32,
     /// Kept for plugins added by 0.6, not offered on the page any more.
     pub hidden: bool,
+    /// Python plugins only: packages pinned beside the plugin (`uvx --with`), where the plugin's own
+    /// loose requirements would pull in a newer version that breaks it.
+    pub with: &'static [&'static str],
 }
 
 pub const MCP_REMOTE: &str = "mcp-remote@0.18.3";
 
 const fn e(id: &'static str, name: &'static str, about: &'static str, category: &'static str, icon: &'static str, kind: Kind) -> Entry {
-    Entry { id, name, about, category, icon, kind, args: &[], keys: &[], internet: false, mb: 0, hidden: false }
+    Entry { id, name, about, category, icon, kind, args: &[], keys: &[], internet: false, mb: 0, hidden: false, with: &[] }
 }
 
 pub const EVERYDAY: &str = "Everyday";
@@ -84,7 +87,9 @@ pub const CATALOG: &[Entry] = &[
     // Downloaded once, then run on this computer.
     Entry { internet: true, mb: 30, ..e("duckduckgo", "DuckDuckGo search", "Searches the web with DuckDuckGo and reads the results.", RESEARCH, "🦆", Kind::Pypi("duckduckgo-mcp-server@0.7.0")) },
     Entry { internet: true, mb: 60, args: &["--storage-path", "{data}/plugin-data/arxiv"], ..e("arxiv", "arXiv papers", "Finds, downloads and reads science papers from arXiv.", RESEARCH, "🔬", Kind::Pypi("arxiv-mcp-server@0.8.2")) },
-    Entry { internet: true, mb: 25, ..e("youtube", "YouTube transcripts", "Gets the transcript of a YouTube video so the AI can summarize it.", RESEARCH, "▶️", Kind::Pypi("mcp-youtube-transcript@0.3.5")) },
+    // mcp-youtube-transcript 0.3.5 asks for mcp>=1.9 and imports mcp.server.FastMCP, which mcp 2 moved:
+    // pinned to the last mcp 1.x (1.30.0).
+    Entry { internet: true, mb: 25, with: &["mcp==1.30.0"], ..e("youtube", "YouTube transcripts", "Gets the transcript of a YouTube video so the AI can summarize it.", RESEARCH, "▶️", Kind::Pypi("mcp-youtube-transcript@0.3.5")) },
     Entry { internet: true, mb: 60, ..e("stocks", "Stock prices", "Stock quotes, history and company news from Yahoo Finance.", RESEARCH, "📈", Kind::Pypi("yfmcp@0.14.1")) },
     Entry { internet: true, mb: 20, ..e("airbnb", "Airbnb search", "Searches Airbnb listings and their details.", RESEARCH, "🏠", Kind::Npm("@openbnb/mcp-server-airbnb@0.4.0")) },
     Entry {
@@ -162,6 +167,9 @@ impl Entry {
                 "npx"
             }
             Kind::Pypi(p) => {
+                for w in self.with {
+                    args.extend(["--with".to_string(), w.to_string()]);
+                }
                 args.push(p.to_string());
                 "uvx"
             }
@@ -449,6 +457,11 @@ mod tests {
         assert!(c.servers["notion"].env.contains_key("MCP_REMOTE_CONFIG_DIR"));
         let t = add(&t, "arxiv", None, &none).unwrap();
         assert!(t.contains("{data}/plugin-data/arxiv"));
+        // A Python plugin with a pinned helper package.
+        let t = add(&t, "youtube", None, &none).unwrap();
+        let c: crate::mcp::Config = serde_json::from_str(&t).unwrap();
+        assert_eq!(c.servers["youtube"].command, "uvx");
+        assert_eq!(c.servers["youtube"].args, ["--with", "mcp==1.30.0", "mcp-youtube-transcript@0.3.5"]);
         let t = remove_server(&t, "brave").unwrap();
         let v: Value = serde_json::from_str(&t).unwrap();
         assert!(v["servers"].get("brave").is_none() && v["plugins"].get("brave").is_none());

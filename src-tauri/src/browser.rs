@@ -549,8 +549,10 @@ mod tests {
         // Totals, rounded to whole GB.
         assert!(site.contains(&format!("data-total=\"download-all\">{} GB<", (download_all as f64 / 1e9).round())), "Download all total ({download_all} bytes)");
         assert!(site.contains(&format!("data-total=\"chat\">{} GB<", (all as f64 / 1e9).round())), "all chat models total ({all} bytes)");
-        // Qwen 4's three sizes count as one model.
-        let count = crate::models::CATALOG.iter().filter(|m| !m.optional).count() + 1;
+        // Qwen 4's sizes count as one model, and Qwen 4 Uncensored as another.
+        let mut bases: Vec<&str> = crate::models::CATALOG.iter().filter(|m| m.optional).map(|m| m.base).collect();
+        bases.dedup();
+        let count = crate::models::CATALOG.iter().filter(|m| !m.optional).count() + bases.len();
         assert!(site.contains(&format!("data-count=\"{count}\" id=\"chat-model-count\"")), "model count");
     }
 

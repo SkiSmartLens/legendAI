@@ -285,6 +285,10 @@ pub fn env_for(base: &Path) -> Vec<(String, std::ffi::OsString)> {
     set(&mut v, "UV_TOOL_DIR", r.join("uv-tools"));
     set(&mut v, "UV_PYTHON_INSTALL_DIR", r.join("python"));
     v.push(("UV_PYTHON_PREFERENCE".into(), "only-managed".into()));
+    // Python 3.13 for every plugin: uv otherwise takes the newest Python (3.15 in Dec 2026), for which
+    // many packages have no ready-made parts yet (markitdown's onnxruntime stops at 3.14), so the plugin
+    // can't install. 3.13 is the version nearly every plugin is published and tested for.
+    v.push(("UV_PYTHON".into(), "3.13".into()));
     v.push(("UV_NO_PROGRESS".into(), "1".into()));
     v
 }

@@ -324,12 +324,37 @@ pub const CATALOG: &[ModelSpec] = &[
     // UD-IQ4_XS 95.2% (UD-Q4_K_XL, 4.2 GB bigger, scores 95.0%). Each comes as two files: the model and
     // its per-layer token table (the same 11.5 GB part 2 for every size), see `shard`. The picture reader
     // (mmproj) isn't offered. Pinned to revision 3260a77d; sizes and SHA-256 from Hugging Face's LFS listing.
+    // Qwen 4 at 1 bit (Unsloth's UD-IQ1_M, 0.7.0): the smallest size that still holds up. Unsloth's own
+    // scores (same four tests as below) put it at 93.4%, against 93.6% for the 2-bit file and 89.6% for
+    // UD-IQ1_S, for about 1 GB less memory. The pick for 16 GB computers; the 2-bit size moved to 20 GB.
+    ModelSpec {
+        id: "qwen4-iq1",
+        name: "New Horizon Qwen 4 (1-bit)",
+        base: "Qwen4",
+        params: "35B-A3B",
+        detail: "1-bit · optional extra, Qwen's newest model at its smallest, thinks before answering, works with files and tools · slow on 16 GB computers. On a Mac, running sudo sysctl iogpu.wired_limit_mb=13312 in Terminal lets it use more memory (until the Mac restarts)",
+        engine: Engine::Gguf,
+        file: "qwen4-35b-a3b-ud-iq1_m-00001-of-00002.gguf",
+        url: Some(QWEN4_IQ1_URL),
+        size: 10_825_818_208,
+        sha256: "0853d8fb30bf39283ae641ace1a882db3525618c7a3e08c0dd56c9d4655810fe",
+        context: 8192,
+        tools: true,
+        min_ram_gb: 16,
+        uses_gb: 11.9,
+        full_gb: FULL_QWEN4_8K,
+        coder: false,
+        kv4: false,
+        draft: None,
+        shard: Some(&QWEN4_IQ1_PART2),
+        optional: true,
+    },
     ModelSpec {
         id: "qwen4",
         name: "New Horizon Qwen 4 (2-bit)",
         base: "Qwen4",
         params: "35B-A3B",
-        detail: "2-bit · optional extra, Qwen's newest model, thinks before answering, works with files and tools · slow on 16 GB computers. On a Mac, running sudo sysctl iogpu.wired_limit_mb=13312 in Terminal lets it use more memory (until the Mac restarts)",
+        detail: "2-bit · optional extra, Qwen's newest model, for computers with 20 GB, thinks before answering, works with files and tools",
         engine: Engine::Gguf,
         file: "qwen4-35b-a3b-ud-iq2_xxs-00001-of-00002.gguf",
         url: Some(QWEN4_IQ2_URL),
@@ -338,7 +363,7 @@ pub const CATALOG: &[ModelSpec] = &[
         // A shorter window on 16 GB: every token of window takes memory the model needs.
         context: 8192,
         tools: true,
-        min_ram_gb: 16,
+        min_ram_gb: 20,
         uses_gb: 13.0,
         full_gb: FULL_QWEN4_8K,
         coder: false,
@@ -389,6 +414,39 @@ pub const CATALOG: &[ModelSpec] = &[
         kv4: false,
         draft: None,
         shard: Some(&QWEN4_IQ4_PART2),
+        optional: true,
+    },
+    // Qwen 4 Uncensored (0.7.0): synthetic0x's Qwen4-35B-A3B-Heretic (Apache 2.0), Qwen 4 with its refusals
+    // taken out by Heretic's abliteration (KL divergence 0.0408 from the original model, 92.4% the same
+    // first choice of word), plus the publisher's V2 adapter (`lora`), which in their test of 288 prompts
+    // took refusals from 43.8% to 0% (at a cost the publisher states: GPQA-Diamond 4 points lower and more
+    // unfinished thinking). One file holds the model and its token table. The size is IQ2_M, the most
+    // compressed one whose published quality holds up (publisher's table against the uncompressed model:
+    // IQ1_M KLD 1.28, 55.8% same top word; IQ2_XXS 0.75, 66.4%; IQ2_M 0.40, 74.3%; IQ3_M 0.18, 83.0%).
+    // Its own family (`base`), so it is listed beside the normal Qwen 4 on every computer.
+    // Pinned to revision 92d5a6c6; size and SHA-256 from Hugging Face's LFS listing (Dec 12 2026).
+    ModelSpec {
+        id: "qwen4-heretic",
+        name: "New Horizon Qwen 4 Uncensored (2-bit)",
+        base: "Qwen4 Heretic",
+        params: "35B-A3B",
+        detail: "2-bit · optional extra, Qwen 4 with its refusals removed (Heretic), answers what the normal model turns down, thinks before answering, works with files and tools · slow on 16 GB computers",
+        engine: Engine::Gguf,
+        file: "qwen4-35b-a3b-heretic-iq2_m.gguf",
+        url: Some("https://huggingface.co/synthetic0x/Qwen4-35B-A3B-Heretic-GGUF/resolve/92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5/Qwen4-35B-A3B-Heretic-IQ2_M.gguf"),
+        size: 24_055_844_576,
+        sha256: "5e1c617864bac1d6fd6c7c605bc0b29fe6739bdf45875a719353ca7bf46e9528",
+        context: 8192,
+        tools: true,
+        min_ram_gb: 16,
+        // 12.54 GB without its token table (24.06 - 11.52, which stays on the drive as for Qwen 4's part 2)
+        // + 0.09 + 0.75 + 0.25 (see the Qwen 4 estimates below).
+        uses_gb: 13.6,
+        full_gb: FULL_QWEN4_8K,
+        coder: false,
+        kv4: false,
+        draft: None,
+        shard: None,
         optional: true,
     },
 ];
@@ -450,6 +508,7 @@ const FULL_ULTRA: f32 = 54.8; // 53.79 + (ULTRA_USES_GB - 7.67)
 const FULL_TITAN: f32 = 55.7; // 53.79 + (TITAN_USES_GB - 16.56)
 
 // Qwen 4 (see its catalog entries). Pinned to Unsloth's repo revision 3260a77d (Hugging Face API, Dec 12 2026).
+const QWEN4_IQ1_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00001-of-00002.gguf";
 const QWEN4_IQ2_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf";
 const QWEN4_IQ3_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf";
 const QWEN4_IQ4_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
@@ -457,6 +516,12 @@ const QWEN4_IQ4_URL: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/r
 // part 1's name. Only one size is listed on a computer, so two copies are rare.
 const QWEN4_PART2_SIZE: u64 = 11_520_258_240;
 const QWEN4_PART2_SHA256: &str = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4";
+pub const QWEN4_IQ1_PART2: Shard = Shard {
+    file: "qwen4-35b-a3b-ud-iq1_m-00002-of-00002.gguf",
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ1_M/Qwen4-35B-A3B-UD-IQ1_M-00002-of-00002.gguf",
+    size: QWEN4_PART2_SIZE,
+    sha256: QWEN4_PART2_SHA256,
+};
 pub const QWEN4_IQ2_PART2: Shard = Shard {
     file: "qwen4-35b-a3b-ud-iq2_xxs-00002-of-00002.gguf",
     url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
@@ -480,12 +545,40 @@ pub const QWEN4_IQ4_PART2: Shard = Shard {
 // 8 bits: 0.09 GB for 8K tokens, 0.18 for 16K, 0.36 for 32K. Plus about 0.75 GB of working buffers (the
 // 248K-word output layer, as for the other Qwen models) and about 0.25 GB of the part-2 token table read
 // while it runs (the rest of its 11.5 GB stays on the drive: llama.cpp reads only the rows it needs).
-// 2-bit: 11.88 + 0.09 + 0.75 + 0.25 = 13.0; 3-bit: 17.21 + 0.18 + 1.0 = 18.4; 4-bit: 20.52 + 0.36 + 1.0 = 21.9.
+// 1-bit: 10.83 + 0.09 + 0.75 + 0.25 = 11.9; 2-bit: 11.88 + 0.09 + 0.75 + 0.25 = 13.0; 3-bit: 17.21 + 0.18 + 1.0 = 18.4; 4-bit: 20.52 + 0.36 + 1.0 = 21.9.
 // Uncompressed: the BF16 model's own two parts are 71.85 GB (Unsloth's listing; its 41 GB token table
 // stays on the drive either way, so it is left out on both sides), plus the same working memory.
 const FULL_QWEN4_8K: f32 = 73.0; // 71.85 + 1.1
 const FULL_QWEN4_16K: f32 = 73.0; // 71.85 + 1.2
 const FULL_QWEN4_32K: f32 = 73.2; // 71.85 + 1.4
+
+/// The Heretic publisher's V2 adapter for Qwen 4 Uncensored: a 1.3 MB LoRA (rank 3, the dense layers 8 to
+/// 33 only) that llama.cpp applies on top of the model (`--lora-scaled FILE:1.5`, b12977 and later, the
+/// publisher's setting). Downloaded with the model; if the engine can't load it, lib.rs starts the model
+/// without it for the session (lora.rs).
+pub const HERETIC_V2: Shard = Shard {
+    file: "qwen4-35b-a3b-heretic-v2-denseonly.gguf",
+    url: "https://huggingface.co/synthetic0x/Qwen4-35B-A3B-Heretic-GGUF/resolve/92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5/Qwen4-35B-A3B-Heretic-V2-DenseOnly.gguf",
+    size: 1_365_504,
+    sha256: "1a01640621256ccdf70ebb61504297cf82ec92dd902909888fb40f0efad7fa09",
+};
+pub const LORA_SCALE: &str = "1.5";
+
+/// A model's adapter (LoRA), if it has one.
+pub fn lora(m: &ModelSpec) -> Option<&'static Shard> {
+    (m.id == "qwen4-heretic").then_some(&HERETIC_V2)
+}
+
+/// Bytes of a model's file that stay on the drive while it runs: the per-layer token table that
+/// Heretic's single file holds (Q4_0, as in Unsloth's part 2). Two-part models keep it in part 2.
+pub fn table_in_file(m: &ModelSpec) -> u64 {
+    if m.base == "Qwen4 Heretic" { QWEN4_PART2_SIZE } else { 0 }
+}
+
+pub fn lora_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Option<PathBuf> {
+    let l = lora(m)?;
+    models_dir(app).ok().map(|d| d.join(l.file))
+}
 
 /// Models the person added from Hugging Face (hfimport.rs), after the catalog. Their ids start "hf-".
 static CUSTOM: std::sync::RwLock<Vec<&'static ModelSpec>> = std::sync::RwLock::new(Vec::new());
@@ -541,7 +634,9 @@ pub fn model_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Result<PathB
 }
 
 pub fn installed<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> bool {
-    model_path(app, m).map(|p| p.exists()).unwrap_or(false) && shard_path(app, m).map_or(true, |p| p.exists())
+    model_path(app, m).map(|p| p.exists()).unwrap_or(false)
+        && shard_path(app, m).map_or(true, |p| p.exists())
+        && lora_path(app, m).map_or(true, |p| p.exists())
 }
 
 /// Where a two-part model's part 2 lives (beside part 1), if it has one.
@@ -552,7 +647,7 @@ pub fn shard_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Option<PathB
 
 /// The whole download: the model file and its part 2, if it has one.
 pub fn total_size(m: &ModelSpec) -> u64 {
-    m.size + m.shard.map_or(0, |s| s.size)
+    m.size + m.shard.map_or(0, |s| s.size) + lora(m).map_or(0, |l| l.size)
 }
 
 /// Whether the picker lists model `m` on a computer with `ram_gb` of memory. Every model is listed,
@@ -764,13 +859,23 @@ fn partial_of<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> u64 {
         (Some(s), Some(p)) => partial_bytes(&p, s.size),
         _ => 0,
     };
-    main + part2
+    let adapter = match (lora(m), lora_path(app, m)) {
+        (Some(l), Some(p)) if p.exists() => l.size,
+        _ => 0,
+    };
+    main + part2 + adapter
 }
 
 /// Removes a two-part model's part 2 and its unfinished download pieces.
 pub fn remove_shard<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) {
     if let (Some(s), Some(p)) = (m.shard, shard_path(app, m)) {
         remove_partial(&p, s.size);
+        let _ = std::fs::remove_file(&p);
+        crate::verify::forget(&p);
+    }
+    // And its adapter (Qwen 4 Uncensored).
+    if let (Some(l), Some(p)) = (lora(m), lora_path(app, m)) {
+        remove_partial(&p, l.size);
         let _ = std::fs::remove_file(&p);
         crate::verify::forget(&p);
     }
@@ -1143,6 +1248,16 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
             crate::verify::remember(&part2, s.sha256);
         }
     }
+    // The model's adapter (Qwen 4 Uncensored): 1.3 MB, fetched before the big file.
+    if let Some(l) = lora(m) {
+        let p = dir.join(l.file);
+        if !have(&p, l.size) {
+            let before = m.shard.map_or(0, |s| s.size);
+            let joined = fetch_checked_in(&app, &id, l.url, &p, l.size, l.sha256, cancel.clone(), Span { before, total }).await?;
+            crate::fsretry::rename_download(&joined, &p).await.map_err(|e| io_error(&e))?;
+            crate::verify::remember(&p, l.sha256);
+        }
+    }
     // Already here (Coder and Ultra are one file): nothing to fetch.
     if have_main {
         emit(total, "done", None);
@@ -1457,7 +1572,7 @@ mod tests {
         for m in CATALOG {
             assert!(!m.base.is_empty() && !m.params.is_empty(), "{} needs base and params", m.id);
             assert!(m.full_gb > m.uses_gb, "{}: uncompressed must be bigger", m.id);
-            assert!(m.uses_gb > m.size as f32 / 1e9, "{}: memory includes the file", m.id);
+            assert!(m.uses_gb > (m.size - table_in_file(m)) as f32 / 1e9, "{}: memory includes the file", m.id);
             assert_eq!(m.sha256.len(), 64);
             if let Some(url) = m.url {
                 // Pinned to a repo revision (40 hex), never a moving branch.
@@ -1473,7 +1588,7 @@ mod tests {
             assert!(!(m.kv4 && matches!(m.engine, Engine::Bitnet)));
         }
         let ids: Vec<_> = CATALOG.iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["mini", "legend", "lite", "plus", "pro", "ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"]);
+        assert_eq!(ids, ["mini", "legend", "lite", "plus", "pro", "ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"]);
         for m in CATALOG.iter().filter(|m| m.shard.is_some()) {
             let s = m.shard.unwrap();
             assert_eq!(s.sha256.len(), 64);
@@ -1489,27 +1604,46 @@ mod tests {
 
     #[test]
     fn qwen4_is_an_optional_extra_sized_for_the_computer() {
-        let q: Vec<&ModelSpec> = CATALOG.iter().filter(|m| m.optional).collect();
-        assert_eq!(q.iter().map(|m| m.id).collect::<Vec<_>>(), ["qwen4", "qwen4-iq3", "qwen4-iq4"]);
-        assert!(q.iter().all(|m| m.shard.is_some() && m.tools && !m.coder && m.base == "Qwen4"));
+        let q: Vec<&ModelSpec> = CATALOG.iter().filter(|m| m.optional && m.base == "Qwen4").collect();
+        assert_eq!(q.iter().map(|m| m.id).collect::<Vec<_>>(), ["qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4"]);
+        assert!(q.iter().all(|m| m.shard.is_some() && m.tools && !m.coder));
+        let optional: Vec<_> = CATALOG.iter().filter(|m| m.optional).map(|m| m.id).collect();
+        assert_eq!(optional, ["qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"]);
         // Never suggested, whatever the computer.
         for ram in [16, 24, 32, 64, 128] {
             assert!(!spec(recommended(ram, 500_000_000_000, |_| false)).unwrap().optional);
         }
         // The picker lists the one size that fits; the others only once they're on the computer.
         let shown = |ram: u64| q.iter().filter(|m| listed(m, ram, false)).map(|m| m.id).collect::<Vec<_>>();
-        assert_eq!(shown(8), ["qwen4"]);
-        assert_eq!(shown(16), ["qwen4"]);
+        assert_eq!(shown(8), ["qwen4-iq1"]);
+        assert_eq!(shown(16), ["qwen4-iq1"]);
+        assert_eq!(shown(20), ["qwen4"]);
         assert_eq!(shown(24), ["qwen4-iq3"]);
         assert_eq!(shown(32), ["qwen4-iq4"]);
         assert_eq!(shown(128), ["qwen4-iq4"]);
-        assert!(listed(spec("qwen4").unwrap(), 64, true));
+        assert!(listed(spec("qwen4").unwrap(), 16, true));
         assert!(CATALOG.iter().filter(|m| !m.optional).all(|m| listed(m, 4, false)));
-        // The whole download is both parts: 23.4 GB for the 16 GB size.
+        // The whole download is both parts: 22.3 GB for the 16 GB size, 23.4 GB for the 2-bit one.
+        assert_eq!(total_size(spec("qwen4-iq1").unwrap()), 22_346_076_448);
         assert_eq!(total_size(spec("qwen4").unwrap()), 23_396_782_368);
         assert_eq!(total_size(spec("titan").unwrap()), spec("titan").unwrap().size);
         // Shorter window on smaller computers.
-        assert_eq!(q.iter().map(|m| m.context).collect::<Vec<_>>(), [8192, 16384, 32768]);
+        assert_eq!(q.iter().map(|m| m.context).collect::<Vec<_>>(), [8192, 8192, 16384, 32768]);
+    }
+
+    #[test]
+    fn qwen4_uncensored_is_listed_beside_qwen4() {
+        let h = spec("qwen4-heretic").unwrap();
+        assert!(h.optional && h.tools && h.shard.is_none());
+        for ram in [8, 16, 24, 64] {
+            assert!(listed(h, ram, false), "{ram}");
+        }
+        // One file plus its 1.3 MB adapter.
+        assert_eq!(total_size(h), 24_055_844_576 + 1_365_504);
+        // Its token table stays on the drive, so it counts like Qwen 4's part 2.
+        assert_eq!(table_in_file(h), QWEN4_PART2_SIZE);
+        assert_eq!(table_in_file(spec("qwen4").unwrap()), 0);
+        assert!(h.url.unwrap().split("/resolve/").nth(1).unwrap().split('/').next().unwrap().len() == 40);
     }
 
     #[test]

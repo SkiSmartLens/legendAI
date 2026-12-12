@@ -33,8 +33,8 @@ const EFFORTS = {
 // New Horizon Mini, Lite, Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
 // answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8),
 // and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
-const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"];
-const DEPTH_MODELS = ["ultra", "titan", "coder", "qwen4", "qwen4-iq3", "qwen4-iq4"];
+const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
+const DEPTH_MODELS = ["ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
 const isQwen4 = (id) => id === "qwen4" || String(id).startsWith("qwen4-");
 // Thinking needs room: PrismML's card for Pro asks for at least 8,192 tokens when it thinks (simple questions can
 // use 3,000+ just thinking). These are ceilings; an easy question still ends early.
