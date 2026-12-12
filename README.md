@@ -12,7 +12,9 @@ A private, offline AI desktop app for Windows, Mac and Linux.
 | **New Horizon Ultra** | PrismML Ternary Bonsai 2.5 27B (Qwen3.8 27B), 1.58-bit ternary (Apache 2.0) | 7.7 GB | 16 GB | Download in the app |
 | **New Horizon Coder** | The same file as Ultra, set up for writing and fixing code | (Ultra's) | 16 GB | Download in the app |
 | **New Horizon Titan** | Qwen3.8 27B, 4-bit (Unsloth UD-Q4_K_M GGUF, Apache 2.0) | 16.6 GB | 32 GB | Download in the app |
-| **New Horizon Qwen 4** (optional extra) | Qwen4 35B-A3B (Unsloth UD-IQ2_XXS / UD-IQ3_XXS / UD-IQ4_XS GGUF, Apache 2.0); the app offers the size for your memory | 23.4 / 28.7 / 32.0 GB | 16 / 24 / 32 GB | Download in the app (not part of Download all) |
+| **New Horizon Qwen 4** (optional extra) | Qwen4 35B-A3B (Unsloth UD-IQ1_M / UD-IQ2_XXS / UD-IQ3_XXS / UD-IQ4_XS GGUF, Apache 2.0); the app offers the size for your memory | 22.3 / 23.4 / 28.7 / 32.0 GB | 16 / 20 / 24 / 32 GB | Download in the app (not part of Download all) |
+| **New Horizon Qwen 4 Uncensored** (optional extra) | Qwen4 35B-A3B Heretic (synthetic0x, IQ2_M GGUF + its V2 adapter, Apache 2.0): Qwen 4 with its refusals removed | 24.1 GB | 16 GB | Download in the app (not part of Download all) |
+| **Any model from Hugging Face** | Models → Search Hugging Face: any public GGUF model; the app shows the sizes that fit this computer | | | Download in the app |
 | **New Horizon Imagine** (pictures, not chat) | Alibaba Tongyi Z-Image-Turbo 6B Q4_K + Qwen3-4B Q4_K_M text encoder + FLUX.1 VAE (Apache 2.0) | 6.7 GB | 8 GB | Download in the app (not part of Download all) |
 
 Switch models from the menu at the top of the app (one click for downloaded models). The start screen
@@ -50,9 +52,14 @@ fits (and says so once), and an answer that hits its length limit says so.
 - **Chat:** ask anything, attach a text file. Works with both models.
 - **Workspace** (New Horizon Mini, Lite, Pro or Ultra): pick a folder; the AI lists, reads and searches files, writes files and
   runs commands. It asks before writing or running anything ("Allow / Always allow this session / Deny").
-- **Plugins:** small programs on this computer that add tools (they use MCP, an open standard many AI apps share) in Workspace mode,
-  and in chats when switched on in the **Tools** menu. Set them up in **Plugins** (sidebar → More, or Settings → Tools and plugins).
-  Many plugins need Node.js installed.
+- **Plugins (0.7.0):** tools the AI can use, added with one click from the **Plugins** page (sidebar → More,
+  or Settings → Tools and plugins): search by name, see what you have under **Yours**, switch each on or off.
+  10 are built in (calculator, units, time zones, weather, currency, dictionary, notes, Wikipedia, read a web page,
+  Plugin Maker), 17 more come from the catalog (files, git, memory, web search, YouTube transcripts,
+  documents, Excel, papers, stocks, Notion, Linear...) and **Search online** finds more in the official MCP
+  Registry. Nothing to install: the app fetches its own Node.js and uv (pinned, SHA-256 checked) the first
+  time a plugin needs one. **Plugin Maker** writes a new plugin from a sentence. Plugins work with every model
+  that can use tools, models added from Hugging Face included.
 - **Tools in chat (New Horizon Mini, Lite, Pro or Ultra):** the Tools menu next to the + button lets the AI use its own
   **terminal** (a side panel you can watch and type in; Ctrl/⌘ \` shows it), **Chrome** (your own browser
   through the New Horizon extension when it's connected, in a tab of its own; otherwise a separate window
@@ -87,9 +94,7 @@ fits (and says so once), and an answer that hits its length limit says so.
 - **Ask a folder** (Tools menu, or a project's Reference folder): New Horizon reads a folder of notes, PDFs,
   Word files and code on this computer, keeps a word index (BM25) in the app's data folder and answers from
   the best passages, naming the files (click to open). Only changed files are read again.
-- **One-click plugins:** the Plugins panel lists the built-in tools and adds common MCP plugins (fetch,
-  files in another folder, memory notes, time, git, step-by-step thinking) with one click; no account or
-  key. They need Node.js or uv, and download themselves the first time. The settings file is under Advanced.
+- **One-click plugins:** see Plugins above. The settings file (mcp.json) is still under Advanced.
 
 **Model and effort picker** (under the message box, like Claude): switch models in one click and
 choose how hard the AI tries, with Claude's effort levels: Low, Medium, High, Extra high or Max
@@ -318,13 +323,19 @@ src-tauri/src/winpath.rs     Windows: engines start in the model folder with pla
 src-tauri/src/fsretry.rs     Windows: renames that wait a moment for a file a virus scanner holds (saves, finished downloads)
 src-tauri/src/tools.rs       workspace tools, confined to the chosen folder
 src-tauri/src/mcp.rs         client for local MCP servers (plugins)
+src-tauri/src/runtimes.rs    the app's own Node.js and uv for plugins (pinned, SHA-256 checked, fetched on first use)
+src-tauri/src/builtin.rs     the built-in plugins (calculator, weather, notes, Plugin Maker...), run inside the app
+src-tauri/src/catalog.rs     the plugin catalog and the MCP Registry search
+src-tauri/src/hfimport.rs    adding any GGUF model from Hugging Face (search, sizes that fit, pinned and checked)
+src-tauri/src/lora.rs        model adapters (Qwen 4 Uncensored's), dropped for the session if the engine refuses one
 src-tauri/src/coder.rs       New Horizon Coder's checks: paths and symlinks, blocked commands, edits, diffs, project overview
 src-tauri/src/folders.rs     Ask a folder: walking, chunks with line numbers, BM25 index, incremental updates
 src-tauri/src/codeindex.rs   Coder's fast search, definitions index and outlines, symbol edits, renames
 src-tauri/src/starters.rs    Coder's starter projects (files in src-tauri/starters/)
 src-tauri/src/codedocs.rs    Coder's built-in notes (src-tauri/coder-docs/*.md)
 src-tauri/src/agent.rs       commands for coder.rs and folders.rs, the dev server, one-click plugins
-src/coder.js, folders.js, plugins.js, coder.css   New Horizon Coder, Ask a folder, tools ready out of the box
+src/plugins.js, plugins.css, hfmodels.js   the Plugins page and the Hugging Face model search
+src/coder.js, folders.js, coder.css   New Horizon Coder, Ask a folder, tools ready out of the box
 src/webapi.js, coderfix.js   Coder: made-up browser features check (list of real names), loop guard, page run-and-fix
 src-tauri/src/share.rs       Share online: visitor chat server with limits + cloudflared control
 src-tauri/src/api.rs         API keys: OpenAI-compatible local API (+ the extension's connect page on /)
