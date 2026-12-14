@@ -117,7 +117,14 @@ fn shell(script: &str) -> Command {
 pub(crate) fn kill(child: &mut Child) {
     #[cfg(unix)]
     {
-        let _ = Command::new("kill").args(["-TERM", &format!("-{}", child.id())]).status();
+        // The command's process group (it was started with process_group(0), so the group's id is its
+        // own). Called through libc, not the `kill` program: procps-ng 4's `kill -TERM -12345` reads
+        // "-1" as an option and signals EVERY process of this user (0.7.1; it ended the test machine).
+        let pid = child.id() as i32;
+        if pid > 1 {
+            // SAFETY: kill(2) with a negative id signals only that process group.
+            unsafe { libc::kill(-pid, libc::SIGTERM) };
+        }
         std::thread::sleep(Duration::from_millis(150));
     }
     #[cfg(windows)]

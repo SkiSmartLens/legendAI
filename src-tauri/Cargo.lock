@@ -2433,6 +2433,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "keyring",
+ "libc",
  "objc2",
  "open",
  "pdf-extract",

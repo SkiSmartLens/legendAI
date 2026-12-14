@@ -55,6 +55,10 @@ keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync
 # Offline speech to text (voice.rs): builds whisper.cpp from source, CPU only
 whisper-rs = { version = "0.16", optional = true }
 
+# Unix: stopping a command and everything it started (terminal.rs) with kill(2) itself; see `kill`.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # macOS: answers "may the app quit?" (Cmd+Q, Quit in the Dock) so the page saves first (quit.rs)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
