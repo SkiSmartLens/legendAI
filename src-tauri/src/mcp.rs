@@ -456,10 +456,12 @@ pub async fn mcp_status(app: tauri::AppHandle, state: tauri::State<'_, crate::Ap
     .map_err(|e| e.to_string())
 }
 
-/// Calls a plugin's tool, starting the plugin first if it isn't running (first use).
+/// Calls a plugin's tool, starting the plugin first if it isn't running (first use). Runs only what
+/// the person allowed (permissions.rs): `grant` is what `mcp_grant` gave when they pressed Allow.
 #[tauri::command]
-pub async fn mcp_call(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, server: String, tool: String, args: Value) -> Result<String, String> {
+pub async fn mcp_call(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, server: String, tool: String, args: Value, grant: Option<String>) -> Result<String, String> {
     let cfg = read_config(&app)?;
+    crate::permissions::check(&cfg, &server, &tool, &args, grant.as_deref())?;
     let map = state.mcp.clone();
     tauri::async_runtime::spawn_blocking(move || call(&map, &cfg, &server, &tool, args)).await.map_err(|e| e.to_string())?
 }

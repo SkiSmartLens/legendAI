@@ -39,6 +39,7 @@ mod sampling;
 mod tabsbridge;
 mod secrets;
 mod db;
+mod permissions;
 mod share;
 mod starters;
 mod store;
@@ -1402,6 +1403,7 @@ pub fn run() {
             mcp::mcp_stop,
             mcp::mcp_status,
             mcp::mcp_call,
+            permissions::mcp_grant,
             agent::coder_overview,
             agent::coder_read,
             agent::coder_text,

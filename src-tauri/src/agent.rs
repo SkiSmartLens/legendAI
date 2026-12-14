@@ -738,6 +738,7 @@ pub fn plugin_remove(app: AppHandle, state: tauri::State<'_, crate::AppState>, s
         let _ = crate::secrets::forget(a);
     }
     state.mcp.lock().unwrap_or_else(|e| e.into_inner()).remove(&server);
+    crate::permissions::forget(&server);
     Ok(())
 }
 
@@ -768,5 +769,8 @@ pub fn mcp_set_enabled(app: AppHandle, server: String, enabled: bool) -> Result<
     let path = crate::config_file(&app, "mcp.json")?;
     let text = crate::store::read_file(&path).ok_or_else(|| "There are no plugin settings yet.".to_string())?;
     let next = mcp::set_disabled(&text, &server, !enabled)?;
+    if !enabled {
+        crate::permissions::forget(&server);
+    }
     crate::store::write_file(&path, next.as_bytes(), false).map_err(|e| e.to_string())
 }

@@ -471,6 +471,7 @@ function plRenderReady() {
 }
 
 // Built-in plugins whose tools only look things up or work something out: no "Allow?" each time.
+// Keep in step with permissions.rs SAFE: the app refuses any other plugin tool without an Allow.
 const PL_SAFE = {
   calculator: ["calculate"], units: ["convert_units"], clock: ["current_time", "convert_time"], weather: ["weather"],
   wikipedia: ["search_wikipedia", "read_wikipedia"], dictionary: ["define_word"], currency: ["convert_currency"],

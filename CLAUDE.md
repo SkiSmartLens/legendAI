@@ -1,7 +1,34 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.7.0), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private, offline AI desktop app (v0.7.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
+
+## 0.7.1: groundwork from the audit (branch nh-071)
+- One way to ask a model: src/ask.js `NHAsk.post/read` (SSE parsing, stop, raw JSON fallback) used by main.js
+  sendChat and toolLoop, assist.js nhAsk, coder.js, sampling.js. Per-model template facts come from the catalog
+  (`models::Traits`: qwen, depth scale, stop words; sent in `models`, engine info, /nh/info), read with
+  `nhTraits()`; QWEN_MODELS/DEPTH_MODELS/isQwen4 are gone. The extension's chat.js still has its own copy.
+- Checks: .github/workflows/checks.yml (node --check, tests/js/*.test.mjs, and `cargo test --lib
+  --no-default-features` on Windows, Mac and Linux with stand-in engines from scripts/stub_engines.py); release.yml
+  runs it first (`needs: checks`). Run JS tests with `node --test tests/js/*.test.mjs`. In Claude's sandbox the
+  4 tests that call 127.0.0.1 need the proxy variables unset.
+- Keys: secrets.rs puts plugin keys and the tunnel token in the computer's password store (keyring 3.6:
+  Keychain, Credential Manager, Secret Service; a private secrets.json where Linux has none). mcp.json keeps
+  `{keychain:plugin/<server>/<NAME>}` markers, resolved only when a plugin starts. Mac: ad-hoc signing means a
+  keychain prompt after updates until Developer ID signing.
+- Data store: db.rs, `<app data>/store/newhorizon.db` (rusqlite 0.44 bundled, WAL, synchronous=FULL). Chats and
+  projects are rows (`store_load/store_save` unchanged for the page; only changed rows rewritten), `chat_text`
+  FTS5 trigram index for the sidebar search (`store_search`, main.js `findIds`), `kv` for memory facts and folder
+  links (store.js `NHStore.kv.adopt` moves the localStorage copy in once). chats.json/projects.json are moved in
+  on first use and kept as `.pre-071`. Backup `newhorizon.db.bak` every 6 hours; a damaged database is kept as
+  `.damaged-<time>` and the backup used (`store_note` tells the page). settings.json stays a file.
+- Memory: up to 300 facts; when they don't fit the 900-character budget, memory.js `memoryPick` sends the ones
+  sharing words with the question (then newest).
+- Plugin permissions in Rust (permissions.rs): `mcp_call` runs a tool only if it is a built-in look-up tool
+  (`SAFE`, kept equal to plugins.js PL_SAFE by tests/js/permissions.test.mjs), allowed for the session, or has a
+  one-time grant from `mcp_grant` (exact arguments, 10 minutes). Plugin Maker's card says Allow runs the code.
+- terminal.rs `kill`: libc::kill on the process group. The `kill -TERM -<pid>` program form made procps-ng 4
+  signal every process of the user (it ended the CI runner and Claude's container).
 
 ## 0.7.0: one-click plugins, any Hugging Face model, Qwen 4 smallest and uncensored (branch nh-070)
 - Plugins need nothing installed: runtimes.rs fetches the app's own Node.js v26.15.0 and uv 0.13.15 into app

@@ -1415,6 +1415,13 @@ function askApproval(card, name, args) {
         card.appendChild(pre);
       }
     }
+    // Plugin Maker: the code above runs on this computer as soon as this is allowed (0.7.1).
+    if (pluginTools.find((x) => x.def.name === name)?.tool === "create_plugin") {
+      const warn = document.createElement("p");
+      warn.className = "ask-note";
+      warn.textContent = "Allow runs this code on your computer, with your access to files and the internet. Allow only if you trust what it does.";
+      card.appendChild(warn);
+    }
     // Stop (or another chat, model or mode) while it waits: the answer stops here.
     const stop = () => { ask.remove(); resolve("stop"); };
     const signal = abort?.signal;
@@ -1454,7 +1461,10 @@ async function runToolCall(name, args) {
   }
   let result;
   try {
-    if (plugin) result = await invoke("mcp_call", { server: plugin.server, tool: plugin.tool, args });
+    // The app runs a plugin's tool only with the person's Allow (permissions.rs): a grant for this
+    // exact call, or for the session after "Always allow this session".
+    const grant = plugin && needsOk && invoke ? await invoke("mcp_grant", { server: plugin.server, tool: plugin.tool, args, always: alwaysAllow.has(name) }) : null;
+    if (plugin) result = await invoke("mcp_call", { server: plugin.server, tool: plugin.tool, args, grant });
     else if (window.nhToolHandlers?.[name]) result = await window.nhToolHandlers[name].run(args);
     else if (name === "run_command" && invoke) {
       const stop = () => invoke("terminal_stop").catch(() => {}); // Stop also stops the command (as in coder.js)
