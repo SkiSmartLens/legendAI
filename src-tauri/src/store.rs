@@ -54,7 +54,7 @@ fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Saves `bytes` (JSON) as `name`, so that a crash at any moment leaves a readable copy.
-pub fn save(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+pub fn save_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     check_name(name)?;
     if !valid(bytes) {
         return Err("That isn't valid JSON, so it wasn't saved.".into());
@@ -83,7 +83,7 @@ pub fn save(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
 
 /// What was saved as `name`: Ok(None) when nothing was saved yet, Err("damaged…") when every copy
 /// is unreadable (the damaged main file is kept as .damaged).
-pub fn load(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn load_file(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
     check_name(name)?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (main, tmp, bak) = paths(dir, name);
@@ -221,7 +221,7 @@ pub fn fell_back_note(path: &Path) -> Option<String> {
 }
 
 /// "20261211-093005" for now, in UTC (a file name: no colons).
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
     // Days since 1970-01-01 to a calendar date (H. Hinnant's civil_from_days).
@@ -289,6 +289,14 @@ fn dir_of<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 
 // ---------------- commands ----------------
 
+/// Chats and projects are rows in the database (db.rs, 0.7.1); the copy of the page's settings stays a file.
+pub fn load(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+    if crate::db::LISTS.contains(&name) { crate::db::load(dir, name) } else { load_file(dir, name) }
+}
+pub fn save(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    if crate::db::LISTS.contains(&name) { crate::db::save(dir, name, bytes) } else { save_file(dir, name, bytes) }
+}
+
 /// The saved list as raw bytes (an empty answer = nothing saved yet).
 #[tauri::command]
 pub async fn store_load(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
@@ -310,6 +318,32 @@ pub async fn store_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
     tauri::async_runtime::spawn_blocking(move || save(&dir, &name, &bytes)).await.map_err(|e| e.to_string())?
 }
 
+/// Ids of the saved chats whose title or words contain `query` (the sidebar search).
+#[tauri::command]
+pub async fn store_search(app: AppHandle, query: String) -> Result<Vec<String>, String> {
+    let dir = dir_of(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::db::search(&dir, &query)).await.map_err(|e| e.to_string())?
+}
+
+/// A small setting that used to live in localStorage (memory facts, folder links): JSON text, or null.
+#[tauri::command]
+pub async fn store_kv_get(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    let dir = dir_of(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::db::kv_get(&dir, &key)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn store_kv_set(app: AppHandle, key: String, value: String) -> Result<(), String> {
+    let dir = dir_of(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::db::kv_set(&dir, &key, &value)).await.map_err(|e| e.to_string())?
+}
+
+/// Once per session, when the database was damaged at the start: what happened, for the page to say.
+#[tauri::command]
+pub fn store_note() -> Option<String> {
+    crate::db::restored_note()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,54 +358,54 @@ mod tests {
     #[test]
     fn saves_atomically_and_keeps_a_backup() {
         let d = temp_dir("atomic");
-        assert_eq!(load(&d, "chats").unwrap(), None, "nothing saved yet");
-        save(&d, "chats", br#"[{"id":"a","title":"One","items":[]}]"#).unwrap();
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"a","title":"One","items":[]}]"#);
+        assert_eq!(load_file(&d, "chats").unwrap(), None, "nothing saved yet");
+        save_file(&d, "chats", br#"[{"id":"a","title":"One","items":[]}]"#).unwrap();
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), br#"[{"id":"a","title":"One","items":[]}]"#);
         assert!(!d.join("chats.json.bak").exists(), "no backup before the second save");
-        save(&d, "chats", br#"[{"id":"b","title":"Two","items":[]}]"#).unwrap();
+        save_file(&d, "chats", br#"[{"id":"b","title":"Two","items":[]}]"#).unwrap();
         assert_eq!(fs::read(d.join("chats.json")).unwrap(), br#"[{"id":"b","title":"Two","items":[]}]"#);
         assert_eq!(fs::read(d.join("chats.json.bak")).unwrap(), br#"[{"id":"a","title":"One","items":[]}]"#);
         assert!(!d.join("chats.json.tmp").exists(), "the temporary file is renamed into place");
         // Lists are separate files; unknown names and broken JSON are refused and change nothing.
-        save(&d, "projects", b"[]").unwrap();
-        assert_eq!(load(&d, "projects").unwrap().unwrap(), b"[]");
-        assert!(save(&d, "../evil", b"[]").is_err() && load(&d, "secrets").is_err());
-        assert!(save(&d, "chats", b"[{\"id\":").is_err());
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"b","title":"Two","items":[]}]"#);
+        save_file(&d, "projects", b"[]").unwrap();
+        assert_eq!(load_file(&d, "projects").unwrap().unwrap(), b"[]");
+        assert!(save_file(&d, "../evil", b"[]").is_err() && load_file(&d, "secrets").is_err());
+        assert!(save_file(&d, "chats", b"[{\"id\":").is_err());
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), br#"[{"id":"b","title":"Two","items":[]}]"#);
         // A big save (about 30 MB, far past what localStorage held).
         let big = format!("[{}]", vec![format!("{{\"id\":\"x\",\"text\":\"{}\"}}", "y".repeat(1000)); 30_000].join(","));
-        save(&d, "chats", big.as_bytes()).unwrap();
-        assert_eq!(load(&d, "chats").unwrap().unwrap().len(), big.len());
+        save_file(&d, "chats", big.as_bytes()).unwrap();
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap().len(), big.len());
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn recovers_from_a_crash_mid_save() {
         let d = temp_dir("crash");
-        save(&d, "chats", br#"[{"id":"old"}]"#).unwrap();
-        save(&d, "chats", br#"[{"id":"new"}]"#).unwrap();
+        save_file(&d, "chats", br#"[{"id":"old"}]"#).unwrap();
+        save_file(&d, "chats", br#"[{"id":"new"}]"#).unwrap();
         // Crash while writing the .tmp: the file is cut short; the main file is untouched and wins.
         fs::write(d.join("chats.json.tmp"), br#"[{"id":"newe"#).unwrap();
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"new"}]"#);
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), br#"[{"id":"new"}]"#);
         // Crash between the two renames: no main file, a complete .tmp (newest) and the .bak.
         fs::rename(d.join("chats.json"), d.join("chats.json.bak")).unwrap();
         fs::write(d.join("chats.json.tmp"), br#"[{"id":"newest"}]"#).unwrap();
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"newest"}]"#);
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), br#"[{"id":"newest"}]"#);
         assert!(d.join("chats.json").exists(), "the .tmp became the main file again");
         // The main file damaged (half written by an older version, or the disk): the .bak is used,
         // the damaged file is kept aside, and the next save doesn't push it into the .bak.
         fs::write(d.join("chats.json"), b"[{\"id\":\"brok").unwrap();
         fs::write(d.join("chats.json.bak"), br#"[{"id":"backup"}]"#).unwrap();
         let _ = fs::remove_file(d.join("chats.json.tmp"));
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"backup"}]"#);
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), br#"[{"id":"backup"}]"#);
         assert_eq!(fs::read(d.join("chats.json.damaged")).unwrap(), b"[{\"id\":\"brok");
-        save(&d, "chats", br#"[{"id":"after"}]"#).unwrap();
+        save_file(&d, "chats", br#"[{"id":"after"}]"#).unwrap();
         assert_eq!(fs::read(d.join("chats.json.bak")).unwrap(), br#"[{"id":"backup"}]"#);
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), br#"[{"id":"after"}]"#);
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), br#"[{"id":"after"}]"#);
         // Every copy unreadable: an error that says so (the page then starts with no chats and tells the person).
         fs::write(d.join("chats.json"), b"{").unwrap();
         fs::write(d.join("chats.json.bak"), b"").unwrap();
-        assert!(load(&d, "chats").unwrap_err().starts_with("damaged"));
+        assert!(load_file(&d, "chats").unwrap_err().starts_with("damaged"));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -380,17 +414,17 @@ mod tests {
     #[test]
     fn migration_from_local_storage() {
         let d = temp_dir("migrate");
-        assert_eq!(load(&d, "chats").unwrap(), None);
-        assert_eq!(load(&d, "projects").unwrap(), None);
+        assert_eq!(load_file(&d, "chats").unwrap(), None);
+        assert_eq!(load_file(&d, "projects").unwrap(), None);
         let from_local_storage = br#"[{"id":"k1","title":"Old chat","mode":"chat","items":[{"role":"user","text":"hi"}],"project":"p1"}]"#;
-        save(&d, "chats", from_local_storage).unwrap();
-        save(&d, "projects", br#"[{"id":"p1","name":"Class","instructions":"","files":[]}]"#).unwrap();
-        assert_eq!(load(&d, "chats").unwrap().unwrap(), from_local_storage, "saved byte for byte, same format");
-        assert!(load(&d, "projects").unwrap().unwrap().starts_with(br#"[{"id":"p1""#));
+        save_file(&d, "chats", from_local_storage).unwrap();
+        save_file(&d, "projects", br#"[{"id":"p1","name":"Class","instructions":"","files":[]}]"#).unwrap();
+        assert_eq!(load_file(&d, "chats").unwrap().unwrap(), from_local_storage, "saved byte for byte, same format");
+        assert!(load_file(&d, "projects").unwrap().unwrap().starts_with(br#"[{"id":"p1""#));
         // A save into a folder that can't be made fails, so the page keeps its localStorage copy.
         let blocked = d.join("file-not-folder");
         fs::write(&blocked, b"x").unwrap();
-        assert!(save(&blocked.join("store"), "chats", b"[]").is_err());
+        assert!(save_file(&blocked.join("store"), "chats", b"[]").is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -554,12 +588,12 @@ mod tests {
     fn settings_copy_is_saved_like_the_chats() {
         let d = temp_dir("lscopy");
         let copy = br#"{"rev":3,"items":{"legend-ai-prefs":"Be brief","nh-draft":"half a question"}}"#;
-        save(&d, "settings", copy).unwrap();
-        save(&d, "settings", br#"{"rev":4,"items":{}}"#).unwrap();
+        save_file(&d, "settings", copy).unwrap();
+        save_file(&d, "settings", br#"{"rev":4,"items":{}}"#).unwrap();
         assert_eq!(fs::read(d.join("settings.json.bak")).unwrap(), copy);
         // A crash mid-write of the newest copy: the one before is read.
         fs::write(d.join("settings.json"), br#"{"rev":4,"ite"#).unwrap();
-        assert_eq!(load(&d, "settings").unwrap().unwrap(), copy);
+        assert_eq!(load_file(&d, "settings").unwrap().unwrap(), copy);
         let _ = fs::remove_dir_all(&d);
     }
 }

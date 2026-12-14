@@ -38,6 +38,7 @@ mod quit;
 mod sampling;
 mod tabsbridge;
 mod secrets;
+mod db;
 mod share;
 mod starters;
 mod store;
@@ -1458,6 +1459,10 @@ pub fn run() {
             docs::read_document,
             store::store_load,
             store::store_save,
+            store::store_search,
+            store::store_kv_get,
+            store::store_kv_set,
+            store::store_note,
             quit::store_flushed,
             quit::store_dirty,
             voice::voice_info,

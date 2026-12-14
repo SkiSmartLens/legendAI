@@ -368,6 +368,7 @@ async function loadStored() {
   projectStore = p ? "file" : "local";
   if (c || p) {
     NHStore.onError = (what, err) => setToast(`Couldn't save your ${what}: ${err}`, 9000);
+    if (c) NHStore.note?.().then((n) => n && setToast(n, 12000));
     if (c?.damaged || p?.damaged) setToast("Your saved chats couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.", 12000);
   }
   if (storeWaiting.chats) saveChats();
@@ -668,8 +669,15 @@ const ICONS = {
   rename: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
   del: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
 };
+// 0.7.1, the app: the database's full-text index answers which saved chats match (db.rs); only the
+// open chat, which may have changes not saved yet, is also searched here.
+let findIds = null; // Set of chat ids, with .q the search it answers
 function chatMatches(c, q) {
   if (!q) return true;
+  if (findIds?.q === q) {
+    if (findIds.has(c.id)) return true;
+    if (c !== current) return false;
+  }
   // One case-insensitive pattern per search (no lower-cased copy of every message for every letter typed).
   if (chatMatches.q !== q) { chatMatches.q = q; chatMatches.rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); }
   const rx = chatMatches.rx;
@@ -3134,7 +3142,17 @@ let findTimer = null;
 els.find.addEventListener("input", () => {
   query = els.find.value;
   clearTimeout(findTimer);
-  findTimer = query.trim() ? setTimeout(renderList, 150) : renderList();
+  const q = query.trim().toLowerCase();
+  if (!q) { findIds = null; renderList(); return; }
+  findTimer = setTimeout(() => {
+    if (chatStore !== "file" || !window.NHStore?.search) { renderList(); return; }
+    NHStore.search(q).then((ids) => {
+      if (query.trim().toLowerCase() !== q) return; // typed on meanwhile
+      findIds = new Set(ids);
+      findIds.q = q;
+      renderList();
+    }, () => { findIds = null; renderList(); });
+  }, 150);
 });
 els.find.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && els.find.value) { e.stopPropagation(); clearTimeout(findTimer); els.find.value = ""; query = ""; renderList(); }

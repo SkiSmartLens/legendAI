@@ -16,6 +16,8 @@
 //   on each change, with a change counter ("nh-saved-rev") in both. The web view may not have
 //   written its localStorage to the disk when the app quits or crashes; if the file is newer at the
 //   next start, its values are put back and the page reloads once.
+// - 0.7.1: the app keeps chats and projects as rows in a database (db.rs), with a full-text index the
+//   sidebar search uses (search()), and memory facts and folder links in it too (kv).
 // - In the browser version (window.NH_WEB) there's no app: main.js keeps using localStorage.
 (() => {
   "use strict";
@@ -221,7 +223,26 @@
     if (!saved || rev > Number(saved.rev) || changedEarly || startRev > Number(saved.rev)) copyChanged();
   }
 
-  const api = { file, load, save, flush, onError: null, beforeFlush: [], putBack: 0, copied: null };
+  // ---------- small settings in the app's database (0.7.1) ----------
+  // Memory facts and folder links lived in localStorage. adopt() reads the database's copy; the first
+  // time, it writes the localStorage copy in and removes it only after that worked.
+  const kv = {
+    get: (key) => call("store_kv_get", { key }).then((t) => (t == null ? null : JSON.parse(t))),
+    set: (key, value) => call("store_kv_set", { key, value: JSON.stringify(value) }),
+    async adopt(key, lsKey) {
+      const stored = await kv.get(key);
+      let local = null;
+      try { local = JSON.parse(lsRead(lsKey)); } catch { local = null; }
+      if (stored == null && local != null) await kv.set(key, local);
+      try { if (lsRead(lsKey) != null) ls.removeItem(lsKey); } catch { /* kept: harmless */ }
+      return stored ?? local;
+    },
+  };
+  /** Ids of saved chats whose title or words contain `query` (db.rs, full-text index). */
+  const search = (query) => call("store_search", { query });
+  const note = () => call("store_note").catch(() => null);
+
+  const api = { file, load, save, flush, onError: null, beforeFlush: [], putBack: 0, copied: null, kv: file ? kv : null, search: file ? search : null, note };
   window.NHStore = api;
 
   if (file) {

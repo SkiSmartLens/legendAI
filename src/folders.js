@@ -10,8 +10,30 @@ const FOLDER_PROJECTS_KEY = "legend-ai-project-folders"; // project id -> folder
 const FOLDER_STALE_SECS = 300;                          // look for changed files when older than this
 const fd = { list: [], busy: {}, progress: {} };
 
-function fdLoad(key) { try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === "object" ? v : {}; } catch { return {}; } }
-function fdSave(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* full */ } }
+// 0.7.1: in the app, both maps are kept in the app's database (db.rs, NHStore.kv) and read from a copy
+// here; localStorage until that copy is read (and in the browser version).
+const FD_KV = { [FOLDER_CHATS_KEY]: "folder-chats", [FOLDER_PROJECTS_KEY]: "project-folders" };
+const fdCache = {};
+const fdEarly = {}; // key -> the map as changed before the database's copy was read
+function fdLoad(key) {
+  if (fdCache[key]) return { ...fdCache[key] };
+  try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+function fdSave(key, v) {
+  const kv = window.NHStore?.kv;
+  if (kv && fdCache[key]) { fdCache[key] = { ...v }; kv.set(FD_KV[key], v).catch((e) => console.error(e)); return; }
+  if (kv) fdEarly[key] = { ...v };
+  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* full */ }
+}
+if (window.NHStore?.kv) {
+  for (const key of Object.keys(FD_KV)) {
+    NHStore.kv.adopt(FD_KV[key], key).then((v) => {
+      const early = fdEarly[key] || null;
+      fdCache[key] = { ...(v && typeof v === "object" ? v : {}), ...(early || {}) };
+      if (early) NHStore.kv.set(FD_KV[key], fdCache[key]).catch(() => {});
+    }).catch((e) => console.error("Folder links stay in localStorage for now", e));
+  }
+}
 const fdName = (path) => fd.list.find((f) => f.path === path)?.name || String(path).split(/[\\/]/).filter(Boolean).pop() || path;
 
 /** The folder this chat answers from: its own choice, else its project's. */

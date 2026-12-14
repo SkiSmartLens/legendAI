@@ -2,9 +2,11 @@
 // (with their personal preferences). Off until they turn it on in Settings, kept on this computer
 // only, and never saved behind their back: when they say "remember that ..." in a chat,
 // New Horizon offers a small "Save to memory" chip with the fact, and they choose.
+// 0.7.1: kept in the app's database (db.rs, NHStore.kv), not localStorage; up to 300 facts, and when
+// they don't all fit in a prompt, the ones that share the most words with the question are sent.
 
 const MEMORY_KEY = "legend-ai-remember";       // {on: bool, facts: [string]} ("legend-ai-memory" holds model memory use)
-const MEMORY_MAX_FACTS = 40;
+const MEMORY_MAX_FACTS = 300;
 const MEMORY_MAX_CHARS = 200;                  // one fact
 const MEMORY_PROMPT_CHARS = 900;               // all facts in a prompt; small models see 4096 tokens
 let memory = (() => {
@@ -14,8 +16,25 @@ let memory = (() => {
   } catch { /* nothing saved */ }
   return { on: false, facts: [] };
 })();
+const memoryNormal = (m) => (m && typeof m === "object" ? { on: !!m.on, facts: Array.isArray(m.facts) ? m.facts.filter((f) => typeof f === "string" && f.trim()) : [] } : null);
+let memoryAdopted = !window.NHStore?.kv; // the app: the database's copy has been read
+let memoryChangedEarly = false;
 function memorySave() {
+  const kv = window.NHStore?.kv;
+  if (kv) {
+    if (!memoryAdopted) memoryChangedEarly = true;
+    kv.set("memory", memory).catch((e) => setToast("Couldn't save your memory: " + (e?.message || e), 9000));
+    return true;
+  }
   try { localStorage.setItem(MEMORY_KEY, JSON.stringify(memory)); return true; } catch { return false; }
+}
+if (window.NHStore?.kv) {
+  NHStore.kv.adopt("memory", MEMORY_KEY).then((v) => {
+    memoryAdopted = true;
+    if (memoryChangedEarly) { NHStore.kv.set("memory", memory).catch(() => {}); return; }
+    const m = memoryNormal(v);
+    if (m) { memory = m; memoryRender(); }
+  }).catch((e) => { memoryAdopted = true; console.error("Memory stays in localStorage for now", e); });
 }
 function memoryClean(fact) {
   let f = String(fact || "").replace(/\s+/g, " ").trim().replace(/[.!\s]+$/, "");
@@ -33,16 +52,36 @@ function memoryAdd(fact) {
   return true;
 }
 
+/** Words of three letters or more, lower case, without a plural s ("cats" and "cat" match). */
+function memoryWords(text) {
+  return new Set((String(text || "").toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w)));
+}
+/** The facts for this question, in the order they were saved: all of them when they fit, else the
+ *  ones sharing the most words with the question (and the project's name), newest first on a tie. */
+function memoryPick(question) {
+  const all = memory.facts.map((f, i) => ({ f, i, s: 0 }));
+  const total = all.reduce((n, x) => n + x.f.length + 2, 0);
+  if (total > MEMORY_PROMPT_CHARS) {
+    const q = memoryWords(question);
+    for (const x of all) for (const w of memoryWords(x.f)) if (q.has(w)) x.s++;
+    all.sort((a, b) => b.s - a.s || b.i - a.i);
+  }
+  const keep = [];
+  let used = 0;
+  for (const x of all) {
+    if (used + x.f.length > MEMORY_PROMPT_CHARS) continue;
+    keep.push(x);
+    used += x.f.length + 2;
+  }
+  return keep.sort((a, b) => a.i - b.i).map((x) => x.f);
+}
 /** For main.js guidance(): the facts, when memory is on. */
 window.nhMemoryNote = () => {
   if (!memory.on || !memory.facts.length) return "";
-  const keep = [];
-  let used = 0;
-  for (const f of memory.facts) {
-    if (used + f.length > MEMORY_PROMPT_CHARS) break;
-    keep.push(f);
-    used += f.length + 2;
-  }
+  const items = (typeof current !== "undefined" && current?.items) || [];
+  const last = [...items].reverse().find((it) => it.role === "user" && typeof it.content === "string");
+  const project = typeof projectOf === "function" ? projectOf(current)?.name || "" : "";
+  const keep = memoryPick((last?.content || "") + " " + project);
   return keep.length ? "Things to remember about me: " + keep.map((f) => f.replace(/[.!]?$/, ".")).join(" ") : "";
 };
 
@@ -169,7 +208,7 @@ function memoryRender() {
   const note = document.createElement("p");
   note.className = "m-sub";
   note.textContent = memory.on
-    ? "Kept on this computer only. A few short facts work best with the smaller models."
+    ? "Kept on this computer only. When there are more facts than fit, New Horizon uses the ones closest to your question."
     : "Memory is off: these facts aren't used until you turn it on. Kept on this computer only.";
   box.appendChild(note);
 }

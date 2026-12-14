@@ -16,7 +16,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["fs", "io-util", "time", "sync"] }
@@ -51,6 +51,8 @@ chrono-tz = "0.10"
 open = "5"
 # Plugin keys and the tunnel token in the computer's own password store (secrets.rs, 0.7.1):
 # Keychain on a Mac, Credential Manager on Windows, the Secret Service on Linux.
+# The app's database: chats, projects, memory, full-text search (db.rs, 0.7.1). Bundled SQLite.
+rusqlite = { version = "0.44", features = ["bundled"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # Offline speech to text (voice.rs): builds whisper.cpp from source, CPU only
 whisper-rs = { version = "0.16", optional = true }
