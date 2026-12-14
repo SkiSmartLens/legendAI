@@ -700,7 +700,10 @@ pub fn plugin_catalog(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 pub fn plugin_add(app: AppHandle, id: String, folder: Option<String>, keys: Option<HashMap<String, String>>) -> Result<String, String> {
     let (path, text) = mcp_text(&app)?;
-    let next = crate::catalog::add(&text, &id, folder.as_deref(), &keys.unwrap_or_default())?;
+    let keys = keys.unwrap_or_default();
+    let next = crate::catalog::add(&text, &id, folder.as_deref(), &keys)?;
+    // The keys typed on the card go to the password store, not into mcp.json (secrets.rs, 0.7.1).
+    let (next, _) = crate::secrets::sweep(&next, &keys.keys().cloned().collect::<Vec<_>>())?;
     save_mcp(&path, &next)?;
     Ok(id)
 }
@@ -709,7 +712,14 @@ pub fn plugin_add(app: AppHandle, id: String, folder: Option<String>, keys: Opti
 #[tauri::command]
 pub fn plugin_add_found(app: AppHandle, card: Value, keys: Option<HashMap<String, String>>) -> Result<String, String> {
     let (path, text) = mcp_text(&app)?;
-    let (next, server) = crate::catalog::add_from_registry(&text, &card, &keys.unwrap_or_default())?;
+    let keys = keys.unwrap_or_default();
+    let (next, server) = crate::catalog::add_from_registry(&text, &card, &keys)?;
+    // Every value typed on the card except ones the registry marks as not secret (a region, a name).
+    let typed: Vec<String> = card["keys"]
+        .as_array()
+        .map(|a| a.iter().filter(|k| k["secret"].as_bool() != Some(false) || crate::secrets::secret_name(k["env"].as_str().unwrap_or(""))).filter_map(|k| k["env"].as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let (next, _) = crate::secrets::sweep(&next, &typed)?;
     save_mcp(&path, &next)?;
     Ok(server)
 }
@@ -718,8 +728,15 @@ pub fn plugin_add_found(app: AppHandle, card: Value, keys: Option<HashMap<String
 #[tauri::command]
 pub fn plugin_remove(app: AppHandle, state: tauri::State<'_, crate::AppState>, server: String) -> Result<(), String> {
     let (path, text) = mcp_text(&app)?;
+    let accounts = serde_json::from_str::<Value>(&text).map(|v| crate::secrets::accounts_in(&v["servers"][&server])).unwrap_or_default();
     let next = crate::catalog::remove_server(&text, &server)?;
     save_mcp(&path, &next)?;
+    // Its keys go too (secrets.rs). A key another plugin still names stays.
+    let still: Value = serde_json::from_str(&next).unwrap_or_default();
+    let named: Vec<String> = still["servers"].as_object().map(|m| m.values().flat_map(crate::secrets::accounts_in).collect()).unwrap_or_default();
+    for a in accounts.iter().filter(|a| !named.contains(a)) {
+        let _ = crate::secrets::forget(a);
+    }
     state.mcp.lock().unwrap_or_else(|e| e.into_inner()).remove(&server);
     Ok(())
 }
@@ -728,6 +745,13 @@ pub fn plugin_remove(app: AppHandle, state: tauri::State<'_, crate::AppState>, s
 #[tauri::command]
 pub async fn plugin_search(query: String) -> Result<Vec<Value>, String> {
     tauri::async_runtime::spawn_blocking(move || crate::catalog::search_registry(&query)).await.map_err(|e| e.to_string())?
+}
+
+/// Where a plugin's keys are kept (secrets.rs, 0.7.1): "system" (the computer's password store) or
+/// "file" (a private file, on a Linux computer without one). Asked when a key form opens.
+#[tauri::command(async)]
+pub fn plugin_keys_where() -> &'static str {
+    crate::secrets::where_kept()
 }
 
 /// While a plugin gets ready the first time: what is downloading, and how far along.

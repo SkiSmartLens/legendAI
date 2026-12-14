@@ -88,16 +88,61 @@ pub fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
         .unwrap_or_default()
 }
 
+/// The tunnel token's account in the password store (secrets.rs, 0.7.1).
+const TOKEN_ACCOUNT: &str = "share/tunnel-token";
+
+/// The settings as the page sees them: the token itself never leaves the app; `token_saved` says one is kept.
+pub fn for_page<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
+    let s = load_settings(app);
+    let saved = !s.token.trim().is_empty();
+    let mut v = serde_json::to_value(Settings { token: String::new(), ..s }).unwrap_or_default();
+    v["token_saved"] = serde_json::Value::Bool(saved);
+    v
+}
+
+/// Saves the settings. A new token goes to the password store and the file keeps a marker; an empty
+/// token box keeps the token already saved.
 pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(), String> {
+    let mut s = s.clone();
+    let typed = s.token.trim().to_string();
+    if typed.is_empty() || crate::secrets::account_of(&typed).is_some() {
+        s.token = load_settings(app).token; // the saved one (a marker), or nothing
+    } else {
+        crate::secrets::write(TOKEN_ACCOUNT, &typed)?;
+        s.token = crate::secrets::marker(TOKEN_ACCOUNT);
+    }
     if s.mode == "token" && s.token.trim().is_empty() {
         return Err("Paste your Cloudflare tunnel token, or choose the quick address.".into());
     }
     if !(1024..=65535).contains(&s.port) {
         return Err("Use a port between 1024 and 65535.".into());
     }
-    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?;
     // It can hold the tunnel token: only this user may read it (n-security).
     crate::api::write_private(&settings_path(app)?, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Startup: a token saved in share.json by 0.7.0 or before moves to the password store.
+pub fn move_token<R: Runtime>(app: &AppHandle<R>) {
+    let s = load_settings(app);
+    let t = s.token.trim();
+    if t.is_empty() || crate::secrets::account_of(t).is_some() {
+        return;
+    }
+    if crate::secrets::write(TOKEN_ACCOUNT, t).is_ok() {
+        let s = Settings { token: crate::secrets::marker(TOKEN_ACCOUNT), ..s };
+        if let (Ok(text), Ok(path)) = (serde_json::to_string_pretty(&s), settings_path(app)) {
+            let _ = crate::api::write_private(&path, text.as_bytes());
+        }
+    }
+}
+
+/// The token itself, for cloudflared (read from the password store when the file holds a marker).
+fn real_token(saved: &str) -> Result<String, String> {
+    match crate::secrets::account_of(saved.trim()) {
+        Some(a) => crate::secrets::read(a)?.ok_or_else(|| "Your tunnel token isn't saved on this computer any more. Paste it again in Share online.".to_string()),
+        None => Ok(saved.trim().to_string()),
+    }
 }
 
 // ---------------- the share server ----------------
@@ -488,6 +533,10 @@ pub fn start<R: Runtime>(
 
     let local = format!("http://127.0.0.1:{}", settings.port);
     let mut cmd = Command::new(exe);
+    let mut settings = settings;
+    if settings.mode == "token" {
+        settings.token = real_token(&settings.token).inspect_err(|e| set("error", Some(e.clone())))?;
+    }
     let (args, token) = tunnel_command(&settings, &local);
     cmd.args(args);
     if let Some(t) = token {

@@ -152,7 +152,9 @@ impl Server {
             None => t.to_string(),
         };
         let mut args: Vec<String> = cfg.args.iter().map(|a| expand(a)).collect();
-        let env: HashMap<String, String> = cfg.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
+        let mut env: HashMap<String, String> = cfg.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
+        // Keys are in the password store; the settings only name them (secrets.rs, 0.7.1).
+        crate::secrets::resolve_env(&mut env)?;
         // npx, node and uvx: the app's own copies, fetched the first time (runtimes.rs).
         let managed = match (base, crate::runtimes::needed_by(&cfg.command)) {
             (Some(b), Some(kind)) if crate::runtimes::build(kind).is_some() => {

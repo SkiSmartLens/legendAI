@@ -296,6 +296,12 @@ function plAskKeys(card, c, found) {
       box.appendChild(a);
     }
   }
+  // 0.7.1: keys go to the computer's password store, not into the plugin settings file (secrets.rs).
+  const where = plEl("p", "pl-key-note", "Your key is kept in your computer's password store.");
+  box.appendChild(where);
+  invoke?.("plugin_keys_where").then((w) => {
+    if (w === "file") where.textContent = "This computer has no password store, so your key is kept in a private file only you can read.";
+  }).catch(() => {});
   const row = plEl("div", "row");
   const ok = plEl("button", "btn-primary small", "Add");
   ok.type = "submit";

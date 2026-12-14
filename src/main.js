@@ -2284,7 +2284,10 @@ function shareMode() { return document.querySelector('input[name="share-mode"]:c
 
 function fillShareForm(s) {
   document.querySelector(`input[name="share-mode"][value="${s.mode}"]`).checked = true;
-  sh.token.value = s.token; sh.host.value = s.hostname;
+  // The token stays in the computer's password store (0.7.1): an empty box keeps the saved one.
+  sh.token.value = "";
+  sh.token.placeholder = s.token_saved ? "Saved in your computer's password store" : "";
+  sh.host.value = s.hostname;
   sh.perHour.value = s.per_hour; sh.maxTokens.value = s.max_tokens; sh.queue.value = s.max_queue;
   sh.port.value = s.port; sh.link.value = s.download_link;
   sh.portHint.textContent = s.port;

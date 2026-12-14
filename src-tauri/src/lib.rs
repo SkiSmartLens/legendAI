@@ -37,6 +37,7 @@ mod preview;
 mod quit;
 mod sampling;
 mod tabsbridge;
+mod secrets;
 mod share;
 mod starters;
 mod store;
@@ -1012,6 +1013,8 @@ fn mcp_get_config(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 fn mcp_save_config(app: AppHandle, text: String) -> Result<(), String> {
     serde_json::from_str::<mcp::Config>(&text).map_err(|e| format!("That isn't valid settings JSON: {e}"))?;
+    // A key pasted into the file goes to the password store; the file keeps a marker (secrets.rs).
+    let (text, _) = secrets::sweep(&text, &[])?;
     store::write_file(&config_file(&app, "mcp.json")?, text.as_bytes(), false).map_err(|e| e.to_string())
 }
 
@@ -1021,7 +1024,7 @@ fn mcp_save_config(app: AppHandle, text: String) -> Result<(), String> {
 
 #[tauri::command]
 fn share_get(app: AppHandle) -> Value {
-    json!({ "settings": share::load_settings(&app), "status": share::status(&app) })
+    json!({ "settings": share::for_page(&app), "status": share::status(&app) })
 }
 
 #[tauri::command]
@@ -1427,6 +1430,7 @@ pub fn run() {
             agent::plugin_add_found,
             agent::plugin_remove,
             agent::plugin_search,
+            agent::plugin_keys_where,
             agent::plugin_progress,
             hfimport::hf_search,
             hfimport::hf_files,
@@ -1493,8 +1497,16 @@ pub fn run() {
             licence::init(&handle);
             // 0.7.0: where plugins' Node.js and Python tools live (runtimes.rs); old versions tidied away.
             if let (Ok(dir), Ok(cfg)) = (handle.path().app_data_dir(), handle.path().app_config_dir()) {
-                builtin::init(dir.clone(), cfg);
+                builtin::init(dir.clone(), cfg.clone());
                 runtimes::init(dir.clone());
+                // 0.7.1: plugin keys and the tunnel token move out of the settings files into the
+                // computer's password store (secrets.rs), off the window's thread.
+                secrets::init(dir.clone());
+                let (mcp_file, h2) = (cfg.join("mcp.json"), handle.clone());
+                std::thread::spawn(move || {
+                    secrets::sweep_saved(&mcp_file);
+                    share::move_token(&h2);
+                });
                 hfimport::init(&dir); // models added from Hugging Face come back into Models
                 std::thread::spawn(move || runtimes::tidy(&dir));
             }
