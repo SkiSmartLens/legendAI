@@ -398,6 +398,7 @@ pub fn info(ctx: &Ctx) -> Value {
         "name": spec.map(|m| m.name),
         "tools": spec.map(|m| m.tools).unwrap_or(false),
         "context": spec.map(crate::sampling::context),
+        "traits": model.as_deref().map(crate::models::traits),
         // Unloaded to save memory still counts as ready: it loads with the next question (idle.rs).
         "ready": (ctx.engine_port)().is_some() || crate::idle::asleep(),
         "version": env!("CARGO_PKG_VERSION"),

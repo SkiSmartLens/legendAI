@@ -854,7 +854,7 @@ async function coderRequest(context, turn) {
     Object.assign(body, window.NHSampling?.request(engine.model, false) || {}); // and its non-thinking settings
     turn.noThink = false;
   }
-  const post = (b) => engineFetch(`${baseUrl}/v1/chat/completions`, { method: "POST", headers: engineHeaders(), body: JSON.stringify(b), signal: abort.signal });
+  const post = (b) => NHAsk.post(b, abort.signal); // the one way out to a model (ask.js)
   const plain = async (res) => {
     const c = (await res.json()).choices[0];
     return { message: c.message || {}, finish_reason: c.finish_reason, looped: null };
@@ -863,49 +863,32 @@ async function coderRequest(context, turn) {
   const res = await post(body);
   if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
   if (!res.body?.getReader) return plain(res);
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
   const R = window.NHRepeat;
   const watch = { content: R?.watcher(), thinking: R?.watcher(), call: R?.watcher() };
-  let buffer = "", raw = "", content = "", thought = "", finish = null, looped = null, sse = false;
+  let content = "", thought = "", finish = null, looped = null;
   const calls = [];
   const argsText = () => calls.map((c) => c.function.arguments).join("\n");
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    if (!sse && raw.length < 2e6) raw += chunk;
-    buffer += chunk;
-    const lines = buffer.split("\n");
-    buffer = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      sse = true;
-      const data = line.slice(5).trim();
-      if (!data || data === "[DONE]") continue;
-      let c;
-      try { c = JSON.parse(data).choices?.[0]; } catch { continue; }
-      if (!c) continue;
-      const d = c.delta || {};
-      if (d.reasoning_content) thought += d.reasoning_content;
-      if (d.content) content += d.content;
-      for (const t of d.tool_calls || []) {
-        const i = Number.isInteger(t.index) ? t.index : calls.length;
-        const call = (calls[i] ||= { id: t.id || "call_" + i, type: "function", function: { name: "", arguments: "" } });
-        if (t.id) call.id = t.id;
-        if (t.function?.name) call.function.name += t.function.name;
-        if (t.function?.arguments) call.function.arguments += typeof t.function.arguments === "string" ? t.function.arguments : JSON.stringify(t.function.arguments);
-      }
-      if (c.finish_reason) finish = c.finish_reason;
+  const got = await NHAsk.read(res, (j) => {
+    const c = j.choices?.[0];
+    if (!c) return;
+    const d = c.delta || {};
+    if (d.reasoning_content) thought += d.reasoning_content;
+    if (d.content) content += d.content;
+    for (const t of d.tool_calls || []) {
+      const i = Number.isInteger(t.index) ? t.index : calls.length;
+      const call = (calls[i] ||= { id: t.id || "call_" + i, type: "function", function: { name: "", arguments: "" } });
+      if (t.id) call.id = t.id;
+      if (t.function?.name) call.function.name += t.function.name;
+      if (t.function?.arguments) call.function.arguments += typeof t.function.arguments === "string" ? t.function.arguments : JSON.stringify(t.function.arguments);
     }
+    if (c.finish_reason) finish = c.finish_reason;
+  }, () => {
     if (watch.thinking?.check(thought)) looped = "thinking";
     else if (watch.content?.check(content)) looped = "content";
     else if (watch.call?.check(argsText())) looped = "call";
-    if (looped) {
-      Promise.resolve().then(() => reader.cancel()).catch(() => {});
-      break;
-    }
-  }
+    return !!looped;
+  });
+  const sse = got.sse, raw = got.raw;
   if (!sse) { // an engine that answered with plain JSON after all
     try { const c = JSON.parse(raw).choices[0]; return { message: c.message || {}, finish_reason: c.finish_reason, looped: null }; } catch { /* fall through */ }
   }

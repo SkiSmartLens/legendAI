@@ -257,6 +257,7 @@ fn serve(server: Arc<tiny_http::Server>, port: u16, stop: Arc<AtomicBool>, key: 
                         "name": spec.map(|m| m.name),
                         "tools": spec.map(|m| m.tools).unwrap_or(false),
                         "context": spec.map(crate::sampling::context),
+                        "traits": model.as_deref().map(crate::models::traits),
                         "vision": vision,
                         "ready": up,
                         "error": (info.error)(),

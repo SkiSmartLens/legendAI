@@ -33,9 +33,8 @@ const EFFORTS = {
 // New Horizon Mini, Lite, Pro, Ultra, Titan and Coder (Qwen3.5 and Qwen3.8 models): room for thinking plus the
 // answer, Qwen's recommended sampling (thinking: temp 1.0, top_p 0.95; not thinking: temp 0.7, top_p 0.8),
 // and for the Qwen3.8 ones how deep they think (their template's reasoning_effort: low, medium, xhigh).
-const QWEN_MODELS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
-const DEPTH_MODELS = ["ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
-const isQwen4 = (id) => id === "qwen4" || String(id).startsWith("qwen4-");
+// Which models these are, and which depth scale each takes, comes from the app (models.rs `traits`, ask.js
+// `nhTraits`) since 0.7.1, so a new model needs no change here.
 // Thinking needs room: PrismML's card for Pro asks for at least 8,192 tokens when it thinks (simple questions can
 // use 3,000+ just thinking). These are ceilings; an easy question still ends early.
 const QWEN = {
@@ -177,11 +176,11 @@ async function refreshEngine() {
       const res = await fetch("/nh/info", { headers: engineHeaders() });
       const d = await res.json();
       engine = res.ok
-        ? { model: d.model, port: d.ready ? "web" : null, error: d.error || null, tools: !!d.tools, vision: !!d.vision, context: d.context, name: d.name, version: d.version }
+        ? { model: d.model, port: d.ready ? "web" : null, error: d.error || null, tools: !!d.tools, vision: !!d.vision, context: d.context, name: d.name, version: d.version, traits: d.traits || undefined }
         : { model: null, port: null, error: d.error || "New Horizon didn't accept this page.", tools: false };
     }
   }
-  else engine = { model: "legend", port: Number(new URLSearchParams(location.search).get("port")) || 8080, error: null, tools: new URLSearchParams(location.search).has("tools") };
+  else engine = { model: "legend", port: Number(new URLSearchParams(location.search).get("port")) || 8080, error: null, tools: new URLSearchParams(location.search).has("tools"), traits: { qwen: false, depth: null, stop: ["User:", "<|eot_id|>"] } };
   els.modelName.textContent = modelName();
 }
 /** The name of the model that answers. */
@@ -1116,7 +1115,7 @@ function fitMaxTokens(msgs, body) {
 }
 
 /** Request settings for the chosen effort and the running model. */
-const isQwen = () => QWEN_MODELS.includes(engine.model);
+const isQwen = () => nhTraits().qwen;
 const maxTokens = () => (isQwen() ? QWEN[effort].max : EFFORTS[effort].max);
 function effortOptions() {
   const e = EFFORTS[effort];
@@ -1126,13 +1125,14 @@ function effortOptions() {
   if (engine.tools) opts.chat_template_kwargs = { enable_thinking: e.think }; // New Horizon Pro and Ultra
   if (isQwen()) {
     const u = QWEN[effort];
-    const depth = engine.model === "titan" ? u.depth : isQwen4(engine.model) ? QWEN4_DEPTH[u.depth] : BONSAI_DEPTH[u.depth];
-    if (depth && e.think && DEPTH_MODELS.includes(engine.model)) opts.chat_template_kwargs.reasoning_effort = depth;
+    const scale = nhTraits().depth; // "titan", "qwen4", "bonsai" or none
+    const depth = scale === "titan" ? u.depth : scale === "qwen4" ? QWEN4_DEPTH[u.depth] : scale === "bonsai" ? BONSAI_DEPTH[u.depth] : undefined;
+    if (depth && e.think) opts.chat_template_kwargs.reasoning_effort = depth;
   }
   // The model's own recommended sampling for this mode (sampling.js, from the model cards).
   Object.assign(opts, window.NHSampling?.request(engine.model, e.think && engine.tools) || {});
-  if (engine.model === "legend") opts.stop = ["User:", "<|eot_id|>"]; // keeps the small model from writing the next turn
-  if (engine.model === "plus") opts.stop = ["<|user|>"]; // Falcon3's own turn marker
+  // Keeps the BitNet models from writing the next turn (New Horizon: "User:", Plus: Falcon3's "<|user|>").
+  if (nhTraits().stop.length) opts.stop = [...nhTraits().stop];
   // Against answers that repeat themselves (repeat.js).
   return Object.assign(window.NHRepeat?.options({ think: e.think && engine.tools }) || {}, opts);
 }
@@ -1225,66 +1225,34 @@ async function sendChat(text, opts = {}) {
     fitMaxTokens(messages, body);
     // llama.cpp reports how far it has read a long question, so the wait shows progress.
     if (window.NHRepeat?.engineKind(engine.model) === "gguf") body.return_progress = true;
-    const res = await engineFetch(`${baseUrl}/v1/chat/completions`, {
-      method: "POST",
-      headers: engineHeaders(),
-      body: JSON.stringify(body),
-      signal: abort.signal,
-    });
+    const res = await NHAsk.post(body, abort.signal);
     if (res.status === 402) throw new Error("Your free trial has ended. Open the New Horizon app to enter a licence key.");
     if (!res.ok || !res.body) throw await engineError(res);
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      // Only the new piece is searched for line ends; the unfinished line waits in `buffer` (splitting the
-      // whole buffer for every piece took about 90 ms for a 1.1 MB answer without line breaks).
-      const piece = decoder.decode(value, { stream: true });
-      const end = piece.lastIndexOf("\n");
-      let lines = [];
-      if (end < 0) buffer += piece;
-      else {
-        lines = (buffer + piece.slice(0, end)).split("\n");
-        buffer = piece.slice(end + 1);
+    const got = await NHAsk.read(res, (j) => {
+      const p = j.prompt_progress;
+      if (p && !reply && !thought && p.total - p.cache > 300) {
+        const pct = Math.min(99, Math.round(((p.processed - p.cache) / (p.total - p.cache)) * 100));
+        setWaiting(bubble, `Reading your message… ${Math.max(0, pct)}%`);
       }
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") continue;
-        try {
-          const j = JSON.parse(data);
-          const p = j.prompt_progress;
-          if (p && !reply && !thought && p.total - p.cache > 300) {
-            const pct = Math.min(99, Math.round(((p.processed - p.cache) / (p.total - p.cache)) * 100));
-            setWaiting(bubble, `Reading your message… ${Math.max(0, pct)}%`);
-          }
-          const c = j.choices?.[0] || {};
-          if (c.finish_reason) finish = c.finish_reason;
-          const d = c.delta || {};
-          if (d.reasoning_content) {
-            thought += d.reasoning_content;
-            if (!thinkBox) { thinkBox = addThinking(bubble, "", true); thinkStart = Date.now(); setWaiting(bubble, waitText); }
-            paint.schedule();
-          }
-          if (d.content) {
-            reply += d.content;
-            if (thinkBox?.open) {
-              thinkSecs = Math.max(1, Math.round((Date.now() - thinkStart) / 1000));
-              thinkBox.open = false;
-              thinkBox.querySelector("summary").textContent = window.NHChat?.thoughtLabel(thinkSecs) || "Thought it through";
-            }
-            paint.schedule();
-          }
-        } catch { /* partial line */ }
+      const c = j.choices?.[0] || {};
+      if (c.finish_reason) finish = c.finish_reason;
+      const d = c.delta || {};
+      if (d.reasoning_content) {
+        thought += d.reasoning_content;
+        if (!thinkBox) { thinkBox = addThinking(bubble, "", true); thinkStart = Date.now(); setWaiting(bubble, waitText); }
+        paint.schedule();
       }
-      if (loopA?.check(reply) || loopT?.check(thought)) {
-        looped = true;
-        Promise.resolve().then(() => reader.cancel()).catch(() => {});
-        break;
+      if (d.content) {
+        reply += d.content;
+        if (thinkBox?.open) {
+          thinkSecs = Math.max(1, Math.round((Date.now() - thinkStart) / 1000));
+          thinkBox.open = false;
+          thinkBox.querySelector("summary").textContent = window.NHChat?.thoughtLabel(thinkSecs) || "Thought it through";
+        }
+        paint.schedule();
       }
-    }
+    }, () => !!(loopA?.check(reply) || loopT?.check(thought)));
+    looped = got.stopped;
   } catch (err) {
     if (err.name !== "AbortError") {
       paint.flush();
@@ -1553,13 +1521,8 @@ async function toolLoop(context, defs, maxResult, retryText) {
   setWaiting(thinking, "Working…");
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const res = await engineFetch(`${baseUrl}/v1/chat/completions`, {
-        method: "POST",
-        headers: engineHeaders(),
-        // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).
-        body: JSON.stringify({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }),
-        signal: abort.signal,
-      });
+      // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).
+      const res = await NHAsk.post({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }, abort.signal);
       if (!res.ok) throw await engineError(res);
       const msg = (await res.json()).choices[0].message;
       const calls = msg.tool_calls || [];

@@ -12,8 +12,13 @@ permissions:
   contents: write
 
 jobs:
+  # The app's tests on all three systems (checks.yml): nothing is published if one fails.
+  checks:
+    uses: ./.github/workflows/checks.yml
+
   # Create the release once, before the three builds start, so they don't race to create it.
   release:
+    needs: checks
     runs-on: ubuntu-latest
     outputs:
       mac_runner: ${{ steps.pick.outputs.mac_runner }}

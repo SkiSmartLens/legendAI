@@ -7,8 +7,9 @@
 (() => {
   const qwen = (temperature, top_p) => ({ temperature, top_p, top_k: 20, min_p: 0 });
 
-  /** The models that think unless a request says enable_thinking: false (Qwen3.5 / Qwen3.8 templates). */
-  const THINKERS = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
+  /** The models that think unless a request says enable_thinking: false (Qwen3.5 / Qwen3.8 / Qwen 4 templates):
+   *  told by the app since 0.7.1 (models.rs `traits`, ask.js `nhTraits`). */
+  const thinks = (id) => !!window.nhTraits?.(id).qwen;
 
   /**
    * Sampling for model `id`, thinking or not. An empty object when the publisher gives none (Falcon3,
@@ -27,9 +28,9 @@
     if (id === "legend") return { temperature: 0.6, top_p: 0.9 };
     if (id === "qwen4-heretic") return { temperature: 0.7, top_p: 0.85, top_k: 20, min_p: 0.05 };
     if (id === "qwen4" || id === "qwen4-iq1") return { ...(think ? qwen(1.0, 0.95) : qwen(0.7, 0.8)), min_p: 0.01 };
-    if (THINKERS.includes(id)) return think ? qwen(1.0, 0.95) : qwen(0.7, 0.8);
+    if (thinks(id)) return think ? qwen(1.0, 0.95) : qwen(0.7, 0.8);
     return {};
   }
 
-  window.NHSampling = { request, thinksByDefault: (id) => THINKERS.includes(id) };
+  window.NHSampling = { request, thinksByDefault: thinks };
 })();

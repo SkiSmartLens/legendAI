@@ -22,15 +22,12 @@ async function nhAsk(messages, opts = {}) {
     if (engine.tools) body.chat_template_kwargs = { enable_thinking: false };
     // The model's own non-thinking settings (sampling.js), keeping this task's own temperature.
     Object.assign(body, window.NHSampling?.request(engine.model, false) || {}, { temperature: body.temperature });
-    if (engine.model === "legend") body.stop = ["User:", "<|eot_id|>"];
-    if (engine.model === "plus") body.stop = ["<|user|>"];
+    if (nhTraits().stop.length) body.stop = [...nhTraits().stop]; // the BitNet models' turn markers (models.rs traits)
     body = { ...(window.NHRepeat?.options({ copy: opts.copy, json: !!opts.json }) || {}), ...body };
   }
   if (opts.effort && opts.copy && window.NHRepeat) Object.assign(body, NHRepeat.options({ copy: true }));
   if (opts.json) body.response_format = { type: "json_object", schema: opts.json };
-  const post = () => engineFetch(`${baseUrl}/v1/chat/completions`, {
-    method: "POST", headers: engineHeaders(), body: JSON.stringify(body), signal: abort?.signal,
-  });
+  const post = () => NHAsk.post(body, abort?.signal); // the one way out to a model (ask.js)
   let res = await post();
   // An engine that doesn't know response_format says so with an error: ask again without it.
   if (!res.ok && body.response_format && res.status >= 400 && res.status < 500) {
@@ -38,9 +35,7 @@ async function nhAsk(messages, opts = {}) {
     res = await post();
   }
   if (!res.ok || !res.body) throw typeof engineError === "function" ? await engineError(res) : new Error(`The engine answered ${res.status}.`);
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "", text = "", thought = "", looped = false;
+  let text = "", thought = "", looped = false;
   const loopA = window.NHRepeat?.watcher(), loopT = window.NHRepeat?.watcher();
   // onText and onThink run at most once per frame with the newest text (chat.js), not for every word.
   const framed = (fn) => {
@@ -51,28 +46,12 @@ async function nhAsk(messages, opts = {}) {
   };
   const onText = framed(opts.onText), onThink = framed(opts.onThink);
   try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") continue;
-        try {
-          const d = JSON.parse(data).choices?.[0]?.delta || {};
-          if (d.reasoning_content) { thought += d.reasoning_content; onThink.call(thought); }
-          if (d.content) { text += d.content; onText.call(text); }
-        } catch { /* partial line */ }
-      }
-      if (loopA?.check(text) || loopT?.check(thought)) {
-        looped = true;
-        Promise.resolve().then(() => reader.cancel()).catch(() => {});
-        break;
-      }
-    }
+    const got = await NHAsk.read(res, (j) => {
+      const d = j.choices?.[0]?.delta || {};
+      if (d.reasoning_content) { thought += d.reasoning_content; onThink.call(thought); }
+      if (d.content) { text += d.content; onText.call(text); }
+    }, () => !!(loopA?.check(text) || loopT?.check(thought)));
+    looped = got.stopped;
   } finally {
     onThink.flush();
     onText.flush();

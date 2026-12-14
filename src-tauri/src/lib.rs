@@ -736,6 +736,8 @@ struct EngineInfo {
     starter: &'static str,
     /// The model is unloaded to save memory and loads with the next question (idle.rs).
     asleep: bool,
+    /// Its template's switches and stop words (models::traits): the page builds every request from these.
+    traits: Option<models::Traits>,
 }
 
 #[tauri::command]
@@ -766,7 +768,8 @@ fn engine_info(app: AppHandle, state: State<'_, AppState>) -> EngineInfo {
     let coder = spec.map(|m| m.coder).unwrap_or(false);
     let faster = (port.is_some() && speed::active(model.as_deref())) || (asleep && model.as_deref().is_some_and(|m| speed::chosen(&app, m)));
     let needs_model = port.is_none() && models::none_installed(&app);
-    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model, starter: cpu::starter(), asleep }
+    let traits = model.as_deref().map(models::traits);
+    EngineInfo { model, port, error: state.error.lock().unwrap().clone(), tools, context, vision, coder, faster, needs_model, starter: cpu::starter(), asleep, traits }
 }
 
 /// Load the model now (the person started typing), without waiting for it.

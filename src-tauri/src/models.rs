@@ -611,6 +611,38 @@ pub fn spec(id: &str) -> Option<&'static ModelSpec> {
     CATALOG.iter().find(|m| m.id == id).or_else(|| CUSTOM.read().unwrap_or_else(|e| e.into_inner()).iter().copied().find(|m| m.id == id))
 }
 
+/// How the page talks to a model: its chat template's switches and stop words (0.7.1, Stage 0).
+/// One list here instead of copies in main.js, sampling.js and coder.js; the page reads it from
+/// `engine_info`, `list_models` and the browser page's /nh/info. A model added from Hugging Face
+/// gets the plain defaults (no thinking switch, no stop words).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct Traits {
+    /// Its template thinks unless asked not to (`enable_thinking`): Ternary Bonsai, Qwen 3.8 and Qwen 4.
+    pub qwen: bool,
+    /// The thinking-depth scale its template takes (`reasoning_effort`): "titan" (Qwen 3.8's own
+    /// words), "qwen4", "bonsai", or none when the template has no depth.
+    pub depth: Option<&'static str>,
+    /// Words that end its turn, for the BitNet models whose template doesn't stop by itself.
+    pub stop: &'static [&'static str],
+}
+
+pub fn traits(id: &str) -> Traits {
+    let qwen4 = id == "qwen4" || id.starts_with("qwen4-");
+    let qwen = qwen4 || matches!(id, "mini" | "lite" | "pro" | "ultra" | "titan" | "coder");
+    let depth = match id {
+        "titan" => Some("titan"),
+        "ultra" | "coder" => Some("bonsai"),
+        _ if qwen4 => Some("qwen4"),
+        _ => None,
+    };
+    let stop: &'static [&'static str] = match id {
+        "legend" => &["User:", "<|eot_id|>"],
+        "plus" => &["<|user|>"],
+        _ => &[],
+    };
+    Traits { qwen, depth, stop }
+}
+
 /// Other models that are the same file (Coder is Ultra's file): one download serves them all.
 pub fn sharing(m: &ModelSpec) -> impl Iterator<Item = &'static ModelSpec> + '_ {
     all().into_iter().filter(move |o| o.id != m.id && o.file == m.file && o.url == m.url)
@@ -802,6 +834,8 @@ pub struct ModelInfo {
     optional: bool,
     /// Added by the person from Hugging Face (hfimport.rs): "Remove" takes it off the list too.
     custom: bool,
+    /// Its template's switches and stop words (`traits`).
+    traits: Traits,
 }
 
 /// Deletes retired model files (and their unfinished download pieces) from the models folder.
@@ -847,6 +881,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<ModelInfo> {
             cpu_note: (m.engine == Engine::Bitnet && !crate::cpu::avx2()).then_some(crate::cpu::BITNET_NEEDS_AVX2),
             optional: m.optional,
             custom: is_custom(m.id),
+            traits: traits(m.id),
         })
         .collect()
 }
@@ -1541,6 +1576,24 @@ async fn fetch_once<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_catalog_model_has_the_right_template_traits() {
+        // The lists main.js and sampling.js used to keep (0.7.0), now kept here only.
+        let qwen = ["mini", "lite", "pro", "ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
+        let depth = ["ultra", "titan", "coder", "qwen4-iq1", "qwen4", "qwen4-iq3", "qwen4-iq4", "qwen4-heretic"];
+        for m in CATALOG.iter() {
+            let t = traits(m.id);
+            assert_eq!(t.qwen, qwen.contains(&m.id), "{}", m.id);
+            assert_eq!(t.depth.is_some(), depth.contains(&m.id), "{}", m.id);
+        }
+        assert_eq!(traits("titan").depth, Some("titan"));
+        assert_eq!(traits("qwen4-heretic").depth, Some("qwen4"));
+        assert_eq!(traits("coder").depth, Some("bonsai"));
+        assert_eq!(traits("legend").stop, &["User:", "<|eot_id|>"]);
+        assert_eq!(traits("plus").stop, &["<|user|>"]);
+        assert_eq!(traits("hf-someone-model"), Traits { qwen: false, depth: None, stop: &[] });
+    }
 
     #[test]
     fn recommends_the_strongest_model_that_fits() {
