@@ -517,7 +517,16 @@ pub fn usage_summary(dir: &Path, days: u32) -> Result<serde_json::Value, String>
             .map_err(e)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(e)?;
-        Ok(json!({ "days": days, "by_model": rows, "month_cost": month_cost, "recent": recent, "by_day": by_day }))
+        // By project (none: chats outside projects, and requests that weren't for a chat).
+        let mut st = conn
+            .prepare("SELECT COALESCE(project, ''), COUNT(*), COALESCE(SUM(cost), 0), SUM(input) + SUM(output) FROM usage WHERE ts >= ?1 GROUP BY COALESCE(project, '') ORDER BY SUM(cost) DESC")
+            .map_err(e)?;
+        let by_project = st
+            .query_map(params![from], |r| Ok(json!({ "project": r.get::<_, String>(0)?, "requests": r.get::<_, i64>(1)?, "cost": r.get::<_, f64>(2)?, "tokens": r.get::<_, i64>(3)? })))
+            .map_err(e)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e)?;
+        Ok(json!({ "days": days, "by_model": rows, "month_cost": month_cost, "recent": recent, "by_day": by_day, "by_project": by_project }))
     })
 }
 
@@ -689,6 +698,9 @@ mod tests {
         let days = usage_summary(&d, 30).unwrap()["by_day"].as_array().unwrap().clone();
         assert_eq!(days.len(), 1);
         assert_eq!(days[0]["requests"], 3);
+        let projs = usage_summary(&d, 30).unwrap()["by_project"].as_array().unwrap().clone();
+        assert_eq!(projs.len(), 1);
+        assert_eq!(projs[0]["project"], "");
         assert!((days[0]["cost"].as_f64().unwrap() - 0.75).abs() < 1e-9);
         save(&d, "projects", br#"[{"id":"p1","name":"A","localOnly":true}]"#).unwrap();
         assert!(row(None).input == 10);

@@ -78,7 +78,7 @@ const invoke = async (cmd, args = {}) => {
     case "provider_models": return [{ id: "gpt-x", name: "gpt-x", tier: "best", tools: true, vision: true }, { id: "gpt-mini", name: "gpt-mini", tier: "fast", tools: true }];
     case "providers_detect": return providers.providers.some((p) => p.base_url === "http://127.0.0.1:11434/v1") ? [] : [{ preset: "ollama", name: "Ollama (this computer)", base_url: "http://127.0.0.1:11434/v1", models: ["llama3.2:3b", "qwen3:8b"] }];
     case "provider_test": return "Anthropic answered in 0.4 s: \"OK\"";
-    case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }], by_day: [{ day: new Date().toISOString().slice(0, 10), requests: 3, cost: 0.01, tokens: 300 }] };
+    case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }], by_day: [{ day: new Date().toISOString().slice(0, 10), requests: 3, cost: 0.01, tokens: 300 }], by_project: [{ project: "", requests: 2, cost: 0.004, tokens: 200 }, { project: "gone", requests: 1, cost: 0.006, tokens: 100 }] };
     case "providers_budget": providers.monthly_budget = args.dollars || null; providers.spent_month = 1.23; return JSON.parse(JSON.stringify(providers));
     case "cloud_fetch": calls.cloud = (calls.cloud || 0) + 1; calls.lastCloud = args; answer(args.onEvent, args.body, cloudReply); return;
     case "engine_fetch":
@@ -509,6 +509,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("models", "usage");
     await sleep(300);
     check($(".usage-chart") && $(".usage-chart").querySelectorAll("rect").length === 30, "usage chart has 30 days");
+    check(/By project/.test($(".page-body").textContent) && /Not in a project/.test($(".page-body").textContent) && /A deleted project/.test($(".page-body").textContent), "usage by project");
     const bf = [...w.document.querySelectorAll(".page-body form")].find((f) => /Set budget/.test(f.textContent));
     check(bf, "budget form shown");
     if (bf) {

@@ -535,6 +535,22 @@
     box.appendChild(top);
     budget(box, u);
     chart(box, u.by_day || []);
+    // By project: which work the cloud spending went to.
+    const bp = (u.by_project || []).filter((r) => r.requests);
+    if (bp.length > 1 || (bp.length === 1 && bp[0].project)) {
+      box.appendChild(el("h2", "section-title", "By project, last 30 days"));
+      const t = el("table", "small-table");
+      t.innerHTML = "<thead><tr><th>Project</th><th class=num>Requests</th><th class=num>Tokens</th><th class=num>Cost</th></tr></thead>";
+      const tb = el("tbody");
+      for (const r of bp) {
+        const name = r.project ? (typeof projects !== "undefined" && projects.find((p) => p.id === r.project)?.name) || "A deleted project" : "Not in a project";
+        const tr = el("tr");
+        for (const [v, cls] of [[name], [num(r.requests), "num"], [num(r.tokens), "num"], [money(r.cost), "num"]]) tr.appendChild(el("td", cls || null, v));
+        tb.appendChild(tr);
+      }
+      t.appendChild(tb);
+      box.appendChild(t);
+    }
     box.appendChild(el("h2", "section-title", "By model, last 30 days"));
     if (!u.by_model.length) box.appendChild(el("p", "empty-note", "No cloud requests yet. Everything ran on this computer."));
     else {
