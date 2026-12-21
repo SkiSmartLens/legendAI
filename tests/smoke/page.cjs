@@ -276,6 +276,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(1200);
   check(run("!!current.summary && current.summary.count > 0"), "long chat summarized: " + run("JSON.stringify(current.summary||null)"));
   check($(".summary-note"), "summary note shown");
+  // A project's own model wins
+  run("projects[0].model = 'cloud:anthropic/claude-fast'; projects[0].localOnly = false; projects[0].cloudOk = ['anthropic'];");
+  const pd = w.NHRoute.decide({ text: "hi", project: run("projects[0].id") });
+  check(pd.key === "cloud:anthropic/claude-fast" && /uses/.test(pd.why), "project model wins: " + JSON.stringify(pd));
+  run("projects[0].localOnly = true;");
+  check(w.NHRoute.decide({ text: "hi", project: run("projects[0].id") }).key === null, "Local only beats the project's cloud model");
+  run("projects[0].localOnly = false; delete projects[0].model;");
+  // Schedules
+  const LD = w.NHWorkflows.lastDue;
+  const mon = new w.Date(2026, 11, 21, 9, 30); // a Monday, 9:30
+  check(new Date(LD({ every: "day", at: "08:00" }, mon)).getHours() === 8 && new Date(LD({ every: "day", at: "08:00" }, mon)).getDate() === 21, "daily run due today at 8");
+  check(new Date(LD({ every: "day", at: "10:00" }, mon)).getDate() === 20, "daily run at 10 is yesterday's at 9:30");
+  const sat = new w.Date(2026, 11, 26, 12, 0);
+  check(new Date(LD({ every: "weekday", at: "08:00" }, sat)).getDate() === 25, "weekday run on Saturday is Friday's");
+  check(LD({}, mon) === 0, "no schedule, never due");
   // Importing chats from exports
   const gpt = [{ id: "g1", title: "Trip", current_node: "c", mapping: { a: { id: "a", parent: null, message: null }, b: { id: "b", parent: "a", message: { author: { role: "user" }, content: { content_type: "text", parts: ["Plan a trip"] } } }, c: { id: "c", parent: "b", message: { author: { role: "assistant" }, content: { content_type: "text", parts: ["Go to Rome."] } } } } }];
   const g = w.NHImport.importChats(gpt);

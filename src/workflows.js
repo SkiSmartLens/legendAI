@@ -319,6 +319,7 @@
           else if (def.type === "tool") s.output = await toolStep(def, run, i, abort.signal, card);
           else if (def.type === "approve") {
             s.state = "waiting";
+            if (run.auto) setToast(`The workflow "${run.name}" is waiting for your OK. Open it under Workflows → History.`, 12000);
             const prev = fill("{{previous}}", run, i);
             const r = await approval(card, def.message || "Look it over. Change anything you like, then continue.", null, abort.signal, prev, i);
             if (!r) { s.state = "stopped"; run.state = "stopped"; break; }
@@ -414,7 +415,8 @@
       const p = projects.find((x) => x.id === wf.project);
       if (p) h.append(" ", el("span", "pill", p.name));
       c.append(h, el("p", null, wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → ")));
-      c.appendChild(el("p", null, `${wf.steps.length} step${wf.steps.length === 1 ? "" : "s"}`));
+      const when = wf.schedule?.every ? ` · runs ${wf.schedule.every === "hour" ? "every hour" : `${wf.schedule.every === "day" ? "every day" : "weekdays"} at ${wf.schedule.at}`}` : "";
+      c.appendChild(el("p", null, `${wf.steps.length} step${wf.steps.length === 1 ? "" : "s"}${when}`));
       const b = el("div", "btn-row");
       const run = el("button", "btn-primary small", "Run"); run.type = "button";
       run.onclick = () => {
@@ -486,6 +488,11 @@
     for (const [v, t] of [["", "None"], ...projects.map((p) => [p.id, p.name])]) { const o = el("option", null, t); o.value = v; if ((wf.project || "") === v) o.selected = true; proj.appendChild(o); }
     const desc = field("What it does", el("input"), true); desc.value = wf.description || "";
     const inl = field("Question asked when it starts", el("input"), true, "Its answer is {{input}} in the steps. Leave it out of the steps if none is needed."); inl.value = wf.inputLabel || ""; inl.placeholder = "What should it work on?";
+    const sched = wf.schedule || {};
+    const every = field("Run by itself", el("select"), false, "Only while New Horizon is open. A run missed while it was closed runs once when it opens.");
+    for (const [v, t] of [["", "No, only when I press Run"], ["day", "Every day"], ["weekday", "Every weekday"], ["hour", "Every hour"]]) { const o = el("option", null, t); o.value = v; if ((sched.every || "") === v) o.selected = true; every.appendChild(o); }
+    const at = field("At", el("input"), false, "For daily runs."); at.type = "time"; at.value = sched.at || "08:00";
+    const sinp = field("What it works on when it runs by itself ({{input}})", el("input"), true, "Steps that wait for your OK wait until you come back."); sinp.value = sched.input || "";
     body.appendChild(grid);
     body.appendChild(el("h2", "section-title", "Steps"));
     body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result and {{step 2}} the result of step 2."));
@@ -514,6 +521,7 @@
       wf.description = desc.value.trim();
       wf.inputLabel = inl.value.trim();
       wf.project = proj.value || undefined;
+      wf.schedule = every.value ? { every: every.value, at: at.value || "08:00", input: sinp.value.trim(), last: wf.schedule?.last || Date.now() } : undefined;
       wf.updated = Date.now();
       if (orig) Object.assign(orig, wf);
       else flows.unshift({ ...wf, id: uid(), created: Date.now() });
@@ -637,5 +645,38 @@
   }
   const lastAsk = (run) => { for (let i = run.def.length - 1; i >= 0; i--) if (run.def[i].type === "ask") return i; return -1; };
 
-  window.NHWorkflows = { start, fill, TEMPLATES, get flows() { return flows; } };
+  // ---------------- running by itself ----------------
+  /** When `wf` should last have run by itself, by its schedule (ms), or 0. */
+  function lastDue(sch, now = new Date()) {
+    if (!sch?.every) return 0;
+    if (sch.every === "hour") { const d = new Date(now); d.setMinutes(0, 0, 0); return d.getTime(); }
+    const [h, m] = String(sch.at || "08:00").split(":").map(Number);
+    const d = new Date(now);
+    d.setHours(h || 0, m || 0, 0, 0);
+    if (d > now) d.setDate(d.getDate() - 1);
+    if (sch.every === "weekday") while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+    return d.getTime();
+  }
+  async function tick() {
+    if (running || !T?.invoke) return;
+    await load();
+    for (const wf of flows) {
+      const due = lastDue(wf.schedule);
+      if (!due || (wf.schedule.last || 0) >= due) continue;
+      wf.schedule.last = Date.now();
+      saveFlows();
+      const run = {
+        id: uid(), flow: wf.id, name: wf.name, input: wf.schedule.input || "", project: wf.project || null, started: Date.now(), state: "running", auto: true,
+        def: clone(wf.steps), steps: wf.steps.map((st) => ({ title: st.title || TYPES[st.type], type: st.type, state: "waiting-to-run", output: null })),
+      };
+      runs.unshift(run);
+      setToast(`Running the workflow "${wf.name}" (it runs by itself on a schedule)…`, 5000);
+      await execute(run, 0);
+      setToast(`"${wf.name}" ${run.state === "done" ? "finished" : run.state === "stopped" ? "is waiting for you or was stopped" : "failed"}. See it under Workflows → History.`, 9000);
+      return; // one at a time
+    }
+  }
+  setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
+
+  window.NHWorkflows = { start, fill, lastDue, TEMPLATES, get flows() { return flows; } };
 })();

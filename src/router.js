@@ -101,6 +101,13 @@
   function decide(q) {
     const all = cloudModels();
     const private_ = localOnly(q.project);
+    // A project can name its own model (its page, Privacy and model): it wins over the app's choice.
+    const proj = typeof projects !== "undefined" ? projects.find((x) => x.id === q.project) : null;
+    if (proj?.model && !private_) {
+      if (proj.model === "local") return { key: null, why: `${proj.name} uses the model on this computer`, forced: true };
+      const pm = byKey(proj.model);
+      if (pm) return { key: pm.key, why: `${proj.name} uses ${pm.name}`, forced: true };
+    }
     if (state.mode === "manual") {
       const m = state.pick ? byKey(state.pick) : null;
       if (m && private_) return { key: null, why: `${private_}, so this computer answered`, forced: true };

@@ -250,7 +250,7 @@
     body.appendChild(top);
 
     // Privacy
-    body.appendChild(el("h2", "section-title", "Privacy"));
+    body.appendChild(el("h2", "section-title", "Privacy and model"));
     const lo = el("label", "switch-row");
     const cb = el("input"); cb.type = "checkbox"; cb.checked = !!p.localOnly;
     cb.onchange = () => { p.localOnly = cb.checked || undefined; log(p, cb.checked ? "Set to Local only" : "Cloud models allowed"); persist(); window.NHRoute?.refresh(); NHShell.redraw(); };
@@ -267,6 +267,18 @@
       x.onclick = () => { p.cloudOk = []; log(p, "Cloud access to files and memory taken back"); persist(); NHShell.redraw(); };
       r.append(g, x);
       body.appendChild(r);
+    }
+
+    // The project's own model
+    if (window.NHRoute && !p.localOnly) {
+      const ml = el("label", "field");
+      ml.style.marginTop = "10px";
+      const sel = el("select");
+      const opts = [["", "The app's choice (model menu and routing)"], ["local", "The model on this computer"], ...NHRoute.cloudModels().map((m) => [m.key, `${m.name} · ${m.providerName}`])];
+      for (const [v, t] of opts) { const o = el("option", null, t); o.value = v; if ((p.model || "") === v) o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { p.model = sel.value || undefined; log(p, `Model: ${sel.options[sel.selectedIndex].textContent}`); persist(); };
+      ml.append("Model for this project", sel, el("span", "hint-text", "Every chat in the project uses it, whatever is picked elsewhere."));
+      body.appendChild(ml);
     }
 
     // Instructions
