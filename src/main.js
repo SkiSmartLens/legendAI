@@ -585,6 +585,7 @@ function render() {
   if (rows[0]) for (let node = rows[0].nextElementSibling; node;) { const next = node.nextElementSibling; if (!want.has(node)) els.messages.insertBefore(node, rows[0]); node = next; }
   renderProjectBits();
   window.nhAfterRender?.(); // 0.8: the summary of a long chat's start (projectspage.js)
+  document.dispatchEvent(new Event("nh:rendered")); // 0.8: the start screen's "Pick up where you left off" (shell.js)
   // The newest answer keeps its buttons in view; a failed one keeps its "Restart the AI" button, and a
   // chat answer can be asked again.
   let last = null; // the newest message that isn't a tool step

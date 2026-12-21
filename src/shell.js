@@ -210,6 +210,45 @@
       row.appendChild(b);
     }
     ideas.before(lab, row);
+    // "Pick up where you left off": a workflow waiting for your OK, the project you worked on last, your
+    // last chat. Only on the empty start screen, and only what there is.
+    const resume = document.createElement("div");
+    resume.className = "resume";
+    resume.setAttribute("aria-label", "Pick up where you left off");
+    lab.before(resume);
+    const drawResume = () => {
+      const empty = document.getElementById("empty");
+      if (!empty || empty.hidden) return;
+      const items = [];
+      const waiting = (window.NHWorkflows?.runs || []).find((r) => r.state === "running" && r.steps.some((x) => x.state === "waiting"));
+      if (waiting) items.push(["Waiting for your OK", waiting.name, () => go("workflows", { kind: "run", id: waiting.id })]);
+      const proj = (typeof projects !== "undefined" ? projects : []).filter((p) => p.activity?.length).sort((a, b) => b.activity[0].ts - a.activity[0].ts)[0];
+      if (proj) items.push(["Your project", proj.name, () => go("projects", proj.id)]);
+      const last = (typeof chats !== "undefined" ? chats : []).find((c) => c !== (typeof current !== "undefined" ? current : null) && c.items?.length && c.mode !== "work");
+      if (last && typeof openChat === "function") items.push(["Your last chat", last.title || "Chat", () => openChat(last.id)]);
+      resume.textContent = "";
+      if (!items.length) { resume.hidden = true; return; }
+      resume.hidden = false;
+      const l = document.createElement("p");
+      l.className = "ai-tools-label";
+      l.textContent = "Pick up where you left off";
+      resume.appendChild(l);
+      const r = document.createElement("div");
+      r.className = "resume-row";
+      for (const [kind, name, open] of items.slice(0, 3)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "resume-item";
+        b.innerHTML = "<span></span><b></b>";
+        b.querySelector("span").textContent = kind;
+        b.querySelector("b").textContent = name;
+        b.onclick = open;
+        r.appendChild(b);
+      }
+      resume.appendChild(r);
+    };
+    document.addEventListener("nh:rendered", drawResume);
+    setTimeout(drawResume, 0);
   }
 
   // ---------------- Extensions: plugins and the ways to use New Horizon elsewhere ----------------

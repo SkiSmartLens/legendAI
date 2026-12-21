@@ -469,6 +469,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/weekly-report/.test($(".page-body").textContent) && /built in/.test($(".page-body").textContent), "Knowledge lists the prompts");
     w.NHPrompts.remove("weekly-report");
   }
+  // The start screen: pick up where you left off
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    await sleep(100);
+    const rs = $(".resume");
+    check(rs && !rs.hidden && /Your project/.test(rs.textContent) && /Your last chat/.test(rs.textContent), "start screen offers to pick up where you left off: " + rs?.textContent);
+    [...w.document.querySelectorAll(".resume-item")].find((b) => /Your project/.test(b.textContent))?.click();
+    await sleep(100);
+    check(w.NHShell.shown === "projects", "the project opens");
+    w.NHShell.go("chat");
+  }
   // Back up everything, then restore into a fresh state
   {
     const d = w.NHBackup.make();

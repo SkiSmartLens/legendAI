@@ -204,3 +204,11 @@
 .usage-chart rect { fill: var(--brand); opacity: .85; }
 .usage-chart rect:hover { opacity: 1; }
 .usage-chart text { fill: var(--muted); font-size: 11px; }
+
+/* The start screen's "Pick up where you left off" (shell.js). */
+.resume-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 860px) { .resume-row { grid-template-columns: 1fr; } }
+.resume-item { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--ink); font: inherit; }
+.resume-item:hover { border-color: var(--brand); }
+.resume-item span { font-size: 12px; color: var(--muted); }
+.resume-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
