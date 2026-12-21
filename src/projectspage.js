@@ -220,7 +220,23 @@
     const no = el("button", "btn-outline small", "Cancel"); no.type = "button";
     no.onclick = () => { form.hidden = true; };
     fb.append(ok, no);
-    form.append(nl, il, fb);
+    // Starting points: each fills in the instructions (and a name, if none yet), to change as you like.
+    const TEMPLATES = [
+      ["Study", "A class or exam", "Study notes", "I'm studying this subject. Explain step by step in plain words, check my work and point out mistakes kindly, and quiz me when I ask. Keep answers short unless I ask for more."],
+      ["Writing", "An essay, story or post", "Writing", "Help me write and edit. Keep my voice, suggest changes rather than rewriting everything, and say why. Point out unclear sentences, repetition and weak openings."],
+      ["Research", "Find out and compare", "Research", "Help me research this topic. Separate facts from opinions, say how sure you are, and when you use the web, name your sources. End with what's still unknown."],
+      ["Coding", "A program or app", "Coding", "Help me build and fix this code. Read the files I add before answering, keep changes small and explain them, and say how to test each change."],
+    ];
+    const tl = el("div", "tpl-row");
+    tl.setAttribute("aria-label", "Start from");
+    for (const [label, sub, defName, text] of TEMPLATES) {
+      const b = el("button", "tpl");
+      b.type = "button";
+      b.append(el("b", null, label), el("span", null, sub));
+      b.onclick = () => { ins.value = text; if (!name.value.trim()) name.value = defName; name.focus(); name.select(); };
+      tl.appendChild(b);
+    }
+    form.append(el("p", "hint-text", "Start from one of these, or write your own:"), tl, nl, il, fb);
     form.onsubmit = (e) => {
       e.preventDefault();
       const n = name.value.trim();

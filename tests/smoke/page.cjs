@@ -260,6 +260,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(100);
   [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "New project")?.click();
   const pf = $(".page-body form.x-card");
+  [...pf.querySelectorAll(".tpl")].find((b) => /Study/.test(b.textContent))?.click();
+  check(/studying/.test(pf.querySelector("textarea").value) && pf.querySelector("input").value === "Study notes", "a project starting point fills in the instructions");
   pf.querySelector("input").value = "Science fair";
   pf.dispatchEvent(new w.Event("submit", { cancelable: true }));
   await sleep(200);

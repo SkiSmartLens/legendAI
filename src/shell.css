@@ -219,3 +219,10 @@
 /* Compare: the answer combined from both, under them. */
 .compare-pane.combined { margin-top: 14px; }
 .compare-pane.combined header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* New project: starting points (projectspage.js). */
+.tpl-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 6px 0 12px; }
+@media (max-width: 760px) { .tpl-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tpl { text-align: left; border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; color: var(--ink); font: inherit; }
+.tpl:hover, .tpl:focus-visible { border-color: var(--brand); }
+.tpl span { font-size: 12px; color: var(--muted); }
