@@ -590,7 +590,8 @@
 
   function editPage(body) {
     const orig = view.id ? flows.find((f) => f.id === view.id) : null;
-    const wf = orig ? clone(orig) : { name: "", description: "", inputLabel: "", steps: [{ type: "ask", title: "Ask a model", model: "auto", prompt: "{{input}}" }] };
+    const wf = orig ? clone(orig) : view.draft ? clone(view.draft) : { name: "", description: "", inputLabel: "", steps: [{ type: "ask", title: "Ask a model", model: "auto", prompt: "{{input}}" }] };
+    if (view.draft && !orig) body.appendChild(el("p", "msg-line ok", "Made from your chat: each question is a step. The first question is what you type when it starts ({{input}}). Change anything, then Save."));
     const grid = el("div", "form-grid");
     const field = (label, input, full, hint) => { const l = el("label", "field" + (full ? " full" : "")); l.append(label, input); if (hint) l.appendChild(el("span", "hint-text", hint)); grid.appendChild(l); return input; };
     const name = field("Name", el("input")); name.value = wf.name; name.maxLength = 80;
@@ -806,6 +807,40 @@
   }
   const lastAsk = (run) => { for (let i = run.def.length - 1; i >= 0; i--) if (run.def[i].type === "ask") return i; return -1; };
 
+  // ---------------- a workflow from a chat ----------------
+  /**
+   * The chat's questions as steps: the first one is {{input}} (what you type when it starts), and each later
+   * one is asked with the answer before it. Each step keeps the model that answered it, when it can.
+   */
+  function draftFromChat(c) {
+    const asks = (c?.items || []).filter((it) => it.role === "user" && typeof it.content === "string" && it.content.trim());
+    if (!asks.length) return null;
+    const short = (t) => t.replace(/\s+/g, " ").trim().slice(0, 50) + (t.length > 50 ? "…" : "");
+    const modelFor = (idx) => {
+      const ans = c.items.slice(c.items.indexOf(asks[idx]) + 1).find((it) => it.role === "assistant");
+      if (!ans?.route?.cloud || ans.route.fellBack) return "auto";
+      const m = window.NHRoute?.cloudModels(true).find((x) => x.name === ans.model);
+      return m ? m.key : "auto";
+    };
+    const steps = asks.slice(0, 12).map((it, i) => ({
+      type: "ask",
+      title: short(it.content),
+      model: modelFor(i),
+      prompt: i === 0 ? "{{input}}" : `Earlier result:\n{{previous}}\n\n${it.content.trim()}`,
+    }));
+    steps.push({ type: "save", title: "Save as a chat", to: "chat" });
+    return {
+      name: (c.title || "From a chat").slice(0, 80), description: `Made from the chat "${c.title || "untitled"}".`,
+      inputLabel: short(asks[0].content).replace(/…$/, "") ? "What should it work on this time?" : "",
+      project: c.project || undefined, steps, example: asks[0].content,
+    };
+  }
+  function fromChat(c) {
+    const d = draftFromChat(c);
+    if (!d) { setToast("This chat has no questions to make steps from yet.", 5000); return; }
+    goView({ kind: "edit", id: null, draft: d });
+  }
+
   // ---------------- running by itself ----------------
   /** When `wf` should last have run by itself, by its schedule (ms), or 0. */
   function lastDue(sch, now = new Date()) {
@@ -873,5 +908,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, tick, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();

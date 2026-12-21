@@ -378,6 +378,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(w.NHWorkflows.runs.length === before, "no new files, no run");
     flows.shift();
   }
+  // A workflow from a chat
+  {
+    const c = { id: "wfc", title: "Trip plan", items: [{ role: "user", content: "Plan 3 days in Rome" }, { role: "assistant", content: "Day 1…", model: "Claude Best", route: { cloud: true, provider: "Anthropic" } }, { role: "user", content: "Now make it cheaper" }, { role: "assistant", content: "Cheaper…" }] };
+    const d = w.NHWorkflows.draftFromChat(c);
+    check(d.steps.length === 3 && d.steps[0].prompt === "{{input}}" && /\{\{previous\}\}[\s\S]*Now make it cheaper/.test(d.steps[1].prompt) && d.steps[0].model === "cloud:anthropic/claude-best" && d.steps[2].type === "save", "a chat's questions become steps: " + JSON.stringify(d.steps.map((x) => [x.model, (x.prompt || "").slice(0, 20)])));
+    w.NHWorkflows.fromChat(c);
+    await sleep(200);
+    check(/Made from your chat/.test($(".page-body").textContent) && $(".page-body input").value === "Trip plan", "the editor opens with the draft");
+    const n = w.NHWorkflows.flows.length;
+    [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Save").click();
+    await sleep(100);
+    check(w.NHWorkflows.flows.length === n + 1 && w.NHWorkflows.flows[0].name === "Trip plan", "saving keeps it");
+    w.NHWorkflows.flows.shift();
+  }
   // Go on only if…: a check that ends the run early, and one that passes
   {
     const flows = w.NHWorkflows.flows;

@@ -2970,6 +2970,7 @@ $("chat-menu").addEventListener("click", (e) => e.stopPropagation());
 $("cm-export").onclick = () => { closeChatMenu(); exportChat(); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
+$("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js
 
 let toastTimer = null;
 function setToast(text, ms = 1800) {
