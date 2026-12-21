@@ -85,6 +85,9 @@ pub struct Provider {
     /// The address the saved key belongs to (set when a key is saved).
     #[serde(default)]
     pub key_for: Option<String>,
+    /// The key's last four characters, to show without reading the password store (a Mac asks first).
+    #[serde(default)]
+    pub key_tail: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
@@ -919,7 +922,6 @@ pub struct View {
     #[serde(flatten)]
     pub provider: Provider,
     pub has_key: bool,
-    pub key_tail: Option<String>,
     pub needs_key: bool,
     pub spent_month: f64,
 }
@@ -929,13 +931,21 @@ fn needs_key(p: &Provider) -> bool {
     !local
 }
 
+fn tail_of(k: &str) -> String {
+    k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()
+}
+
+/// What the page sees of a provider. The password store isn't read here: opening the app or the Models
+/// page must not make a Mac ask for the keychain.
 fn view(store: &Path, p: &Provider) -> View {
-    let key = crate::secrets::read(&account(&p.id)).ok().flatten();
-    let tail = key.as_deref().map(|k| k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+    let has = p.key_for.as_deref() == Some(p.base_url.as_str());
+    let mut shown = p.clone();
+    if !has {
+        shown.key_tail = None;
+    }
     View {
-        provider: p.clone(),
-        has_key: key.is_some(),
-        key_tail: tail,
+        provider: shown,
+        has_key: has,
         needs_key: needs_key(p),
         spent_month: crate::db::usage_month(store, &p.id).unwrap_or(0.0),
     }
@@ -1004,8 +1014,10 @@ pub async fn providers_save(app: AppHandle, provider: Provider, key: Option<Stri
         if moved || forget_key == Some(true) {
             let _ = crate::secrets::forget(&acct);
             p.key_for = None;
+            p.key_tail = None;
         } else {
             p.key_for = old.as_ref().and_then(|o| o.key_for.clone());
+            p.key_tail = old.as_ref().and_then(|o| o.key_tail.clone());
         }
         if let Some(k) = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
             if k.len() > 400 || k.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
@@ -1013,6 +1025,7 @@ pub async fn providers_save(app: AppHandle, provider: Provider, key: Option<Stri
             }
             crate::secrets::write(&acct, &k)?;
             p.key_for = Some(p.base_url.clone());
+            p.key_tail = Some(tail_of(&k));
         }
         match c.providers.iter_mut().find(|x| x.id == p.id) {
             Some(x) => *x = p,

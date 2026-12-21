@@ -125,7 +125,7 @@
     const c = el("div", "x-card provider-card");
     const head = el("div", "pc-head");
     head.appendChild(el("h3", null, p.name));
-    if (p.needs_key) head.appendChild(el("span", "pill " + (p.has_key ? "ok" : "warn"), p.has_key ? `Key ••••${p.key_tail}` : "No key"));
+    if (p.needs_key) head.appendChild(el("span", "pill " + (p.has_key ? "ok" : "warn"), p.has_key ? (p.key_tail ? `Key ••••${p.key_tail}` : "Key saved") : "No key"));
     else head.appendChild(el("span", "pill ok", "This computer"));
     if (!p.enabled) head.appendChild(el("span", "pill", "Off"));
     c.appendChild(head);
@@ -171,7 +171,7 @@
 
   /** The provider as the app stores it (without the page's extra fields). */
   function strip(p) {
-    return { id: p.id, kind: p.kind, name: p.name, base_url: p.base_url, models: p.models, enabled: p.enabled, monthly_limit: p.monthly_limit ?? null, preset: p.preset ?? null, key_for: p.key_for ?? null };
+    return { id: p.id, kind: p.kind, name: p.name, base_url: p.base_url, models: p.models, enabled: p.enabled, monthly_limit: p.monthly_limit ?? null, preset: p.preset ?? null, key_for: p.key_for ?? null, key_tail: p.key_tail ?? null };
   }
 
   async function saveProvider(p, key, msg, forgetKey) {
@@ -207,7 +207,7 @@
       field("Speaks the format of", sel);
     }
     const key = el("input"); key.type = "password"; key.autocomplete = "off"; key.spellcheck = false;
-    key.placeholder = edit?.has_key ? `Saved: ••••${edit.key_tail} (type a new one to replace it)` : preset.needs_key ? "Paste your key" : "Not needed for a server on this computer";
+    key.placeholder = edit?.has_key ? `Saved${edit.key_tail ? `: ••••${edit.key_tail}` : ""} (type a new one to replace it)` : preset.needs_key ? "Paste your key" : "Not needed for a server on this computer";
     let hint = "Kept in your computer's password store. You won't see it again here, only its last four characters.";
     if (preset.key_help) {
       const h = el("span", "hint-text");
