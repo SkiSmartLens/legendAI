@@ -706,6 +706,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHChatNotes.set("");
     check(!run("current.notes") && $(".chat-notes").hidden, "removing the notes hides the strip");
   }
+  // Extensions: what plugins did lately (only which plugin ran and how it ended)
+  {
+    run("pluginTools.push({ server: 'weather', tool: 'get_forecast', def: { name: 'weather__get_forecast' } })");
+    w.NHActivity.log({ server: "weather", tool: "get_forecast", outcome: "lookup", chat: run("current.id") });
+    w.NHActivity.log({ server: "github", tool: "create_issue", outcome: "denied" });
+    w.NHShell.go("extensions");
+    await sleep(40);
+    const txt = w.document.querySelector(".page-body, main")?.textContent || w.document.body.textContent;
+    check(/Plugins running now/.test(txt) && /get forecast/.test(txt) && /Denied by you/.test(txt), "Extensions shows the plugins running and what they did");
+    check(!JSON.stringify(w.NHActivity.list).includes("args"), "only the plugin and outcome are kept");
+    run("pluginTools.length = 0");
+    w.NHActivity.clear();
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

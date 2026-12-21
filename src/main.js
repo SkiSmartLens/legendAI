@@ -1579,12 +1579,13 @@ async function runToolCall(name, args) {
     if (answer === "stop") throw new DOMException("Stopped", "AbortError");
     if (answer === "no") {
       card.classList.add("denied");
+      if (plugin) window.NHActivity?.log({ server: plugin.server, tool: plugin.tool, outcome: "denied", chat: current.id }); // 0.8: Extensions (activity.js)
       current.items.push({ kind: "tool", label, detail, result: "Denied by you", denied: true });
       return "The user denied this action. Ask them what they would like instead.";
     }
     if (answer === "always") alwaysAllow.add(name);
   }
-  let result;
+  let result, failed = false;
   try {
     // The app runs a plugin's tool only with the person's Allow (permissions.rs): a grant for this
     // exact call, or for the session after "Always allow this session".
@@ -1602,7 +1603,10 @@ async function runToolCall(name, args) {
     else result = await window.__testTool(name, args); // browser testing only
   } catch (err) {
     result = "Error: " + err;
+    failed = true;
   }
+  // 0.8: which plugin ran and how it ended (never what it was sent or found), for Extensions (activity.js).
+  if (plugin) window.NHActivity?.log({ server: plugin.server, tool: plugin.tool, outcome: failed ? "failed" : needsOk ? "allowed" : "lookup", chat: current.id });
   const pre = document.createElement("pre");
   pre.textContent = String(result).slice(0, 4000);
   card.appendChild(pre);

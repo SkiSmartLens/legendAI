@@ -307,10 +307,18 @@
     const safe = window.nhPluginSafe?.(server, tool);
     if (!safe) {
       const ok = await approval(card, `Allow ${window.nhPluginNames?.[server] || server} to run ${tool}?`, JSON.stringify(args, null, 2), signal, null, i);
-      if (!ok) throw new Error("You didn't allow the plugin.");
+      if (!ok) { window.NHActivity?.log({ server, tool, outcome: "denied" }); throw new Error("You didn't allow the plugin."); }
     }
     const grant = safe ? null : await T.invoke("mcp_grant", { server, tool, args, always: false });
-    return String(await T.invoke("mcp_call", { server, tool, args, grant }));
+    // Logged for Extensions (activity.js): which plugin ran and how it ended, not what it was sent.
+    try {
+      const out = String(await T.invoke("mcp_call", { server, tool, args, grant }));
+      window.NHActivity?.log({ server, tool, outcome: safe ? "lookup" : "allowed" });
+      return out;
+    } catch (e) {
+      window.NHActivity?.log({ server, tool, outcome: "failed" });
+      throw e;
+    }
   }
 
   /**

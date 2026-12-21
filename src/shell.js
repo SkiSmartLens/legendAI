@@ -316,6 +316,7 @@
         grid.appendChild(c);
       }
       body.appendChild(grid);
+      window.NHActivity?.render(body); // 0.8: the plugins running now and what they did lately (activity.js)
     },
   });
 
