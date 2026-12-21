@@ -462,6 +462,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sat = new w.Date(2026, 11, 26, 12, 0);
   check(new Date(LD({ every: "weekday", at: "08:00" }, sat)).getDate() === 25, "weekday run on Saturday is Friday's");
   check(LD({}, mon) === 0, "no schedule, never due");
+  const ND = w.NHWorkflows.nextDue;
+  check(new Date(ND({ every: "day", at: "08:00" }, mon)).getDate() === 22, "next daily run at 8 after 9:30 is tomorrow");
+  check(new Date(ND({ every: "weekday", at: "08:00" }, sat)).getDay() === 1, "next weekday run after Saturday is Monday");
+  check(new Date(ND({ every: "hour" }, mon)).getHours() === 10, "next hourly run is at the next hour");
   // Importing chats from exports
   const gpt = [{ id: "g1", title: "Trip", current_node: "c", mapping: { a: { id: "a", parent: null, message: null }, b: { id: "b", parent: "a", message: { author: { role: "user" }, content: { content_type: "text", parts: ["Plan a trip"] } } }, c: { id: "c", parent: "b", message: { author: { role: "assistant" }, content: { content_type: "text", parts: ["Go to Rome."] } } } } }];
   const g = w.NHImport.importChats(gpt);

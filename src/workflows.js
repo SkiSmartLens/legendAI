@@ -537,7 +537,7 @@
       const p = projects.find((x) => x.id === wf.project);
       if (p) h.append(" ", el("span", "pill", p.name));
       c.append(h, el("p", null, wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → ")));
-      let when = wf.schedule?.every ? ` · runs ${wf.schedule.every === "hour" ? "every hour" : `${wf.schedule.every === "day" ? "every day" : "weekdays"} at ${wf.schedule.at}`}` : "";
+      let when = wf.schedule?.every ? ` · runs ${wf.schedule.every === "hour" ? "every hour" : `${wf.schedule.every === "day" ? "every day" : "weekdays"} at ${wf.schedule.at}`}, next ${new Date(nextDue(wf.schedule)).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "";
       if (wf.watch?.folder) when += ` · starts when files arrive in ${wf.watch.folder.split(/[\\/]/).filter(Boolean).pop() || wf.watch.folder}`;
       c.appendChild(el("p", null, `${wf.steps.length} step${wf.steps.length === 1 ? "" : "s"}${when}`));
       const b = el("div", "btn-row");
@@ -947,6 +947,18 @@
     return false;
   }
 
+  /** When `sch` runs next (ms), counting from `now`; the app has to be open then. */
+  function nextDue(sch, now = new Date()) {
+    if (!sch?.every) return 0;
+    const d = new Date(now);
+    if (sch.every === "hour") { d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); return d.getTime(); }
+    const [h, m] = String(sch.at || "08:00").split(":").map(Number);
+    d.setHours(h || 0, m || 0, 0, 0);
+    if (d <= now) d.setDate(d.getDate() + 1);
+    if (sch.every === "weekday") while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+
   async function tick() {
     if (running || !T?.invoke) return;
     await load();
@@ -962,5 +974,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, adopt, ready: load, answerAction, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, nextDue, tick, fromChat, draftFromChat, adopt, ready: load, answerAction, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();
