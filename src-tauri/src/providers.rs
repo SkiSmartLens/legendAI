@@ -1431,7 +1431,11 @@ pub async fn cloud_fetch(
     let result: Result<Usage, String> = async {
         for attempt in 0..2 {
             let fut = build(&http, &p, key.as_deref(), &model, &req).send();
-            let res = race::first(fut, stop.clone()).await.ok_or("STOPPED")?.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+            // OFFLINE: no connection at all, so the page may let the model on this computer answer instead.
+            let res = race::first(fut, stop.clone()).await.ok_or("STOPPED")?.map_err(|e| {
+                let tag = if e.is_connect() && !p.base_url.contains("127.0.0.1") && !p.base_url.contains("localhost") { "OFFLINE: " } else { "" };
+                format!("{tag}Couldn't reach {}: {}", p.name, short_err(&e))
+            })?;
             let status = res.status().as_u16();
             if !(200..300).contains(&status) {
                 let text = res.text().await.unwrap_or_default();

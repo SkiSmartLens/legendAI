@@ -161,3 +161,7 @@
 /* ---------- working memory note in a chat ---------- */
 .summary-note { margin: 6px auto 14px; max-width: 760px; padding: 10px 14px; border-radius: var(--radius); border: 1px dashed var(--line-strong); color: var(--muted); font-size: 14px; }
 .summary-note summary { cursor: pointer; font-weight: 600; color: var(--soft); }
+
+/* A checkbox with its words beside it (Models → Routing). */
+.check-row { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.45; margin: 6px 0 14px; cursor: pointer; }
+.check-row input { margin-top: 3px; flex: none; }

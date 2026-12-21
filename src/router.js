@@ -29,9 +29,9 @@
   let state = (() => {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05 };
+      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05, fallback: s.fallback !== false };
     } catch { /* none saved */ }
-    return { mode: "manual", pick: null, ask: 0.05 };
+    return { mode: "manual", pick: null, ask: 0.05, fallback: true };
   })();
   let overview = { local_only: false, providers: [], presets: [] };
   let turn = null; // the route chosen for the question being answered: {key, why}
@@ -187,14 +187,15 @@
   /** The line under an answer's name: where it ran, why, and a Change button. */
   function decorate(who, route) {
     if (!route) return;
-    who.classList.toggle("cloud", !!route.cloud && !route.local);
+    who.classList.toggle("cloud", !!route.cloud && !route.local && !route.fellBack);
     const bits = [];
-    if (route.cloud) bits.push(route.local ? `${route.provider} on this computer` : `${route.provider} · cloud`);
-    if (route.cloud && route.usage) bits.push(route.usage.cost != null ? `$${route.usage.cost < 0.01 ? route.usage.cost.toFixed(4) : route.usage.cost.toFixed(3)}` : `${(route.usage.in + route.usage.out).toLocaleString()} tokens`);
+    if (route.fellBack) bits.push(`offline: ${route.fellBack} couldn't be reached, answered on this computer`);
+    else if (route.cloud) bits.push(route.local ? `${route.provider} on this computer` : `${route.provider} · cloud`);
+    if (route.cloud && route.usage && !route.fellBack) bits.push(route.usage.cost != null ? `$${route.usage.cost < 0.01 ? route.usage.cost.toFixed(4) : route.usage.cost.toFixed(3)}` : `${(route.usage.in + route.usage.out).toLocaleString()} tokens`);
     else if (route.why) bits.push("this computer");
     if (!bits.length) return;
     const tag = document.createElement("span");
-    tag.className = "route-tag" + (route.cloud && !route.local ? " cloud" : "");
+    tag.className = "route-tag" + (route.cloud && !route.local && !route.fellBack ? " cloud" : "");
     tag.textContent = bits.join(" · ");
     tag.title = [route.why, route.usage ? `${route.usage.in.toLocaleString()} tokens in, ${route.usage.out.toLocaleString()} out` : ""].filter(Boolean).join(" · ");
     who.append(" ", tag);
@@ -244,6 +245,8 @@
     changed();
   }
   function setAsk(v) { state.ask = Math.max(0, Number(v) || 0); save(); }
+  /** Whether the model on this computer answers when a cloud model can't be reached. */
+  function setFallback(on) { state.fallback = !!on; save(); }
 
   // The model menu under the message box: cloud models and the routing modes, after this computer's models.
   function menu(box) {
@@ -302,7 +305,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, menu, localOnly, localPicked, couldSee, cost,
+    choose, setMode, setAsk, setFallback, menu, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests

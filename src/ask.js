@@ -46,6 +46,7 @@
     try {
       return await NHCloud.fetch(route, b, signal, { project, purpose });
     } catch (err) {
+      if (err?.code === "OFFLINE") return offline(err, route, body, signal, opts);
       // A project's files and memory go to a provider only after a yes for that project and provider.
       if (err?.code !== "CONSENT" || !project || typeof projects === "undefined") throw err;
       const p = projects.find((x) => x.id === project);
@@ -60,6 +61,26 @@
       await window.NHStore?.flush?.("cloud");
       return NHCloud.fetch(route, b, signal, { project, purpose });
     }
+  }
+
+  /**
+   * No connection to the cloud model: when the chat's own model was a cloud one (not a model picked for
+   * this request, like Compare does) and a model is installed on this computer, that one answers instead.
+   * The Response is marked (nhFellBack: the provider's name) so the answer says where it ran.
+   */
+  async function offline(err, route, body, signal, opts) {
+    const e = typeof engine === "object" && engine ? engine : {};
+    const here = e.local;
+    if (opts.route || !here?.model || here.error || window.NHRoute?.state.fallback === false) throw err;
+    const name = route.providerName || route.provider;
+    const b = { ...body };
+    delete b.nh_effort;
+    const tr = window.NHAsk?.traits?.(here.model);
+    if (tr?.stop?.length && !b.stop) b.stop = [...tr.stop];
+    const res = await local(b, signal);
+    try { res.nhFellBack = name; } catch { /* a frozen Response */ }
+    if (!opts.quiet && typeof setToast === "function") setToast(`${name} couldn't be reached, so ${here.name || "the model on this computer"} answered instead.`, 7000);
+    return res;
   }
 
   function local(body, signal) {

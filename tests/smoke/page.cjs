@@ -171,6 +171,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(last?.role === "assistant" && last.content === "Hello from the cloud." && last.route?.cloud, "cloud answer saved with its route: " + JSON.stringify(last));
   check(JSON.parse(calls.lastCloud.body).nh_effort, "effort sent to the cloud");
   check(/cloud/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "answer tagged as cloud: " + $(".msg.ai:last-of-type .who")?.textContent);
+  // Offline: the cloud model can't be reached, so the model here answers and the answer says so
+  {
+    const real = w.__TAURI__.core.invoke;
+    w.__TAURI__.core.invoke = async (cmd, args) => {
+      if (cmd === "cloud_fetch") throw "OFFLINE: Couldn't reach Anthropic: no connection";
+      return real(cmd, args);
+    };
+    const before = calls.local || 0;
+    prompt.value = "Are you there?";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(800);
+    const lo = run("current.items[current.items.length-1]");
+    check((calls.local || 0) > before && lo.content === "Hello from this computer." && lo.route?.fellBack === "Anthropic", "offline: answered here: " + JSON.stringify(lo));
+    check(/offline/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "offline answer says so: " + $(".msg.ai:last-of-type .who")?.textContent);
+    w.NHRoute.setFallback(false);
+    prompt.value = "And now?";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(800);
+    const lf = run("current.items[current.items.length-1]");
+    check(lf.failed, "offline with fallback off: the error shows: " + JSON.stringify(lf).slice(0, 200));
+    w.NHRoute.setFallback(true);
+    w.__TAURI__.core.invoke = real;
+  }
   // Back to local
   w.NHRoute.choose(null);
   await sleep(300);

@@ -185,9 +185,9 @@ async function refreshEngine() {
   els.modelName.textContent = modelName();
 }
 /** The name of the model that answers. */
-function modelName() {
-  const m = models.find((x) => x.id === engine.model);
-  return m ? m.name : engine.name || "New Horizon";
+function modelName(e = engine) {
+  const m = models.find((x) => x.id === e.model);
+  return m ? m.name : e.name || "New Horizon";
 }
 
 // 0.6 (src-tauri/src/idle.rs): the model is loaded only while it's used. While it's unloaded the app
@@ -225,6 +225,13 @@ function cloudReady() {
   const c = engine.cloud;
   setStatus("ready", c.local ? `${engine.name} · ${c.providerName}` : `Cloud: ${engine.name} · ${c.providerName}`);
   updateSend();
+}
+/** Redraw the line under an answer's name after its route changed (a cloud model that couldn't be reached). */
+function redecorate(bubble, route, name) {
+  const who = bubble.closest(".msg")?.querySelector(".who");
+  if (!who) return;
+  who.textContent = name;
+  window.NHRoute?.decorate(who, route);
 }
 /** The answering model changed (router.js): show it, and get the engine here ready if it answers now. */
 let routeWasCloud = false;
@@ -1245,7 +1252,7 @@ async function sendChat(text, opts = {}) {
   }
   if (WEB) await refreshEngine().catch(() => {});
   const chat = current; // the answer belongs to this chat, even if the person opens another one meanwhile
-  const who = modelName();
+  let who = modelName();
   const route = window.NHRoute?.stamp();
   const bubble = addBubble("assistant", "", null, { enter: true, model: who, route });
   const row = bubble.closest(".msg");
@@ -1287,6 +1294,7 @@ async function sendChat(text, opts = {}) {
     // llama.cpp reports how far it has read a long question, so the wait shows progress.
     if (window.NHRepeat?.engineKind(engine.model) === "gguf") body.return_progress = true;
     const res = await NHAsk.post(body, abort.signal);
+    if (res.nhFellBack && route) { route.fellBack = res.nhFellBack; who = engine.local ? modelName(engine.local) : who; redecorate(bubble, route, who); } // offline: answered here (ask.js)
     if (res.status === 402) throw new Error("Your free trial has ended. Open the New Horizon app to enter a licence key.");
     if (!res.ok || !res.body) throw await engineError(res);
     const got = await NHAsk.read(res, (j) => {
@@ -1297,7 +1305,7 @@ async function sendChat(text, opts = {}) {
       }
       const c = j.choices?.[0] || {};
       if (c.finish_reason) finish = c.finish_reason;
-      if (j.usage && route?.cloud) route.usage = window.NHRoute?.cost(j.usage) || undefined; // 0.8: tokens and cost under the answer
+      if (j.usage && route?.cloud && !route.fellBack) route.usage = window.NHRoute?.cost(j.usage) || undefined; // 0.8: tokens and cost under the answer
       const d = c.delta || {};
       if (d.reasoning_content) {
         thought += d.reasoning_content;
@@ -1587,15 +1595,17 @@ function nhCloseTurn(context, why) {
 
 /** Ask the model, run the tools it calls (with approval), repeat until it answers. */
 async function toolLoop(context, defs, maxResult, retryText) {
-  const who = modelName();
+  let who = modelName();
   const thinking = addBubble("assistant", "", null, { enter: true, model: who });
   const thinkingRow = thinking.closest(".msg");
   thinkingRow.classList.add("live");
   setWaiting(thinking, "Working…");
   try {
+    let fellBack = null;
     for (let step = 0; step < MAX_STEPS; step++) {
       // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).
       const res = await NHAsk.post({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }, abort.signal);
+      if (res.nhFellBack) fellBack = res.nhFellBack; // offline: the model here answered (ask.js)
       if (!res.ok) throw await engineError(res);
       const msg = (await res.json()).choices[0].message;
       const calls = msg.tool_calls || [];
@@ -1607,6 +1617,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
         const looped = !!window.NHRepeat && NHRepeat.loopCut(answer) >= 0;
         if (looped) answer = NHRepeat.trim(answer);
         const route = window.NHRoute?.stamp();
+        if (route && fellBack) { route.fellBack = fellBack; who = engine.local ? modelName(engine.local) : who; }
         addBubble("assistant", answer, null, { enter: true, model: who, route });
         current.items.push({ role: "assistant", content: answer, model: who, looped: looped || undefined, route });
         return;

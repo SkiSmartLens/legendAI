@@ -60,9 +60,9 @@
     });
   }
 
-  /** The app's refusals start with a word saying why (LOCAL_ONLY, CONSENT, LIMIT): keep it for the page. */
+  /** The app's refusals start with a word saying why (LOCAL_ONLY, CONSENT, LIMIT, OFFLINE): keep it for the page. */
   function cloudError(text) {
-    const m = text.match(/^(LOCAL_ONLY|CONSENT|LIMIT): /);
+    const m = text.match(/^(LOCAL_ONLY|CONSENT|LIMIT|OFFLINE): /);
     const e = new Error(m ? text.slice(m[0].length) : text);
     e.plain = true; // explainFailure shows it as it is
     if (m) e.code = m[1];

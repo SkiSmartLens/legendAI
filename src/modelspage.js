@@ -375,6 +375,12 @@
     inp.onchange = () => NHRoute.setAsk(inp.value);
     l.append("Ask first when a question may cost more than (dollars)", inp, el("span", "hint-text", "Worked out from the chat's length and the model's prices before it is sent. 0 asks every time; models without prices never ask."));
     pane.appendChild(l);
+    pane.appendChild(el("h2", "section-title", "When you're offline"));
+    const fb = el("label", "check-row");
+    const box = el("input"); box.type = "checkbox"; box.checked = NHRoute.state.fallback !== false;
+    box.onchange = () => NHRoute.setFallback(box.checked);
+    fb.append(box, el("span", null, "If a cloud model can't be reached, let the model on this computer answer instead"));
+    pane.appendChild(fb);
   }
 
   // ---------------- Usage ----------------
