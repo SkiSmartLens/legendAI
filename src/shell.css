@@ -247,3 +247,7 @@
 
 /* A small menu under a button (NHShell.popMenu): "Use in a workflow" under an answer. */
 .pop-menu { position: absolute; z-index: 30; top: 100%; left: 0; right: auto; bottom: auto; width: 320px; max-height: 320px; overflow: auto; }
+
+/* Projects: archived ones, folded away under the list. */
+.archived-projects { margin-top: 18px; }
+.archived-projects summary { cursor: pointer; color: var(--muted); font-weight: 600; margin-bottom: 10px; }

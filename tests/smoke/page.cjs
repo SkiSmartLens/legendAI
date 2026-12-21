@@ -383,6 +383,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(600);
     check(/Under blue light/.test($(".page-body .k-answer").textContent) && /Chat/.test($(".page-body .k-answer").textContent), "the project's Ask answers from its chats");
   }
+  // Archive a project
+  {
+    w.NHShell.go("projects", run("projects[0].id"));
+    await sleep(50);
+    [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Archive")?.click();
+    await sleep(50);
+    check(run("projects[0].archived === true"), "a project can be archived");
+    w.NHShell.go("projects");
+    await sleep(50);
+    check(/Archived \(1\)/.test($(".archived-projects summary")?.textContent || ""), "archived projects wait under the list");
+    run("delete projects[0].archived");
+  }
   // A workflow step that asks your knowledge
   {
     localReply = "Blue light [1].";

@@ -265,7 +265,9 @@
     const grid = el("div", "card-grid");
     grid.style.marginTop = "14px";
     if (!projects.length) grid.appendChild(el("p", "empty-note", "No projects yet. Make one for a class, a hobby or anything you come back to."));
-    for (const p of projects) {
+    // Archived projects (a finished class, an old job) wait below, out of the way.
+    const archived = projects.filter((p) => p.archived);
+    const card = (p) => {
       const c = el("button", "x-card clickable");
       c.type = "button";
       const h = el("h3", null, p.name);
@@ -280,9 +282,18 @@
       if (next) { const w = dueWords(next.due); c.appendChild(el("span", "pill" + (w.late ? " bad" : w.soon ? " warn" : ""), `${w.text}: ${next.text.slice(0, 40)}`)); }
       if (p.instructions) c.appendChild(el("p", null, p.instructions.length > 120 ? p.instructions.slice(0, 120) + "…" : p.instructions));
       c.onclick = () => NHShell.go("projects", p.id);
-      grid.appendChild(c);
-    }
+      return c;
+    };
+    for (const p of projects) if (!p.archived) grid.appendChild(card(p));
     body.appendChild(grid);
+    if (archived.length) {
+      const d = el("details", "archived-projects");
+      d.appendChild(el("summary", null, `Archived (${archived.length})`));
+      const g2 = el("div", "card-grid");
+      for (const p of archived) g2.appendChild(card(p));
+      d.appendChild(g2);
+      body.appendChild(d);
+    }
   }
 
   function projectPage(body, p) {
@@ -300,8 +311,12 @@
     const exp = el("button", "btn-outline small", "Export"); exp.type = "button";
     exp.title = "Save the project, its chats, files and memory as one file, to back it up or move it to another computer";
     exp.onclick = () => exportProject(p);
-    top.append(chat, all, exp, del);
+    const arch = el("button", "btn-outline small", p.archived ? "Bring back" : "Archive"); arch.type = "button";
+    arch.title = p.archived ? "Show it with your other projects again" : "Move it out of the way: it keeps its chats, files and memory";
+    arch.onclick = () => { p.archived = p.archived ? undefined : true; log(p, p.archived ? "Archived" : "Brought back"); persist(); NHShell.redraw(); };
+    top.append(chat, all, exp, arch, del);
     body.appendChild(top);
+    if (p.archived) body.appendChild(el("p", "msg-line", "This project is archived. Its chats, files and memory are kept."));
     // Ask this project (knowledge.js): one answer from its chats, memory and files, with sources.
     if (window.NHKnowledge?.askBox) { const ab = el("div"); ab.style.marginTop = "14px"; NHKnowledge.askBox(ab, p.id); body.appendChild(ab); }
 
