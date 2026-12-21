@@ -763,6 +763,11 @@ function chatItem(c) {
   open.className = "open";
   open.textContent = c.title;
   open.title = c.title;
+  if (c.private) { // 0.8: kept on this computer (the chat's menu)
+    row.classList.add("private");
+    open.title = `${c.title} (kept on this computer)`;
+    open.insertAdjacentHTML("afterbegin", '<svg class="lock" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>');
+  }
   if (c.id === current.id) open.setAttribute("aria-current", "true");
   open.onclick = () => openChat(c.id);
   const pin = toolButton(c.pinned ? "pinned" : "pin", c.pinned ? "Unpin" : "Pin to top", () => {
@@ -812,7 +817,7 @@ let listRoom = LIST_BATCH;
 // Rows of chats that didn't change are kept (n-render): a pin, a rename, a delete or opening another
 // chat changes only the rows it touches instead of drawing the whole list again.
 let listNodes = new Map(); // chat (or "head:Pinned", "more:...", "empty:...") -> its node in the list now
-const listKey = (c) => `${c.title}\n${c.pinned ? 1 : 0}\n${c.mode}\n${c.id === current.id ? 1 : 0}`;
+const listKey = (c) => `${c.title}\n${c.pinned ? 1 : 0}\n${c.mode}\n${c.id === current.id ? 1 : 0}\n${c.private ? 1 : 0}`;
 function renderList() {
   if (document.activeElement?.matches?.("#history input.rename:not(.done)")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
@@ -2985,6 +2990,7 @@ $("cm-private").onclick = () => {
   setToast(current.private ? "This chat stays on this computer: only models here answer it." : "This chat can use cloud models again.", 5000);
   routeChanged();
   renderPrivate();
+  renderList();
 };
 function renderPrivate() {
   const on = !!current?.private;

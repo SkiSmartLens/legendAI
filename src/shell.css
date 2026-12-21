@@ -212,3 +212,6 @@
 .resume-item:hover { border-color: var(--brand); }
 .resume-item span { font-size: 12px; color: var(--muted); }
 .resume-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A chat kept on this computer: a small lock before its name in the list. */
+.chat-item .open .lock { vertical-align: -1px; margin-right: 5px; color: var(--muted); }
