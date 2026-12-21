@@ -94,6 +94,8 @@ const invoke = async (cmd, args = {}) => {
     case "web_search": return { results: [{ title: "Result", url: "https://example.com", text: "A fact." }] };
     case "plugin_catalog": return { yours: [], catalog: [], categories: [], found: [] };
     case "save_text_file": calls.saved = args; return true;
+    case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
+    case "folder_search": return [{ rel: "notes/sea.md", line: 3, kind: "text", text: "The blue whale is the largest animal.", score: 1 }];
     default: return null;
   }
 };
@@ -245,6 +247,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ki.dispatchEvent(new w.Event("input"));
   await sleep(500);
   check(/found/.test($(".page-body").textContent) && /blue light/.test($(".page-body").textContent), "knowledge search finds project memory");
+  check(/Folder docs/.test($(".page-body").textContent) && /largest animal/.test($(".page-body").textContent), "knowledge search finds folder passages");
   // Workflows: seeded templates, then a simple ask + save run
   w.NHShell.go("workflows");
   await sleep(300);

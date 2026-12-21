@@ -163,6 +163,21 @@
         if (f.name.toLowerCase().includes(q) || (f.text || "").toLowerCase().includes(q)) hits.push({ kind: `${p.name} file`, title: f.name, html: snippet(f.text, query), open: () => NHShell.go("projects", p.id) });
       }
     }
+    // Folders read with Ask a folder: their keyword index (folders.rs), a few passages from each.
+    if ((filter === "all" || filter === "files") && window.__TAURI__?.core?.invoke && query.length >= 3) {
+      const inv = window.__TAURI__.core.invoke;
+      let folders = [];
+      try { folders = (await inv("folder_list")) || []; } catch { folders = []; }
+      for (const f of folders.slice(0, 6)) {
+        const fpath = f.path;
+        if (!fpath) continue;
+        let found = [];
+        try { found = await inv("folder_search", { path: fpath, query, maxChars: 2400, k: 4 }); } catch { found = []; }
+        if (mine !== seq) return;
+        const fname = f.name || fpath.split(/[\\/]/).filter(Boolean).pop();
+        for (const h of found) hits.push({ kind: `Folder ${fname}`, title: `${h.rel}${h.line ? `, line ${h.line}` : ""}`, html: snippet(h.text, query), open: () => inv("folder_open_file", { path: fpath, rel: h.rel }).catch((e) => setToast(String(e))) });
+      }
+    }
     if (filter === "all" || filter === "projects") {
       for (const p of projects) if (p.name.toLowerCase().includes(q) || (p.instructions || "").toLowerCase().includes(q) || (p.tasks || []).some((t) => t.text.toLowerCase().includes(q))) {
         hits.push({ kind: "Project", title: p.name, html: snippet(p.instructions || (p.tasks || []).map((t) => t.text).join(" · "), query), open: () => NHShell.go("projects", p.id) });
@@ -253,8 +268,24 @@
         r.onclick = () => NHShell.go("projects", p.id);
         list.appendChild(r);
       }
-      if (!n) list.appendChild(el("p", "empty-note", "No reference files yet. Add them on a project's page. To ask questions about a whole folder of documents, use Ask a folder in the Tools menu under the message box."));
+      if (!n) list.appendChild(el("p", "empty-note", "No reference files yet. Add them on a project's page."));
       out.appendChild(list);
+      const inv = window.__TAURI__?.core?.invoke;
+      if (inv) {
+        out.appendChild(el("h2", "section-title", "Folders"));
+        const fl = el("div", "row-list");
+        out.appendChild(fl);
+        inv("folder_list").then((folders) => {
+          if (!folders?.length) { fl.appendChild(el("p", "empty-note", "No folders yet. Use Ask a folder in the Tools menu under the message box to read a whole folder of documents; its words are searchable here too.")); return; }
+          for (const f of folders) {
+            const r = el("div", "row-item");
+            const g = el("div", "grow");
+            g.append(el("div", "ri-title", f.name || f.path), el("div", "ri-sub", [f.path, f.files ? `${f.files} files` : ""].filter(Boolean).join(" · ")));
+            r.appendChild(g);
+            fl.appendChild(r);
+          }
+        }).catch(() => {});
+      }
     }
     if (filter === "chats") {
       out.appendChild(el("p", "empty-note", `Type to search all ${chats.length} chats, every word of them.`));

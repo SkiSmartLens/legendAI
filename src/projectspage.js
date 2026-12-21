@@ -166,6 +166,23 @@
     }
     note.querySelector("summary").textContent = `The first ${current.summary.count} messages are summarized for the model (it can't read this whole chat at once)`;
     note.querySelector(".sn-text").textContent = current.summary.text;
+    if (!note.querySelector(".btn-row")) {
+      const bar = el("div", "btn-row");
+      bar.style.marginTop = "8px";
+      const ed = el("button", "btn-outline small", "Edit the summary"); ed.type = "button";
+      ed.onclick = () => {
+        const t = prompt("What the model knows about the start of this chat:", current.summary.text);
+        if (t == null) return;
+        if (t.trim()) current.summary.text = t.trim(); else delete current.summary;
+        saveChats();
+        afterRender();
+      };
+      const fo = el("button", "btn-outline small", "Forget the summary"); fo.type = "button";
+      fo.title = "The model then sees as much of the chat as fits, from the newest message back";
+      fo.onclick = () => { delete current.summary; saveChats(); afterRender(); };
+      bar.append(ed, fo);
+      note.appendChild(bar);
+    }
   }
   window.nhAfterRender = afterRender;
 
