@@ -1,0 +1,58 @@
+// New Horizon 0.8: a short welcome to the new workspace, shown once (roadmap Stage 5, onboarding).
+// It says plainly that everything still runs on this computer unless a cloud provider is added, since
+// that is the one change people need to understand. Loaded last.
+(() => {
+  "use strict";
+  const KEY = "nh-seen-080";
+  try { if (localStorage.getItem(KEY)) return; } catch { return; }
+  if (!window.NHShell || !window.__TAURI__?.core?.invoke) return;
+  const el = NHShell.el;
+  function show() {
+    if (document.querySelector(".overlay:not([hidden])")) { setTimeout(show, 3000); return; }
+    const o = el("div", "overlay");
+    const p = el("div", "panel");
+    p.setAttribute("role", "dialog");
+    p.setAttribute("aria-modal", "true");
+    p.setAttribute("aria-labelledby", "wn-title");
+    const h = el("div", "panel-head");
+    const t = el("h2", null, "New Horizon is now a workspace");
+    t.id = "wn-title";
+    const x = el("button", "close", "×"); x.type = "button"; x.setAttribute("aria-label", "Close");
+    h.append(t, x);
+    p.appendChild(h);
+    p.appendChild(el("p", "panel-sub", "Your chats and models are where you left them. Here's what's new:"));
+    const list = el("div", "row-list");
+    for (const [b, s] of [
+      ["Sections on the left", "Chat, Projects, Knowledge, Workflows, Models and Extensions, each a full page."],
+      ["Cloud models, only if you want them", "Add your own OpenAI, Anthropic, Gemini, OpenRouter or Ollama key in Models. Until you do, nothing leaves this computer. Each answer says where it ran."],
+      ["Projects that remember", "A project keeps its chats, files, tasks and a memory of decisions and bugs that you approve."],
+      ["Workflows", "Saved steps you can run again: research with sources, documents to a spreadsheet, plan-then-code."],
+    ]) {
+      const r = el("div", "row-item");
+      const g = el("div", "grow");
+      g.append(el("div", "ri-title", b), el("div", "ri-sub", s));
+      r.appendChild(g);
+      list.appendChild(r);
+    }
+    p.appendChild(list);
+    const bar = el("div", "btn-row");
+    bar.style.marginTop = "14px";
+    const ok = el("button", "btn-primary small", "Got it"); ok.type = "button";
+    const look = el("button", "btn-outline small", "Show me the workflows"); look.type = "button";
+    bar.append(ok, look);
+    p.appendChild(bar);
+    o.appendChild(p);
+    document.body.appendChild(o);
+    const close = () => { try { localStorage.setItem(KEY, "1"); } catch { /* */ } o.remove(); };
+    x.onclick = ok.onclick = close;
+    look.onclick = () => { close(); NHShell.go("workflows"); };
+    o.addEventListener("click", (e) => { if (e.target === o) close(); });
+    o.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+    ok.focus();
+  }
+  // Someone new (no chats yet, the first-run screen) isn't told what changed: it's all new to them.
+  setTimeout(() => {
+    if (typeof chats !== "undefined" && !chats.length) { try { localStorage.setItem(KEY, "1"); } catch { /* */ } return; }
+    show();
+  }, 3000);
+})();

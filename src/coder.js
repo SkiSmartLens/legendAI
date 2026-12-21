@@ -107,6 +107,15 @@ async function coderEnter() {
   closeMenu();
   if (!invoke) return;
   if (!live && whenIdle(coderEnter)) return; // a tool, Study or Search answer stops first (a plain one keeps going in its chat)
+  // 0.8: a cloud model that can use tools, picked by hand, does the coding itself (router.js).
+  if (engine.cloud && engine.tools) {
+    coder.on = true;
+    mode = "work";
+    newChat();
+    updateMode();
+    if (!folder) setToastSafe("Choose the project folder to work in.");
+    return;
+  }
   const pick = coderPick();
   if (!pick) {
     openModels(coderInCatalog()
@@ -154,7 +163,7 @@ function coderRenderMenu() {
   if (coder.on) b.querySelector(".check").innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   b.querySelector(".mi-sub").textContent = "Builds and fixes code in a project folder: plans, edits files, runs tests and fixes its own errors. Asks before changing anything.";
   const pick = coderPick();
-  b.querySelector(".mi-tag").textContent = coder.on ? "" : !pick ? "needs a tools model" : pick.id === "coder" ? "" : `with ${pick.name}`;
+  b.querySelector(".mi-tag").textContent = coder.on ? "" : engine.cloud && engine.tools ? `with ${engine.name}` : !pick ? "needs a tools model" : pick.id === "coder" ? "" : `with ${pick.name}`;
   b.onclick = (e) => { e.stopPropagation(); if (coder.on) { closeMenu(); coderLeave(); } else coderEnter(); };
   box.append(sep, label, b);
 }

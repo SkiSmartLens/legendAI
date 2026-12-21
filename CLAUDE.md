@@ -1,7 +1,43 @@
 # New Horizon: notes for Claude
 
-Private, offline AI desktop app (v0.7.1), formerly called Legend AI. Tauri 2 shell + two engine sidecars +
+Private AI workspace for the desktop (v0.8.0), offline by default, formerly called Legend AI. Tauri 2 shell + two engine sidecars +
 models. See README.md for features and build steps.
+
+## 0.8.0: the workspace (branch nh-08, roadmap Stages 1-5)
+- Cloud providers with your own key (src-tauri/src/providers.rs): providers.json (no keys) in app data; keys in
+  the password store as `provider/<id>`, sent only to `key_for` (the address the key was saved for; a new
+  address forgets the key). Adapters: OpenAI and compatible (pass-through, llama.cpp fields dropped,
+  max_completion_tokens/reasoning_effort for kind openai), Anthropic Messages and Gemini streamGenerateContent
+  (both directions: tools, pictures, thinking; Gemini thought signatures ride in tool call ids `nhsig:<sig>|n`).
+  Answers always stream from the provider and come back to the page as OpenAI chunks (`Translator`), or
+  whole (`Whole`) for stream:false. One retry without optional settings when a provider refuses one
+  (`refused_setting`). Refusals the page understands start with LOCAL_ONLY, CONSENT or LIMIT.
+- Privacy enforced in Rust: app-wide Local only; a project's `localOnly`; a project with files or approved
+  memory needs its `cloudOk` list to name the provider (ask.js asks once, saves, flushes, retries).
+  Share online, the API and Use in browser never reach providers.rs.
+- Usage log: db.rs `usage` table (tokens, cost from the person's prices, purpose); monthly limit per provider.
+- Page: cloudlink.js (cloud_fetch channel), ask.js `post(body, signal, {route, purpose, project, quiet})`,
+  router.js (NHRoute: modes manual/local/best/budget/auto as rules; `overlay(engine)` makes `engine` show the
+  answering cloud model so main.js's tools/vision/context checks fit it; `forQuestion`/`endQuestion` in
+  main.js send(); `stamp`/`decorate` put "Provider · cloud" and a Why? under answers). The model menu lists
+  cloud models, the modes and Compare.
+- Sections (shell.js NHShell.register/go): Chat, Projects (projectspage.js), Knowledge (knowledge.js),
+  Workflows (workflows.js), Models (modelspage.js: On this computer, Cloud providers, Routing, Usage),
+  Extensions. Pages draw into #page-host; `.app.page-open` hides the chat. Old Projects/Models links are
+  hidden and redirected. Badge at the top right says where answers run; greeting by time of day.
+- Projects: `memory` [{kind, text, status proposed|approved}], `tasks`, `activity`, `localOnly`, `cloudOk`.
+  Approved memory goes with chats (`nhProjectMemoryNote`, 1,400 characters, relevance first). "Suggest from
+  chats" asks the answering model for `kind: text` lines.
+- Working memory: NHWorking.prepare (before sendChat and sendToolChat) summarizes the start of a chat that
+  no longer fits (all but the last 4 messages) into `chat.summary {count, text}`; chatMessages skips those
+  items and puts the summary in the system message; a note shows it at the top of the chat.
+- Workflows: db lists "workflows" and "runs"; steps ask/web/files/tool/approve/coder/save with {{input}},
+  {{previous}}, {{step N}}; plugin steps use mcp_grant + mcp_call like chats; approvals drawn by runPage
+  (survive leaving the page); retry from the failed step; export/import `.nhworkflow.json`; 3 templates.
+- Compare (compare.js): two models side by side (cloud, or local + cloud), review, keep an answer.
+- Coder uses a picked cloud model with tools instead of switching to a local one.
+- Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app
+  and walks every new feature (CI: checks.yml page job). No real provider was called: keys aren't available here.
 
 ## 0.7.1: groundwork from the audit (branch nh-071)
 - One way to ask a model: src/ask.js `NHAsk.post/read` (SSE parsing, stop, raw JSON fallback) used by main.js
