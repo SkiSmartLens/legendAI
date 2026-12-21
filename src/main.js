@@ -3345,9 +3345,9 @@ document.addEventListener("keydown", (e) => {
   else if ((!e.shiftKey && k === "k") || (e.shiftKey && k === "f")) { e.preventDefault(); els.app.classList.remove("side-hidden"); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
   else if (!e.shiftKey && (k === "/" || e.code === "Slash")) { e.preventDefault(); openShortcuts(); }
   else if (!e.shiftKey && k === "b") { e.preventDefault(); toggleSidebar(); }
-  else if (!e.shiftKey && /^[1-6]$/.test(e.key) && window.NHShell) { // 0.8: the six sections (shell.js)
+  else if (!e.shiftKey && /^Digit[1-6]$/.test(e.code) && window.NHShell && !document.querySelector(".overlay:not([hidden])")) { // 0.8: the six sections (shell.js); not behind a dialog
     e.preventDefault();
-    NHShell.go(["chat", "projects", "knowledge", "workflows", "models", "extensions"][Number(e.key) - 1]);
+    NHShell.go(["chat", "projects", "knowledge", "workflows", "models", "extensions"][Number(e.code.slice(5)) - 1]);
   }
   else if (e.shiftKey && k === "c") { const t = lastAnswer(); if (t) { e.preventDefault(); copyText(t).then((ok) => setToast(ok ? "Last answer copied" : "Couldn't copy")); } }
   else if (e.shiftKey && k === "e") { e.preventDefault(); exportChat(); }

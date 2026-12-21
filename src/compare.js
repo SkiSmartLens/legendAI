@@ -27,6 +27,8 @@
     return m ? { provider: m.provider, model: m.model, providerName: m.providerName } : "local";
   };
   const nameOf = (sel) => sel.options[sel.selectedIndex]?.textContent || "";
+  /** The name of the model behind a picker value ("local" or a cloud key), whatever the picker shows now. */
+  const nameFor = (sel, v) => [...sel.options].find((o) => o.value === v)?.textContent || (v === "local" ? "This computer" : v);
 
   function body(question, v, history) {
     const cloud = v !== "local";
@@ -144,6 +146,7 @@
     let asked = "";
     let used = [null, null]; // the models that gave `answers` (the pickers may change afterwards)
     let combined = null;
+    let combiner = null;
     const history = () => {
       if (!wc.checked || !current) return [];
       return current.items.filter((it) => (it.role === "user" || it.role === "assistant") && !it.failed && typeof it.content === "string").slice(-12).map((it) => ({ role: it.role, content: it.content }));
@@ -169,9 +172,9 @@
     crit.onclick = async () => {
       crit.disabled = true;
       const prompt = `Question: ${asked}\n\nAnother assistant answered:\n\n${answers[1]}\n\nReview that answer: what is right, what is wrong or missing, and how you would improve it. Be specific and brief.`;
-      const b = body(prompt, A.sel.value, []);
-      const r = await ask(A.p, A.sel.value, b);
-      if (r) A.p.querySelector(".cp-foot").textContent = `Review of B by ${nameOf(A.sel)}`;
+      const b = body(prompt, used[0], []);
+      const r = await ask(A.p, used[0], b);
+      if (r) A.p.querySelector(".cp-foot").textContent = `Review of B by ${nameFor(A.sel, used[0])}`;
       crit.disabled = false;
     };
     const keep = (k, sel) => () => {
@@ -180,7 +183,8 @@
         // Routing learns from it: the model that gave the kept answer counts as preferred (router.js).
         NHRoute.recordPick(used[k], used[1 - k]);
         startTurn(asked);
-        current.items.push({ role: "assistant", content: answers[k], model: nameOf(sel).split(" · ")[0], route: { cloud: sel.value !== "local", provider: nameOf(sel).split(" · ")[1], why: "Kept from a comparison" } });
+        const nm = nameFor(sel, used[k]);
+        current.items.push({ role: "assistant", content: answers[k], model: nm.split(" · ")[0], route: { cloud: used[k] !== "local", provider: nm.split(" · ")[1], why: "Kept from a comparison" } });
         saveChats();
         render();
         close();
@@ -191,14 +195,18 @@
       C.hidden = false;
       keepC.hidden = true;
       const prompt = `Question: ${asked}\n\nAnswer 1:\n\n${answers[0]}\n\nAnswer 2:\n\n${answers[1]}\n\nWrite the single best answer to the question from these two: keep what each gets right, fix or leave out what either gets wrong, and don't mention that there were two answers.`;
-      const r = await ask(C, used[0], body(prompt, used[0], []));
-      if (r) { combined = r; keepC.hidden = false; C.querySelector(".cp-foot").textContent += ` · combined by ${nameOf(A.sel)}`; }
+      // The cloud model of the pair combines (the model here may not have room for both answers).
+      const by = used[0] !== "local" ? used[0] : used[1];
+      combiner = by;
+      const r = await ask(C, by, body(prompt, by, []));
+      if (r) { combined = r; keepC.hidden = false; C.querySelector(".cp-foot").textContent += ` · combined by ${nameFor(A.sel, by)}`; }
       merge.disabled = false;
     };
     keepC.onclick = () => {
       if (!combined || !current || typeof startTurn !== "function" || busy) return;
       startTurn(asked);
-      current.items.push({ role: "assistant", content: combined, model: `${nameOf(A.sel).split(" · ")[0]} (combined)`, route: { cloud: used[0] !== "local", provider: nameOf(A.sel).split(" · ")[1], why: "Combined from two models' answers" } });
+      const nm = nameFor(A.sel, combiner);
+      current.items.push({ role: "assistant", content: combined, model: `${nm.split(" · ")[0]} (combined)`, route: { cloud: combiner !== "local", provider: nm.split(" · ")[1], why: "Combined from two models' answers" } });
       saveChats();
       render();
       close();

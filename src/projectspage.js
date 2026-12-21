@@ -61,11 +61,11 @@
 
   // ---------------- asking the model a small job ----------------
   /** One whole answer from the model that answers now (cloud or this computer). */
-  async function askOnce(system, user, maxTokens = 700, purpose = "summary", signal) {
+  async function askOnce(system, user, maxTokens = 700, purpose = "summary", signal, extra = {}) {
     const body = { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: maxTokens, temperature: 0.3, stream: false };
     if (!engine.cloud && engine.tools) body.chat_template_kwargs = { enable_thinking: false };
     if (!engine.cloud && nhTraits().stop.length) body.stop = [...nhTraits().stop];
-    const res = await NHAsk.post(body, signal, { purpose, quiet: true });
+    const res = await NHAsk.post(body, signal, { purpose, quiet: true, ...extra });
     if (!res.ok) throw await engineError(res);
     const j = await res.json();
     let text = j.choices?.[0]?.message?.content || "";
@@ -233,7 +233,14 @@
       const b = el("button", "tpl");
       b.type = "button";
       b.append(el("b", null, label), el("span", null, sub));
-      b.onclick = () => { ins.value = text; if (!name.value.trim()) name.value = defName; name.focus(); name.select(); };
+      b.onclick = () => {
+        // Typed instructions aren't replaced without asking; a name from another starting point is.
+        if (ins.value.trim() && !TEMPLATES.some((t) => t[3] === ins.value) && !confirm("Replace the instructions you wrote?")) return;
+        ins.value = text;
+        if (!name.value.trim() || TEMPLATES.some((t) => t[2] === name.value)) name.value = defName;
+        name.focus();
+        name.select();
+      };
       tl.appendChild(b);
     }
     form.append(el("p", "hint-text", "Start from one of these, or write your own:"), tl, nl, il, fb);

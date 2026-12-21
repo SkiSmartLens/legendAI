@@ -544,10 +544,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHPrompts.remove("old-one");
   }
   // Ctrl 1-6 open the sections
-  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", ctrlKey: true, bubbles: true }));
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
   check(w.NHShell.shown === "workflows", "Ctrl 4 opens Workflows");
-  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }));
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "1", code: "Digit1", ctrlKey: true, bubbles: true }));
   await sleep(50);
   check(w.NHShell.shown === "chat", "Ctrl 1 goes back to Chat");
   // Go anywhere (Ctrl K)

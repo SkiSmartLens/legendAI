@@ -83,7 +83,7 @@
     const chosen = [];
     let used = 0;
     for (const p of ranked) {
-      if (matching && !(p.score > 0)) break;
+      if (matching && !(p.score > 0)) continue; // the first-piece bonus can sort a non-matching piece ahead
       if (used + cost(p) > max) continue;
       chosen.push(p);
       used += cost(p);
