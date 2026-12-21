@@ -100,6 +100,7 @@
   window.NHKnowledge = {
     search(q) { query = String(q || ""); filter = "all"; NHShell.go("knowledge"); },
     filter(f) { filter = f; query = ""; NHShell.go("knowledge"); },
+    ask(q) { query = String(q || ""); filter = "all"; NHShell.go("knowledge"); setTimeout(() => [...document.querySelectorAll(".k-search button")].find((b) => b.textContent === "Ask")?.click(), 0); },
   };
 
   NHShell.register("knowledge", {
@@ -109,11 +110,18 @@
       const bar = el("form", "k-search");
       const input = el("input");
       input.type = "search";
-      input.placeholder = "Search chats, memory and files";
+      input.placeholder = "Search, or ask a question about your chats, memory and files";
       input.value = query;
       input.setAttribute("aria-label", "Search your knowledge");
-      bar.appendChild(input);
+      const askB = el("button", "btn-primary small", "Ask");
+      askB.type = "button";
+      askB.title = "Get an answer from everything New Horizon knows, with where each part came from";
+      bar.append(input, askB);
       body.appendChild(bar);
+      const answerBox = el("div", "k-answer");
+      answerBox.hidden = true;
+      body.appendChild(answerBox);
+      askB.onclick = () => { const v = input.value.trim(); if (!v) { input.focus(); return; } askKnowledge(v, answerBox, askB); };
       const filters = el("div", "k-filters");
       for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"]]) {
         const b = el("button", "k-filter" + (filter === id ? " on" : ""), name);
@@ -155,6 +163,113 @@
       setTimeout(() => input.focus(), 0);
     },
   });
+
+  // ---------------- Ask: an answer from everything, with sources ----------------
+  let askCtl = null;
+  /**
+   * The pieces of everything that best match the question (chats, memory, project files, folders), for the
+   * model that answers now. With a cloud model answering, chats kept on this computer and projects that
+   * keep to it (Local only, or not allowed for that provider) are left out.
+   */
+  async function gather(question, room) {
+    const cloud = !!engine.cloud;
+    const provider = engine.cloud?.provider;
+    const projOk = (p) => !cloud || (!p.localOnly && (p.cloudOk || []).includes(provider));
+    const docs = [];
+    for (const c of chats) {
+      if (cloud && c.private) continue;
+      const p = c.project ? projects.find((x) => x.id === c.project) : null;
+      if (p && !projOk(p)) continue;
+      for (const it of c.items) {
+        if (typeof it.content !== "string" || !it.content.trim() || it.failed) continue;
+        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 6000), open: () => { NHShell.go("chat"); openChat(c.id); } });
+      }
+    }
+    if (typeof memory === "object" && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
+    for (const p of projects) {
+      if (!projOk(p)) continue;
+      const approved = (p.memory || []).filter((m) => m.status !== "proposed").map((m) => m.text);
+      if (approved.length) docs.push({ name: `${p.name} memory`, text: approved.join("\n"), open: () => NHShell.go("projects", p.id) });
+      for (const f of p.files || []) docs.push({ name: `${p.name} file ${f.name}`, text: String(f.text || ""), open: () => NHShell.go("projects", p.id) });
+    }
+    const got = NHRetrieve.rank(docs, question, Math.floor(room * 0.7), true).chosen;
+    const parts = got.map((x) => ({ name: x.name, text: x.text, open: docs[x.fi].open }));
+    // Folders read with Ask a folder: their own index (folders.rs).
+    const inv = window.__TAURI__?.core?.invoke;
+    if (inv) {
+      let folders = [];
+      try { folders = (await inv("folder_list")) || []; } catch { folders = []; }
+      let left = Math.floor(room * 0.3);
+      for (const f of folders.slice(0, 4)) {
+        if (left < 600) break;
+        let found = [];
+        try { found = await inv("folder_search", { path: f.path, query: question, maxChars: Math.max(500, Math.min(left, 6000)), k: 6 }); } catch { found = []; }
+        const fname = f.name || String(f.path).split(/[\\/]/).filter(Boolean).pop();
+        for (const h of found) {
+          parts.push({ name: `Folder ${fname}: ${h.rel}`, text: h.text, open: () => inv("folder_open_file", { path: f.path, rel: h.rel }).catch((e) => setToast(String(e))) });
+          left -= h.text.length;
+        }
+      }
+    }
+    return parts;
+  }
+
+  async function askKnowledge(question, box, btn) {
+    if (askCtl) { askCtl.abort(); askCtl = null; }
+    if (!window.NHProjects?.askOnce || !window.NHRetrieve) return;
+    if (!engine.cloud && typeof baseUrl !== "undefined" && !baseUrl) { box.hidden = false; box.textContent = "The model on this computer isn't ready yet."; return; }
+    const ctl = (askCtl = new AbortController());
+    box.hidden = false;
+    box.textContent = "";
+    box.appendChild(el("p", "msg-line", "Looking through your chats, memory and files…"));
+    btn.disabled = true;
+    try {
+      const ctx = engine.context || (engine.tools ? 8192 : 4096);
+      const room = Math.max(2500, Math.min(40000, Math.floor(ctx * 3.2 * 0.5)));
+      const parts = await gather(question, room);
+      if (ctl.signal.aborted) return;
+      if (!parts.length) { box.textContent = ""; box.appendChild(el("p", "msg-line", "Nothing in your chats, memory or files matches that question. Try other words.")); return; }
+      box.firstChild.textContent = `Reading ${parts.length} passage${parts.length > 1 ? "s" : ""} with ${typeof modelName === "function" ? modelName() : "the model"}…`;
+      const sources = parts.map((x, i) => `[${i + 1}] ${x.name}\n${x.text}`).join("\n\n");
+      const answer = await NHProjects.askOnce(
+        "Answer the question using only the numbered passages from the person's own chats, notes and files. After each fact, put the number of the passage it comes from, like [2]. If the passages don't answer it, say so plainly and say what's missing. Be brief.",
+        `Question: ${question}\n\nPassages:\n\n${sources}`,
+        900,
+        "knowledge",
+        ctl.signal,
+      );
+      if (ctl.signal.aborted) return;
+      box.textContent = "";
+      const card = el("div", "x-card");
+      card.appendChild(el("h3", null, question));
+      const a = el("div", "md");
+      if (typeof setAnswer === "function") setAnswer(a, answer || "(no answer)"); else a.textContent = answer;
+      card.appendChild(a);
+      // Only the passages the answer points to are listed (all of them when it points to none).
+      const cited = new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]) - 1).filter((i) => parts[i]));
+      const shown = cited.size ? [...cited].sort((x, y) => x - y) : parts.map((_, i) => i);
+      card.appendChild(el("p", "ai-tools-label", "From"));
+      const list = el("div", "row-list");
+      for (const i of shown) {
+        const r = el("button", "row-item x-card clickable k-hit");
+        r.type = "button";
+        const g = el("div", "grow");
+        g.append(el("div", "k-kind", `[${i + 1}]`), el("div", "ri-title", parts[i].name), el("div", "ri-sub", parts[i].text.replace(/\s+/g, " ").slice(0, 160)));
+        r.appendChild(g);
+        r.onclick = parts[i].open;
+        list.appendChild(r);
+      }
+      card.appendChild(list);
+      box.appendChild(card);
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      box.textContent = "";
+      box.appendChild(el("p", "msg-line bad", typeof explainFailure === "function" ? String(e?.message || e) : String(e)));
+    } finally {
+      btn.disabled = false;
+      if (askCtl === ctl) askCtl = null;
+    }
+  }
 
   async function draw(out) {
     const mine = ++seq;

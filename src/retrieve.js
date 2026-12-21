@@ -39,6 +39,23 @@
   function pick(files, query, max) {
     const all = files.reduce((t, f) => t + f.text.length + f.name.length + 12, 0);
     if (all <= max) return { text: files.map((f) => `File "${f.name}":\n${f.text}`).join("\n\n"), whole: true };
+    const { chosen, total } = rank(files, query, max);
+    const parts = [];
+    let last = null;
+    for (const p of chosen) {
+      const head = last && last.fi === p.fi && last.pi === p.pi - 1 ? "" : `File "${p.name}", part from character ${p.start.toLocaleString("en-US")}:\n`;
+      parts.push(head ? `${head}${p.text}` : p.text);
+      last = p;
+    }
+    return { text: parts.join("\n\n"), whole: false, shown: chosen.length, total };
+  }
+
+  /**
+   * The pieces of `docs` ([{name, text}]) that best match `query`, up to `max` characters with their headings,
+   * in the docs' own order: [{fi (which doc), pi (which piece), name, start, text, score}]. Pieces that share
+   * no word with the query are left out when `matching` is set.
+   */
+  function rank(files, query, max, matching = false) {
     const pieces = [];
     files.forEach((f, fi) => cut(f.text).forEach((p, pi) => pieces.push({ fi, pi, name: f.name, ...p, w: words(`${f.name} ${p.text}`) })));
     const q = [...new Set(words(query))];
@@ -66,21 +83,15 @@
     const chosen = [];
     let used = 0;
     for (const p of ranked) {
+      if (matching && !(p.score > 0)) break;
       if (used + cost(p) > max) continue;
       chosen.push(p);
       used += cost(p);
       if (used > max * 0.97) break;
     }
     chosen.sort((a, b) => a.fi - b.fi || a.pi - b.pi);
-    const parts = [];
-    let last = null;
-    for (const p of chosen) {
-      const head = last && last.fi === p.fi && last.pi === p.pi - 1 ? "" : `File "${p.name}", part from character ${p.start.toLocaleString("en-US")}:\n`;
-      parts.push(head ? `${head}${p.text}` : p.text);
-      last = p;
-    }
-    return { text: parts.join("\n\n"), whole: false, shown: chosen.length, total: N };
+    return { chosen, total: N };
   }
 
-  window.NHRetrieve = { pick, words };
+  window.NHRetrieve = { pick, rank, words };
 })();

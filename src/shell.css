@@ -226,3 +226,8 @@
 .tpl { text-align: left; border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; color: var(--ink); font: inherit; }
 .tpl:hover, .tpl:focus-visible { border-color: var(--brand); }
 .tpl span { font-size: 12px; color: var(--muted); }
+
+/* Knowledge → Ask: the answer with its sources. */
+.k-answer { margin: 0 0 16px; }
+.k-answer .x-card h3 { margin: 0 0 8px; }
+.k-answer .row-list { margin-top: 6px; }

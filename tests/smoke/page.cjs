@@ -308,6 +308,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(500);
   check(/found/.test($(".page-body").textContent) && /blue light/.test($(".page-body").textContent), "knowledge search finds project memory");
   check(/Folder docs/.test($(".page-body").textContent) && /largest animal/.test($(".page-body").textContent), "knowledge search finds folder passages");
+  // Ask: an answer from everything, with its sources
+  {
+    localReply = "Plants are tested under blue light [1].";
+    ki.value = "what light do we test the plants under";
+    [...w.document.querySelectorAll(".k-search button")].find((b) => b.textContent === "Ask").click();
+    await sleep(700);
+    const ab = $(".k-answer");
+    check(ab && /blue light \[1\]/.test(ab.textContent) && /From/.test(ab.textContent) && ab.querySelectorAll(".k-hit").length === 1, "Ask answers from knowledge with its source: " + ab?.textContent.slice(0, 200));
+    const sent = calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "";
+    check(/Passages/.test(sent) && /blue light/.test(sent), "the matching passages went to the model");
+  }
   // Workflows: seeded templates, then a simple ask + save run
   w.NHShell.go("workflows");
   await sleep(300);

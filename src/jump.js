@@ -24,6 +24,7 @@
     if (window.NHBackup) add("Action", "Back up everything", () => NHBackup.save().then((d) => typeof setToast === "function" && setToast(d ? "Backup saved. Keys and passwords aren't in it." : "Not saved.", 5000)).catch((e) => typeof setToast === "function" && setToast(String(e?.message || e), 6000)), "Chats, projects, memory, workflows and prompts in one file", 1);
     add("Action", "Saved prompts", () => { window.NHKnowledge?.filter("prompts"); }, "Type / in the message box to use one", 1);
     if (q) add("Search", `Search everything for "${q}"`, () => window.NHKnowledge?.search(q), "Chats, memory, project files and folders", -1);
+    if (q && q.split(/\s+/).length >= 3) add("Search", `Ask your knowledge: "${q}"`, () => window.NHKnowledge?.ask(q), "An answer from your chats, memory and files, with sources", -1);
 
     // Chats, newest first (the list is kept newest first).
     if (typeof chats !== "undefined") {
