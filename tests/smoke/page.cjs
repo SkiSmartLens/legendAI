@@ -191,7 +191,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(/cloud/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "answer tagged as cloud: " + $(".msg.ai:last-of-type .who")?.textContent);
   // Use an answer in a workflow
   {
-    const ub = [...w.document.querySelectorAll(".msg.ai:last-of-type .msg-actions button")].find((b) => b.textContent === "Use in a workflow");
+    [...w.document.querySelectorAll(".msg.ai:last-of-type .msg-actions button")].find((b) => b.textContent === "More")?.click();
+    const ub = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((b) => /Use in a workflow/.test(b.textContent));
     check(ub, "an answer can be used in a workflow");
     ub?.click();
     await sleep(100);
@@ -312,7 +313,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   run("projects[0].memory[0].status = 'approved'");
   {
     run("render()");
-    const rb = [...w.document.querySelectorAll(".msg.ai .msg-actions button")].find((b) => b.textContent === "Remember in project");
+    [...w.document.querySelectorAll(".msg.ai .msg-actions button")].filter((b) => b.textContent === "More").pop()?.click();
+    const rb = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((b) => /Remember in project/.test(b.textContent));
     check(rb, "an answer in a project chat can be remembered in the project");
     const before = run("projects[0].memory.length");
     rb?.click();

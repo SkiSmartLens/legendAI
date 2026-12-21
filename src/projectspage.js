@@ -598,15 +598,12 @@
     return out.sort((a, b) => a.words.n - b.words.n);
   }
 
-  /** Under an answer in a project's chat: keep a line of it in the project's memory (you edit it first). */
-  function answerAction(actions, bubble) {
+  /** For an answer's More menu in a project's chat: keep a line of it in the project's memory (edited first). */
+  function answerItems(bubble) {
     const c = typeof current === "object" ? current : null;
     const p = c?.project ? byId(c.project) : null;
-    if (!p) return;
-    const b = el("button", null, "Remember in project");
-    b.type = "button";
-    b.title = `Keep a line from this answer in ${p.name}'s memory, so later chats in it know it`;
-    b.onclick = () => {
+    if (!p) return [];
+    const run = () => {
       const text = (bubble.dataset.raw || bubble.textContent || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
       if (!text) return;
       const first = (text.match(/^.{20,300}?[.!?](\s|$)/) || [text.slice(0, 300)])[0].trim();
@@ -617,8 +614,8 @@
       persist();
       if (typeof setToast === "function") setToast(`${p.name} will remember that. See it on the project's page.`, 5000);
     };
-    actions.appendChild(b);
+    return [{ name: "Remember in project", sub: `Keep a line of it in ${p.name}'s memory`, run }];
   }
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, dueWords, dueSoon, answerAction };
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, dueWords, dueSoon, answerItems };
 })();

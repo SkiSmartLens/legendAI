@@ -1039,8 +1039,17 @@ function addBubble(role, text, file, opts = {}) {
       actions.appendChild(open);
     }
     window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
-    window.NHWorkflows?.answerAction(actions, bubble); // 0.8: Use in a workflow (workflows.js)
-    window.NHProjects?.answerAction(actions, bubble); // 0.8: Remember in project (projectspage.js)
+    // 0.8: the rarer things to do with an answer, in one "More" menu: Use in a workflow (workflows.js),
+    // Remember in project (projectspage.js).
+    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || [])];
+    if (more.length && window.NHShell?.popMenu) {
+      const mb = document.createElement("button");
+      mb.type = "button";
+      mb.textContent = "More";
+      mb.setAttribute("aria-haspopup", "menu");
+      mb.onclick = (ev) => { ev.stopPropagation(); NHShell.popMenu(mb, more, "More for this answer"); };
+      actions.appendChild(mb);
+    }
     col.append(who, bubble, actions);
     row.appendChild(col);
   }

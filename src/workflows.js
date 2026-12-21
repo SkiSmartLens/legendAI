@@ -839,25 +839,24 @@
     return n;
   }
 
-  /** Under an answer: run one of your workflows on it (its words are {{input}}). */
-  function answerAction(actions, bubble) {
+  /** For an answer's More menu: run one of your workflows on it (its words are {{input}}). */
+  function answerItems(bubble) {
     // Not for a chat that stays on this computer: a workflow's steps may use cloud models.
-    if (typeof current === "object" && window.NHRoute?.localOnly(current?.project, current)) return;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = "Use in a workflow";
-    b.setAttribute("aria-haspopup", "menu");
-    b.onclick = async (ev) => {
-      ev.stopPropagation();
-      if (bubble.closest(".msg")?.classList.contains("live") || bubble.classList.contains("error")) { setToast("Use a finished answer: this one is still being written, or it failed.", 5000); return; }
-      await load();
-      const text = (bubble.dataset.raw || bubble.textContent || "").trim();
-      if (!text) return;
-      const usable = flows.filter((wf) => wf.steps.some((s) => /\{\{\s*input\s*\}\}/i.test(JSON.stringify(s))));
-      if (!usable.length) { setToast("None of your workflows takes a starting text ({{input}}) yet. Make one under Workflows.", 6000); return; }
-      NHShell.popMenu(b, usable.slice(0, 12).map((wf) => ({ name: wf.name, sub: wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → "), run: () => start(wf, text) })), "Use in a workflow");
-    };
-    actions.appendChild(b);
+    if (typeof current === "object" && window.NHRoute?.localOnly(current?.project, current)) return [];
+    return [{
+      name: "Use in a workflow…",
+      sub: "Run one of your workflows on this answer",
+      run: async () => {
+        if (bubble.closest(".msg")?.classList.contains("live") || bubble.classList.contains("error")) { setToast("Use a finished answer: this one is still being written, or it failed.", 5000); return; }
+        await load();
+        const text = (bubble.dataset.raw || bubble.textContent || "").trim();
+        if (!text) return;
+        const usable = flows.filter((wf) => wf.steps.some((s) => /\{\{\s*input\s*\}\}/i.test(JSON.stringify(s))));
+        if (!usable.length) { setToast("None of your workflows takes a starting text ({{input}}) yet. Make one under Workflows.", 6000); return; }
+        const anchor = bubble.closest(".msg")?.querySelector(".msg-actions button:last-child") || bubble;
+        NHShell.popMenu(anchor, usable.slice(0, 12).map((wf) => ({ name: wf.name, sub: wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → "), run: () => start(wf, text) })), "Use in a workflow");
+      },
+    }];
   }
 
   // ---------------- a workflow from a chat ----------------
@@ -974,5 +973,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, nextDue, tick, fromChat, draftFromChat, adopt, ready: load, answerAction, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, nextDue, tick, fromChat, draftFromChat, adopt, ready: load, answerItems, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();
