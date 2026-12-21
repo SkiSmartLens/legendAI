@@ -46,10 +46,27 @@ Extensions, each a full page.
 - **Workflows:** saved steps (ask a model, write text, search the web, read files, use a plugin, wait for your
   OK, hand to Coder, save to a chat, file, project memory or clipboard), with history, retry from a failed
   step, export and import, and schedules (daily, weekdays, hourly while the app is open). Starters: Research,
-  Documents to spreadsheet (one document at a time, so small models can do it) and Coding.
+  Documents to spreadsheet (one document at a time, so small models can do it), Summarize new files and Coding.
 - **Compare:** the same question to two models side by side (cloud, or this computer's and a cloud model),
   then one reviews the other, and either answer can be kept.
 - **Long chats** are summarized instead of losing their start; the summary is shown and can be edited.
+- **Offline? Still answered:** when a cloud model can't be reached, the model on this computer answers instead,
+  and the answer says so (a switch in Models → Routing).
+- **Private chats:** "Keep this chat on this computer" in a chat's menu: no cloud model answers it, whatever
+  is picked. A lock marks it in the list.
+- **Go anywhere** (Ctrl/⌘ K): find and open any chat, project, workflow, model or action by a few letters.
+  **Saved prompts:** type `/` at the start of the message box; make your own under Knowledge → Prompts.
+- **More from workflows:** start one when new files land in a folder, add a "Go on only if…" step (some words
+  are there, or a model says yes), or make a workflow from a chat's questions (the chat's menu).
+- **Long project files** send only the parts that match the question when they're too long to read at once.
+- **Money under control:** a monthly budget for all cloud models together, a 30-day chart, and per-provider
+  limits. Ollama or LM Studio running on the computer is found and added in one click.
+- **Routing learns from you:** keep the better answer in Compare, and Automatic and Best quality lean toward
+  the models you prefer.
+- **Back up everything** (Knowledge): chats, projects, memory, workflows and prompts in one file, never keys;
+  restoring on another computer adds what isn't there and changes nothing that is.
+- **Pick up where you left off:** the start screen shows a workflow waiting for your OK, your project and
+  your last chat.
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers

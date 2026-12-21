@@ -36,6 +36,30 @@ models. See README.md for features and build steps.
   (survive leaving the page); retry from the failed step; export/import `.nhworkflow.json`; 3 templates.
 - Compare (compare.js): two models side by side (cloud, or local + cloud), review, keep an answer.
 - Coder uses a picked cloud model with tools instead of switching to a local one.
+- Offline fallback: cloud_fetch tags a connection failure `OFFLINE:`; ask.js `offline()` sends the request,
+  cut down by `fitLocal` (no tools if the model has none, newest turns that fit), to the model here when the
+  chat's own model was a cloud one (not a model picked for one request). Answers say so (`route.fellBack`).
+  Models → Routing has the switch (NHRoute.setFallback).
+- Private chats: `chat.private` (chat menu) makes router.js `localOnly` answer for it; ask.js refuses a cloud
+  request for a private chat (`opts.chat`, else `current`); memory suggestions and chat-made workflows skip
+  or keep them local. A lock in the chat list.
+- Go anywhere (jump.js, Ctrl/⌘ K; Ctrl/⌘ Shift F is the old chat search); saved prompts (prompts.js,
+  `/` at the start of the message box, Knowledge → Prompts, localStorage `nh-prompts`).
+- Workflows also: `check` steps (contains words / a model's yes / any text; a miss ends the run as done and
+  skips the rest; {{previous}} skips checks), `watch {folder, seen, done}` (agent.rs folder_new_files: only
+  folders added under Ask a folder; arrival = max(mtime, created, ctime); a cursor of time + names at that
+  time), files source `new`, a workflow from a chat (chat menu), 4 templates.
+- Long project files (retrieve.js): over ~35% of the model's context they go as the BM25-best pieces for the
+  newest questions, on the last user message (not the system message, so the prompt's start stays cached).
+- Money: a monthly budget for all cloud models (providers.json `monthly_budget`, providers_budget; cloud_fetch
+  refuses past it except servers on this computer), Usage tab chart (usage_summary `by_day`).
+- providers_detect finds Ollama/LM Studio at their usual addresses for one-click adding.
+- Routing learns from Compare: kept answers are `state.picks` {won, lost}; a model 3+ picks ahead becomes
+  "best"; within a tier, preference breaks ties. Models → Routing shows and resets them.
+- Backup (backup.js): one `.nhbackup.json` with chats, projects (without cloudOk), memory facts, workflows,
+  own prompts; never keys. Restore only adds what isn't there (workflows after they're read; no watched
+  folders; schedules count from now). Knowledge page buttons and Go anywhere.
+- Start screen: "Pick up where you left off" (shell.js, on the `nh:rendered` event main.js render() fires).
 - Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app
   and walks every new feature (CI: checks.yml page job). No real provider was called: keys aren't available here.
 
