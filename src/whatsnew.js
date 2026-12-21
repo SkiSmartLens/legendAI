@@ -26,7 +26,10 @@
       ["Sections on the left", "Chat, Projects, Knowledge, Workflows, Models and Extensions, each a full page."],
       ["Cloud models, only if you want them", "Add your own OpenAI, Anthropic, Gemini, OpenRouter or Ollama key in Models. Until you do, nothing leaves this computer. Each answer says where it ran."],
       ["Projects that remember", "A project keeps its chats, files, tasks and a memory of decisions and bugs that you approve."],
-      ["Workflows", "Saved steps you can run again: research with sources, documents to a spreadsheet, plan-then-code."],
+      ["Workflows", "Saved steps you can run again, on a schedule, or when new files land in a folder: research with sources, documents to a spreadsheet, plan-then-code."],
+      ["Ask your knowledge", "In Knowledge, or on a project's page: one answer from your chats, memory and files, with where each part came from."],
+      ["Find anything with Ctrl K", "Chats, projects, workflows, models and actions by a few letters. Type / in the message box for saved prompts."],
+      ["Back up everything", "Chats, projects, memory, workflows and prompts in one file (never keys), from Knowledge."],
     ]) {
       const r = el("div", "row-item");
       const g = el("div", "grow");
