@@ -326,10 +326,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(100);
   [...w.document.querySelectorAll(".overlay button")].find((b) => b.textContent === "Ask both")?.click();
   await sleep(800);
-  const panes = [...w.document.querySelectorAll(".compare-pane .cp-body")].map((p) => p.textContent.trim());
+  const panes = [...w.document.querySelectorAll(".compare-panes .cp-body")].map((p) => p.textContent.trim());
   check(panes.length === 2 && panes.every((t) => /Hello from/.test(t) || /answer/.test(t)), "compare shows two answers: " + JSON.stringify(panes));
   {
-    const sels = [...w.document.querySelectorAll(".compare-pane select")];
+    const mb = [...w.document.querySelectorAll(".overlay button")].find((b) => /Combine the best/.test(b.textContent));
+    check(mb && !mb.hidden, "combine is offered after both answer");
+    mb?.click();
+    await sleep(600);
+    check(!$(".compare-pane.combined").hidden && /Hello from|answer/.test($(".compare-pane.combined .cp-body").textContent), "a combined answer appears: " + $(".compare-pane.combined .cp-body")?.textContent);
+    const sels = [...w.document.querySelectorAll(".compare-panes select")];
     const kept = sels[1]?.value, other = sels[0]?.value;
     [...w.document.querySelectorAll(".overlay button")].find((b) => /Keep B/.test(b.textContent))?.click();
     await sleep(50);
@@ -519,6 +524,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run("chats = chats.filter((c) => c.id !== 'restored-1'); memory.facts = memory.facts.filter((f) => f !== 'Likes tea');");
     w.NHPrompts.remove("old-one");
   }
+  // Ctrl 1-6 open the sections
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", ctrlKey: true, bubbles: true }));
+  await sleep(100);
+  check(w.NHShell.shown === "workflows", "Ctrl 4 opens Workflows");
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }));
+  await sleep(50);
+  check(w.NHShell.shown === "chat", "Ctrl 1 goes back to Chat");
   // Go anywhere (Ctrl K)
   w.NHShell.go("chat");
   await sleep(50);

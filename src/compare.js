@@ -121,9 +121,18 @@
     const crit = el("button", "btn-outline small", "Have A review B"); crit.type = "button"; crit.hidden = true;
     const keepA = el("button", "btn-outline small", "Keep A's answer in the chat"); keepA.type = "button"; keepA.hidden = true;
     const keepB = el("button", "btn-outline small", "Keep B's answer in the chat"); keepB.type = "button"; keepB.hidden = true;
+    const merge = el("button", "btn-outline small", "Combine the best of both"); merge.type = "button"; merge.hidden = true;
+    merge.title = "Model A writes one answer from both: what each got right, without what either got wrong.";
     const msg = el("p", "msg-line");
-    bar.append(go, stop, crit, keepA, keepB);
-    panel.append(bar, msg, panes);
+    bar.append(go, stop, crit, merge, keepA, keepB);
+    // The combined answer, under the two (made by model A when asked).
+    const C = el("section", "compare-pane combined");
+    C.hidden = true;
+    const ch = el("header"); ch.appendChild(el("b", null, "Combined"));
+    const keepC = el("button", "btn-outline small", "Keep this in the chat"); keepC.type = "button"; keepC.hidden = true;
+    ch.appendChild(keepC);
+    C.append(ch, el("div", "cp-body"), el("div", "cp-foot"));
+    panel.append(bar, msg, panes, C);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
     if (n < 2) { msg.textContent = "Add a cloud model (Models → Cloud providers) to compare: only one model runs on this computer at a time."; go.disabled = true; }
@@ -134,6 +143,7 @@
     let answers = [null, null];
     let asked = "";
     let used = [null, null]; // the models that gave `answers` (the pickers may change afterwards)
+    let combined = null;
     const history = () => {
       if (!wc.checked || !current) return [];
       return current.items.filter((it) => (it.role === "user" || it.role === "assistant") && !it.failed && typeof it.content === "string").slice(-12).map((it) => ({ role: it.role, content: it.content }));
@@ -144,13 +154,14 @@
       if (A.sel.value === B.sel.value) { msg.textContent = "Pick two different models."; return; }
       msg.textContent = "";
       asked = text;
-      go.disabled = true; stop.hidden = false; crit.hidden = keepA.hidden = keepB.hidden = true;
+      go.disabled = true; stop.hidden = false; crit.hidden = merge.hidden = keepA.hidden = keepB.hidden = true;
+      C.hidden = true; combined = null;
       const h = history();
       used = [A.sel.value, B.sel.value];
       answers = await Promise.all([ask(A.p, A.sel.value, body(text, A.sel.value, h)), ask(B.p, B.sel.value, body(text, B.sel.value, h))]);
       aborts = [];
       go.disabled = false; stop.hidden = true;
-      crit.hidden = !(answers[0] && answers[1]);
+      crit.hidden = merge.hidden = !(answers[0] && answers[1]);
       keepA.hidden = !answers[0];
       keepB.hidden = !answers[1];
     };
@@ -174,6 +185,23 @@
         render();
         close();
       }
+    };
+    merge.onclick = async () => {
+      merge.disabled = true;
+      C.hidden = false;
+      keepC.hidden = true;
+      const prompt = `Question: ${asked}\n\nAnswer 1:\n\n${answers[0]}\n\nAnswer 2:\n\n${answers[1]}\n\nWrite the single best answer to the question from these two: keep what each gets right, fix or leave out what either gets wrong, and don't mention that there were two answers.`;
+      const r = await ask(C, used[0], body(prompt, used[0], []));
+      if (r) { combined = r; keepC.hidden = false; C.querySelector(".cp-foot").textContent += ` · combined by ${nameOf(A.sel)}`; }
+      merge.disabled = false;
+    };
+    keepC.onclick = () => {
+      if (!combined || !current || typeof startTurn !== "function" || busy) return;
+      startTurn(asked);
+      current.items.push({ role: "assistant", content: combined, model: `${nameOf(A.sel).split(" · ")[0]} (combined)`, route: { cloud: used[0] !== "local", provider: nameOf(A.sel).split(" · ")[1], why: "Combined from two models' answers" } });
+      saveChats();
+      render();
+      close();
     };
     keepA.onclick = keep(0, A.sel);
     keepB.onclick = keep(1, B.sel);

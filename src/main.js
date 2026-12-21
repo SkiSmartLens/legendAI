@@ -3030,6 +3030,7 @@ const SHORTCUTS = [
   [`${MOD} N`, "New chat"],
   [`${MOD} K`, "Go anywhere: chats, projects, workflows, models, actions"],
   [`${MOD} Shift F`, "Search chats in the list"],
+  [`${MOD} 1 to 6`, "Chat, Projects, Knowledge, Workflows, Models, Extensions"],
   [`${MOD} B`, "Show or hide the chat list"],
   [`${MOD} Shift C`, "Copy the last answer"],
   [`${MOD} Shift E`, "Export the chat as Markdown"],
@@ -3344,6 +3345,10 @@ document.addEventListener("keydown", (e) => {
   else if ((!e.shiftKey && k === "k") || (e.shiftKey && k === "f")) { e.preventDefault(); els.app.classList.remove("side-hidden"); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
   else if (!e.shiftKey && (k === "/" || e.code === "Slash")) { e.preventDefault(); openShortcuts(); }
   else if (!e.shiftKey && k === "b") { e.preventDefault(); toggleSidebar(); }
+  else if (!e.shiftKey && /^[1-6]$/.test(e.key) && window.NHShell) { // 0.8: the six sections (shell.js)
+    e.preventDefault();
+    NHShell.go(["chat", "projects", "knowledge", "workflows", "models", "extensions"][Number(e.key) - 1]);
+  }
   else if (e.shiftKey && k === "c") { const t = lastAnswer(); if (t) { e.preventDefault(); copyText(t).then((ok) => setToast(ok ? "Last answer copied" : "Couldn't copy")); } }
   else if (e.shiftKey && k === "e") { e.preventDefault(); exportChat(); }
   else if (!e.shiftKey && (e.key === "`" || e.code === "Backquote") && invoke) { e.preventDefault(); $("term-panel").hidden ? openTerm().then(() => $("term-input").focus()) : closeTerm(); }

@@ -215,3 +215,7 @@
 
 /* A chat kept on this computer: a small lock before its name in the list. */
 .chat-item .open .lock { vertical-align: -1px; margin-right: 5px; color: var(--muted); }
+
+/* Compare: the answer combined from both, under them. */
+.compare-pane.combined { margin-top: 14px; }
+.compare-pane.combined header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
