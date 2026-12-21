@@ -531,7 +531,7 @@ fn pass_on(rx: &mpsc::Receiver<Body>, send: &mut impl FnMut(Value) -> bool) -> b
 }
 
 /// `text` in parts of at most `max` bytes, cut between characters.
-fn split_text(text: &str, max: usize) -> Vec<&str> {
+pub(crate) fn split_text(text: &str, max: usize) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut rest = text;
     while rest.len() > max {

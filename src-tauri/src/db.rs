@@ -26,9 +26,9 @@ use serde_json::value::RawValue;
 
 const FILE: &str = "newhorizon.db";
 /// The lists kept as rows (the third one the page saves, "settings", stays a file: store.rs).
-pub const LISTS: &[&str] = &["chats", "projects"];
+pub const LISTS: &[&str] = &["chats", "projects", "workflows", "runs"];
 /// What the page may keep in `kv`.
-const KV_KEYS: &[&str] = &["memory", "folder-chats", "project-folders"];
+const KV_KEYS: &[&str] = &["memory", "folder-chats", "project-folders", "router"];
 const BACKUP_EVERY: Duration = Duration::from_secs(6 * 3600);
 const SCHEMA: i64 = 1;
 
@@ -64,7 +64,19 @@ fn setup(conn: &Connection) -> rusqlite::Result<()> {
              UNIQUE (list, key));
          CREATE INDEX IF NOT EXISTS rows_order ON rows (list, pos);
          CREATE VIRTUAL TABLE IF NOT EXISTS chat_text USING fts5 (title, body, tokenize = 'trigram');
-         CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS usage (
+             ts INTEGER NOT NULL,
+             provider TEXT NOT NULL,
+             provider_name TEXT NOT NULL,
+             model TEXT NOT NULL,
+             input INTEGER NOT NULL,
+             output INTEGER NOT NULL,
+             estimated INTEGER NOT NULL,
+             cost REAL,
+             project TEXT,
+             purpose TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS usage_time ON usage (ts);",
     )?;
     conn.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?1)", params![SCHEMA.to_string()])?;
     let ok: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
@@ -399,6 +411,98 @@ pub fn kv_set(dir: &Path, key: &str, value: &str) -> Result<(), String> {
     with(dir, |conn| conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)", params![key, value]).map(|_| ()).map_err(|e| e.to_string()))
 }
 
+
+/// One saved row's JSON (a project, to check its privacy settings in providers.rs).
+pub fn row(dir: &Path, list: &str, key: &str) -> Result<Option<String>, String> {
+    check_list(list)?;
+    with(dir, |conn| {
+        import(conn, dir, list).ok();
+        conn.query_row("SELECT json FROM rows WHERE list = ?1 AND key = ?2", params![list, key], |r| r.get(0)).optional().map_err(|e| e.to_string())
+    })
+}
+
+// ---------------- the cloud usage log (0.8.0, providers.rs) ----------------
+
+pub struct UsageRow {
+    pub provider: String,
+    pub provider_name: String,
+    pub model: String,
+    pub input: u64,
+    pub output: u64,
+    pub estimated: bool,
+    pub cost: Option<f64>,
+    pub project: Option<String>,
+    pub purpose: String,
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+pub fn usage_add(dir: &Path, u: &UsageRow) -> Result<(), String> {
+    with(dir, |conn| {
+        conn.execute(
+            "INSERT INTO usage (ts, provider, provider_name, model, input, output, estimated, cost, project, purpose) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![now_secs(), u.provider, u.provider_name, u.model, u.input as i64, u.output as i64, u.estimated as i64, u.cost, u.project, u.purpose],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    })
+}
+
+/// The start of this calendar month (local time), as seconds since 1970.
+fn month_start() -> i64 {
+    use chrono::{Datelike, Local, TimeZone};
+    let now = Local::now();
+    Local.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0).single().map(|d| d.timestamp()).unwrap_or(0)
+}
+
+/// Dollars logged for `provider` since the start of this month (requests without prices count 0).
+pub fn usage_month(dir: &Path, provider: &str) -> Result<f64, String> {
+    let from = month_start();
+    with(dir, |conn| {
+        conn.query_row("SELECT COALESCE(SUM(cost), 0) FROM usage WHERE provider = ?1 AND ts >= ?2", params![provider, from], |r| r.get::<_, f64>(0)).map_err(|e| e.to_string())
+    })
+}
+
+/// Totals by provider and model for the last `days`, this month's total, and the newest 40 requests.
+pub fn usage_summary(dir: &Path, days: u32) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let from = now_secs() - days as i64 * 86400;
+    let month = month_start();
+    with(dir, |conn| {
+        let e = |e: rusqlite::Error| e.to_string();
+        let mut st = conn
+            .prepare("SELECT provider, provider_name, model, COUNT(*), SUM(input), SUM(output), SUM(cost), SUM(cost IS NULL), SUM(estimated) FROM usage WHERE ts >= ?1 GROUP BY provider, model ORDER BY SUM(input) + SUM(output) DESC")
+            .map_err(e)?;
+        let rows = st
+            .query_map(params![from], |r| {
+                Ok(json!({
+                    "provider": r.get::<_, String>(0)?, "provider_name": r.get::<_, String>(1)?, "model": r.get::<_, String>(2)?,
+                    "requests": r.get::<_, i64>(3)?, "input": r.get::<_, i64>(4)?, "output": r.get::<_, i64>(5)?,
+                    "cost": r.get::<_, Option<f64>>(6)?, "unpriced": r.get::<_, i64>(7)?, "estimated": r.get::<_, i64>(8)?,
+                }))
+            })
+            .map_err(e)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e)?;
+        let month_cost: f64 = conn.query_row("SELECT COALESCE(SUM(cost), 0) FROM usage WHERE ts >= ?1", params![month], |r| r.get(0)).map_err(e)?;
+        let mut st = conn.prepare("SELECT ts, provider_name, model, input, output, cost, purpose, estimated FROM usage ORDER BY ts DESC LIMIT 40").map_err(e)?;
+        let recent = st
+            .query_map([], |r| {
+                Ok(json!({
+                    "ts": r.get::<_, i64>(0)?, "provider_name": r.get::<_, String>(1)?, "model": r.get::<_, String>(2)?,
+                    "input": r.get::<_, i64>(3)?, "output": r.get::<_, i64>(4)?, "cost": r.get::<_, Option<f64>>(5)?,
+                    "purpose": r.get::<_, String>(6)?, "estimated": r.get::<_, i64>(7)? != 0,
+                }))
+            })
+            .map_err(e)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e)?;
+        Ok(json!({ "days": days, "by_model": rows, "month_cost": month_cost, "recent": recent }))
+    })
+}
+
 #[cfg(test)]
 pub fn close(dir: &Path) {
     if let Some(map) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -544,6 +648,26 @@ mod tests {
         assert_eq!(kv_get(&d, "memory").unwrap().unwrap(), r#"{"on":true,"facts":["I teach chemistry"]}"#);
         assert!(kv_set(&d, "memory", "{oops").is_err());
         assert!(kv_set(&d, "api-key", "{}").is_err() && kv_get(&d, "anything").is_err());
+        close(&d);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn usage_log_adds_up() {
+        let d = std::env::temp_dir().join(format!("nh-db-usage-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let row = |cost| UsageRow { provider: "openai".into(), provider_name: "OpenAI".into(), model: "m".into(), input: 10, output: 20, estimated: false, cost, project: None, purpose: "chat".into() };
+        usage_add(&d, &row(Some(0.5))).unwrap();
+        usage_add(&d, &row(None)).unwrap();
+        assert!((usage_month(&d, "openai").unwrap() - 0.5).abs() < 1e-9);
+        assert_eq!(usage_month(&d, "other").unwrap(), 0.0);
+        let s = usage_summary(&d, 30).unwrap();
+        assert_eq!(s["by_model"][0]["requests"], 2);
+        assert_eq!(s["by_model"][0]["unpriced"], 1);
+        assert_eq!(s["recent"].as_array().unwrap().len(), 2);
+        save(&d, "projects", br#"[{"id":"p1","name":"A","localOnly":true}]"#).unwrap();
+        assert!(row(None).input == 10);
+        assert!(super::row(&d, "projects", "p1").unwrap().unwrap().contains("localOnly"));
         close(&d);
         let _ = fs::remove_dir_all(&d);
     }

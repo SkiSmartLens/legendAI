@@ -1,0 +1,1607 @@
+//! Cloud models with your own keys (0.8.0, Stage 1 of the roadmap).
+//!
+//! New Horizon stays fully offline until someone adds a provider. A provider is a cloud service (OpenAI,
+//! Anthropic, Google Gemini, or any service that speaks OpenAI's format, such as OpenRouter, Groq,
+//! Mistral, DeepSeek, or Ollama and LM Studio on this computer) and the key the person got from it.
+//!
+//! - The page asks a cloud model exactly as it asks the engine on this computer: an OpenAI
+//!   chat-completions body, answered as an OpenAI-style stream (src/cloudlink.js uses the same channel
+//!   messages as enginekey.rs). The adapters here turn that body into Anthropic's or Gemini's own format
+//!   and their answers back into OpenAI pieces, so chat, tools, pictures and thinking all work.
+//! - Keys live in the computer's password store (secrets.rs) under `provider/<id>`. The page sends a
+//!   key once and never gets it back: it sees only the last four characters. A key is sent only to the
+//!   address the provider had when the key was saved; changing the address forgets the key.
+//! - Privacy is checked here, not only shown in the page: "Local only" for the whole app, "Local only"
+//!   per project, and a project's files and memory go to a provider only after a yes for that project
+//!   and that provider (`cloudOk` in the project). Share online and the local API never reach this
+//!   file: they serve only the engine on this computer, so nobody else can spend the person's credit.
+//! - Every answer is written in the usage log (db.rs `usage`) with its tokens and, when the person set
+//!   prices for the model, its cost. A monthly limit per provider stops cloud calls when it is reached.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use tauri::{ipc::Channel, AppHandle, Manager};
+
+const FILE: &str = "providers.json";
+
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// OpenAI itself (max_completion_tokens, reasoning_effort).
+    Openai,
+    Anthropic,
+    Gemini,
+    /// Any service that speaks OpenAI's chat-completions format.
+    Compatible,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, Default, PartialEq)]
+pub struct CloudModel {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Dollars per million tokens, when the person entered them (prices change, so none ship with the app).
+    #[serde(default)]
+    pub price_in: Option<f64>,
+    #[serde(default)]
+    pub price_out: Option<f64>,
+    #[serde(default)]
+    pub context: Option<u32>,
+    #[serde(default)]
+    pub tools: bool,
+    #[serde(default)]
+    pub vision: bool,
+    /// "fast", "balanced" or "best": how the router ranks it (src/router.js).
+    #[serde(default)]
+    pub tier: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Provider {
+    pub id: String,
+    pub kind: Kind,
+    pub name: String,
+    pub base_url: String,
+    #[serde(default)]
+    pub models: Vec<CloudModel>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Dollars per calendar month; cloud calls stop once the logged cost reaches it.
+    #[serde(default)]
+    pub monthly_limit: Option<f64>,
+    /// The preset it came from ("openai", "ollama", ...), for its icon and help text.
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// The address the saved key belongs to (set when a key is saved).
+    #[serde(default)]
+    pub key_for: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct Config {
+    #[serde(default)]
+    pub local_only: bool,
+    #[serde(default)]
+    pub providers: Vec<Provider>,
+}
+
+/// The services offered in "Add a provider": kind, name, address, whether a key is needed, where to get one.
+pub const PRESETS: &[(&str, Kind, &str, &str, bool, &str)] = &[
+    ("openai", Kind::Openai, "OpenAI", "https://api.openai.com/v1", true, "https://platform.openai.com/api-keys"),
+    ("anthropic", Kind::Anthropic, "Anthropic", "https://api.anthropic.com", true, "https://console.anthropic.com/settings/keys"),
+    ("gemini", Kind::Gemini, "Google Gemini", "https://generativelanguage.googleapis.com", true, "https://aistudio.google.com/apikey"),
+    ("openrouter", Kind::Compatible, "OpenRouter", "https://openrouter.ai/api/v1", true, "https://openrouter.ai/keys"),
+    ("groq", Kind::Compatible, "Groq", "https://api.groq.com/openai/v1", true, "https://console.groq.com/keys"),
+    ("mistral", Kind::Compatible, "Mistral", "https://api.mistral.ai/v1", true, "https://console.mistral.ai/api-keys"),
+    ("deepseek", Kind::Compatible, "DeepSeek", "https://api.deepseek.com/v1", true, "https://platform.deepseek.com/api_keys"),
+    ("together", Kind::Compatible, "Together AI", "https://api.together.xyz/v1", true, "https://api.together.ai/settings/api-keys"),
+    ("ollama", Kind::Compatible, "Ollama (this computer)", "http://127.0.0.1:11434/v1", false, "https://ollama.com/download"),
+    ("lmstudio", Kind::Compatible, "LM Studio (this computer)", "http://127.0.0.1:1234/v1", false, "https://lmstudio.ai"),
+    ("custom", Kind::Compatible, "Other (OpenAI-compatible)", "", true, ""),
+];
+
+// ---------------- the saved list ----------------
+
+static CONFIG: Mutex<Option<(PathBuf, Config)>> = Mutex::new(None);
+
+fn path_of(dir: &Path) -> PathBuf {
+    dir.join(FILE)
+}
+
+pub fn load(dir: &Path) -> Config {
+    let mut g = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((d, c)) = g.as_ref() {
+        if d == dir {
+            return c.clone();
+        }
+    }
+    let c: Config = crate::store::read_file(&path_of(dir)).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    *g = Some((dir.to_path_buf(), c.clone()));
+    c
+}
+
+pub fn save(dir: &Path, c: &Config) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let text = serde_json::to_vec_pretty(c).map_err(|e| e.to_string())?;
+    crate::store::write_file(&path_of(dir), &text, true).map_err(|e| format!("Couldn't save the providers: {e}"))?;
+    *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = Some((dir.to_path_buf(), c.clone()));
+    Ok(())
+}
+
+pub fn account(id: &str) -> String {
+    format!("provider/{id}")
+}
+
+/// The address a request may go to: https, or plain http only to this computer.
+pub fn check_url(url: &str) -> Result<url::Url, String> {
+    let u = url::Url::parse(url.trim()).map_err(|_| "That address isn't a web address.".to_string())?;
+    let local = matches!(u.host_str(), Some("127.0.0.1") | Some("localhost") | Some("[::1]") | Some("::1"));
+    match u.scheme() {
+        "https" => Ok(u),
+        "http" if local => Ok(u),
+        "http" => Err("Use an https address (plain http is only allowed for a server on this computer).".into()),
+        _ => Err("That address isn't a web address.".into()),
+    }
+}
+
+fn clean_id(s: &str) -> String {
+    let mut out: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
+    if out.is_empty() {
+        out = "provider".into();
+    }
+    out
+}
+
+// ---------------- requests: OpenAI shape in, each provider's shape out ----------------
+
+/// What the page's body asked for, beyond the messages.
+fn effort_of(body: &Value) -> &str {
+    body.get("nh_effort").and_then(Value::as_str).unwrap_or("medium")
+}
+fn thinks(effort: &str) -> bool {
+    matches!(effort, "high" | "xhigh" | "max")
+}
+
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|p| if p.get("type").and_then(Value::as_str) == Some("text") { p.get("text").and_then(Value::as_str) } else { None })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// "data:image/png;base64,AAA" -> ("image/png", "AAA").
+fn data_url(url: &str) -> Option<(String, String)> {
+    let rest = url.strip_prefix("data:")?;
+    let (head, data) = rest.split_once(',')?;
+    let mime = head.strip_suffix(";base64")?;
+    Some((mime.to_string(), data.to_string()))
+}
+
+const OPENAI_KEEP: &[&str] = &[
+    "messages", "stream", "temperature", "top_p", "max_tokens", "stop", "tools", "tool_choice", "response_format", "seed",
+    "presence_penalty", "frequency_penalty", "parallel_tool_calls",
+];
+/// What a retry leaves out after a provider refused a setting.
+const OPTIONAL: &[&str] = &["temperature", "top_p", "stop", "stream_options", "reasoning_effort", "presence_penalty", "frequency_penalty", "seed", "parallel_tool_calls"];
+
+/// The body for OpenAI and OpenAI-compatible services: only what they know (llama.cpp's own settings,
+/// such as min_p or chat_template_kwargs, are left out), always streamed, with token counts.
+pub fn to_openai(body: &Value, model: &str, kind: Kind) -> Value {
+    let mut out = Map::new();
+    if let Some(o) = body.as_object() {
+        for k in OPENAI_KEEP {
+            if let Some(v) = o.get(*k) {
+                out.insert((*k).to_string(), v.clone());
+            }
+        }
+    }
+    out.insert("model".into(), json!(model));
+    out.insert("stream".into(), json!(true));
+    out.insert("stream_options".into(), json!({ "include_usage": true }));
+    // Messages keep only the fields the format has (the page adds none, but a chat's own may ride along).
+    if let Some(msgs) = out.get_mut("messages").and_then(Value::as_array_mut) {
+        for m in msgs.iter_mut() {
+            if let Some(o) = m.as_object_mut() {
+                o.retain(|k, _| matches!(k.as_str(), "role" | "content" | "tool_calls" | "tool_call_id" | "name"));
+                if o.get("content").is_some_and(Value::is_null) && !o.contains_key("tool_calls") {
+                    o.insert("content".into(), json!(""));
+                }
+            }
+        }
+    }
+    if let Some(Value::String(s)) = out.get("stop") {
+        let s = s.clone();
+        out.insert("stop".into(), json!([s]));
+    }
+    if kind == Kind::Openai {
+        if let Some(n) = out.remove("max_tokens") {
+            out.insert("max_completion_tokens".into(), n);
+        }
+        if thinks(effort_of(body)) {
+            out.insert("reasoning_effort".into(), json!(if effort_of(body) == "high" { "medium" } else { "high" }));
+        }
+    }
+    Value::Object(out)
+}
+
+fn finish_of_anthropic(reason: &str) -> &'static str {
+    match reason {
+        "max_tokens" => "length",
+        "tool_use" => "tool_calls",
+        "refusal" => "content_filter",
+        _ => "stop",
+    }
+}
+
+/// Anthropic's Messages format: system apart, roles taking turns, pictures and tool results as blocks.
+pub fn to_anthropic(body: &Value, model: &str) -> Value {
+    let mut system = Vec::new();
+    let mut out: Vec<Value> = Vec::new();
+    let push = |out: &mut Vec<Value>, role: &str, blocks: Vec<Value>| {
+        if blocks.is_empty() {
+            return;
+        }
+        if let Some(last) = out.last_mut() {
+            if last["role"] == role {
+                if let Some(arr) = last["content"].as_array_mut() {
+                    arr.extend(blocks);
+                    return;
+                }
+            }
+        }
+        out.push(json!({ "role": role, "content": blocks }));
+    };
+    for m in body.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        let role = m.get("role").and_then(Value::as_str).unwrap_or("user");
+        let content = m.get("content").cloned().unwrap_or(Value::Null);
+        match role {
+            "system" | "developer" => {
+                let t = text_of(&content);
+                if !t.trim().is_empty() {
+                    system.push(t);
+                }
+            }
+            "tool" => {
+                let id = m.get("tool_call_id").and_then(Value::as_str).unwrap_or("");
+                let t = text_of(&content);
+                push(&mut out, "user", vec![json!({ "type": "tool_result", "tool_use_id": id, "content": if t.is_empty() { "(empty)".to_string() } else { t } })]);
+            }
+            "assistant" => {
+                let mut blocks = Vec::new();
+                let t = text_of(&content);
+                if !t.trim().is_empty() {
+                    blocks.push(json!({ "type": "text", "text": t }));
+                }
+                for c in m.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+                    let f = &c["function"];
+                    let args = f.get("arguments").and_then(Value::as_str).unwrap_or("{}");
+                    let input: Value = serde_json::from_str(args).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+                    blocks.push(json!({ "type": "tool_use", "id": c.get("id").and_then(Value::as_str).unwrap_or("call"), "name": f.get("name").and_then(Value::as_str).unwrap_or("tool"), "input": input }));
+                }
+                push(&mut out, "assistant", blocks);
+            }
+            _ => {
+                let mut blocks = Vec::new();
+                match &content {
+                    Value::Array(parts) => {
+                        for p in parts {
+                            match p.get("type").and_then(Value::as_str) {
+                                Some("text") => {
+                                    let t = p.get("text").and_then(Value::as_str).unwrap_or("");
+                                    if !t.trim().is_empty() {
+                                        blocks.push(json!({ "type": "text", "text": t }));
+                                    }
+                                }
+                                Some("image_url") => {
+                                    let url = p["image_url"].get("url").and_then(Value::as_str).unwrap_or("");
+                                    if let Some((mime, data)) = data_url(url) {
+                                        blocks.push(json!({ "type": "image", "source": { "type": "base64", "media_type": mime, "data": data } }));
+                                    } else if url.starts_with("https://") {
+                                        blocks.push(json!({ "type": "image", "source": { "type": "url", "url": url } }));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    other => {
+                        let t = text_of(other);
+                        if !t.trim().is_empty() {
+                            blocks.push(json!({ "type": "text", "text": t }));
+                        }
+                    }
+                }
+                push(&mut out, "user", blocks);
+            }
+        }
+    }
+    if out.first().is_some_and(|m| m["role"] != "user") {
+        out.insert(0, json!({ "role": "user", "content": [{ "type": "text", "text": "(continue)" }] }));
+    }
+    if out.is_empty() {
+        out.push(json!({ "role": "user", "content": [{ "type": "text", "text": "(empty)" }] }));
+    }
+    let mut req = json!({ "model": model, "messages": out, "stream": true });
+    let o = req.as_object_mut().expect("object");
+    let mut max = body.get("max_tokens").and_then(Value::as_u64).unwrap_or(8192).max(16);
+    if !system.is_empty() {
+        o.insert("system".into(), json!(system.join("\n\n")));
+    }
+    let effort = effort_of(body);
+    if thinks(effort) {
+        let budget: u64 = match effort {
+            "high" => 2048,
+            "xhigh" => 8192,
+            _ => 16000,
+        };
+        max = max.max(budget + 4096);
+        o.insert("thinking".into(), json!({ "type": "enabled", "budget_tokens": budget }));
+    } else {
+        if let Some(t) = body.get("temperature").and_then(Value::as_f64) {
+            o.insert("temperature".into(), json!(t.clamp(0.0, 1.0)));
+        }
+    }
+    o.insert("max_tokens".into(), json!(max));
+    let stops: Vec<String> = match body.get("stop") {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        _ => vec![],
+    };
+    let stops: Vec<String> = stops.into_iter().filter(|s| !s.trim().is_empty()).collect();
+    if !stops.is_empty() {
+        o.insert("stop_sequences".into(), json!(stops));
+    }
+    if let Some(tools) = body.get("tools").and_then(Value::as_array) {
+        let defs: Vec<Value> = tools
+            .iter()
+            .filter_map(|t| {
+                let f = t.get("function")?;
+                Some(json!({
+                    "name": f.get("name")?.as_str()?,
+                    "description": f.get("description").and_then(Value::as_str).unwrap_or(""),
+                    "input_schema": f.get("parameters").cloned().filter(Value::is_object).unwrap_or_else(|| json!({ "type": "object", "properties": {} })),
+                }))
+            })
+            .collect();
+        if !defs.is_empty() {
+            o.insert("tools".into(), json!(defs));
+            let choice = match body.get("tool_choice") {
+                Some(Value::String(s)) if s == "required" => Some(json!({ "type": "any" })),
+                Some(Value::String(s)) if s == "none" => Some(json!({ "type": "none" })),
+                Some(Value::Object(c)) => c.get("function").and_then(|f| f.get("name")).and_then(Value::as_str).map(|n| json!({ "type": "tool", "name": n })),
+                _ => None,
+            };
+            if let Some(c) = choice {
+                o.insert("tool_choice".into(), c);
+            }
+        }
+    }
+    req
+}
+
+/// A Gemini tool call's id carries its thought signature, which Gemini wants back with the call.
+const SIG: &str = "nhsig:";
+
+/// Gemini's generateContent format.
+pub fn to_gemini(body: &Value) -> Value {
+    let mut system = Vec::new();
+    let mut contents: Vec<Value> = Vec::new();
+    let mut names: HashMap<String, String> = HashMap::new();
+    let push = |contents: &mut Vec<Value>, role: &str, parts: Vec<Value>| {
+        if parts.is_empty() {
+            return;
+        }
+        if let Some(last) = contents.last_mut() {
+            if last["role"] == role {
+                if let Some(arr) = last["parts"].as_array_mut() {
+                    arr.extend(parts);
+                    return;
+                }
+            }
+        }
+        contents.push(json!({ "role": role, "parts": parts }));
+    };
+    for m in body.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        let role = m.get("role").and_then(Value::as_str).unwrap_or("user");
+        let content = m.get("content").cloned().unwrap_or(Value::Null);
+        match role {
+            "system" | "developer" => {
+                let t = text_of(&content);
+                if !t.trim().is_empty() {
+                    system.push(t);
+                }
+            }
+            "tool" => {
+                let id = m.get("tool_call_id").and_then(Value::as_str).unwrap_or("");
+                let name = names.get(id).cloned().unwrap_or_else(|| "tool".into());
+                push(&mut contents, "user", vec![json!({ "functionResponse": { "name": name, "response": { "content": text_of(&content) } } })]);
+            }
+            "assistant" => {
+                let mut parts = Vec::new();
+                let t = text_of(&content);
+                if !t.trim().is_empty() {
+                    parts.push(json!({ "text": t }));
+                }
+                for c in m.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+                    let id = c.get("id").and_then(Value::as_str).unwrap_or("");
+                    let f = &c["function"];
+                    let name = f.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
+                    names.insert(id.to_string(), name.clone());
+                    let args: Value = f.get("arguments").and_then(Value::as_str).and_then(|a| serde_json::from_str(a).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+                    let mut part = json!({ "functionCall": { "name": name, "args": args } });
+                    if let Some(sig) = id.strip_prefix(SIG).and_then(|r| r.split_once('|')).map(|(s, _)| s) {
+                        part["thoughtSignature"] = json!(sig);
+                    }
+                    parts.push(part);
+                }
+                push(&mut contents, "model", parts);
+            }
+            _ => {
+                let mut parts = Vec::new();
+                match &content {
+                    Value::Array(items) => {
+                        for p in items {
+                            match p.get("type").and_then(Value::as_str) {
+                                Some("text") => {
+                                    let t = p.get("text").and_then(Value::as_str).unwrap_or("");
+                                    if !t.trim().is_empty() {
+                                        parts.push(json!({ "text": t }));
+                                    }
+                                }
+                                Some("image_url") => {
+                                    if let Some((mime, data)) = p["image_url"].get("url").and_then(Value::as_str).and_then(data_url) {
+                                        parts.push(json!({ "inline_data": { "mime_type": mime, "data": data } }));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    other => {
+                        let t = text_of(other);
+                        if !t.trim().is_empty() {
+                            parts.push(json!({ "text": t }));
+                        }
+                    }
+                }
+                push(&mut contents, "user", parts);
+            }
+        }
+    }
+    if contents.is_empty() {
+        contents.push(json!({ "role": "user", "parts": [{ "text": "(empty)" }] }));
+    }
+    let mut req = json!({ "contents": contents });
+    let o = req.as_object_mut().expect("object");
+    if !system.is_empty() {
+        o.insert("systemInstruction".into(), json!({ "parts": [{ "text": system.join("\n\n") }] }));
+    }
+    let mut gen = Map::new();
+    if let Some(t) = body.get("temperature").and_then(Value::as_f64) {
+        gen.insert("temperature".into(), json!(t.clamp(0.0, 2.0)));
+    }
+    if let Some(t) = body.get("top_p").and_then(Value::as_f64) {
+        gen.insert("topP".into(), json!(t));
+    }
+    if let Some(n) = body.get("max_tokens").and_then(Value::as_u64) {
+        gen.insert("maxOutputTokens".into(), json!(n.max(16)));
+    }
+    let stops: Vec<String> = match body.get("stop") {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        _ => vec![],
+    };
+    let stops: Vec<String> = stops.into_iter().filter(|s| !s.trim().is_empty()).take(5).collect();
+    if !stops.is_empty() {
+        gen.insert("stopSequences".into(), json!(stops));
+    }
+    if thinks(effort_of(body)) {
+        gen.insert("thinkingConfig".into(), json!({ "includeThoughts": true }));
+    }
+    if !gen.is_empty() {
+        o.insert("generationConfig".into(), Value::Object(gen));
+    }
+    if let Some(tools) = body.get("tools").and_then(Value::as_array) {
+        let decls: Vec<Value> = tools
+            .iter()
+            .filter_map(|t| {
+                let f = t.get("function")?;
+                let mut d = json!({ "name": f.get("name")?.as_str()?, "description": f.get("description").and_then(Value::as_str).unwrap_or("") });
+                if let Some(p) = f.get("parameters").filter(|p| p.is_object()) {
+                    d["parametersJsonSchema"] = p.clone();
+                }
+                Some(d)
+            })
+            .collect();
+        if !decls.is_empty() {
+            o.insert("tools".into(), json!([{ "functionDeclarations": decls }]));
+            let mode = match body.get("tool_choice") {
+                Some(Value::String(s)) if s == "required" => Some(json!({ "mode": "ANY" })),
+                Some(Value::String(s)) if s == "none" => Some(json!({ "mode": "NONE" })),
+                Some(Value::Object(c)) => c.get("function").and_then(|f| f.get("name")).and_then(Value::as_str).map(|n| json!({ "mode": "ANY", "allowedFunctionNames": [n] })),
+                _ => None,
+            };
+            if let Some(m) = mode {
+                o.insert("toolConfig".into(), json!({ "functionCallingConfig": m }));
+            }
+        }
+    }
+    req
+}
+
+// ---------------- answers: each provider's stream out as OpenAI pieces ----------------
+
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    /// No counts came with the answer: these were estimated from its length.
+    pub estimated: bool,
+}
+
+/// Turns one provider's stream events into OpenAI chat-completion chunks.
+#[derive(Default)]
+pub struct Translator {
+    kind: Option<Kind>,
+    /// Anthropic: content block index -> tool call index.
+    blocks: HashMap<u64, usize>,
+    tools: usize,
+    pub usage: Usage,
+    pub finish: Option<String>,
+    pub chars: usize,
+    pub error: Option<String>,
+}
+
+fn chunk(delta: Value) -> Value {
+    json!({ "object": "chat.completion.chunk", "choices": [{ "index": 0, "delta": delta, "finish_reason": Value::Null }] })
+}
+
+impl Translator {
+    pub fn new(kind: Kind) -> Self {
+        Translator { kind: Some(kind), ..Default::default() }
+    }
+
+    /// One `data:` line's JSON in, the chunks for the page out.
+    pub fn feed(&mut self, ev: &Value) -> Vec<Value> {
+        match self.kind.unwrap_or(Kind::Compatible) {
+            Kind::Anthropic => self.anthropic(ev),
+            Kind::Gemini => self.gemini(ev),
+            _ => self.openai(ev),
+        }
+    }
+
+    fn openai(&mut self, ev: &Value) -> Vec<Value> {
+        if let Some(e) = ev.get("error") {
+            self.error = Some(e.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| e.to_string()));
+            return vec![];
+        }
+        if let Some(u) = ev.get("usage").filter(|u| u.is_object()) {
+            self.usage.input = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(self.usage.input);
+            self.usage.output = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(self.usage.output);
+        }
+        let Some(c) = ev.get("choices").and_then(|c| c.get(0)) else { return vec![] };
+        if let Some(f) = c.get("finish_reason").and_then(Value::as_str) {
+            self.finish = Some(f.to_string());
+        }
+        let mut d = c.get("delta").cloned().unwrap_or_else(|| json!({}));
+        // OpenRouter and others call the thinking "reasoning"; the page reads reasoning_content.
+        if let Some(r) = d.get("reasoning").and_then(Value::as_str).map(str::to_string) {
+            if d.get("reasoning_content").is_none() {
+                d["reasoning_content"] = json!(r);
+            }
+        }
+        if let Some(o) = d.as_object_mut() {
+            o.remove("reasoning");
+            o.remove("reasoning_details");
+        }
+        self.chars += d.get("content").and_then(Value::as_str).map(str::len).unwrap_or(0);
+        self.chars += d.get("reasoning_content").and_then(Value::as_str).map(str::len).unwrap_or(0);
+        let empty = d.as_object().is_none_or(|o| o.values().all(|v| v.is_null() || v == "" ));
+        if empty && c.get("finish_reason").is_none_or(Value::is_null) {
+            return vec![];
+        }
+        let mut out = chunk(d);
+        out["choices"][0]["finish_reason"] = c.get("finish_reason").cloned().unwrap_or(Value::Null);
+        vec![out]
+    }
+
+    fn anthropic(&mut self, ev: &Value) -> Vec<Value> {
+        match ev.get("type").and_then(Value::as_str).unwrap_or("") {
+            "message_start" => {
+                let u = &ev["message"]["usage"];
+                let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
+                self.usage.input = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
+                self.usage.output = n("output_tokens");
+                vec![]
+            }
+            "content_block_start" => {
+                let b = &ev["content_block"];
+                if b.get("type").and_then(Value::as_str) == Some("tool_use") {
+                    let i = self.tools;
+                    self.tools += 1;
+                    self.blocks.insert(ev.get("index").and_then(Value::as_u64).unwrap_or(0), i);
+                    vec![chunk(json!({ "tool_calls": [{ "index": i, "id": b["id"], "type": "function", "function": { "name": b["name"], "arguments": "" } }] }))]
+                } else {
+                    vec![]
+                }
+            }
+            "content_block_delta" => {
+                let d = &ev["delta"];
+                match d.get("type").and_then(Value::as_str).unwrap_or("") {
+                    "text_delta" => {
+                        let t = d.get("text").and_then(Value::as_str).unwrap_or("");
+                        self.chars += t.len();
+                        if t.is_empty() { vec![] } else { vec![chunk(json!({ "content": t }))] }
+                    }
+                    "thinking_delta" => {
+                        let t = d.get("thinking").and_then(Value::as_str).unwrap_or("");
+                        self.chars += t.len();
+                        if t.is_empty() { vec![] } else { vec![chunk(json!({ "reasoning_content": t }))] }
+                    }
+                    "input_json_delta" => {
+                        let i = self.blocks.get(&ev.get("index").and_then(Value::as_u64).unwrap_or(0)).copied().unwrap_or(0);
+                        let t = d.get("partial_json").and_then(Value::as_str).unwrap_or("");
+                        vec![chunk(json!({ "tool_calls": [{ "index": i, "function": { "arguments": t } }] }))]
+                    }
+                    _ => vec![],
+                }
+            }
+            "message_delta" => {
+                if let Some(o) = ev["usage"].get("output_tokens").and_then(Value::as_u64) {
+                    self.usage.output = o;
+                }
+                if let Some(r) = ev["delta"].get("stop_reason").and_then(Value::as_str) {
+                    self.finish = Some(finish_of_anthropic(r).into());
+                }
+                vec![]
+            }
+            "error" => {
+                self.error = Some(ev["error"].get("message").and_then(Value::as_str).unwrap_or("The provider stopped with an error.").to_string());
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn gemini(&mut self, ev: &Value) -> Vec<Value> {
+        if let Some(e) = ev.get("error") {
+            self.error = Some(e.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| e.to_string()));
+            return vec![];
+        }
+        if let Some(u) = ev.get("usageMetadata") {
+            let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
+            self.usage.input = n("promptTokenCount");
+            self.usage.output = n("candidatesTokenCount") + n("thoughtsTokenCount");
+        }
+        let mut out = Vec::new();
+        let Some(c) = ev.get("candidates").and_then(|c| c.get(0)) else { return out };
+        for p in c["content"].get("parts").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(fc) = p.get("functionCall") {
+                let i = self.tools;
+                self.tools += 1;
+                let sig = p.get("thoughtSignature").and_then(Value::as_str);
+                let id = match sig {
+                    Some(s) => format!("{SIG}{s}|{i}"),
+                    None => format!("call_{i}"),
+                };
+                let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
+                out.push(chunk(json!({ "tool_calls": [{ "index": i, "id": id, "type": "function", "function": { "name": fc["name"], "arguments": args.to_string() } }] })));
+            } else if let Some(t) = p.get("text").and_then(Value::as_str) {
+                if t.is_empty() {
+                    continue;
+                }
+                self.chars += t.len();
+                let thought = p.get("thought").and_then(Value::as_bool).unwrap_or(false);
+                out.push(chunk(if thought { json!({ "reasoning_content": t }) } else { json!({ "content": t }) }));
+            }
+        }
+        if let Some(r) = c.get("finishReason").and_then(Value::as_str) {
+            self.finish = Some(
+                match r {
+                    "MAX_TOKENS" => "length",
+                    "STOP" | "FINISH_REASON_UNSPECIFIED" => "stop",
+                    _ => "content_filter",
+                }
+                .into(),
+            );
+        }
+        out
+    }
+
+    /// The last chunk: why it ended and the tokens used.
+    pub fn last(&mut self) -> Value {
+        if self.usage.input == 0 && self.usage.output == 0 {
+            self.usage = Usage { input: 0, output: (self.chars as u64).div_ceil(4), estimated: true };
+        }
+        let mut finish = self.finish.clone().unwrap_or_else(|| "stop".into());
+        if self.tools > 0 && finish == "stop" {
+            finish = "tool_calls".into();
+        }
+        json!({
+            "object": "chat.completion.chunk",
+            "choices": [{ "index": 0, "delta": {}, "finish_reason": finish }],
+            "usage": { "prompt_tokens": self.usage.input, "completion_tokens": self.usage.output },
+        })
+    }
+}
+
+/// Puts streamed chunks back together, for a request that asked for one whole answer (the tool loop).
+#[derive(Default)]
+pub struct Whole {
+    content: String,
+    thinking: String,
+    calls: Vec<Value>,
+    finish: Option<String>,
+    usage: Value,
+}
+
+impl Whole {
+    pub fn add(&mut self, c: &Value) {
+        if let Some(u) = c.get("usage").filter(|u| u.is_object()) {
+            self.usage = u.clone();
+        }
+        let Some(ch) = c.get("choices").and_then(|x| x.get(0)) else { return };
+        if let Some(f) = ch.get("finish_reason").and_then(Value::as_str) {
+            self.finish = Some(f.into());
+        }
+        let d = &ch["delta"];
+        if let Some(t) = d.get("content").and_then(Value::as_str) {
+            self.content.push_str(t);
+        }
+        if let Some(t) = d.get("reasoning_content").and_then(Value::as_str) {
+            self.thinking.push_str(t);
+        }
+        for tc in d.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+            let i = tc.get("index").and_then(Value::as_u64).unwrap_or(self.calls.len() as u64) as usize;
+            while self.calls.len() <= i {
+                self.calls.push(json!({ "id": format!("call_{}", self.calls.len()), "type": "function", "function": { "name": "", "arguments": "" } }));
+            }
+            let slot = &mut self.calls[i];
+            if let Some(id) = tc.get("id").and_then(Value::as_str) {
+                slot["id"] = json!(id);
+            }
+            if let Some(n) = tc["function"].get("name").and_then(Value::as_str) {
+                let had = slot["function"]["name"].as_str().unwrap_or("").to_string();
+                slot["function"]["name"] = json!(had + n);
+            }
+            if let Some(a) = tc["function"].get("arguments").and_then(Value::as_str) {
+                let had = slot["function"]["arguments"].as_str().unwrap_or("").to_string();
+                slot["function"]["arguments"] = json!(had + a);
+            }
+        }
+    }
+
+    pub fn done(self) -> Value {
+        let mut msg = json!({ "role": "assistant", "content": self.content });
+        if !self.thinking.is_empty() {
+            msg["reasoning_content"] = json!(self.thinking);
+        }
+        if !self.calls.is_empty() {
+            msg["tool_calls"] = json!(self.calls);
+        }
+        json!({ "object": "chat.completion", "choices": [{ "index": 0, "message": msg, "finish_reason": self.finish.unwrap_or_else(|| "stop".into()) }], "usage": self.usage })
+    }
+}
+
+// ---------------- the requests themselves ----------------
+
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .user_agent(concat!("New Horizon/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn trim_base(p: &Provider) -> String {
+    p.base_url.trim().trim_end_matches('/').to_string()
+}
+
+/// The HTTP request for `p` (address, headers and body), the key added here and nowhere else.
+fn build(c: &reqwest::Client, p: &Provider, key: Option<&str>, model: &str, body: &Value) -> reqwest::RequestBuilder {
+    let base = trim_base(p);
+    match p.kind {
+        Kind::Anthropic => {
+            let mut r = c.post(format!("{base}/v1/messages")).header("anthropic-version", "2023-06-01").header("content-type", "application/json").body(to_anthropic(body, model).to_string());
+            if let Some(k) = key {
+                r = r.header("x-api-key", k);
+            }
+            r
+        }
+        Kind::Gemini => {
+            let m = model.trim_start_matches("models/");
+            let mut r = c.post(format!("{base}/v1beta/models/{m}:streamGenerateContent?alt=sse")).header("content-type", "application/json").body(to_gemini(body).to_string());
+            if let Some(k) = key {
+                r = r.header("x-goog-api-key", k);
+            }
+            r
+        }
+        _ => {
+            let mut r = c.post(format!("{base}/chat/completions")).header("content-type", "application/json").body(to_openai(body, model, p.kind).to_string());
+            if let Some(k) = key {
+                r = r.bearer_auth(k);
+            }
+            if p.preset.as_deref() == Some("openrouter") {
+                r = r.header("HTTP-Referer", "https://newhorizon.app").header("X-Title", "New Horizon");
+            }
+            r
+        }
+    }
+}
+
+/// A provider's error answer in plain words.
+pub fn plain_error(p_name: &str, status: u16, text: &str) -> String {
+    let detail = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| {
+            let e = if v.is_array() { v.get(0).cloned()? } else { v };
+            e.get("error").and_then(|e| e.get("message").and_then(Value::as_str).map(str::to_string).or_else(|| e.as_str().map(str::to_string))).or_else(|| e.get("message").and_then(Value::as_str).map(str::to_string))
+        })
+        .unwrap_or_else(|| text.chars().take(300).collect());
+    let why = match status {
+        401 | 403 => "didn't accept the key. Check it in Models → Providers.",
+        402 => "says the account is out of credit.",
+        404 => "doesn't know that model (or the address is wrong).",
+        408 | 504 => "took too long to answer.",
+        429 => "says too many requests or the account's limit was reached. Wait a moment, or check your plan.",
+        500..=599 => "had a problem on its side. Try again in a moment.",
+        _ => "refused the request.",
+    };
+    if detail.trim().is_empty() { format!("{p_name} {why}") } else { format!("{p_name} {why} ({})", detail.trim()) }
+}
+
+/// A refusal over a setting the model doesn't take (temperature on a reasoning model, and the like).
+fn refused_setting(status: u16, text: &str) -> bool {
+    if status != 400 && status != 422 {
+        return false;
+    }
+    let t = text.to_ascii_lowercase();
+    ["unsupported", "not supported", "unknown", "unrecognized", "not allowed", "invalid", "does not support", "extra inputs", "only the default"].iter().any(|w| t.contains(w))
+        && ["temperature", "top_p", "stop", "stream_options", "reasoning", "max_tokens", "penalty", "seed", "parameter", "argument", "field", "thinking", "includethoughts", "parallel_tool_calls"].iter().any(|w| t.contains(w))
+}
+
+/// The same body without the optional settings, for one retry.
+fn plainer(body: &Value, text: &str) -> Value {
+    let mut b = body.clone();
+    if let Some(o) = b.as_object_mut() {
+        for k in OPTIONAL {
+            o.remove(*k);
+        }
+        o.insert("nh_effort".into(), json!("medium"));
+        if text.to_ascii_lowercase().contains("max_tokens") {
+            o.remove("max_tokens");
+        }
+    }
+    b
+}
+
+// ---------------- the commands ----------------
+
+/// Requests that can be stopped: id -> stop flag.
+static OPEN: Mutex<Option<HashMap<u32, Arc<tokio::sync::Notify>>>> = Mutex::new(None);
+
+fn open_add(id: u32) -> Arc<tokio::sync::Notify> {
+    let n = Arc::new(tokio::sync::Notify::new());
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, n.clone());
+    n
+}
+fn open_done(id: u32) {
+    if let Some(m) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.remove(&id);
+    }
+}
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+fn store_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(data_dir(app)?.join("store"))
+}
+
+#[derive(Serialize)]
+pub struct View {
+    #[serde(flatten)]
+    pub provider: Provider,
+    pub has_key: bool,
+    pub key_tail: Option<String>,
+    pub needs_key: bool,
+    pub spent_month: f64,
+}
+
+fn needs_key(p: &Provider) -> bool {
+    let local = url::Url::parse(&p.base_url).ok().and_then(|u| u.host_str().map(|h| matches!(h, "127.0.0.1" | "localhost" | "[::1]" | "::1"))).unwrap_or(false);
+    !local
+}
+
+fn view(store: &Path, p: &Provider) -> View {
+    let key = crate::secrets::read(&account(&p.id)).ok().flatten();
+    let tail = key.as_deref().map(|k| k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+    View {
+        provider: p.clone(),
+        has_key: key.is_some(),
+        key_tail: tail,
+        needs_key: needs_key(p),
+        spent_month: crate::db::usage_month(store, &p.id).unwrap_or(0.0),
+    }
+}
+
+#[derive(Serialize)]
+pub struct Overview {
+    pub local_only: bool,
+    pub where_kept: &'static str,
+    pub providers: Vec<View>,
+    pub presets: Vec<Value>,
+}
+
+/// Everything the Providers tab shows (never a key: only its last four characters).
+#[tauri::command]
+pub async fn providers_get(app: AppHandle) -> Result<Overview, String> {
+    let dir = data_dir(&app)?;
+    let store = store_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let c = load(&dir);
+        Ok(Overview {
+            local_only: c.local_only,
+            where_kept: crate::secrets::where_kept(),
+            providers: c.providers.iter().map(|p| view(&store, p)).collect(),
+            presets: PRESETS
+                .iter()
+                .map(|(id, kind, name, url, key, help)| json!({ "id": id, "kind": kind, "name": name, "base_url": url, "needs_key": key, "key_help": help }))
+                .collect(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Adds or changes a provider. `key`: a new key to keep (never sent back); `forget_key`: remove it.
+#[tauri::command]
+pub async fn providers_save(app: AppHandle, provider: Provider, key: Option<String>, forget_key: Option<bool>) -> Result<Overview, String> {
+    let dir = data_dir(&app)?;
+    {
+        let mut p = provider;
+        let url = if p.base_url.trim().is_empty() { Err("Enter the provider's address.".to_string()) } else { check_url(&p.base_url) }?;
+        p.base_url = url.as_str().trim_end_matches('/').to_string();
+        p.name = p.name.trim().chars().take(60).collect();
+        if p.name.is_empty() {
+            p.name = url.host_str().unwrap_or("Provider").to_string();
+        }
+        let mut c = load(&dir);
+        if p.id.trim().is_empty() {
+            let base = clean_id(p.preset.as_deref().unwrap_or(&p.name.to_ascii_lowercase()));
+            let mut id = base.clone();
+            let mut n = 2;
+            while c.providers.iter().any(|x| x.id == id) {
+                id = format!("{base}-{n}");
+                n += 1;
+            }
+            p.id = id;
+        } else {
+            p.id = clean_id(&p.id);
+        }
+        p.models.retain(|m| !m.id.trim().is_empty());
+        p.models.dedup_by(|a, b| a.id == b.id);
+        let old = c.providers.iter().find(|x| x.id == p.id).cloned();
+        let acct = account(&p.id);
+        // A key belongs to the address it was saved for: a new address forgets it.
+        let moved = old.as_ref().is_some_and(|o| o.base_url != p.base_url);
+        if moved || forget_key == Some(true) {
+            let _ = crate::secrets::forget(&acct);
+            p.key_for = None;
+        } else {
+            p.key_for = old.as_ref().and_then(|o| o.key_for.clone());
+        }
+        if let Some(k) = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
+            if k.len() > 400 || k.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+                return Err("That doesn't look like a key (it has spaces or is very long).".into());
+            }
+            crate::secrets::write(&acct, &k)?;
+            p.key_for = Some(p.base_url.clone());
+        }
+        match c.providers.iter_mut().find(|x| x.id == p.id) {
+            Some(x) => *x = p,
+            None => c.providers.push(p),
+        }
+        save(&dir, &c)?;
+    }
+    providers_get(app).await
+}
+
+#[tauri::command]
+pub async fn providers_remove(app: AppHandle, id: String) -> Result<Overview, String> {
+    let dir = data_dir(&app)?;
+    let mut c = load(&dir);
+    c.providers.retain(|p| p.id != id);
+    let _ = crate::secrets::forget(&account(&id));
+    save(&dir, &c)?;
+    providers_get(app).await
+}
+
+/// "Local only" for the whole app: no request leaves the computer while it is on.
+#[tauri::command]
+pub async fn providers_local_only(app: AppHandle, on: bool) -> Result<Overview, String> {
+    let dir = data_dir(&app)?;
+    let mut c = load(&dir);
+    c.local_only = on;
+    save(&dir, &c)?;
+    providers_get(app).await
+}
+
+fn find(dir: &Path, id: &str) -> Result<(Provider, Option<String>), String> {
+    let c = load(dir);
+    let p = c.providers.iter().find(|p| p.id == id).cloned().ok_or("That provider isn't set up any more.")?;
+    let key = crate::secrets::read(&account(&p.id))?;
+    // A key goes only to the address it was saved for.
+    let key = key.filter(|_| p.key_for.as_deref() == Some(p.base_url.as_str()));
+    if key.is_none() && needs_key(&p) {
+        return Err(format!("{} has no key yet. Add one in Models → Providers.", p.name));
+    }
+    Ok((p, key))
+}
+
+/// What a model's name says it can do, as a first guess the person can change.
+pub fn guess(kind: Kind, id: &str) -> CloudModel {
+    let l = id.to_ascii_lowercase();
+    let big = ["opus", "pro", "gpt-5", "large", "sonnet", "o3", "o4", "r1", "70b", "405b", "max", "ultra"].iter().any(|w| l.contains(w));
+    let small = ["mini", "nano", "haiku", "flash-lite", "lite", "small", "8b", "7b", "3b", "1b", "tiny"].iter().any(|w| l.contains(w));
+    let tier = if small { "fast" } else if big { "best" } else { "balanced" };
+    let vision = match kind {
+        Kind::Anthropic | Kind::Gemini => true,
+        Kind::Openai => l.contains("gpt-4o") || l.contains("gpt-4.1") || l.contains("gpt-5") || l.starts_with("o3") || l.starts_with("o4"),
+        Kind::Compatible => l.contains("vision") || l.contains("-vl") || l.contains("llava") || l.contains("gemma-3") || l.contains("pixtral"),
+    };
+    let tools = !matches!(kind, Kind::Compatible) || !l.contains("embed");
+    CloudModel { id: id.to_string(), name: id.to_string(), tier: Some(tier.into()), vision, tools, ..Default::default() }
+}
+
+/// The models the provider offers (asked from the provider itself).
+#[tauri::command]
+pub async fn provider_models(app: AppHandle, id: String) -> Result<Vec<CloudModel>, String> {
+    let dir = data_dir(&app)?;
+    let (p, key) = find(&dir, &id)?;
+    let c = client()?;
+    let base = trim_base(&p);
+    let req = match p.kind {
+        Kind::Anthropic => {
+            let mut r = c.get(format!("{base}/v1/models?limit=100")).header("anthropic-version", "2023-06-01");
+            if let Some(k) = &key {
+                r = r.header("x-api-key", k);
+            }
+            r
+        }
+        Kind::Gemini => {
+            let mut r = c.get(format!("{base}/v1beta/models?pageSize=200"));
+            if let Some(k) = &key {
+                r = r.header("x-goog-api-key", k);
+            }
+            r
+        }
+        _ => {
+            let mut r = c.get(format!("{base}/models"));
+            if let Some(k) = &key {
+                r = r.bearer_auth(k);
+            }
+            r
+        }
+    };
+    let res = req.timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+    let status = res.status().as_u16();
+    let text = res.text().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(plain_error(&p.name, status, &text));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|_| format!("{} answered in a way New Horizon doesn't understand.", p.name))?;
+    let mut out = Vec::new();
+    match p.kind {
+        Kind::Gemini => {
+            for m in v.get("models").and_then(Value::as_array).into_iter().flatten() {
+                let can = m.get("supportedGenerationMethods").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == "generateContent"));
+                let Some(name) = m.get("name").and_then(Value::as_str) else { continue };
+                if !can || name.contains("embedding") || name.contains("aqa") || name.contains("imagen") || name.contains("tts") {
+                    continue;
+                }
+                let id = name.trim_start_matches("models/");
+                let mut g = guess(p.kind, id);
+                g.name = m.get("displayName").and_then(Value::as_str).unwrap_or(id).to_string();
+                g.context = m.get("inputTokenLimit").and_then(Value::as_u64).map(|n| n.min(u32::MAX as u64) as u32);
+                out.push(g);
+            }
+        }
+        _ => {
+            for m in v.get("data").and_then(Value::as_array).into_iter().flatten() {
+                let Some(id) = m.get("id").and_then(Value::as_str) else { continue };
+                let l = id.to_ascii_lowercase();
+                if ["embed", "whisper", "tts", "dall-e", "moderation", "image", "audio", "realtime", "transcribe", "search"].iter().any(|w| l.contains(w)) {
+                    continue;
+                }
+                let mut g = guess(p.kind, id);
+                if let Some(n) = m.get("display_name").or_else(|| m.get("name")).and_then(Value::as_str) {
+                    g.name = n.to_string();
+                }
+                g.context = m.get("context_length").or_else(|| m.get("context_window")).and_then(Value::as_u64).map(|n| n.min(u32::MAX as u64) as u32);
+                // OpenRouter gives prices per token.
+                if let Some(pr) = m.get("pricing") {
+                    let per = |k: &str| pr.get(k).and_then(|x| x.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| x.as_f64())).map(|x| (x * 1e6 * 1000.0).round() / 1000.0);
+                    g.price_in = per("prompt");
+                    g.price_out = per("completion");
+                    if let Some(a) = m.get("architecture").and_then(|a| a.get("input_modalities")).and_then(Value::as_array) {
+                        g.vision = a.iter().any(|x| x == "image");
+                    }
+                    if let Some(sp) = m.get("supported_parameters").and_then(Value::as_array) {
+                        g.tools = sp.iter().any(|x| x == "tools");
+                    }
+                }
+                out.push(g);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(out)
+}
+
+fn short_err(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        "it took too long to answer".into()
+    } else if e.is_connect() {
+        "no connection (is the computer online, or is that server running?)".into()
+    } else {
+        e.to_string().chars().take(200).collect()
+    }
+}
+
+/// Sends "Say OK." to the model and says how it went.
+#[tauri::command]
+pub async fn provider_test(app: AppHandle, id: String, model: String) -> Result<String, String> {
+    let dir = data_dir(&app)?;
+    let (p, key) = find(&dir, &id)?;
+    let body = json!({ "messages": [{ "role": "user", "content": "Reply with the single word OK." }], "max_tokens": 16, "nh_effort": "low" });
+    let c = client()?;
+    let started = std::time::Instant::now();
+    let (text, usage) = ask_whole(&c, &p, key.as_deref(), &model, &body).await?;
+    let store = store_dir(&app)?;
+    record(&store, &p, &model, usage, None, "test");
+    let said: String = text.trim().chars().take(40).collect();
+    Ok(format!("{} answered in {:.1} s{}", p.name, started.elapsed().as_secs_f32(), if said.is_empty() { String::new() } else { format!(": \"{said}\"") }))
+}
+
+/// One request read to its end, for tests and short jobs (summaries, routing checks).
+async fn ask_whole(c: &reqwest::Client, p: &Provider, key: Option<&str>, model: &str, body: &Value) -> Result<(String, Usage), String> {
+    let mut body = body.clone();
+    for attempt in 0..2 {
+        let res = build(c, p, key, model, &body).timeout(Duration::from_secs(120)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+        let status = res.status().as_u16();
+        if !(200..300).contains(&status) {
+            let text = res.text().await.unwrap_or_default();
+            if attempt == 0 && refused_setting(status, &text) {
+                body = plainer(&body, &text);
+                continue;
+            }
+            return Err(plain_error(&p.name, status, &text));
+        }
+        let mut t = Translator::new(p.kind);
+        let mut whole = Whole::default();
+        let mut buf = String::new();
+        let mut stream = res.bytes_stream();
+        while let Some(piece) = stream.next().await {
+            let piece = piece.map_err(|e| format!("{} stopped answering: {}", p.name, short_err(&e)))?;
+            buf.push_str(&String::from_utf8_lossy(&piece));
+            while let Some(i) = buf.find('\n') {
+                let line: String = buf.drain(..=i).collect();
+                for c in lines_to_chunks(&mut t, &line) {
+                    whole.add(&c);
+                }
+            }
+        }
+        for c in lines_to_chunks(&mut t, &buf) {
+            whole.add(&c);
+        }
+        if let Some(e) = t.error.take() {
+            return Err(format!("{}: {e}", p.name));
+        }
+        let last = t.last();
+        whole.add(&last);
+        let done = whole.done();
+        let text = done["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string();
+        return Ok((text, t.usage));
+    }
+    Err(format!("{} refused the request.", p.name))
+}
+
+fn lines_to_chunks(t: &mut Translator, line: &str) -> Vec<Value> {
+    let line = line.trim();
+    let Some(data) = line.strip_prefix("data:") else { return vec![] };
+    let data = data.trim();
+    if data.is_empty() || data == "[DONE]" {
+        return vec![];
+    }
+    match serde_json::from_str::<Value>(data) {
+        Ok(v) => t.feed(&v),
+        Err(_) => vec![],
+    }
+}
+
+fn record(store: &Path, p: &Provider, model: &str, u: Usage, project: Option<&str>, purpose: &str) {
+    let m = p.models.iter().find(|m| m.id == model);
+    let cost = match (m.and_then(|m| m.price_in), m.and_then(|m| m.price_out)) {
+        (Some(a), Some(b)) => Some(u.input as f64 * a / 1e6 + u.output as f64 * b / 1e6),
+        _ => None,
+    };
+    let _ = crate::db::usage_add(store, &crate::db::UsageRow {
+        provider: p.id.clone(),
+        provider_name: p.name.clone(),
+        model: model.to_string(),
+        input: u.input,
+        output: u.output,
+        estimated: u.estimated,
+        cost,
+        project: project.map(str::to_string),
+        purpose: purpose.to_string(),
+    });
+}
+
+/// What the project allows: Ok, or why the request may not leave the computer.
+pub fn project_allows(project: &Value, provider: &str, provider_name: &str) -> Result<(), String> {
+    if project.get("localOnly").and_then(Value::as_bool) == Some(true) {
+        let name = project.get("name").and_then(Value::as_str).unwrap_or("This project");
+        return Err(format!("LOCAL_ONLY: {name} is set to Local only, so its chats use only the models on this computer."));
+    }
+    let has_files = project.get("files").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+    let has_memory = project.get("memory").and_then(Value::as_array).is_some_and(|a| a.iter().any(|m| m.get("status").and_then(Value::as_str) != Some("proposed")));
+    let ok = project.get("cloudOk").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == provider));
+    if (has_files || has_memory) && !ok {
+        return Err(format!("CONSENT: This project's files and memory would be sent to {provider_name}."));
+    }
+    Ok(())
+}
+
+/// The window's request to a cloud model: same messages as enginekey.rs's relay (`{status, type}`, then
+/// `{data}` pieces of OpenAI-style stream text, then `{end}` or `{error}`).
+/// `project`: the chat's project, whose privacy settings are checked here.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn cloud_fetch(
+    app: AppHandle,
+    id: u32,
+    provider: String,
+    model: String,
+    body: String,
+    project: Option<String>,
+    purpose: Option<String>,
+    on_event: Channel<Value>,
+) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    let store = store_dir(&app)?;
+    let c = load(&dir);
+    if c.local_only {
+        return Err("LOCAL_ONLY: Local only is on in Models → Providers, so nothing leaves this computer.".into());
+    }
+    let (p, key) = find(&dir, &provider)?;
+    if !p.enabled {
+        return Err(format!("{} is switched off in Models → Providers.", p.name));
+    }
+    if let Some(pid) = project.as_deref().filter(|s| !s.is_empty()) {
+        let st = store.clone();
+        let pid2 = pid.to_string();
+        let row = tauri::async_runtime::spawn_blocking(move || crate::db::row(&st, "projects", &pid2)).await.map_err(|e| e.to_string())??;
+        if let Some(text) = row {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            project_allows(&v, &p.id, &p.name)?;
+        }
+    }
+    if let Some(limit) = p.monthly_limit.filter(|l| *l > 0.0) {
+        let spent = crate::db::usage_month(&store, &p.id).unwrap_or(0.0);
+        if spent >= limit {
+            return Err(format!("LIMIT: {} has reached the monthly limit you set (${limit:.2}; ${spent:.2} used this month). Raise it in Models → Providers, or use a model on this computer.", p.name));
+        }
+    }
+    let mut req: Value = serde_json::from_str(&body).map_err(|_| "The request wasn't valid JSON.".to_string())?;
+    let streamed = req.get("stream").and_then(Value::as_bool).unwrap_or(false);
+    let stop = open_add(id);
+    let send = |v: Value| on_event.send(v).is_ok();
+    let http = client()?;
+    let result: Result<Usage, String> = async {
+        for attempt in 0..2 {
+            let fut = build(&http, &p, key.as_deref(), &model, &req).send();
+            let res = race::first(fut, stop.clone()).await.ok_or("STOPPED")?.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+            let status = res.status().as_u16();
+            if !(200..300).contains(&status) {
+                let text = res.text().await.unwrap_or_default();
+                if attempt == 0 && refused_setting(status, &text) {
+                    req = plainer(&req, &text);
+                    continue;
+                }
+                let msg = plain_error(&p.name, status, &text);
+                send(json!({ "status": status, "type": "application/json" }));
+                send(json!({ "data": json!({ "error": { "message": msg, "provider": p.name } }).to_string() }));
+                send(json!({ "end": true }));
+                return Ok(Usage::default());
+            }
+            send(json!({ "status": 200, "type": if streamed { "text/event-stream" } else { "application/json" } }));
+            let mut t = Translator::new(p.kind);
+            let mut whole = Whole::default();
+            let mut buf = String::new();
+            let mut stream = res.bytes_stream();
+            let mut out = String::new();
+            loop {
+                let next = race::first(stream.next(), stop.clone()).await;
+                let Some(next) = next else { return Err("STOPPED".into()) };
+                let Some(piece) = next else { break };
+                let piece = piece.map_err(|e| format!("{} stopped answering: {}", p.name, short_err(&e)))?;
+                buf.push_str(&String::from_utf8_lossy(&piece));
+                while let Some(i) = buf.find('\n') {
+                    let line: String = buf.drain(..=i).collect();
+                    for ch in lines_to_chunks(&mut t, &line) {
+                        if streamed {
+                            out.push_str(&format!("data: {ch}\n\n"));
+                        } else {
+                            whole.add(&ch);
+                        }
+                    }
+                }
+                if streamed && !out.is_empty() {
+                    for part in crate::enginekey::split_text(&out, crate::enginekey::PIECE_MAX) {
+                        if !send(json!({ "data": part })) {
+                            return Err("STOPPED".into());
+                        }
+                    }
+                    out.clear();
+                }
+            }
+            for ch in lines_to_chunks(&mut t, &buf) {
+                if streamed {
+                    out.push_str(&format!("data: {ch}\n\n"));
+                } else {
+                    whole.add(&ch);
+                }
+            }
+            if let Some(e) = t.error.take() {
+                return Err(format!("{}: {e}", p.name));
+            }
+            let last = t.last();
+            if streamed {
+                out.push_str(&format!("data: {last}\n\ndata: [DONE]\n\n"));
+                for part in crate::enginekey::split_text(&out, crate::enginekey::PIECE_MAX) {
+                    send(json!({ "data": part }));
+                }
+            } else {
+                whole.add(&last);
+                send(json!({ "data": whole.done().to_string() }));
+            }
+            send(json!({ "end": true }));
+            return Ok(t.usage);
+        }
+        Err(format!("{} refused the request.", p.name))
+    }
+    .await;
+    open_done(id);
+    match result {
+        Ok(u) => {
+            if u.input + u.output > 0 {
+                record(&store, &p, &model, u, project.as_deref(), purpose.as_deref().unwrap_or("chat"));
+            }
+            Ok(())
+        }
+        Err(e) if e == "STOPPED" => {
+            send(json!({ "end": true }));
+            Ok(())
+        }
+        Err(e) => {
+            send(json!({ "error": e.clone() }));
+            Err(e)
+        }
+    }
+}
+
+/// Stop a cloud request (the Stop button, a new chat).
+#[tauri::command]
+pub fn cloud_fetch_cancel(id: u32) {
+    if let Some(n) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id)) {
+        n.notify_one();
+    }
+}
+
+/// The usage log: totals by provider and model for the last `days`, and the newest requests.
+#[tauri::command]
+pub async fn usage_get(app: AppHandle, days: Option<u32>) -> Result<Value, String> {
+    let store = store_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || crate::db::usage_summary(&store, days.unwrap_or(30))).await.map_err(|e| e.to_string())?
+}
+
+/// Small helper: race a future against a stop signal (no tokio "macros" feature needed).
+mod race {
+    use futures_util::future::{select, Either};
+    use std::future::Future;
+    use std::sync::Arc;
+
+    /// The future's output, or None when `stop` was notified first.
+    pub async fn first<F: Future>(fut: F, stop: Arc<tokio::sync::Notify>) -> Option<F::Output> {
+        let f = Box::pin(fut);
+        let s = Box::pin(async move { stop.notified().await });
+        match select(f, s).await {
+            Either::Left((v, _)) => Some(v),
+            Either::Right(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body() -> Value {
+        json!({
+            "messages": [
+                { "role": "system", "content": "Be brief." },
+                { "role": "user", "content": [ { "type": "text", "text": "What is this?" }, { "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } } ] },
+                { "role": "assistant", "content": "", "tool_calls": [ { "id": "c1", "type": "function", "function": { "name": "lookup", "arguments": "{\"q\":\"cat\"}" } } ] },
+                { "role": "tool", "tool_call_id": "c1", "content": "A cat." },
+            ],
+            "temperature": 0.6, "max_tokens": 500, "min_p": 0.05, "chat_template_kwargs": { "enable_thinking": false }, "stop": "User:",
+            "tools": [ { "type": "function", "function": { "name": "lookup", "description": "Look up", "parameters": { "type": "object", "properties": { "q": { "type": "string" } } } } } ],
+        })
+    }
+
+    #[test]
+    fn openai_body_keeps_only_known_settings() {
+        let b = to_openai(&body(), "gpt-x", Kind::Openai);
+        assert_eq!(b["model"], "gpt-x");
+        assert!(b.get("min_p").is_none() && b.get("chat_template_kwargs").is_none());
+        assert_eq!(b["max_completion_tokens"], 500);
+        assert!(b.get("max_tokens").is_none());
+        assert_eq!(b["stop"], json!(["User:"]));
+        assert_eq!(b["stream"], true);
+        let c = to_openai(&body(), "llama", Kind::Compatible);
+        assert_eq!(c["max_tokens"], 500);
+    }
+
+    #[test]
+    fn anthropic_body_takes_turns_and_carries_tools_and_pictures() {
+        let b = to_anthropic(&body(), "claude-x");
+        assert_eq!(b["system"], "Be brief.");
+        let m = b["messages"].as_array().unwrap();
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[0]["role"], "user");
+        assert_eq!(m[0]["content"][1]["type"], "image");
+        assert_eq!(m[0]["content"][1]["source"]["media_type"], "image/png");
+        assert_eq!(m[1]["content"][0]["type"], "tool_use");
+        assert_eq!(m[1]["content"][0]["input"]["q"], "cat");
+        assert_eq!(m[2]["content"][0]["type"], "tool_result");
+        assert_eq!(b["tools"][0]["input_schema"]["type"], "object");
+        assert_eq!(b["stop_sequences"], json!(["User:"]));
+        assert_eq!(b["temperature"], 0.6);
+        let mut hard = body();
+        hard["nh_effort"] = json!("max");
+        let h = to_anthropic(&hard, "claude-x");
+        assert!(h.get("temperature").is_none());
+        assert!(h["max_tokens"].as_u64().unwrap() > h["thinking"]["budget_tokens"].as_u64().unwrap());
+    }
+
+    #[test]
+    fn gemini_body_names_tool_answers_and_keeps_signatures() {
+        let mut b = body();
+        b["messages"][2]["tool_calls"][0]["id"] = json!("nhsig:SIGN|0");
+        b["messages"][3]["tool_call_id"] = json!("nhsig:SIGN|0");
+        let g = to_gemini(&b);
+        assert_eq!(g["systemInstruction"]["parts"][0]["text"], "Be brief.");
+        let c = g["contents"].as_array().unwrap();
+        assert_eq!(c[0]["parts"][1]["inline_data"]["data"], "AAAA");
+        assert_eq!(c[1]["role"], "model");
+        assert_eq!(c[1]["parts"][0]["thoughtSignature"], "SIGN");
+        assert_eq!(c[2]["parts"][0]["functionResponse"]["name"], "lookup");
+        assert_eq!(g["tools"][0]["functionDeclarations"][0]["parametersJsonSchema"]["type"], "object");
+        assert_eq!(g["generationConfig"]["maxOutputTokens"], 500);
+    }
+
+    #[test]
+    fn anthropic_stream_becomes_openai_pieces() {
+        let mut t = Translator::new(Kind::Anthropic);
+        let mut w = Whole::default();
+        for ev in [
+            json!({ "type": "message_start", "message": { "usage": { "input_tokens": 12, "output_tokens": 1 } } }),
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Hel" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "lo" } }),
+            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "tool_use", "id": "tu1", "name": "lookup", "input": {} } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": "{\"q\":" } }),
+            json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": "\"dog\"}" } }),
+            json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" }, "usage": { "output_tokens": 30 } }),
+        ] {
+            for c in t.feed(&ev) {
+                w.add(&c);
+            }
+        }
+        let last = t.last();
+        assert_eq!(last["usage"]["prompt_tokens"], 12);
+        assert_eq!(last["usage"]["completion_tokens"], 30);
+        w.add(&last);
+        let d = w.done();
+        let m = &d["choices"][0]["message"];
+        assert_eq!(m["content"], "Hello");
+        assert_eq!(m["tool_calls"][0]["id"], "tu1");
+        assert_eq!(m["tool_calls"][0]["function"]["arguments"], "{\"q\":\"dog\"}");
+        assert_eq!(d["choices"][0]["finish_reason"], "tool_calls");
+    }
+
+    #[test]
+    fn gemini_stream_becomes_openai_pieces() {
+        let mut t = Translator::new(Kind::Gemini);
+        let mut w = Whole::default();
+        for ev in [
+            json!({ "candidates": [{ "content": { "parts": [{ "text": "hmm", "thought": true }, { "text": "Hi" }] } }] }),
+            json!({ "candidates": [{ "content": { "parts": [{ "functionCall": { "name": "lookup", "args": { "q": "x" } }, "thoughtSignature": "S1" }] }, "finishReason": "STOP" }], "usageMetadata": { "promptTokenCount": 5, "candidatesTokenCount": 7 } }),
+        ] {
+            for c in t.feed(&ev) {
+                w.add(&c);
+            }
+        }
+        w.add(&t.last());
+        let d = w.done();
+        let m = &d["choices"][0]["message"];
+        assert_eq!(m["content"], "Hi");
+        assert_eq!(m["reasoning_content"], "hmm");
+        assert_eq!(m["tool_calls"][0]["id"], "nhsig:S1|0");
+        assert_eq!(d["choices"][0]["finish_reason"], "tool_calls");
+        assert_eq!(d["usage"]["completion_tokens"], 7);
+    }
+
+    #[test]
+    fn openai_stream_names_thinking_and_counts_tokens() {
+        let mut t = Translator::new(Kind::Compatible);
+        let a = t.feed(&json!({ "choices": [{ "index": 0, "delta": { "reasoning": "think" } }] }));
+        assert_eq!(a[0]["choices"][0]["delta"]["reasoning_content"], "think");
+        t.feed(&json!({ "choices": [], "usage": { "prompt_tokens": 3, "completion_tokens": 4 } }));
+        assert_eq!(t.usage, Usage { input: 3, output: 4, estimated: false });
+        let mut e = Translator::new(Kind::Compatible);
+        e.feed(&json!({ "choices": [{ "index": 0, "delta": { "content": "abcdefgh" } }] }));
+        assert!(e.last()["usage"]["completion_tokens"].as_u64().unwrap() >= 2);
+        assert!(e.usage.estimated);
+    }
+
+    #[test]
+    fn addresses_and_errors() {
+        assert!(check_url("https://api.openai.com/v1").is_ok());
+        assert!(check_url("http://127.0.0.1:11434/v1").is_ok());
+        assert!(check_url("http://example.com/v1").is_err());
+        assert!(check_url("file:///etc/passwd").is_err());
+        let e = plain_error("OpenAI", 401, r#"{"error":{"message":"Incorrect API key"}}"#);
+        assert!(e.contains("didn't accept the key") && e.contains("Incorrect API key"));
+        assert!(refused_setting(400, r#"{"error":{"message":"Unsupported parameter: 'temperature'"}}"#));
+        assert!(!refused_setting(401, "temperature unsupported"));
+        let p = plainer(&json!({ "temperature": 1, "messages": [] }), "");
+        assert!(p.get("temperature").is_none());
+    }
+
+    #[test]
+    fn projects_guard_their_files() {
+        let p = json!({ "name": "Taxes", "localOnly": true });
+        assert!(project_allows(&p, "openai", "OpenAI").unwrap_err().starts_with("LOCAL_ONLY"));
+        let f = json!({ "name": "Book", "files": [{ "name": "a", "text": "b" }] });
+        assert!(project_allows(&f, "openai", "OpenAI").unwrap_err().starts_with("CONSENT"));
+        let ok = json!({ "name": "Book", "files": [{ "name": "a" }], "cloudOk": ["openai"] });
+        assert!(project_allows(&ok, "openai", "OpenAI").is_ok());
+        assert!(project_allows(&json!({ "name": "Empty" }), "openai", "OpenAI").is_ok());
+    }
+
+    #[test]
+    fn guesses_are_reasonable() {
+        assert_eq!(guess(Kind::Anthropic, "claude-haiku-9").tier.as_deref(), Some("fast"));
+        assert_eq!(guess(Kind::Openai, "gpt-5").tier.as_deref(), Some("best"));
+        assert!(guess(Kind::Gemini, "gemini-x").vision);
+    }
+}

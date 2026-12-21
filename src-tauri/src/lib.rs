@@ -40,6 +40,7 @@ mod tabsbridge;
 mod secrets;
 mod db;
 mod permissions;
+mod providers;
 mod share;
 mod starters;
 mod store;
@@ -1359,6 +1360,15 @@ pub fn run() {
             restart_engine,
             enginekey::engine_fetch,
             enginekey::engine_fetch_cancel,
+            providers::providers_get,
+            providers::providers_save,
+            providers::providers_remove,
+            providers::providers_local_only,
+            providers::provider_models,
+            providers::provider_test,
+            providers::cloud_fetch,
+            providers::cloud_fetch_cancel,
+            providers::usage_get,
             enginekey::engine_page_started,
             engine_memory,
             engine_wake,
