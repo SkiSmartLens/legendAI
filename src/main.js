@@ -424,6 +424,7 @@ async function loadStored() {
 let toldStorageFull = false;
 const slimChat = (c, light) => ({
   id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined,
+  summary: c.summary || undefined, // 0.8: the summary of a long chat's start (projectspage.js NHWorking) is kept
   // When storage is full, older chats keep their words but drop the text of attached files.
   items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
 });

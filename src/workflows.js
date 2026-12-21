@@ -807,6 +807,20 @@
   }
   const lastAsk = (run) => { for (let i = run.def.length - 1; i >= 0; i--) if (run.def[i].type === "ask") return i; return -1; };
 
+  /** Workflows from a backup (backup.js): the ones not here yet, without folders to watch (another computer's). */
+  function adopt(list) {
+    let n = 0;
+    for (const x of list || []) {
+      if (!x || typeof x.id !== "string" || typeof x.name !== "string" || !Array.isArray(x.steps)) continue;
+      if (flows.some((f) => f.id === x.id)) continue;
+      const { watch, ...rest } = x; // eslint-disable-line no-unused-vars
+      flows.push({ ...rest, steps: x.steps.filter((st) => TYPES[st?.type]) });
+      n++;
+    }
+    if (n) saveFlows();
+    return n;
+  }
+
   // ---------------- a workflow from a chat ----------------
   /**
    * The chat's questions as steps: the first one is {{input}} (what you type when it starts), and each later
@@ -908,5 +922,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, adopt, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();

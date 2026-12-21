@@ -128,6 +128,19 @@
       const im = el("p", "msg-line");
       ib.onclick = () => pickImport(im);
       imp.append(ib);
+      // 0.8 (backup.js): everything in one file, and back.
+      if (window.NHBackup) {
+        const bk = el("button", "btn-outline small", "Back up everything"); bk.type = "button";
+        bk.title = "Chats, projects, memory, workflows and prompts in one file. Keys and passwords are never in it.";
+        bk.onclick = async () => {
+          try { const d = await NHBackup.save(); im.textContent = `Saved a backup with ${d.chats.length} chat${d.chats.length === 1 ? "" : "s"} and ${d.projects.length} project${d.projects.length === 1 ? "" : "s"}. Keys and passwords aren't in it.`; im.className = "msg-line ok"; }
+          catch (e) { im.textContent = String(e?.message || e); im.className = "msg-line bad"; }
+        };
+        const rs = el("button", "btn-outline small", "Restore from a backup"); rs.type = "button";
+        rs.title = "Adds what the backup has and this computer doesn't. Nothing here is changed or removed.";
+        rs.onclick = () => NHBackup.pickAndRestore(im);
+        imp.append(bk, rs);
+      }
       body.append(imp, im);
       const out = el("div");
       body.appendChild(out);

@@ -469,6 +469,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/weekly-report/.test($(".page-body").textContent) && /built in/.test($(".page-body").textContent), "Knowledge lists the prompts");
     w.NHPrompts.remove("weekly-report");
   }
+  // Back up everything, then restore into a fresh state
+  {
+    const d = w.NHBackup.make();
+    check(d.newHorizonBackup === 1 && d.chats.length > 0 && d.projects.length > 0 && Array.isArray(d.workflows) && !JSON.stringify(d).includes("sk-test-key") && !d.projects.some((p) => "cloudOk" in p), "backup holds chats, projects and workflows, never keys");
+    const same = w.NHBackup.restore(JSON.parse(JSON.stringify(d)));
+    check(same.chats === 0 && same.projects === 0 && same.skipped > 0, "restoring onto the same data adds nothing: " + w.NHBackup.say(same));
+    const copy = JSON.parse(JSON.stringify(d));
+    copy.chats = [{ id: "restored-1", title: "From the old laptop", items: [{ role: "user", content: "hi" }] }];
+    copy.memory = { on: true, facts: ["Likes tea"] };
+    copy.workflows = [{ id: "wf-restored", name: "Old flow", steps: [{ type: "text", text: "x" }], watch: { folder: "/old" } }];
+    copy.prompts = [{ name: "old-one", text: "Old prompt" }];
+    const got = w.NHBackup.restore(copy);
+    check(got.chats === 1 && got.facts === 1 && got.workflows === 1 && got.prompts === 1, "restore adds what's new: " + w.NHBackup.say(got));
+    check(run("chats.some((c) => c.id === 'restored-1')") && !w.NHWorkflows.flows.find((f) => f.id === "wf-restored").watch, "restored chat is there, and the old computer's folder isn't watched");
+    let bad = false;
+    try { w.NHBackup.restore({ hello: 1 }); } catch { bad = true; }
+    check(bad, "a file that isn't a backup is refused");
+    run("chats = chats.filter((c) => c.id !== 'restored-1'); memory.facts = memory.facts.filter((f) => f !== 'Likes tea');");
+    w.NHPrompts.remove("old-one");
+  }
   // Go anywhere (Ctrl K)
   w.NHShell.go("chat");
   await sleep(50);

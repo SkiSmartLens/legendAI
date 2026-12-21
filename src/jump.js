@@ -21,6 +21,7 @@
     if (typeof openShortcuts === "function") add("Action", "Keyboard shortcuts", () => openShortcuts(), "", 1);
     add("Action", "Add a cloud provider", () => NHShell.go("models", "providers"), "OpenAI, Anthropic, Gemini, OpenRouter and more", 1);
     add("Action", "Usage and cost", () => NHShell.go("models", "usage"), "", 1);
+    if (window.NHBackup) add("Action", "Back up everything", () => NHBackup.save().then(() => typeof setToast === "function" && setToast("Backup saved. Keys and passwords aren't in it.", 5000)).catch((e) => typeof setToast === "function" && setToast(String(e?.message || e), 6000)), "Chats, projects, memory, workflows and prompts in one file", 1);
     add("Action", "Saved prompts", () => { window.NHKnowledge?.filter("prompts"); }, "Type / in the message box to use one", 1);
     if (q) add("Search", `Search everything for "${q}"`, () => window.NHKnowledge?.search(q), "Chats, memory, project files and folders", -1);
 
