@@ -75,6 +75,7 @@
     host.hidden = id === "chat";
     mark();
     if (typeof closeDrawer === "function") closeDrawer();
+    focusNext = id !== "chat";
     if (id === "chat") {
       host.innerHTML = "";
       setTimeout(() => els?.prompt?.focus(), 0);
@@ -104,7 +105,11 @@
     body.className = "page-body";
     host.appendChild(body);
     try { p.render(body, shownArg); } catch (e) { console.error(e); body.textContent = "This page couldn't be shown: " + (e.message || e); }
+    // Keyboard and screen reader users land on the page's title (not when a page redraws itself).
+    h.tabIndex = -1;
+    if (focusNext) { focusNext = false; h.focus({ preventScroll: true }); }
   }
+  let focusNext = false;
 
   function register(id, page) {
     pages[id] = page;

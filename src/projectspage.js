@@ -391,6 +391,37 @@
     fl.append(fin, fb, fmsg);
     body.appendChild(fl);
 
+    // Reference folder (folders.js): every chat in the project can answer from it (Ask a folder)
+    if (typeof fdLoad === "function" && window.__TAURI__?.core?.invoke) {
+      const inv = window.__TAURI__.core.invoke;
+      const cur = fdLoad(FOLDER_PROJECTS_KEY)[p.id] || null;
+      const r = el("div", "row-item");
+      r.style.marginTop = "10px";
+      const g = el("div", "grow");
+      g.append(el("div", "ri-title", "Reference folder"), el("div", "ri-sub", cur ? cur + (fd.busy?.[cur] ? ` · ${fd.progress?.[cur] || "reading…"}` : "") : "None. A folder of notes or documents that every chat here can answer from, on this computer."));
+      const pick = el("button", "btn-outline small", cur ? "Change" : "Choose folder"); pick.type = "button";
+      pick.onclick = async () => {
+        let path;
+        try { path = await inv("folder_pick"); } catch { return; }
+        if (!path) return;
+        const map = fdLoad(FOLDER_PROJECTS_KEY);
+        map[p.id] = path;
+        fdSave(FOLDER_PROJECTS_KEY, map);
+        log(p, `Folder linked: ${path}`);
+        persist();
+        fdIndex(path)?.then?.(() => NHShell.redraw());
+        fdRenderChip?.();
+        NHShell.redraw();
+      };
+      r.append(g, pick);
+      if (cur) {
+        const x = el("button", "btn-outline small", "Remove"); x.type = "button";
+        x.onclick = () => { const map = fdLoad(FOLDER_PROJECTS_KEY); delete map[p.id]; fdSave(FOLDER_PROJECTS_KEY, map); log(p, "Folder unlinked"); persist(); fdRenderChip?.(); NHShell.redraw(); };
+        r.appendChild(x);
+      }
+      fl.appendChild(r);
+    }
+
     // Chats
     const cs = chats.filter((c) => c.project === p.id);
     body.appendChild(el("h2", "section-title", `Chats (${cs.length})`));

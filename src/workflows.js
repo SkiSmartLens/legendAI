@@ -194,6 +194,15 @@
     });
   }
   async function filesStep(step, run, i) {
+    if (step.source === "folder") {
+      if (!T?.invoke) throw new Error("Folders work in the New Horizon app.");
+      if (!step.folder) throw new Error("Choose the folder for this step (read it once with Ask a folder).");
+      const q = fill(step.query || "{{input}}", run, i).slice(0, 400);
+      const hits = await T.invoke("folder_search", { path: step.folder, query: q, maxChars: 14000, k: 14 });
+      if (!hits.length) return "Nothing in the folder matched.";
+      run.steps[i].files = hits.map((h) => ({ name: `${h.rel}${h.line ? `:${h.line}` : ""}`, text: h.text }));
+      return hits.map((h, n) => `[${n + 1}] ${h.rel}${h.line ? `, line ${h.line}` : ""}\n${h.text}`).join("\n\n");
+    }
     if (step.source === "project") {
       const p = projects.find((x) => x.id === run.project);
       if (!p?.files?.length) throw new Error("Pick a project with reference files for this workflow (its settings), or let it ask for files.");
@@ -592,9 +601,19 @@
       text("query", "What to search for, e.g. {{input}}");
     } else if (s.type === "files") {
       const sel = el("select", "text-in");
-      for (const [v, t] of [["pick", "Ask me to pick files when it runs"], ["project", "The project's reference files"]]) { const o = el("option", null, t); o.value = v; if ((s.source || "pick") === v) o.selected = true; sel.appendChild(o); }
-      sel.onchange = () => { s.source = sel.value; };
+      for (const [v, t] of [["pick", "Ask me to pick files when it runs"], ["project", "The project's reference files"], ["folder", "Search a folder (read with Ask a folder)"]]) { const o = el("option", null, t); o.value = v; if ((s.source || "pick") === v) o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { s.source = sel.value; redraw(); };
       c.appendChild(sel);
+      if (s.source === "folder") {
+        const fsel = el("select", "text-in");
+        const o0 = el("option", null, s.folder || "Choose a folder…"); o0.value = s.folder || ""; fsel.appendChild(o0);
+        T?.invoke("folder_list").then((list) => {
+          for (const f of list || []) { if (f.path === s.folder) continue; const o = el("option", null, f.name ? `${f.name} (${f.path})` : f.path); o.value = f.path; fsel.appendChild(o); }
+        }).catch(() => {});
+        fsel.onchange = () => { s.folder = fsel.value || undefined; };
+        c.appendChild(fsel);
+        text("query", "What to look for, e.g. {{input}}");
+      }
     } else if (s.type === "tool") {
       const sel = el("select", "text-in");
       const o0 = el("option", null, "Choose a plugin tool…"); o0.value = ""; sel.appendChild(o0);
