@@ -225,6 +225,14 @@
     const parts = got.map((x) => ({ name: x.name, text: x.text, open: docs[x.fi].open }));
     // Folders read with Ask a folder: their own index (folders.rs).
     const inv = window.__TAURI__?.core?.invoke;
+    // A project's own reference folder (its page, folders.js), for its Ask.
+    const pfolder = only && inv && typeof fdLoad === "function" && typeof FOLDER_PROJECTS_KEY !== "undefined" ? fdLoad(FOLDER_PROJECTS_KEY)[only] : null;
+    if (pfolder) {
+      let found = [];
+      try { found = await inv("folder_search", { path: pfolder, query: question, maxChars: Math.max(500, Math.min(Math.floor(room * 0.3), 8000)), k: 8 }); } catch { found = []; }
+      const fname = String(pfolder).split(/[\\/]/).filter(Boolean).pop();
+      for (const h of found) parts.push({ name: `Folder ${fname}: ${h.rel}`, text: h.text, open: () => inv("folder_open_file", { path: pfolder, rel: h.rel }).catch((e) => setToast(String(e))) });
+    }
     if (inv && !only) {
       let folders = [];
       try { folders = (await inv("folder_list")) || []; } catch { folders = []; }
