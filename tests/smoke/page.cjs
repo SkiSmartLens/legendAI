@@ -682,6 +682,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Notes for this chat (the third level of memory)
+  {
+    w.NHShell.go("chat");
+    await sleep(30);
+    $("#cm-notes").click();
+    await sleep(30);
+    const ta = $(".chat-notes .cn-edit");
+    check(ta && !$(".chat-notes").hidden, "Notes for this chat opens an editor");
+    ta.value = "Use metric units only.";
+    [...w.document.querySelectorAll(".chat-notes button")].find((b) => b.textContent === "Save").click();
+    await sleep(20);
+    check(run("current.notes") === "Use metric units only." && /metric units/.test($(".chat-notes .cn-text").textContent), "the notes are saved and shown");
+    check(run("guidance().some((g) => /Notes for this chat.*metric units/.test(g))"), "the notes go with every answer in the chat");
+    check(/metric units/.test(run("chatAsMarkdown(current)")), "the Markdown export has the notes");
+    w.NHChatNotes.add("Answer in French.");
+    check(/metric units only\.\nAnswer in French\./.test(run("current.notes")), "a line can be added from an answer's More");
+    w.NHKnowledge.filter("memory");
+    await sleep(60);
+    check([...w.document.querySelectorAll(".section-title")].some((h) => h.textContent === "Chat notes") && [...w.document.querySelectorAll(".ri-sub")].some((x) => /metric units/.test(x.textContent)), "Knowledge lists the chat's notes");
+    w.NHShell.go("chat");
+    await sleep(30);
+    w.NHChatNotes.set("");
+    check(!run("current.notes") && $(".chat-notes").hidden, "removing the notes hides the strip");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

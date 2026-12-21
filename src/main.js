@@ -425,6 +425,7 @@ async function loadStored() {
 let toldStorageFull = false;
 const slimChat = (c, light) => ({
   id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined, private: c.private || undefined,
+  notes: c.notes || undefined, // 0.8: the chat's own notes (chatnotes.js)
   summary: c.summary || undefined, // 0.8: the summary of a long chat's start (projectspage.js NHWorking) is kept
   // When storage is full, older chats keep their words but drop the text of attached files.
   items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
@@ -1042,7 +1043,7 @@ function addBubble(role, text, file, opts = {}) {
     window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
     // 0.8: the rarer things to do with an answer, in one "More" menu: Use in a workflow (workflows.js),
     // Remember in project (projectspage.js).
-    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || [])];
+    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || [])];
     if (more.length && window.NHShell?.popMenu) {
       const mb = document.createElement("button");
       mb.type = "button";
@@ -1166,6 +1167,8 @@ function guidance() {
   if (p?.instructions?.trim()) parts.push(`Instructions for my project "${p.name}": ${p.instructions.trim()}`);
   const pm = window.nhProjectMemoryNote?.(); // 0.8: the project's approved memory (projectspage.js)
   if (pm) parts.push(pm);
+  const cn = window.nhChatNotesNote?.(); // 0.8: this chat's own notes (chatnotes.js)
+  if (cn) parts.push(cn);
   if (STYLES[style].note) parts.push(STYLES[style].note);
   const visual = window.nhPreviewNote?.(); // preview.js: "draw me a horse" for the small models, which skip the system message
   if (visual) parts.push(visual);
@@ -2947,6 +2950,7 @@ function chatAsMarkdown(c) {
   const out = [`# ${c.title}`, ""];
   const pr = projectOf(c);
   if (pr) out.push(`_Project: ${pr.name}_`, "");
+  if (c.notes) out.push("## Notes for this chat", "", c.notes, "");
   for (const it of c.items) {
     if (it.kind === "tool") { out.push(`> ${it.label}${it.detail ? `: ${it.detail}` : ""}`, ""); continue; }
     const who = it.role === "user" ? "You" : (it.model || "New Horizon");

@@ -260,3 +260,12 @@
 .msg.find-current .bubble { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 10px; }
 ::highlight(nh-find) { background: rgba(250, 204, 21, .35); }
 ::highlight(nh-find-now) { background: rgba(250, 160, 21, .75); color: #000; }
+
+/* 0.8: notes for one chat (chatnotes.js) */
+.chat-notes { max-width: 780px; width: calc(100% - 48px); margin: 8px auto 0; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 12px; background: var(--surface); font-size: 14px; }
+.chat-notes[hidden] { display: none; }
+.chat-notes .cn-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.chat-notes .cn-sub { color: var(--muted); font-size: 12px; }
+.chat-notes .cn-text { white-space: pre-wrap; margin: 4px 0 0; max-height: 4.8em; overflow: auto; }
+.chat-notes .cn-edit { width: 100%; margin: 6px 0; resize: vertical; font: inherit; }
+.chat-notes .btn-row { margin-top: 2px; }

@@ -213,6 +213,7 @@
         if (typeof it.content !== "string" || !it.content.trim() || it.failed) continue;
         docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 6000), open: () => { NHShell.go("chat"); openChat(c.id); } });
       }
+      if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, open: () => { NHShell.go("chat"); openChat(c.id); } });
     }
     if (!only && typeof memory === "object" && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
     for (const p of projects) {
@@ -353,6 +354,7 @@
     if (filter === "all" || filter === "memory") {
       if (typeof memory === "object") memory.facts.forEach((f) => { if (f.toLowerCase().includes(q)) hits.push({ kind: "About you", title: f, html: "", open: () => { query = ""; filter = "memory"; NHShell.redraw(); } }); });
       for (const p of projects) for (const m of p.memory || []) if (m.text.toLowerCase().includes(q)) hits.push({ kind: `${p.name} memory${m.status === "proposed" ? " (proposed)" : ""}`, title: m.text, html: "", open: () => NHShell.go("projects", p.id) });
+      for (const c of chats) if (c.notes && c.notes.toLowerCase().includes(q)) hits.push({ kind: "Chat notes", title: c.title, html: snippet(c.notes, query), open: () => { NHShell.go("chat"); openChat(c.id); } });
     }
     if (filter === "all" || filter === "files") {
       for (const p of projects) for (const f of p.files || []) {
@@ -454,6 +456,23 @@
         grid.appendChild(c);
       }
       out.appendChild(grid);
+    }
+    // Chats' own notes (chatnotes.js): the third level
+    if (filter === "all" || filter === "memory") {
+      const noted = chats.filter((c) => c.notes);
+      out.appendChild(el("h2", "section-title", "Chat notes"));
+      const list = el("div", "row-list");
+      if (!noted.length) list.appendChild(el("p", "empty-note", "No chat has notes yet. In a chat, pick Notes for this chat in its menu (⋯) to give it facts or rules of its own."));
+      for (const c of noted.slice(0, 30)) {
+        const r = el("button", "row-item x-card clickable");
+        r.type = "button";
+        const g = el("div", "grow");
+        g.append(el("div", "ri-title", c.title), el("div", "ri-sub", c.notes.replace(/\s+/g, " ").slice(0, 160)));
+        r.appendChild(g);
+        r.onclick = () => { NHShell.go("chat"); openChat(c.id); };
+        list.appendChild(r);
+      }
+      out.appendChild(list);
     }
     // Files
     if (filter === "all" || filter === "files") {
