@@ -294,11 +294,30 @@
     };
     if (all.length) {
       box.append(sep(), label("Cloud", "your own keys"));
+      const rows = [];
       for (const m of all) {
         const on = state.mode === "manual" && state.pick === m.key;
         const cost = atLimit.has(m.provider) ? "monthly limit reached" : price(m) == null ? "" : `$${m.price_in}/$${m.price_out} per M`;
-        box.append(item(m.name, `${m.providerName}${m.local ? " (this computer)" : ""}${m.vision ? " · pictures" : ""}${m.tools ? " · tools" : ""}`, on, () => { closeMenuSafe(); choose(m.key); }, cost));
+        const b = item(m.name, `${m.providerName}${m.local ? " (this computer)" : ""}${m.vision ? " · pictures" : ""}${m.tools ? " · tools" : ""}`, on, () => { closeMenuSafe(); choose(m.key); }, cost);
+        b.dataset.find = `${m.name} ${m.providerName} ${m.model}`.toLowerCase();
+        rows.push(b);
       }
+      // Many models (OpenRouter has hundreds): a box to narrow the list by name.
+      if (rows.length > 8) {
+        const f = document.createElement("input");
+        f.type = "search";
+        f.className = "menu-find";
+        f.placeholder = `Find among ${rows.length} cloud models`;
+        f.setAttribute("aria-label", "Find a cloud model");
+        f.onclick = (ev) => ev.stopPropagation();
+        f.onkeydown = (ev) => { if (ev.key !== "Escape" && ev.key !== "ArrowDown") ev.stopPropagation(); };
+        f.oninput = () => {
+          const words = f.value.toLowerCase().split(/\s+/).filter(Boolean);
+          for (const r of rows) r.hidden = !words.every((w) => r.dataset.find.includes(w));
+        };
+        box.append(f);
+      }
+      box.append(...rows);
     }
     box.append(sep(), label("How to pick", all.length ? "for each question" : "add a cloud provider for more"));
     for (const [id, m] of Object.entries(MODES)) {

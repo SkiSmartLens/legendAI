@@ -543,6 +543,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run("chats = chats.filter((c) => c.id !== 'restored-1'); memory.facts = memory.facts.filter((f) => f !== 'Likes tea');");
     w.NHPrompts.remove("old-one");
   }
+  // Many cloud models: the model menu gets a find box
+  {
+    const ov = JSON.parse(JSON.stringify(w.NHRoute.overview));
+    ov.providers.push({ id: "or", kind: "compatible", name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", enabled: true, needs_key: true, has_key: true, models: Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, name: i === 7 ? "Llama Special" : `Model ${i}` })) });
+    w.NHRoute._set(ov);
+    run("renderMenu()");
+    const f = $("#menu-items .menu-find");
+    check(f, "a find box shows with many cloud models");
+    if (f) {
+      f.value = "special";
+      f.dispatchEvent(new w.Event("input"));
+      const vis = [...w.document.querySelectorAll("#menu-items .menu-item")].filter((b) => !b.hidden && b.dataset.find);
+      check(vis.length === 1 && /Llama Special/.test(vis[0].textContent), "typing narrows the cloud models: " + vis.length);
+    }
+    await w.NHRoute.refresh();
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
