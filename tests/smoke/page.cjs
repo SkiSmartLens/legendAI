@@ -378,6 +378,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(w.NHWorkflows.runs.length === before, "no new files, no run");
     flows.shift();
   }
+  // Go on only if…: a check that ends the run early, and one that passes
+  {
+    const flows = w.NHWorkflows.flows;
+    flows.unshift({ id: "chk1", name: "Only invoices", steps: [{ type: "text", title: "Mail", text: "{{input}}" }, { type: "check", title: "Is it an invoice?", how: "contains", words: "invoice, bill" }, { type: "text", title: "Echo", text: "Got: {{previous}}" }] });
+    let r = w.NHWorkflows.start(flows[0], "Lunch on Friday?");
+    await sleep(200);
+    check(r.state === "done" && r.steps[1].state === "done" && r.steps[2].state === "skipped" && r.steps[2].output == null, "a check that doesn't pass ends the run early: " + r.steps.map((x) => x.state).join(","));
+    r = w.NHWorkflows.start(flows[0], "Your bill for March");
+    await sleep(200);
+    check(r.state === "done" && r.steps[2].output === "Got: Your bill for March", "a check that passes goes on, and {{previous}} skips the check: " + r.steps[2].output);
+    flows[0].steps[1] = { type: "check", title: "Ask", how: "ask", model: "local", question: "Is this an invoice?" };
+    localReply = "No. It is about lunch.";
+    r = w.NHWorkflows.start(flows[0], "Lunch on Friday?");
+    await sleep(300);
+    check(r.steps[2].state === "skipped" && /lunch/.test(r.steps[1].output), "a model's no ends the run: " + r.steps[1].output);
+    flows.shift();
+  }
   // Saved prompts: / in the message box
   {
     w.NHShell.go("chat");

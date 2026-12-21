@@ -31,6 +31,7 @@
     files: "Read files",
     tool: "Use a plugin",
     approve: "Wait for my OK",
+    check: "Go on only if…",
     coder: "Hand to Coder",
     save: "Save the result",
   };
@@ -126,7 +127,8 @@
     return String(text || "").replace(/\{\{\s*(input|previous|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
       if (/^input$/i.test(what)) return run.input || "";
       if (/^previous$/i.test(what)) {
-        for (let k = i - 1; k >= 0; k--) if (run.steps[k].output != null) return run.steps[k].output;
+        // A check's verdict isn't a result to work on: {{previous}} after it is the step before it.
+        for (let k = i - 1; k >= 0; k--) if (run.steps[k].output != null && run.def?.[k]?.type !== "check") return run.steps[k].output;
         return "";
       }
       const s = run.steps[Number(n) - 1];
@@ -191,6 +193,30 @@
     if (!res.ok) throw await engineError(res);
     const j = await res.json();
     return String(j.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  }
+
+  /**
+   * Whether the run goes on: {pass, why}. "contains" looks for words in the text (any of them, one per line);
+   * "empty" goes on when there is any text; "ask" has a model answer a yes-or-no question about the text.
+   */
+  async function checkStep(step, run, i, signal) {
+    const textOf = fill(step.of || "{{previous}}", run, i);
+    const how = step.how || "contains";
+    if (how === "empty") return textOf.trim() ? { pass: true, why: "There is something to work on." } : { pass: false, why: "Nothing to work on, so the run ends here." };
+    if (how === "contains") {
+      const words = String(step.words || "").split(/\n|,/).map((w) => w.trim().toLowerCase()).filter(Boolean);
+      if (!words.length) throw new Error("Add the words to look for in this step.");
+      const hit = words.find((w) => textOf.toLowerCase().includes(w));
+      const pass = step.not ? !hit : !!hit;
+      return { pass, why: hit ? `Found "${hit}"${pass ? ", so it goes on." : ", so the run ends here."}` : `None of the words were found${pass ? ", so it goes on." : ", so the run ends here."}` };
+    }
+    const question = fill(step.question || "", run, i).trim();
+    if (!question) throw new Error("Write the yes-or-no question for this step.");
+    const ans = await askStep({ model: step.model || "auto", prompt: `${question}\n\nAnswer with one word, yes or no, then one short sentence saying why.\n\nThe text:\n${textOf}`, filled: true }, run, i, signal);
+    const yes = /^\W*(yes|ja|oui|sí|si)\b/i.test(ans);
+    const no = /^\W*(no|nein|non)\b/i.test(ans);
+    if (!yes && !no) throw new Error(`The model didn't answer yes or no: ${ans.slice(0, 200)}`);
+    return { pass: step.not ? no : yes, why: ans.slice(0, 400) + ((step.not ? no : yes) ? "" : "\n\nSo the run ends here.") };
   }
 
   async function webStep(step, run, i) {
@@ -384,6 +410,16 @@
             const r = await approval(card, def.message || "Look it over. Change anything you like, then continue.", null, abort.signal, prev, i);
             if (!r) { s.state = "stopped"; run.state = "stopped"; break; }
             s.output = r.text;
+          } else if (def.type === "check") {
+            const r = await checkStep(def, run, i, abort.signal);
+            s.output = r.why;
+            if (!r.pass) {
+              // Not a failure: the run ends here, as the workflow says, and the steps after it are skipped.
+              s.state = "done";
+              for (let k = i + 1; k < run.steps.length; k++) run.steps[k].state = "skipped";
+              run.endedEarly = true;
+              break;
+            }
           } else if (def.type === "coder") s.output = await coderStep(def, run, i);
           else if (def.type === "save") s.output = await saveStep(def, run, i);
           if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
@@ -679,6 +715,28 @@
       text("args", '{"query": "{{input}}"}', true);
     } else if (s.type === "approve") {
       text("message", "What to check (optional)");
+    } else if (s.type === "check") {
+      const how = el("select", "text-in");
+      for (const [v, t] of [["contains", "The text has one of these words"], ["ask", "A model answers yes to a question"], ["empty", "There is any text at all"]]) { const o = el("option", null, t); o.value = v; if ((s.how || "contains") === v) o.selected = true; how.appendChild(o); }
+      how.onchange = () => { s.how = how.value; redraw(); };
+      c.appendChild(how);
+      text("of", "Which text, e.g. {{previous}} (the default) or {{step 2}}");
+      if ((s.how || "contains") === "contains") text("words", "Words to look for, one per line or with commas, e.g. invoice, overdue", true);
+      if (s.how === "ask") {
+        const sel = el("select", "text-in");
+        modelOptions(sel, s.model || "auto");
+        sel.onchange = () => { s.model = sel.value; };
+        c.appendChild(sel);
+        text("question", "The question, e.g. Does this email ask me to do something?");
+      }
+      if (s.how !== "empty") {
+        const l = el("label", "check-row");
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = !!s.not;
+        cb.onchange = () => { s.not = cb.checked; };
+        l.append(cb, el("span", null, s.how === "ask" ? "Go on when the answer is no instead" : "Go on when none of the words are there instead"));
+        c.appendChild(l);
+      }
+      c.appendChild(el("p", "hint-text", "When the check doesn't pass, the run ends there as done, and the steps after it are skipped."));
     } else if (s.type === "coder") {
       text("task", "The task for Coder, e.g. {{input}}\n\nPlan:\n{{previous}}", true);
     } else if (s.type === "save") {
@@ -726,7 +784,7 @@
       d.dataset.state = s.state;
       d.open = s.state === "running" || s.state === "failed" || s.state === "waiting" || (i === run.steps.length - 1 && s.state === "done") || (s.state === "done" && run.def[i].type === "ask" && i === lastAsk(run));
       const sum = el("summary");
-      const mark = { done: "✓", failed: "!", running: "…", waiting: "?", stopped: "–" }[s.state] || String(i + 1);
+      const mark = { done: "✓", failed: "!", running: "…", waiting: "?", stopped: "–", skipped: "·" }[s.state] || String(i + 1);
       sum.append(el("span", "rs-state", mark), el("span", "grow ri-title", s.title));
       if (s.started && s.ended) sum.appendChild(el("span", "ri-sub", `${Math.max(1, Math.round((s.ended - s.started) / 1000))} s`));
       d.appendChild(sum);
