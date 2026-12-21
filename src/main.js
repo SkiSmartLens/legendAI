@@ -1130,7 +1130,16 @@ function guidance() {
 function projectFiles() {
   const p = projectOf(current);
   if (!p?.files?.length) return "";
-  return p.files.map((f) => `File "${f.name}":\n${f.text}`).join("\n\n");
+  const whole = () => p.files.map((f) => `File "${f.name}":\n${f.text}`).join("\n\n");
+  if (!window.NHRetrieve) return whole();
+  // 0.8 (retrieve.js): files longer than about a third of what the model reads go as their best parts for
+  // the question (the newest question, with the one before it for follow-ups like "and the second one?").
+  const ctx = engine.context || (engine.tools ? 8192 : 4096);
+  const room = Math.max(3000, Math.min(120000, Math.floor(ctx * 3.2 * 0.35)));
+  const asked = (current?.items || []).filter((it) => it.role === "user" && typeof it.content === "string").slice(-2).map((it) => it.content);
+  const got = NHRetrieve.pick(p.files, asked.join("\n"), room);
+  if (got.whole) return got.text;
+  return `(The files are longer than the model can read at once, so these are the parts that best match the question. If something isn't here, say which part of which file you'd need.)\n\n${got.text}`;
 }
 function fileBlock(files) {
   return files.map((f) => `Here is the file "${f.name}":\n\n${f.text}`).join("\n\n---\n\n");
