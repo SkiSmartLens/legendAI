@@ -165,3 +165,16 @@
 /* A checkbox with its words beside it (Models → Routing). */
 .check-row { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.45; margin: 6px 0 14px; cursor: pointer; }
 .check-row input { margin-top: 3px; flex: none; }
+
+/* Go anywhere (Ctrl/⌘ K, jump.js). */
+.jump-overlay { align-items: flex-start; padding-top: 12vh; }
+.panel.jump { width: min(620px, 100%); padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: 70vh; }
+.jump-input { border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 16px; padding: 18px 20px; outline: none; }
+.jump-list { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+.jump-item { display: grid; grid-template-columns: 78px 1fr; column-gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 10px; cursor: pointer; }
+.jump-item.active { background: var(--accent-soft); }
+.jump-kind { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
+.jump-label { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump-detail { grid-column: 2; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump-empty { padding: 14px 12px; color: var(--muted); }
+.jump-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }

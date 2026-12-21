@@ -2985,7 +2985,8 @@ $("open-settings").onclick = openSettings;
 const MOD = isMac ? "⌘" : "Ctrl";
 const SHORTCUTS = [
   [`${MOD} N`, "New chat"],
-  [`${MOD} K`, "Search chats"],
+  [`${MOD} K`, "Go anywhere: chats, projects, workflows, models, actions"],
+  [`${MOD} Shift F`, "Search chats in the list"],
   [`${MOD} B`, "Show or hide the chat list"],
   [`${MOD} Shift C`, "Copy the last answer"],
   [`${MOD} Shift E`, "Export the chat as Markdown"],
@@ -3295,7 +3296,8 @@ document.addEventListener("keydown", (e) => {
   if (!mod || e.altKey) return;
   const k = e.key.toLowerCase();
   if (!e.shiftKey && k === "n" && (!busy || live)) { e.preventDefault(); newChat(); els.prompt.focus(); }
-  else if (!e.shiftKey && k === "k") { e.preventDefault(); els.app.classList.remove("side-hidden"); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
+  else if (!e.shiftKey && k === "k" && window.NHJump) { e.preventDefault(); NHJump.isOpen ? NHJump.close(true) : NHJump.open(); } // 0.8: jump.js
+  else if ((!e.shiftKey && k === "k") || (e.shiftKey && k === "f")) { e.preventDefault(); els.app.classList.remove("side-hidden"); els.app.classList.add("drawer"); els.find.focus(); els.find.select(); }
   else if (!e.shiftKey && (k === "/" || e.code === "Slash")) { e.preventDefault(); openShortcuts(); }
   else if (!e.shiftKey && k === "b") { e.preventDefault(); toggleSidebar(); }
   else if (e.shiftKey && k === "c") { const t = lastAnswer(); if (t) { e.preventDefault(); copyText(t).then((ok) => setToast(ok ? "Last answer copied" : "Couldn't copy")); } }

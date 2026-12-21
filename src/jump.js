@@ -1,0 +1,167 @@
+// New Horizon 0.8: Go anywhere (Ctrl/⌘ K). One box that finds chats, projects, workflows, models,
+// sections and actions by a few letters of their name, and opens or runs the one picked.
+// Enter opens the highlighted line; ↑ ↓ move; Esc closes. With nothing typed it shows the sections,
+// the common actions and the latest chats. Loaded after the section scripts (shell, projects, workflows).
+(() => {
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  let box = null, input = null, list = null, items = [], active = 0, back = null;
+
+  const SECTIONS = [["chat", "Chat"], ["projects", "Projects"], ["knowledge", "Knowledge"], ["workflows", "Workflows"], ["models", "Models"], ["extensions", "Extensions"]];
+
+  /** Every place and action the box can find right now. */
+  function everything(q) {
+    const out = [];
+    const add = (kind, label, run, detail = "", rank = 0) => out.push({ kind, label, run, detail, rank });
+    for (const [id, name] of SECTIONS) add("Section", name, () => NHShell.go(id), "", 3);
+    add("Action", "New chat", () => { NHShell.go("chat"); if (typeof newChat === "function") newChat(); document.getElementById("prompt")?.focus(); }, "Ctrl K, then Enter", 4);
+    add("Action", "New project", () => { NHShell.go("projects"); setTimeout(() => [...document.querySelectorAll(".page-body button")].find((b) => b.textContent === "New project")?.click(), 0); }, "", 2);
+    add("Action", "New workflow", () => { NHShell.go("workflows", { kind: "edit", id: null }); }, "", 2);
+    if (window.NHCompare) add("Action", "Compare two models", () => NHCompare.open(), "Same question, two answers side by side", 2);
+    if (typeof openSettings === "function") add("Action", "Settings", () => openSettings(), "", 2);
+    if (typeof openShortcuts === "function") add("Action", "Keyboard shortcuts", () => openShortcuts(), "", 1);
+    add("Action", "Add a cloud provider", () => NHShell.go("models", "providers"), "OpenAI, Anthropic, Gemini, OpenRouter and more", 1);
+    add("Action", "Usage and cost", () => NHShell.go("models", "usage"), "", 1);
+    if (q) add("Search", `Search everything for "${q}"`, () => window.NHKnowledge?.search(q), "Chats, memory, project files and folders", -1);
+
+    // Chats, newest first (the list is kept newest first).
+    if (typeof chats !== "undefined") {
+      for (const c of chats) {
+        if (!c?.id) continue;
+        const p = c.project && typeof projects !== "undefined" ? projects.find((x) => x.id === c.project) : null;
+        add("Chat", c.title || "New chat", () => openChat(c.id), p ? p.name : "", 0);
+      }
+    }
+    if (typeof projects !== "undefined") for (const p of projects) add("Project", p.name, () => NHShell.go("projects", p.id), p.instructions ? p.instructions.slice(0, 80) : "", 1);
+    for (const wf of window.NHWorkflows?.flows || []) {
+      add("Workflow", wf.name, () => NHShell.go("workflows", { kind: "edit", id: wf.id }), "Open", 1);
+      add("Run", `Run ${wf.name}`, () => NHWorkflows.ask(wf), wf.steps.map((s) => s.title || s.type).join(" → ").slice(0, 90), 1);
+    }
+    // Models: this computer's installed ones, then the cloud ones that are set up.
+    if (typeof models !== "undefined" && typeof useModel === "function") {
+      for (const m of models) if (m.installed) add("Model", m.name, () => { NHShell.go("chat"); window.NHRoute?.localPicked(true); useModel(m.id); }, "On this computer", 0);
+    }
+    for (const m of window.NHRoute?.cloudModels(true) || []) {
+      add("Model", m.name, () => { NHShell.go("chat"); NHRoute.choose(m.key); }, `${m.providerName}${m.local ? " · on this computer" : " · cloud"}`, 0);
+    }
+    if (window.NHRoute) {
+      for (const [id, m] of Object.entries(NHRoute.MODES)) {
+        if (id === "manual") continue;
+        add("Routing", m.label, () => NHRoute.setMode(id), "How New Horizon picks a model for each question", 0);
+      }
+    }
+    return out;
+  }
+
+  /** Every word typed must be in the name (or its detail); names that start with it come first. */
+  function score(it, words, q) {
+    const name = it.label.toLowerCase();
+    const hay = `${name} ${it.detail.toLowerCase()} ${it.kind.toLowerCase()}`;
+    if (!words.every((w) => hay.includes(w))) return -Infinity;
+    let s = it.rank;
+    if (name === q) s += 40;
+    else if (name.startsWith(q)) s += 25;
+    else if (name.split(/\s+/).some((w) => w.startsWith(words[0]))) s += 12;
+    if (words.every((w) => name.includes(w))) s += 8;
+    return s - name.length / 100;
+  }
+
+  function results(raw) {
+    const q = raw.trim().toLowerCase();
+    const all = everything(raw.trim());
+    if (!q) {
+      const recent = all.filter((x) => x.kind === "Chat").slice(0, 6);
+      return [...all.filter((x) => x.kind === "Action" && x.rank >= 2), ...all.filter((x) => x.kind === "Section"), ...recent];
+    }
+    const words = q.split(/\s+/).filter(Boolean);
+    const scored = all.map((it) => [it, it.kind === "Search" ? 0 : score(it, words, q)]).filter(([, s]) => s > -Infinity);
+    scored.sort((a, b) => b[1] - a[1]);
+    return scored.slice(0, 40).map(([it]) => it);
+  }
+
+  function draw() {
+    items = results(input.value);
+    active = Math.min(active, Math.max(0, items.length - 1));
+    list.textContent = "";
+    if (!items.length) {
+      list.appendChild(el("li", "jump-empty", "Nothing by that name."));
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    items.forEach((it, i) => {
+      const li = el("li", "jump-item" + (i === active ? " active" : ""));
+      li.id = `jump-${i}`;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === active));
+      li.append(el("span", "jump-kind", it.kind), el("span", "jump-label", it.label));
+      if (it.detail) li.appendChild(el("span", "jump-detail", it.detail));
+      li.onmousemove = () => { if (active !== i) { active = i; mark(); } };
+      li.onclick = () => pick(i);
+      list.appendChild(li);
+    });
+    input.setAttribute("aria-activedescendant", `jump-${active}`);
+  }
+  function mark() {
+    [...list.children].forEach((li, i) => { li.classList.toggle("active", i === active); li.setAttribute("aria-selected", String(i === active)); });
+    input.setAttribute("aria-activedescendant", `jump-${active}`);
+    list.children[active]?.scrollIntoView?.({ block: "nearest" });
+  }
+  function pick(i) {
+    const it = items[i];
+    if (!it) return;
+    close(false);
+    try { it.run(); } catch (e) { console.error(e); if (typeof setToast === "function") setToast(String(e?.message || e), 5000); }
+  }
+
+  function build() {
+    box = el("div", "overlay jump-overlay");
+    box.hidden = true;
+    const panel = el("div", "panel jump");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "Go anywhere");
+    input = el("input", "jump-input");
+    input.type = "text";
+    input.placeholder = "Go to a chat, project, workflow or model, or type what to do";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-expanded", "true");
+    input.setAttribute("aria-controls", "jump-list");
+    input.setAttribute("aria-autocomplete", "list");
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    list = el("ul", "jump-list");
+    list.id = "jump-list";
+    list.setAttribute("role", "listbox");
+    const foot = el("p", "jump-foot", "↑ ↓ to move · Enter to open · Esc to close");
+    panel.append(input, list, foot);
+    box.appendChild(panel);
+    box.addEventListener("mousedown", (e) => { if (e.target === box) close(true); });
+    input.addEventListener("input", () => { active = 0; draw(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); if (items.length) { active = (active + 1) % items.length; mark(); } }
+      else if (e.key === "ArrowUp") { e.preventDefault(); if (items.length) { active = (active - 1 + items.length) % items.length; mark(); } }
+      else if (e.key === "Enter") { e.preventDefault(); pick(active); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+      else if (e.key === "Tab") e.preventDefault(); // the box is the whole dialog
+    });
+    document.body.appendChild(box);
+  }
+
+  function open(text = "") {
+    if (!box) build();
+    back = document.activeElement;
+    box.hidden = false;
+    input.value = text;
+    active = 0;
+    draw();
+    input.focus();
+    input.select();
+  }
+  function close(restore) {
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    if (restore && back?.focus && document.contains(back)) back.focus();
+    back = null;
+  }
+
+  window.NHJump = { open, close, results, get isOpen() { return !!box && !box.hidden; } };
+})();

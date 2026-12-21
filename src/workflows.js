@@ -394,6 +394,14 @@
     }
   }
 
+  /** Run a workflow, asking first for what it should work on when its steps use {{input}}. */
+  function ask(wf) {
+    const needs = wf.steps.some((s) => /\{\{\s*input\s*\}\}/i.test(JSON.stringify(s)));
+    const input = needs ? prompt(wf.inputLabel || "What should it work on?") : "";
+    if (needs && input == null) return null;
+    return start(wf, input);
+  }
+
   function start(wf, input) {
     if (running) {
       setToast("Another workflow is running. Stop it first, or wait for it to finish.", 6000);
@@ -469,12 +477,7 @@
       c.appendChild(el("p", null, `${wf.steps.length} step${wf.steps.length === 1 ? "" : "s"}${when}`));
       const b = el("div", "btn-row");
       const run = el("button", "btn-primary small", "Run"); run.type = "button";
-      run.onclick = () => {
-        const needs = wf.steps.some((s) => /\{\{\s*input\s*\}\}/i.test(JSON.stringify(s)));
-        const input = needs ? prompt(wf.inputLabel || "What should it work on?") : "";
-        if (needs && input == null) return;
-        start(wf, input);
-      };
+      run.onclick = () => ask(wf);
       const edit = el("button", "btn-outline small", "Edit"); edit.type = "button";
       edit.onclick = () => goView({ kind: "edit", id: wf.id });
       const exp = el("button", "btn-outline small", "Export"); exp.type = "button";
@@ -746,5 +749,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, fill, lastDue, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();
