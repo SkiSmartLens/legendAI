@@ -413,6 +413,7 @@
       list.appendChild(l);
     }
     pane.appendChild(list);
+    rules(pane, n);
     pane.appendChild(el("h2", "section-title", "Before an expensive question"));
     const l = el("label", "field");
     const inp = el("input"); inp.type = "number"; inp.min = "0"; inp.step = "0.01"; inp.value = NHRoute.state.ask;
@@ -445,6 +446,48 @@
     box.onchange = () => NHRoute.setFallback(box.checked);
     fb.append(box, el("span", null, "If a cloud model can't be reached, let the model on this computer answer instead"));
     pane.appendChild(fb);
+  }
+
+  /** Your rules: a kind of question and the model it goes to (router.js). */
+  function rules(pane, n) {
+    pane.appendChild(el("h2", "section-title", "Your rules"));
+    pane.appendChild(el("p", "page-sub", "In every mode but the first, a question that fits a rule goes to that rule's model, when the model can take it (pictures, length, tools). The first rule that fits wins. Private chats and Local only projects still stay on this computer."));
+    const K = NHRoute.RULE_KINDS;
+    const nameOf = (k) => (k === "local" ? "the model on this computer" : NHRoute.byKey(k)?.name || "a model that isn't set up now");
+    const rs = NHRoute.state.rules || [];
+    const list = el("div", "row-list");
+    if (!rs.length) list.appendChild(el("p", "empty-note", "No rules yet. For example: Code questions go to your strongest model, and Writing stays on this computer."));
+    rs.forEach((r, i) => {
+      const row = el("div", "row-item");
+      const what = r.kind === "words" ? `Questions with ${String(r.words).split(",").map((w) => `"${w.trim()}"`).filter((w) => w !== '""').join(" or ")}` : `${K[r.kind]?.label || r.kind} questions`;
+      row.appendChild(el("div", "grow ri-title", `${i + 1}. ${what} go to ${nameOf(r.key)}`));
+      const up = el("button", "btn-outline small", "↑"); up.type = "button"; up.disabled = i === 0; up.setAttribute("aria-label", "Move up");
+      up.onclick = () => { NHRoute.moveRule(r.id, -1); NHShell.redraw(); };
+      const rm = el("button", "btn-outline small", "Remove"); rm.type = "button";
+      rm.onclick = () => { NHRoute.removeRule(r.id); NHShell.redraw(); };
+      row.append(up, rm);
+      list.appendChild(row);
+    });
+    pane.appendChild(list);
+    const f = el("form", "btn-row rule-form");
+    const kind = el("select", "text-in"); kind.setAttribute("aria-label", "Kind of question");
+    for (const [id, k] of Object.entries(K)) { const o = el("option", null, k.label); o.value = id; kind.appendChild(o); }
+    const words = el("input", "text-in"); words.placeholder = "Words, with commas"; words.hidden = true; words.setAttribute("aria-label", "Words that make the rule fit");
+    const to = el("select", "text-in"); to.setAttribute("aria-label", "Model");
+    const lo = el("option", null, "This computer"); lo.value = "local"; to.appendChild(lo);
+    for (const m of NHRoute.cloudModels(true)) { const o = el("option", null, `${m.name} (${m.providerName})`); o.value = m.key; to.appendChild(o); }
+    kind.onchange = () => { words.hidden = kind.value !== "words"; };
+    const add = el("button", "btn-primary small", "Add rule"); add.type = "submit";
+    const msg = el("span", "msg-line");
+    f.append("When it's", kind, words, "send it to", to, add, msg);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      if (kind.value === "words" && !words.value.trim()) { msg.textContent = "Type the words first."; words.focus(); return; }
+      if (NHRoute.addRule({ kind: kind.value, words: words.value, key: to.value })) NHShell.redraw();
+    };
+    if (!n) { for (const x of [kind, words, to, add]) x.disabled = true; }
+    pane.appendChild(f);
+    if (rs.length && NHRoute.state.mode === "manual") pane.appendChild(el("p", "hint-text", "Rules aren't used while \"" + (NHRoute.MODES.manual?.label || "Manual") + "\" is picked above."));
   }
 
   // ---------------- Usage ----------------

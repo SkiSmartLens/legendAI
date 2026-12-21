@@ -26,12 +26,22 @@
   };
   const NONE_TRAITS = Object.freeze({ qwen: false, depth: null, stop: [] });
 
+  // 0.8: your own rules (Models → Routing): "code questions go to this model". In the automatic modes the
+  // first rule that matches the question, and whose model can take it, picks the model.
+  const RULE_KINDS = {
+    code: { label: "Code", test: (q) => /```|\b(code|coding|function|bug|debug|error|exception|stack trace|compile|python|javascript|typescript|rust|java|c\+\+|c#|golang|sql|regex|script|html|css|api|repo)\b/i.test(q.text || "") },
+    math: { label: "Math", test: (q) => /\b(solve|equation|integral|derivative|calculus|algebra|geometry|probability|statistics|matrix|proof|prove|theorem)\b|\d\s*[\^×÷]\s*\d/i.test(q.text || "") },
+    writing: { label: "Writing", test: (q) => /\b(write|draft|rewrite|reword|essay|email|letter|story|poem|blog|cover letter|proofread|edit my|summari[sz]e)\b/i.test(q.text || "") },
+    translate: { label: "Translation", test: (q) => /\btranslat|\b(?:in|into|to) (spanish|french|german|chinese|mandarin|japanese|korean|italian|portuguese|arabic|hindi|russian|dutch|turkish|vietnamese|polish)\b/i.test(q.text || "") },
+    pictures: { label: "Questions with pictures", test: (q) => !!q.images },
+    words: { label: "Words you choose", test: (q, r) => { const t = (q.text || "").toLowerCase(); return String(r.words || "").split(",").map((w) => w.trim().toLowerCase()).filter(Boolean).some((w) => t.includes(w)); } },
+  };
   let state = (() => {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05, fallback: s.fallback !== false, picks: s.picks && typeof s.picks === "object" ? s.picks : {} };
+      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05, fallback: s.fallback !== false, picks: s.picks && typeof s.picks === "object" ? s.picks : {}, rules: Array.isArray(s.rules) ? s.rules.filter((r) => r && RULE_KINDS[r.kind]) : [] };
     } catch { /* none saved */ }
-    return { mode: "manual", pick: null, ask: 0.05, fallback: true, picks: {} };
+    return { mode: "manual", pick: null, ask: 0.05, fallback: true, picks: {}, rules: [] };
   })();
   let overview = { local_only: false, providers: [], presets: [] };
   let turn = null; // the route chosen for the question being answered: {key, why}
@@ -127,6 +137,15 @@
     const localCtx = (l.context || 4096) * 0.8;
     const localCan = localOk() && (!q.images || l.vision) && need < localCtx && (!q.tools || l.tools);
     const fits = all.filter((m) => (!q.images || m.vision) && (!q.tools || m.tools) && need < m.context * 0.8);
+    // Your rules come first in the automatic modes (a rule whose model can't take this question is skipped).
+    for (const r of state.rules || []) {
+      const kind = RULE_KINDS[r.kind];
+      if (!kind || !kind.test(q, r)) continue;
+      const what = r.kind === "words" ? `Questions with "${String(r.words).split(",").map((w) => w.trim()).find((w) => w && (q.text || "").toLowerCase().includes(w.toLowerCase())) || r.words}"` : `${kind.label} questions`;
+      if (r.key === "local") { if (localCan) return { key: null, why: `Your rule: ${what} stay on this computer` }; continue; }
+      const m = fits.find((x) => x.key === r.key);
+      if (m) return { key: m.key, why: `Your rule: ${what} go to ${m.name}` };
+    }
     // Your comparisons count: a model you clearly prefer (3 or more picks ahead) is "best", and within a
     // tier the one you picked more often comes first.
     const favorite = [...fits].filter((m) => liked(m) >= 3).sort((a, b) => liked(b) - liked(a))[0];
@@ -283,6 +302,24 @@
     save();
   }
   function resetPicks() { state.picks = {}; save(); }
+  /** Your routing rules: {kind, words (for "words"), key: a cloud model's key or "local"}. */
+  function addRule(r) {
+    if (!r || !RULE_KINDS[r.kind] || !r.key) return false;
+    if (r.kind === "words" && !String(r.words || "").trim()) return false;
+    state.rules = [...(state.rules || []), { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: r.kind, words: r.kind === "words" ? String(r.words).trim().slice(0, 200) : undefined, key: r.key }];
+    save();
+    changed();
+    return true;
+  }
+  function removeRule(id) { state.rules = (state.rules || []).filter((r) => r.id !== id); save(); changed(); }
+  function moveRule(id, d) {
+    const rs = [...(state.rules || [])];
+    const i = rs.findIndex((r) => r.id === id), j = i + d;
+    if (i < 0 || j < 0 || j >= rs.length) return;
+    [rs[i], rs[j]] = [rs[j], rs[i]];
+    state.rules = rs;
+    save();
+  }
   /** Whether the model on this computer answers when a cloud model can't be reached. */
   function setFallback(on) { state.fallback = !!on; save(); }
 
@@ -368,7 +405,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, answerNextWith, menu, clearFind, localOnly, localPicked, couldSee, cost,
+    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, answerNextWith, menu, clearFind, addRule, removeRule, moveRule, RULE_KINDS, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests

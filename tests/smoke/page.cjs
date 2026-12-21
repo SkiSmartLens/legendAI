@@ -279,6 +279,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(d4.key === "cloud:anthropic/claude-fast", "budget: too long for local goes to cheapest: " + d4.key);
   w.NHRoute.setMode("local");
   check(w.NHRoute.decide({ text: "hello" }).key === null, "local first stays local");
+  // Your rules: code goes to the fast model even in Local first; a rule's words; manual ignores rules
+  check(w.NHRoute.addRule({ kind: "code", key: "cloud:anthropic/claude-fast" }), "a rule is added");
+  w.NHRoute.addRule({ kind: "words", words: "chemistry, physics", key: "cloud:anthropic/claude-best" });
+  const r1 = w.NHRoute.decide({ text: "why does my python function throw an error?" });
+  check(r1.key === "cloud:anthropic/claude-fast" && /Your rule: Code/.test(r1.why), "a code question follows the rule: " + r1.why);
+  const r2 = w.NHRoute.decide({ text: "a physics question about light" });
+  check(r2.key === "cloud:anthropic/claude-best" && /physics|chemistry/.test(r2.why), "a rule's own words: " + r2.why);
+  check(w.NHRoute.decide({ text: "hello" }).key === null, "a question no rule fits is routed as usual");
+  w.NHRoute.setMode("manual");
+  check(w.NHRoute.decide({ text: "fix this python bug" }).key !== "cloud:anthropic/claude-fast" || w.NHRoute.state.pick === "cloud:anthropic/claude-fast", "rules aren't used in manual");
+  w.NHShell.go("models", "routing");
+  await sleep(60);
+  check(/Your rules/.test(w.document.body.textContent) && /Code questions go to/.test(w.document.body.textContent), "the Routing tab lists the rules");
+  for (const r of [...w.NHRoute.state.rules]) w.NHRoute.removeRule(r.id);
+  check(!w.NHRoute.state.rules.length, "rules can be removed");
+  w.NHShell.go("chat");
+  await sleep(30);
+  w.NHRoute.setMode("local");
   // Send in auto mode with a hard question: answered by cloud, with a reason
   w.NHRoute.setMode("auto");
   prompt.value = "Please debug this algorithm step by step and explain its complexity: " + "for i in range(n): pass ".repeat(10);
