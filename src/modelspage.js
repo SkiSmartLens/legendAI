@@ -106,6 +106,33 @@
     box.appendChild(lo);
     if (ov.where_kept === "file") box.appendChild(el("p", "msg-line", "This computer has no password store running, so keys are kept in a private file readable only by you."));
 
+    // Ollama or LM Studio already running here: offer them in one click (the app looks at their usual addresses).
+    const found = el("div");
+    box.appendChild(found);
+    T.invoke("providers_detect").then((list) => {
+      for (const d of list || []) {
+        const c = el("div", "x-card found-card");
+        const n = d.models.length;
+        c.append(el("h3", null, `${d.name.replace(/ \(this computer\)$/, "")} is running on this computer`), el("p", null, n ? `${n} model${n > 1 ? "s" : ""}: ${d.models.slice(0, 4).join(", ")}${n > 4 ? "…" : ""}. Add it to use them here, offline and free.` : "It has no models yet. Add some in it, then add it here."));
+        const msg = el("p", "msg-line");
+        const b = el("button", "btn-primary small", "Add it"); b.type = "button";
+        b.onclick = async () => {
+          b.disabled = true;
+          const ok = await saveProvider({ id: "", kind: "compatible", name: d.name, base_url: d.base_url, models: [], enabled: true, monthly_limit: null, preset: d.preset, key_for: null, key_tail: null }, null, msg);
+          if (!ok) { b.disabled = false; return; }
+          const p = NHRoute.overview.providers.find((x) => x.base_url === d.base_url);
+          if (!p) return;
+          try {
+            const list2 = await T.invoke("provider_models", { id: p.id });
+            picking = { id: p.id, list: list2, chosen: new Set(list2.map((m) => m.id).slice(0, 6)) };
+            NHShell.redraw();
+          } catch (e) { setToast(String(e), 6000); }
+        };
+        c.append(b, msg);
+        found.appendChild(c);
+      }
+    }).catch(() => {});
+
     box.appendChild(el("h2", "section-title", "Your providers"));
     const list = el("div", "card-grid");
     if (!ov.providers.length) list.appendChild(el("p", "empty-note", "No cloud provider yet. Add one below."));

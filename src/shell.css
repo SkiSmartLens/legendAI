@@ -189,3 +189,8 @@
 .pp-empty { padding: 10px; color: var(--muted); font-size: 13px; }
 .prompt-form { display: grid; gap: 8px; margin: 6px 0 14px; }
 .prompt-form .btn-primary { justify-self: start; }
+
+/* A model server found running on this computer (Models → Cloud providers). */
+.found-card { margin: 12px 0; border-color: var(--brand); background: var(--accent-soft); }
+.found-card h3 { margin: 0 0 4px; }
+.found-card p { margin: 0 0 10px; }

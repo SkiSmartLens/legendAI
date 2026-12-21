@@ -76,6 +76,7 @@ const invoke = async (cmd, args = {}) => {
     case "providers_save": { const p = args.provider; if (!p.id) p.id = "new" + providers.providers.length; const i = providers.providers.findIndex((x) => x.id === p.id); const v = { ...p, has_key: !!args.key || providers.providers[i]?.has_key, key_tail: "wxyz", needs_key: true, spent_month: 0 }; if (i >= 0) providers.providers[i] = v; else providers.providers.push(v); return JSON.parse(JSON.stringify(providers)); }
     case "providers_local_only": providers.local_only = args.on; return JSON.parse(JSON.stringify(providers));
     case "provider_models": return [{ id: "gpt-x", name: "gpt-x", tier: "best", tools: true, vision: true }, { id: "gpt-mini", name: "gpt-mini", tier: "fast", tools: true }];
+    case "providers_detect": return providers.providers.some((p) => p.base_url === "http://127.0.0.1:11434/v1") ? [] : [{ preset: "ollama", name: "Ollama (this computer)", base_url: "http://127.0.0.1:11434/v1", models: ["llama3.2:3b", "qwen3:8b"] }];
     case "provider_test": return "Anthropic answered in 0.4 s: \"OK\"";
     case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }] };
     case "cloud_fetch": calls.cloud = (calls.cloud || 0) + 1; calls.lastCloud = args; answer(args.onEvent, args.body, cloudReply); return;
@@ -148,6 +149,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check($(".pick-list"), "model picker appears after adding");
     const save = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Save");
     save?.click();
+    await sleep(300);
+  }
+  // Ollama found running here: offered in one click
+  {
+    w.NHShell.go("models", "providers");
+    await sleep(300);
+    const card = $(".found-card");
+    check(card && /Ollama is running on this computer/.test(card.textContent) && /llama3\.2:3b/.test(card.textContent), "Ollama found running is offered");
+    card?.querySelector("button")?.click();
+    await sleep(400);
+    check(calls.some(([c, a]) => c === "providers_save" && a.provider.preset === "ollama" && a.provider.base_url === "http://127.0.0.1:11434/v1"), "Add it saves Ollama as a provider");
+    check($(".pick-list"), "then its models can be picked");
+    check(!$(".found-card"), "once added it isn't offered again");
+    const save2 = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Save");
+    save2?.click();
     await sleep(300);
   }
   // Model menu shows cloud models

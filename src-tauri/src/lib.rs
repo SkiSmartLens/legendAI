@@ -1366,6 +1366,7 @@ pub fn run() {
             providers::providers_local_only,
             providers::provider_models,
             providers::provider_test,
+            providers::providers_detect,
             providers::cloud_fetch,
             providers::cloud_fetch_cancel,
             providers::usage_get,

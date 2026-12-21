@@ -1276,6 +1276,35 @@ fn short_err(e: &reqwest::Error) -> String {
     }
 }
 
+/// 0.8: model servers already running on this computer (Ollama, LM Studio) that aren't added yet, with the
+/// names of their models, so the Cloud providers tab can offer them in one click. Only looks at their usual
+/// local addresses, for a second each.
+#[tauri::command]
+pub async fn providers_detect(app: AppHandle) -> Result<Vec<Value>, String> {
+    let dir = data_dir(&app)?;
+    let have: Vec<String> = load(&dir).providers.iter().map(|p| p.base_url.trim_end_matches('/').to_string()).collect();
+    let c = client()?;
+    let mut out = vec![];
+    for (id, _, name, base, _, _) in PRESETS.iter().filter(|p| matches!(p.0, "ollama" | "lmstudio")) {
+        if have.iter().any(|h| h == base.trim_end_matches('/')) {
+            continue;
+        }
+        let Ok(res) = c.get(format!("{base}/models")).timeout(Duration::from_millis(1200)).send().await else { continue };
+        if !res.status().is_success() {
+            continue;
+        }
+        let v: Value = serde_json::from_str(&res.text().await.unwrap_or_default()).unwrap_or(Value::Null);
+        let ids = model_ids(&v);
+        out.push(json!({ "preset": id, "name": name, "base_url": base, "models": ids }));
+    }
+    Ok(out)
+}
+
+/// The model names in an OpenAI-style /models answer.
+fn model_ids(v: &Value) -> Vec<String> {
+    v.get("data").and_then(Value::as_array).into_iter().flatten().filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string)).take(50).collect()
+}
+
 /// Sends "Say OK." to the model and says how it went.
 #[tauri::command]
 pub async fn provider_test(app: AppHandle, id: String, model: String) -> Result<String, String> {
@@ -1627,6 +1656,13 @@ mod tests {
         assert!(to_anthropic(&plain, "c").get("thinking").is_some());
         plain["nh_effort"] = json!("low");
         assert!(to_anthropic(&plain, "c").get("thinking").is_none());
+    }
+
+    #[test]
+    fn model_names_from_a_models_list() {
+        let v = json!({ "object": "list", "data": [{ "id": "llama3.2:3b" }, { "id": "qwen3:8b" }, { "x": 1 }] });
+        assert_eq!(model_ids(&v), vec!["llama3.2:3b", "qwen3:8b"]);
+        assert!(model_ids(&Value::Null).is_empty());
     }
 
     #[test]
