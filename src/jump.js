@@ -34,7 +34,7 @@
         add("Chat", c.title || "New chat", () => openChat(c.id), p ? p.name : "", 0);
       }
     }
-    if (typeof projects !== "undefined") for (const p of projects) add("Project", p.name, () => NHShell.go("projects", p.id), p.instructions ? p.instructions.slice(0, 80) : "", 1);
+    if (typeof projects !== "undefined") for (const p of projects) add("Project", p.name, () => NHShell.go("projects", p.id), (p.archived ? "Archived · " : "") + (p.instructions ? p.instructions.slice(0, 80) : ""), p.archived ? 0 : 1);
     for (const wf of window.NHWorkflows?.flows || []) {
       add("Workflow", wf.name, () => NHShell.go("workflows", { kind: "edit", id: wf.id }), "Open", 1);
       add("Run", `Run ${wf.name}`, () => NHWorkflows.ask(wf), wf.steps.map((s) => s.title || s.type).join(" → ").slice(0, 90), 1);

@@ -606,7 +606,7 @@
   function dueSoon(days = 3) {
     const out = [];
     for (const p of projects) for (const t of p.tasks || []) {
-      if (t.done || !t.due) continue;
+      if (t.done || !t.due || p.archived) continue;
       const w = dueWords(t.due);
       if (w.n <= days) out.push({ project: p, task: t, words: w });
     }

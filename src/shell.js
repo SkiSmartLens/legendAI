@@ -252,7 +252,7 @@
       if (waiting) items.push(["Waiting for your OK", waiting.name, () => go("workflows", { kind: "run", id: waiting.id })]);
       const due = window.NHProjects?.dueSoon?.(2)?.[0];
       if (due) items.push([`${due.words.text} · ${due.project.name}`, due.task.text, () => go("projects", due.project.id)]);
-      const proj = (typeof projects !== "undefined" ? projects : []).filter((p) => p.activity?.length).sort((a, b) => b.activity[0].ts - a.activity[0].ts)[0];
+      const proj = (typeof projects !== "undefined" ? projects : []).filter((p) => p.activity?.length && !p.archived).sort((a, b) => b.activity[0].ts - a.activity[0].ts)[0];
       if (proj) items.push(["Your project", proj.name, () => go("projects", proj.id)]);
       const last = (typeof chats !== "undefined" ? chats : []).find((c) => c !== (typeof current !== "undefined" ? current : null) && c.items?.length && c.mode !== "work");
       if (last && typeof openChat === "function") items.push(["Your last chat", last.title || "Chat", () => openChat(last.id)]);
