@@ -667,8 +667,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fi.value = "zzzz-not-here";
     fi.dispatchEvent(new w.Event("input"));
     check(/Not found/.test($(".find-count").textContent), "no match says so");
+    // Nothing found, then the chat is drawn again with matches: the first one is shown (no error).
+    fi.value = "hello";
+    w.document.dispatchEvent(new w.Event("nh:rendered"));
+    check(w.NHFind.at === 0 && w.NHFind.active, "a redraw after no match starts at the first match: " + $(".find-count").textContent);
     fi.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check($(".find-bar").hidden, "Esc closes find");
+    // On another page Ctrl F is left alone.
+    w.NHShell.go("workflows");
+    await sleep(50);
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+    await sleep(20);
+    check(w.NHShell.shown === "workflows" && $(".find-bar").hidden, "Ctrl F on Workflows stays on Workflows");
+    w.NHShell.go("chat");
+    await sleep(30);
   }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));

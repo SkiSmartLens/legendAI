@@ -632,7 +632,8 @@ function render() {
     lastRow.classList.add("last");
   }
   renderList();
-  scrollDown(true);
+  // While Find in this chat shows a match, the view stays on it (findchat.js) instead of jumping to the end.
+  if (!window.NHFind?.active) scrollDown(true);
 }
 
 /** The models to ask the last question again with (the answer's "Ask another model"). */
@@ -2041,6 +2042,7 @@ function renderDownloadBox() {
 
 function renderMenu() {
   const box = $("menu-items");
+  const findFocused = !!document.activeElement?.classList?.contains("menu-find"); // kept after the redraw (router.js)
   box.innerHTML = "";
   for (const m of models) {
     const current = engine.model === m.id;
@@ -2079,7 +2081,7 @@ function renderMenu() {
     box.appendChild(b);
   }
   window.NHImagine?.cards(box, "menu"); // imagine.js: the picture model (doesn't replace the chat model)
-  if (!WEB && invoke) window.NHRoute?.menu(box); // 0.8: cloud models and how to pick (router.js)
+  if (!WEB && invoke) window.NHRoute?.menu(box, findFocused); // 0.8: cloud models and how to pick (router.js)
   if (WEB) {
     const b = document.createElement("div");
     b.className = "menu-item current";
@@ -2179,6 +2181,7 @@ function openMenu() {
 }
 function closeMenu() {
   els.modelMenu.hidden = true;
+  window.NHRoute?.clearFind?.(); // the model menu's find box starts empty next time
   els.modelButton.setAttribute("aria-expanded", "false");
 }
 

@@ -30,6 +30,14 @@
     const e = typeof engine === "object" && engine ? engine : {};
     const route = opts.route === "local" ? null : opts.route || e.cloud || null;
     if (route && window.NHCloud) return cloud(route, body, signal, opts);
+    // Sent to this computer while a cloud model is picked: made to fit the model here (what it can read,
+    // its stop words, and no thinking for a short helper answer), since the body was made for the cloud one.
+    if (opts.route === "local" && e.cloud && e.local?.model) {
+      body = fitLocal(body, e.local) || body;
+      const tr = traits(e.local.model);
+      if (tr?.stop?.length && !body.stop) body.stop = [...tr.stop];
+      if (opts.quiet && e.local.tools && !body.chat_template_kwargs) body.chat_template_kwargs = { enable_thinking: false };
+    }
     return local(body, signal);
   }
 

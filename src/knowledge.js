@@ -288,7 +288,10 @@
     box.appendChild(el("p", "msg-line", "Looking through your chats, memory and files…"));
     btn.disabled = true;
     try {
-      const ctx = engine.context || (engine.tools ? 8192 : 4096);
+      // A Local only project is answered here (answerFrom), so it gets what the model here can read.
+      const lp = only ? projects.find((x) => x.id === only) : null;
+      const eng = lp?.localOnly && engine.cloud && engine.local ? engine.local : engine;
+      const ctx = eng.context || (eng.tools ? 8192 : 4096);
       const room = Math.max(2500, Math.min(40000, Math.floor(ctx * 3.2 * 0.5)));
       const parts = await gather(question, room, only);
       if (ctl.signal.aborted) return;

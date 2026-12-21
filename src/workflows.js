@@ -139,6 +139,7 @@
       if (run.project && p.id !== run.project) continue;
       // Another project that keeps to this computer isn't listed (the steps may go to a cloud model).
       if (!run.project && p.localOnly) continue;
+      if (p.archived && p.id !== run.project) continue; // a finished project's leftovers aren't today's plan
       for (const t of p.tasks || []) if (!t.done) list.push({ p, t });
     }
     if (!list.length) return "No open tasks.";
@@ -872,6 +873,8 @@
       sub: "Run one of your workflows on this answer",
       run: async () => {
         if (bubble.closest(".msg")?.classList.contains("live") || bubble.classList.contains("error")) { setToast("Use a finished answer: this one is still being written, or it failed.", 5000); return; }
+        // The chat may have been kept on this computer since the menu was made.
+        if (typeof current === "object" && window.NHRoute?.localOnly(current?.project, current)) { setToast("This chat stays on this computer, so its answers aren't sent to a workflow.", 6000); return; }
         await load();
         const text = (bubble.dataset.raw || bubble.textContent || "").trim();
         if (!text) return;

@@ -53,7 +53,7 @@
 
   function search(fromTop) {
     hits = collect(input.value.trim());
-    at = hits.length ? (fromTop ? 0 : Math.min(at, hits.length - 1)) : -1;
+    at = hits.length ? (fromTop || at < 0 ? 0 : Math.min(at, hits.length - 1)) : -1;
     show();
   }
 
@@ -108,11 +108,13 @@
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
     if (document.querySelector(".overlay:not([hidden])")) return;
+    // Other pages keep the browser's own find (it isn't taken away from a page being edited).
+    if (window.NHShell && NHShell.shown !== "chat") return;
     e.preventDefault();
     open();
   });
   // A new chat or new words: look again (the matches point into the old messages).
   document.addEventListener("nh:rendered", () => { if (bar && !bar.hidden) search(false); });
 
-  window.NHFind = { open, close, get count() { return hits.length; }, get at() { return at; } };
+  window.NHFind = { open, close, get count() { return hits.length; }, get at() { return at; }, get active() { return !!bar && !bar.hidden && at >= 0; } };
 })();

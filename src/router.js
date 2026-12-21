@@ -192,6 +192,7 @@
   let nextKey; // undefined: none; null: this computer; else a cloud model's key
   let menuFind = ""; // the model menu's find box
   function answerNextWith(key) { nextKey = key || null; }
+  function clearFind() { menuFind = ""; }
   function endQuestion() { turn = null; }
 
   /** What the answer was stamped with: shown under it ("Claude Sonnet · Anthropic · why"). */
@@ -286,7 +287,7 @@
   function setFallback(on) { state.fallback = !!on; save(); }
 
   // The model menu under the message box: cloud models and the routing modes, after this computer's models.
-  function menu(box) {
+  function menu(box, findFocused = false) {
     const all = cloudModels(true);
     const atLimit = new Set((overview.providers || []).filter((p) => p.monthly_limit > 0 && p.spent_month >= p.monthly_limit).map((p) => p.id));
     const sep = () => { const d = document.createElement("div"); d.className = "menu-sep"; return d; };
@@ -317,7 +318,7 @@
       }
       // Many models (OpenRouter has hundreds): a box to narrow the list by name.
       if (rows.length > 8) {
-        const had = document.activeElement?.classList?.contains("menu-find");
+        const had = findFocused || document.activeElement?.classList?.contains("menu-find");
         const f = document.createElement("input");
         f.type = "search";
         f.className = "menu-find";
@@ -367,7 +368,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, answerNextWith, menu, localOnly, localPicked, couldSee, cost,
+    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, answerNextWith, menu, clearFind, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests

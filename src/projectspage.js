@@ -415,7 +415,9 @@
       g.append(" ", pill);
       const due = el("input", "text-in due-in"); due.type = "date"; due.value = t.due || ""; due.setAttribute("aria-label", `Due date for ${t.text}`);
       // Saved as it's typed, without drawing the page again (that would take the focus out of the box).
-      due.onchange = () => { t.due = due.value || undefined; persist(); showDue(); };
+      let moved = false;
+      due.onchange = () => { t.due = due.value || undefined; persist(); showDue(); moved = true; };
+      due.onblur = () => { if (moved) { moved = false; NHShell.redraw(); } }; // the list's order and the project's next date
       const x = el("button", "btn-outline small", "×"); x.type = "button"; x.setAttribute("aria-label", `Remove ${t.text}`);
       x.onclick = (e) => { e.preventDefault(); p.tasks = p.tasks.filter((y) => y !== t); persist(); NHShell.redraw(); };
       r.append(c, g, due, x);
@@ -619,6 +621,7 @@
     const p = c?.project ? byId(c.project) : null;
     if (!p) return [];
     const run = () => {
+      if (bubble.closest(".msg")?.classList.contains("live") || bubble.classList.contains("error")) { if (typeof setToast === "function") setToast("Remember a finished answer: this one is still being written, or it failed.", 5000); return; }
       const text = (bubble.dataset.raw || bubble.textContent || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
       if (!text) return;
       const first = (text.match(/^.{20,300}?[.!?](\s|$)/) || [text.slice(0, 300)])[0].trim();
