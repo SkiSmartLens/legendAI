@@ -40,7 +40,18 @@
     for (const p of window.NHPrompts?.all() || []) add("Prompt", `/${p.name}`, () => NHPrompts.insert(p), p.text.replace(/\s+/g, " ").trim().slice(0, 90), 0);
     // Models: this computer's installed ones, then the cloud ones that are set up.
     if (typeof models !== "undefined" && typeof useModel === "function") {
-      for (const m of models) if (m.installed) add("Model", m.name, () => { NHShell.go("chat"); window.NHRoute?.localPicked(true); useModel(m.id); }, "On this computer", 0);
+      for (const m of models) {
+        if (!m.installed) continue;
+        add("Model", m.name, () => {
+          NHShell.go("chat");
+          const e = typeof engine === "object" ? engine : {};
+          // Already loaded: going back to it needs no reload (as in the model menu, main.js renderMenu).
+          if (e.cloud && e.local?.model === m.id) { window.NHRoute?.localPicked(); return; }
+          if (!e.cloud && e.model === m.id) return;
+          window.NHRoute?.localPicked(true);
+          useModel(m.id);
+        }, "On this computer", 0);
+      }
     }
     for (const m of window.NHRoute?.cloudModels(true) || []) {
       add("Model", m.name, () => { NHShell.go("chat"); NHRoute.choose(m.key); }, `${m.providerName}${m.local ? " · on this computer" : " · cloud"}`, 0);

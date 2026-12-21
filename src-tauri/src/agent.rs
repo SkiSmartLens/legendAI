@@ -618,11 +618,12 @@ pub async fn folder_search(app: AppHandle, path: String, query: String, max_char
 }
 
 /// 0.8 (workflows that start when files arrive): the readable files of one of the person's folders
-/// (one they added under Ask a folder) changed after `since` (ms), oldest first, at most 10. Files changed
+/// (one they added under Ask a folder) that arrived or changed after `since` (ms; `done`: the ones already
+/// handled at that very time), oldest first, at most 10. Files changed
 /// in the last 5 seconds wait (they may still be being written). With `read`, each comes with its text
 /// (PDF and Word read like the index does), up to 100,000 characters each.
 #[tauri::command]
-pub async fn folder_new_files(app: AppHandle, path: String, since: u64, read: Option<bool>) -> Result<Vec<Value>, String> {
+pub async fn folder_new_files(app: AppHandle, path: String, since: u64, done: Option<Vec<String>>, read: Option<bool>) -> Result<Vec<Value>, String> {
     let root = canonical(&path)?;
     let known = registry(&app).iter().filter_map(|v| v["path"].as_str().map(str::to_string)).any(|p| canonical(&p).ok().as_deref() == Some(root.as_path()));
     if !known {
@@ -631,7 +632,8 @@ pub async fn folder_new_files(app: AppHandle, path: String, since: u64, read: Op
     let read = read.unwrap_or(false);
     blocking(move || {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-        let list = folders::fresh(&root, since, now.saturating_sub(5000), 10);
+        let done = done.unwrap_or_default();
+        let list = folders::fresh(&root, since, &done, now.saturating_sub(5000), 10);
         Ok(list
             .into_iter()
             .map(|f| {

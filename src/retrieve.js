@@ -61,12 +61,14 @@
     }
     // The best pieces that fit; each file's first piece gets a small bonus (titles, headings, who it's from).
     const ranked = [...pieces].sort((a, b) => (b.score + (b.pi === 0 ? 0.3 : 0)) - (a.score + (a.pi === 0 ? 0.3 : 0)));
+    // Each piece costs its text, its heading (when it doesn't follow on from the piece before) and the gap.
+    const cost = (p) => p.text.length + 2 + `File "${p.name}", part from character ${p.start.toLocaleString("en-US")}:\n`.length;
     const chosen = [];
     let used = 0;
     for (const p of ranked) {
-      if (used + p.text.length + 40 > max) continue;
+      if (used + cost(p) > max) continue;
       chosen.push(p);
-      used += p.text.length + 40;
+      used += cost(p);
       if (used > max * 0.97) break;
     }
     chosen.sort((a, b) => a.fi - b.fi || a.pi - b.pi);

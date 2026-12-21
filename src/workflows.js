@@ -401,7 +401,9 @@
         }
       }
       if (run.state === "running") run.state = "done";
-      if (run.state === "done") delete run.newFiles; // the steps keep what they read; no second copy in the history
+      delete run.newFiles; // the files step keeps what it read; no second copy in the history
+      // A finished run keeps the names of the files it read, not their text again (its outputs have it).
+      if (run.state === "done") for (const st of run.steps) if (st.files) st.files = st.files.map((f) => ({ name: f.name }));
     } finally {
       run.ended = Date.now();
       running = null;
@@ -602,7 +604,9 @@
       wf.project = proj.value || undefined;
       wf.schedule = every.value ? { every: every.value, at: at.value || "08:00", input: sinp.value.trim(), last: wf.schedule?.last || Date.now() } : undefined;
       // Files already in the folder don't start it: only those added or changed from now on.
-      wf.watch = watch.value ? { folder: watch.value, seen: wf.watch?.folder === watch.value ? wf.watch.seen : Date.now() } : undefined;
+      // The newest cursor (a run may have moved it while this page was open).
+      const live = orig?.watch?.folder === watch.value ? orig.watch : null;
+      wf.watch = watch.value ? (live ? { ...live } : { folder: watch.value, seen: Date.now(), done: [] }) : undefined;
       wf.updated = Date.now();
       if (orig) Object.assign(orig, wf);
       else flows.unshift({ ...wf, id: uid(), created: Date.now() });
@@ -773,12 +777,19 @@
   async function watchTick() {
     for (const wf of flows) {
       if (!wf.watch?.folder) continue;
+      const w = wf.watch;
       let list;
-      try { list = await T.invoke("folder_new_files", { path: wf.watch.folder, since: wf.watch.seen || 0, read: true }); }
-      catch (e) { wf.watch.error = String(e?.message || e); continue; }
-      wf.watch.error = undefined;
+      try { list = await T.invoke("folder_new_files", { path: w.folder, since: w.seen || 0, done: w.done || [], read: true }); }
+      catch (e) { w.error = String(e?.message || e); continue; }
+      w.error = undefined;
       if (!list?.length) continue;
-      wf.watch.seen = Math.max(wf.watch.seen || 0, ...list.map((f) => f.mtime));
+      // Pressed Run, or the workflow was changed or deleted, while the files were read: try again next minute.
+      if (running || wf.watch !== w || !flows.includes(wf)) return false;
+      // The cursor: the newest time handled, and which files had exactly that time (a cut batch goes on there).
+      const top = Math.max(...list.map((f) => f.mtime));
+      const atTop = list.filter((f) => f.mtime === top).map((f) => f.rel);
+      w.done = top === w.seen ? [...new Set([...(w.done || []), ...atTop])] : atTop;
+      w.seen = top;
       saveFlows();
       const files = list.filter((f) => !f.unreadable && f.text != null).map((f) => ({ name: f.rel, text: f.text }));
       if (!files.length) continue;

@@ -68,3 +68,28 @@ test("sampling follows the app's traits instead of a list of ids", () => {
   assert.equal(ctx.NHSampling.request("new-qwen", true).temperature, 1.0);
   assert.deepEqual({ ...ctx.NHSampling.request("hf-other", false) }, {});
 });
+
+test("the offline fallback cuts a cloud-sized request down for the model on this computer", () => {
+  const ctx = load(["ask.js"], { baseUrl: "http://127.0.0.1:9", engine: {}, models: [] });
+  const big = "x".repeat(40000);
+  const body = {
+    nh_effort: "high", max_tokens: 4000, tools: [{ type: "function", function: { name: "t" } }],
+    messages: [
+      { role: "system", content: "rules " + big },
+      { role: "user", content: "old " + big },
+      { role: "assistant", content: "old answer" },
+      { role: "user", content: "newest question" },
+    ],
+  };
+  const b = ctx.NHAsk.fitLocal(body, { model: "mini", context: 4096, tools: false });
+  assert.equal(b.tools, undefined);
+  assert.equal(b.nh_effort, undefined);
+  assert.ok(b.max_tokens <= 1365);
+  assert.equal(b.messages[0].role, "system");
+  assert.ok(b.messages[0].content.length < 6000);
+  assert.equal(b.messages.at(-1).content, "newest question");
+  assert.ok(!b.messages.some((m) => String(m.content).startsWith("old x")), "the long old turn is left out");
+  assert.equal(body.messages.length, 4, "the cloud request is unchanged");
+  const none = ctx.NHAsk.fitLocal({ messages: [{ role: "user", content: big + big }] }, { context: 2048 });
+  assert.equal(none, null);
+});

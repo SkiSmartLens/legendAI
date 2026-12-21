@@ -230,6 +230,9 @@ struct Found {
     path: std::path::PathBuf,
     size: u64,
     mtime: u64,
+    /// When the file arrived here: the latest of its modified, created and (Unix) status-change times. A copy
+    /// or a move keeps the old modified time, but its created or status-change time is the time it came.
+    arrived: u64,
     kind: &'static str,
 }
 
@@ -241,10 +244,23 @@ fn mtime_ms(md: &std::fs::Metadata) -> u64 {
     md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+fn arrived_ms(md: &std::fs::Metadata) -> u64 {
+    let created = md.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        (md.ctime().max(0) as u64) * 1000 + (md.ctime_nsec().max(0) as u64) / 1_000_000
+    };
+    #[cfg(not(unix))]
+    let changed = 0u64;
+    mtime_ms(md).max(created).max(changed)
+}
+
 /// A file that changed after a time (workflows that start when files arrive, src/workflows.js).
 #[derive(Debug, Clone, Serialize)]
 pub struct Fresh {
     pub rel: String,
+    /// When it arrived or last changed (ms): the watch's cursor.
     pub mtime: u64,
     pub size: u64,
     #[serde(skip)]
@@ -253,14 +269,15 @@ pub struct Fresh {
     pub kind: &'static str,
 }
 
-/// The readable files changed after `since` (ms) and before `settled` (ms: still being written after it),
-/// oldest first, at most `limit`.
-pub fn fresh(root: &Path, since: u64, settled: u64, limit: usize) -> Vec<Fresh> {
+/// The readable files that arrived or changed after `since` (ms), or at `since` and not in `done` (the ones
+/// already handled at that very time: a batch cut at `limit` goes on where it stopped), and before `settled`
+/// (ms: still being written after it). Oldest first, at most `limit`.
+pub fn fresh(root: &Path, since: u64, done: &[String], settled: u64, limit: usize) -> Vec<Fresh> {
     let (found, _) = walk(root);
     let mut out: Vec<Fresh> = found
         .into_iter()
-        .filter(|f| f.mtime > since && f.mtime <= settled)
-        .map(|f| Fresh { rel: f.rel, mtime: f.mtime, size: f.size, path: f.path, kind: f.kind })
+        .filter(|f| (f.arrived > since || (f.arrived == since && !done.contains(&f.rel))) && f.arrived <= settled)
+        .map(|f| Fresh { rel: f.rel, mtime: f.arrived, size: f.size, path: f.path, kind: f.kind })
         .collect();
     out.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel)));
     out.truncate(limit);
@@ -316,7 +333,7 @@ fn walk(root: &Path) -> (Vec<Found>, usize) {
                 continue;
             };
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-            out.push(Found { rel, path, size: md.len(), mtime: mtime_ms(&md), kind });
+            out.push(Found { rel, path, size: md.len(), mtime: mtime_ms(&md), arrived: arrived_ms(&md), kind });
             if out.len() >= MAX_FILES {
                 return (out, skipped);
             }
@@ -636,11 +653,32 @@ mod tests {
         std::fs::write(d.join("photo.png"), [0u8, 1, 2]).unwrap();
         std::fs::write(d.join(".hidden.md"), "x").unwrap();
         let far = u64::MAX;
-        let got: Vec<String> = fresh(&d, since, far, 10).into_iter().map(|f| f.rel).collect();
+        let got: Vec<String> = fresh(&d, since, &[], far, 10).into_iter().map(|f| f.rel).collect();
         assert_eq!(got, vec!["in/new.txt".to_string()]);
         // still being written (changed after `settled`): not yet
-        assert!(fresh(&d, since, since, 10).is_empty());
-        assert_eq!(fresh(&d, 0, far, 1).len(), 1);
+        assert!(fresh(&d, since, &[], since, 10).is_empty());
+        // a batch cut at the limit goes on where it stopped, even when the times are the same
+        let first = fresh(&d, 0, &[], far, 1);
+        assert_eq!(first.len(), 1);
+        let next = fresh(&d, first[0].mtime, &[first[0].rel.clone()], far, 10);
+        assert!(next.iter().all(|f| f.rel != first[0].rel));
+        assert_eq!(next.len() + 1, 2);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_copied_file_counts_when_it_arrives() {
+        let d = tmp("arrive");
+        let src = tmp("arrive-src").join("old.md");
+        std::fs::write(&src, "old").unwrap();
+        // the file says it was last changed in 2001
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&src).unwrap().set_modified(old).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 - 5;
+        std::fs::rename(&src, d.join("old.md")).unwrap(); // moved in now
+        let got = fresh(&d, since, &[], u64::MAX, 10);
+        assert_eq!(got.len(), 1, "a moved-in file with an old modified time still counts");
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {

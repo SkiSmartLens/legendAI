@@ -1130,7 +1130,7 @@ function guidance() {
 function projectFiles() {
   const p = projectOf(current);
   if (!p?.files?.length) return "";
-  const whole = () => p.files.map((f) => `File "${f.name}":\n${f.text}`).join("\n\n");
+  const whole = () => ({ text: p.files.map((f) => `File "${f.name}":\n${f.text}`).join("\n\n"), partial: false });
   if (!window.NHRetrieve) return whole();
   // 0.8 (retrieve.js): files longer than about a third of what the model reads go as their best parts for
   // the question (the newest question, with the one before it for follow-ups like "and the second one?").
@@ -1138,8 +1138,10 @@ function projectFiles() {
   const room = Math.max(3000, Math.min(120000, Math.floor(ctx * 3.2 * 0.35)));
   const asked = (current?.items || []).filter((it) => it.role === "user" && typeof it.content === "string").slice(-2).map((it) => it.content);
   const got = NHRetrieve.pick(p.files, asked.join("\n"), room);
-  if (got.whole) return got.text;
-  return `(The files are longer than the model can read at once, so these are the parts that best match the question. If something isn't here, say which part of which file you'd need.)\n\n${got.text}`;
+  if (got.whole) return { text: got.text, partial: false };
+  // The parts change with every question, so they go with the question (chatMessages), not in the system
+  // message: the start of the chat stays the same and the engine can reuse what it already read.
+  return { text: `(The files are longer than the model can read at once, so these are the parts that best match the question. If something isn't here, say which part of which file you'd need.)\n\n${got.text}`, partial: true };
 }
 function fileBlock(files) {
   return files.map((f) => `Here is the file "${f.name}":\n\n${f.text}`).join("\n\n---\n\n");
@@ -1218,11 +1220,13 @@ function withEffortNote(msgs) {
 
 function chatMessages() {
   const notes = guidance();
-  const ref = projectFiles();
+  const refs = projectFiles();
+  const ref = refs?.text || "";
+  const refInSystem = !!(engine.tools && ref && !refs.partial);
   let system = CHAT_SYSTEM;
   // New Horizon Pro and Ultra read system messages; the BitNet models don't, so for them it all rides on the question.
   if (engine.tools && notes.length) system += "\n\n" + notes.join("\n\n");
-  if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
+  if (refInSystem) system += "\n\nReference files for this project:\n\n" + ref;
   // 0.8: the start of a long chat may be summarized (projectspage.js NHWorking): the summary stands for it.
   // A summary never covers the newest question (an old one past the end is ignored).
   const skip = current.summary?.text && current.summary.count < current.items.length ? current.summary.count : 0;
@@ -1245,9 +1249,10 @@ function chatMessages() {
   }
   // Older turns already left out of this chat stay out (fitContext), so its start doesn't change every turn.
   if (current.dropped) msgs.splice(1, Math.min(current.dropped, Math.max(0, msgs.length - 2)));
-  if (!engine.tools && (notes.length || ref)) {
+  const refLast = !!(ref && !refInSystem), notesLast = !engine.tools && notes.length > 0;
+  if (refLast || notesLast) {
     const last = msgs[msgs.length - 1];
-    const before = (ref ? `Reference files for this project:\n\n${ref}\n\n---\n\n` : "") + (notes.length ? `(${notes.join(" ")})\n\n` : "");
+    const before = (refLast ? `Reference files for this project:\n\n${ref}\n\n---\n\n` : "") + (notesLast ? `(${notes.join(" ")})\n\n` : "");
     if (last?.role === "user") msgs[msgs.length - 1] = { ...last, content: before + last.content };
   }
   if (!window.NHVision) return fitContext(withEffortNote(msgs));

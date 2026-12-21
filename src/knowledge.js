@@ -98,7 +98,7 @@
   window.NHImport = { importChats };
   /** Open Knowledge searching for `q` (jump.js). */
   window.NHKnowledge = {
-    search(q) { query = String(q || ""); NHShell.go("knowledge"); },
+    search(q) { query = String(q || ""); filter = "all"; NHShell.go("knowledge"); },
     filter(f) { filter = f; query = ""; NHShell.go("knowledge"); },
   };
 

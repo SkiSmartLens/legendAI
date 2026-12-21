@@ -73,14 +73,49 @@
     const here = e.local;
     if (opts.route || !here?.model || here.error || window.NHRoute?.state.fallback === false) throw err;
     const name = route.providerName || route.provider;
-    const b = { ...body };
-    delete b.nh_effort;
+    const b = fitLocal(body, here);
+    if (!b) throw err;
     const tr = window.NHAsk?.traits?.(here.model);
     if (tr?.stop?.length && !b.stop) b.stop = [...tr.stop];
     const res = await local(b, signal);
     try { res.nhFellBack = name; } catch { /* a frozen Response */ }
     if (!opts.quiet && typeof setToast === "function") setToast(`${name} couldn't be reached, so ${here.name || "the model on this computer"} answered instead.`, 7000);
     return res;
+  }
+
+  /**
+   * The request made for the cloud model, cut down for the model on this computer: no tools when it has none,
+   * and only as much of the chat as fits what it can read (the system message first, then the newest turns,
+   * whole). Null when not even the question fits.
+   */
+  function fitLocal(body, here) {
+    const b = { ...body };
+    delete b.nh_effort;
+    if (b.tools && !here.tools) { delete b.tools; delete b.tool_choice; }
+    const ctx = here.context || (here.tools ? 8192 : 4096);
+    const answer = Math.min(Number(b.max_tokens) || 1024, Math.floor(ctx / 3));
+    if (b.max_tokens) b.max_tokens = answer;
+    let room = Math.floor((ctx - answer) * 3.2 * 0.9); // characters
+    const size = (m) => (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content || "").length) + JSON.stringify(m.tool_calls || "").length + 20;
+    const msgs = Array.isArray(b.messages) ? b.messages : [];
+    const out = [];
+    let sys = msgs[0]?.role === "system" ? { ...msgs[0] } : null;
+    if (sys) {
+      const most = Math.floor(room * 0.4);
+      if (typeof sys.content === "string" && sys.content.length > most) sys.content = sys.content.slice(0, most) + "\n[cut: too long for the model on this computer]";
+      room -= size(sys);
+    }
+    for (let i = msgs.length - 1; i >= (sys ? 1 : 0); i--) {
+      const m = msgs[i];
+      if (size(m) > room) break;
+      room -= size(m);
+      out.unshift(m);
+    }
+    // A tool's answer can't start the list without the call it answers.
+    while (out.length && out[0].role === "tool") out.shift();
+    if (!out.some((m) => m.role === "user")) return null;
+    b.messages = sys ? [sys, ...out] : out;
+    return b;
   }
 
   function local(body, signal) {
@@ -135,6 +170,6 @@
     return { sse, raw: sse ? "" : raw, stopped };
   }
 
-  window.NHAsk = { post, read, traits };
+  window.NHAsk = { fitLocal, post, read, traits };
   window.nhTraits = traits;
 })();
