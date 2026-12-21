@@ -1,6 +1,6 @@
 # New Horizon (formerly Legend AI)
 
-A private, offline AI desktop app for Windows, Mac and Linux.
+A private AI workspace for Windows, Mac and Linux: offline by default, with your own cloud models if you want them.
 
 | Model | What it is | Size | Memory | How users get it |
 | --- | --- | --- | --- | --- |
@@ -25,6 +25,31 @@ Servers without ranged downloads fall back to one connection. The small download
 and stays as "download stopped" with the reason if something goes wrong. Free space is checked first; a stalled
 connection is reopened after 30 seconds; a download stopped by a lost connection resumes when the computer is back
 online; a paused download can be discarded (Models panel).
+
+**The workspace (0.8):** the sidebar has six sections, Chat, Projects, Knowledge, Workflows, Models and
+Extensions, each a full page.
+- **Cloud models with your own key** (Models → Cloud providers): OpenAI, Anthropic, Google Gemini, OpenRouter,
+  Groq, Mistral, DeepSeek, Together, any OpenAI-compatible service, and Ollama or LM Studio on this computer.
+  Keys go to the computer's password store and only to that provider. Choose which of its models to show, set
+  their prices, test them, and set a monthly limit. Nothing changes until a provider is added.
+- **Routing** (model menu, or Models → Routing): Manual, Local first, Best quality, Budget or Automatic (rules:
+  privacy, then pictures, length and tools, then how hard the question looks). Each answer says where it ran,
+  why, and what it cost, with a Change button. Questions over a set price are shown first.
+- **Privacy:** Local only for the whole app and for each project, enforced by the app (not only the page). A
+  project's files and memory go to a cloud provider only after a yes for that project and provider. Share
+  online, the API and Use in browser serve only the models on this computer.
+- **Usage** (Models → Usage): tokens and cost per model and request, kept on this computer.
+- **Projects:** a page each, with chats, instructions, files, tasks, activity, its own model if you like, and a
+  memory of decisions, bugs, tasks and facts that the model proposes from the chats and you approve.
+- **Knowledge:** search every chat, personal and project memory, project files and folders read with Ask a
+  folder; edit or delete memory; import chats from ChatGPT and Claude exports.
+- **Workflows:** saved steps (ask a model, write text, search the web, read files, use a plugin, wait for your
+  OK, hand to Coder, save to a chat, file, project memory or clipboard), with history, retry from a failed
+  step, export and import, and schedules (daily, weekdays, hourly while the app is open). Starters: Research,
+  Documents to spreadsheet (one document at a time, so small models can do it) and Coding.
+- **Compare:** the same question to two models side by side (cloud, or this computer's and a cloud model),
+  then one reviews the other, and either answer can be kept.
+- **Long chats** are summarized instead of losing their start; the summary is shown and can be edited.
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
@@ -363,6 +388,14 @@ src-tauri/src/imagegen.rs    New Horizon Imagine: pinned picture model files, do
 src/imagine.js, imagine.css  picture requests in chat, progress, Save / Make another, model card, Tools entry
 src/a11y.js                  keyboard and screen reader help: menus, panels, the + button, answer announcer
 src/a11y.css                 contrast fixes for both themes (loaded last); docs/accessibility.md has the check
+src-tauri/src/providers.rs   cloud providers: keys, adapters (OpenAI, Anthropic, Gemini, compatible), privacy checks, usage log
+src/cloudlink.js, router.js  cloud requests through the app; which model answers (routing modes, reasons, costs)
+src/shell.js, shell.css      the sections, full pages, where-answers-run badge, greeting, AI tools row
+src/modelspage.js            Models: on this computer, cloud providers, routing, usage
+src/projectspage.js          project pages, project memory, chat summaries (working memory)
+src/knowledge.js             Knowledge: search everything, memory, folders, chat import
+src/workflows.js, compare.js Workflows (steps, runs, schedules, templates); two models side by side
+tests/smoke/page.cjs         the whole page in a simulated window with a fake app (CI)
 src-tauri/src/crashlog.rs    a short note in crash-log.txt (app data) if the app itself crashes
 src-tauri/src/store.rs, src/store.js  chats and projects saved as files in app data (atomic, with a .bak)
 src-tauri/src/quit.rs        every way of quitting (close, Cmd+Q, Dock, exit) lets the page save first
