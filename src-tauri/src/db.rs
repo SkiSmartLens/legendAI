@@ -300,7 +300,8 @@ fn import(conn: &mut Connection, dir: &Path, list: &str) -> Result<(), String> {
     if done.is_some() {
         return Ok(());
     }
-    let old = crate::store::load_file(dir, list);
+    // Only chats and projects were ever files (store.rs); workflows and runs (0.8) start here.
+    let old = if matches!(list, "chats" | "projects") { crate::store::load_file(dir, list) } else { Ok(None) };
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let mut wrote = None;
     let damaged = match &old {
@@ -668,6 +669,19 @@ mod tests {
         save(&d, "projects", br#"[{"id":"p1","name":"A","localOnly":true}]"#).unwrap();
         assert!(row(None).input == 10);
         assert!(super::row(&d, "projects", "p1").unwrap().unwrap().contains("localOnly"));
+        close(&d);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn workflows_and_runs_are_kept() {
+        let d = std::env::temp_dir().join(format!("nh-db-wf-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        assert_eq!(load(&d, "workflows").unwrap(), None);
+        save(&d, "workflows", br#"[{"id":"w1","name":"Research","steps":[]}]"#).unwrap();
+        save(&d, "runs", br#"[{"id":"r1","state":"done"}]"#).unwrap();
+        assert!(String::from_utf8(load(&d, "workflows").unwrap().unwrap()).unwrap().contains("Research"));
+        assert!(String::from_utf8(load(&d, "runs").unwrap().unwrap()).unwrap().contains("r1"));
         close(&d);
         let _ = fs::remove_dir_all(&d);
     }

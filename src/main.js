@@ -227,11 +227,19 @@ function cloudReady() {
   updateSend();
 }
 /** The answering model changed (router.js): show it, and get the engine here ready if it answers now. */
+let routeWasCloud = false;
+let pendingEngineWait = false; // went back to a model here while an answer ran
 function routeChanged() {
   if (!invoke || WEB) return;
   engine = NHRoute.overlay(engine);
   els.modelName.textContent = modelName();
-  if (engine.cloud) cloudReady(); else waitForEngine();
+  const was = routeWasCloud;
+  routeWasCloud = !!engine.cloud;
+  // Back from a cloud model: find the engine here again. Not while an answer is running (it keeps its address),
+  // and not when nothing changed (a running tool loop must keep its address too).
+  if (engine.cloud) cloudReady();
+  else if (was && !busy) waitForEngine();
+  else if (was) pendingEngineWait = true;
   updateMode();
   if (!els.modelMenu.hidden) renderMenu();
 }
@@ -631,6 +639,7 @@ function branchAt(i, question) {
   alts[at] = clone(stripHead(items.slice(i)));
   alts.push(null);
   items.splice(i);
+  if (current.summary?.count > i) delete current.summary; // it summarized messages that changed
   current.dropped = 0; // the conversation changed: measure again what fits
   items.push({ ...question, alts, alt: alts.length - 1 });
 }
@@ -644,6 +653,7 @@ function showVersion(i, to) {
   const tail = alts[to];
   alts[to] = null;
   current.items.splice(i, Infinity, { ...tail[0], alts, alt: to }, ...tail.slice(1));
+  if (current.summary?.count > i) delete current.summary; // it summarized the other version
   current.context = [];
   current.dropped = 0;
   saveChats();
@@ -1198,7 +1208,8 @@ function chatMessages() {
   if (engine.tools && notes.length) system += "\n\n" + notes.join("\n\n");
   if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
   // 0.8: the start of a long chat may be summarized (projectspage.js NHWorking): the summary stands for it.
-  const skip = current.summary?.text ? current.summary.count : 0;
+  // A summary never covers the newest question (an old one past the end is ignored).
+  const skip = current.summary?.text && current.summary.count < current.items.length ? current.summary.count : 0;
   if (skip) system += `\n\nSummary of the earlier part of this conversation:\n${current.summary.text}`;
   const msgs = [{ role: "system", content: system }];
   for (const [idx, it] of current.items.entries()) {
@@ -1835,6 +1846,11 @@ async function send(text, opts = {}) {
   }
   saveChats();
   busy = false;
+  if (pendingEngineWait || (baseUrl === ASLEEP_URL && !engine.cloud && !engine.asleep)) {
+    pendingEngineWait = false;
+    waitForEngine(); // the question was answered in the cloud; the next one is answered here
+  }
+  routeWasCloud = !!engine.cloud;
   render();
   updateSend();
   if (asked === current) window.NHA11y?.answered();

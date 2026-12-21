@@ -53,6 +53,16 @@
       try { flows = JSON.parse(localStorage.getItem(WF_KEY)) || []; } catch { flows = []; }
       try { runs = JSON.parse(localStorage.getItem(RUN_KEY)) || []; } catch { runs = []; }
     }
+    // A run that was going when the app closed can't go on: show it as stopped.
+    let stale = false;
+    for (const r of runs) {
+      if (r.state !== "running") continue;
+      stale = true;
+      r.state = "stopped";
+      r.ended = r.ended || Date.now();
+      for (const st of r.steps || []) if (st.state === "running" || st.state === "waiting") st.state = "stopped";
+    }
+    if (stale) saveRuns();
     if (!flows.length && !localStorage.getItem("nh-workflows-seeded")) {
       flows = TEMPLATES.map((t) => ({ ...clone(t), id: uid(), created: Date.now() }));
       try { localStorage.setItem("nh-workflows-seeded", "1"); } catch { /* */ }
@@ -144,13 +154,14 @@
         if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
         run.steps[i].note = `File ${n + 1} of ${files.length}: ${f.name}`;
         redrawRun();
-        const one = { ...step, each: false, prompt: String(step.prompt || "").replace(/\{\{\s*file\s*\}\}/gi, () => f.text).replace(/\{\{\s*name\s*\}\}/gi, () => f.name) };
+        // Fill {{input}} and the rest first, so text inside a file is never read as a placeholder.
+        const one = { ...step, each: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*file\s*\}\}/gi, () => f.text).replace(/\{\{\s*name\s*\}\}/gi, () => f.name) };
         outs.push(await askStep(one, run, i, signal));
       }
       run.steps[i].note = `${files.length} file${files.length > 1 ? "s" : ""}`;
       return outs.join("\n");
     }
-    const prompt = fill(step.prompt, run, i);
+    const prompt = step.filled ? String(step.prompt || "") : fill(step.prompt, run, i);
     const { route, name, why } = routeFor(step, prompt, run);
     const loc = engine.local || engine;
     const cloud = route !== "local";
@@ -384,6 +395,12 @@
   }
 
   function start(wf, input) {
+    if (running) {
+      setToast("Another workflow is running. Stop it first, or wait for it to finish.", 6000);
+      view = { kind: "run", id: running.run.id };
+      NHShell.go("workflows", view);
+      return null;
+    }
     const run = {
       id: uid(), flow: wf.id, name: wf.name, input: input || "", project: wf.project || null, started: Date.now(), state: "running",
       def: clone(wf.steps), steps: wf.steps.map((s) => ({ title: s.title || TYPES[s.type], type: s.type, state: "waiting-to-run", output: null })),
@@ -392,6 +409,7 @@
     view = { kind: "run", id: run.id };
     NHShell.go("workflows", view);
     execute(run, 0);
+    return run;
   }
 
   // ---------------- pages ----------------

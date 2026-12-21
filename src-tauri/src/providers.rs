@@ -237,14 +237,28 @@ pub fn to_openai(body: &Value, model: &str, kind: Kind) -> Value {
         out.insert("stop".into(), json!([s]));
     }
     if kind == Kind::Openai {
-        if let Some(n) = out.remove("max_tokens") {
-            out.insert("max_completion_tokens".into(), n);
-        }
-        if thinks(effort_of(body)) {
-            out.insert("reasoning_effort".into(), json!(if effort_of(body) == "high" { "medium" } else { "high" }));
+        let given = out.remove("max_tokens").and_then(|n| n.as_u64());
+        let effort = effort_of(body);
+        if reasons(model) {
+            // Reasoning models think before every answer and count it in the token limit: room for both,
+            // a low effort unless the person asked for more, and no sampling settings (they refuse them).
+            let room = if thinks(effort) { 12000 } else { 3000 };
+            out.insert("max_completion_tokens".into(), json!(given.unwrap_or(2000) + room));
+            out.insert("reasoning_effort".into(), json!(match effort { "high" => "medium", "xhigh" | "max" => "high", _ => "low" }));
+            out.remove("temperature");
+            out.remove("top_p");
+        } else if let Some(n) = given {
+            out.insert("max_completion_tokens".into(), json!(n));
         }
     }
     Value::Object(out)
+}
+
+/// OpenAI's reasoning models (o1, o3, o4, gpt-5 and later).
+fn reasons(model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    let m = m.rsplit('/').next().unwrap_or(&m).to_string();
+    ["o1", "o3", "o4"].iter().any(|p| m == *p || m.starts_with(&format!("{p}-"))) || m.starts_with("gpt-5") || m.starts_with("gpt-6")
 }
 
 fn finish_of_anthropic(reason: &str) -> &'static str {
@@ -358,7 +372,10 @@ pub fn to_anthropic(body: &Value, model: &str) -> Value {
         }
     }
     let effort = effort_of(body);
-    if thinks(effort) {
+    // Thinking with tools needs the earlier thinking blocks sent back, which the page doesn't keep, so a
+    // conversation with tool calls in it goes without thinking.
+    let tool_turns = body.get("messages").and_then(Value::as_array).is_some_and(|m| m.iter().any(|x| x.get("tool_calls").is_some_and(|t| t.as_array().is_some_and(|a| !a.is_empty())) || x.get("role").and_then(Value::as_str) == Some("tool")));
+    if thinks(effort) && !tool_turns {
         let budget: u64 = match effort {
             "high" => 2048,
             "xhigh" => 8192,
@@ -443,6 +460,16 @@ const SIG: &str = "nhsig:";
 
 /// Gemini's generateContent format.
 pub fn to_gemini(body: &Value) -> Value {
+    to_gemini_for(body, "")
+}
+
+/// Gemini 2.5 and later think before answering, and the thinking counts in maxOutputTokens.
+fn gemini_thinks(model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    m.contains("2.5") || m.contains("gemini-3") || m.contains("gemini-4")
+}
+
+pub fn to_gemini_for(body: &Value, model: &str) -> Value {
     let mut system = Vec::new();
     let mut contents: Vec<Value> = Vec::new();
     let mut names: HashMap<String, String> = HashMap::new();
@@ -542,8 +569,9 @@ pub fn to_gemini(body: &Value) -> Value {
     if let Some(t) = body.get("top_p").and_then(Value::as_f64) {
         gen.insert("topP".into(), json!(t));
     }
+    let thinking_model = gemini_thinks(model) && body.get("nh_plain").is_none();
     if let Some(n) = body.get("max_tokens").and_then(Value::as_u64) {
-        gen.insert("maxOutputTokens".into(), json!(n.max(16)));
+        gen.insert("maxOutputTokens".into(), json!(n.max(16) + if thinking_model { if thinks(effort_of(body)) { 12000 } else { 2048 } } else { 0 }));
     }
     let stops: Vec<String> = match body.get("stop") {
         Some(Value::String(s)) => vec![s.clone()],
@@ -554,8 +582,11 @@ pub fn to_gemini(body: &Value) -> Value {
     if !stops.is_empty() {
         gen.insert("stopSequences".into(), json!(stops));
     }
-    if thinks(effort_of(body)) {
+    if thinks(effort_of(body)) && body.get("nh_plain").is_none() {
         gen.insert("thinkingConfig".into(), json!({ "includeThoughts": true }));
+    } else if thinking_model {
+        // Low effort: a small thinking budget, so the answer isn't spent on thoughts.
+        gen.insert("thinkingConfig".into(), json!({ "thinkingBudget": 512 }));
     }
     if !gen.is_empty() {
         o.insert("generationConfig".into(), Value::Object(gen));
@@ -772,6 +803,19 @@ impl Translator {
         out
     }
 
+    /// The tokens used so far (estimated from lengths when the provider hasn't said yet): for an answer
+    /// that was stopped or broke off, which the provider still bills.
+    pub fn partial(&self, request_chars: usize) -> Usage {
+        if self.usage.input > 0 || self.usage.output > 0 {
+            let mut u = self.usage;
+            if u.output == 0 {
+                u.output = (self.chars as u64).div_ceil(4);
+            }
+            return u;
+        }
+        Usage { input: (request_chars as u64).div_ceil(4), output: (self.chars as u64).div_ceil(4), estimated: true }
+    }
+
     /// The last chunk: why it ended and the tokens used.
     pub fn last(&mut self) -> Value {
         if self.usage.input == 0 && self.usage.output == 0 {
@@ -851,6 +895,9 @@ impl Whole {
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        // No redirects: a key goes only to the address it was saved for (reqwest would send Anthropic's
+        // x-api-key and Gemini's x-goog-api-key on to wherever a redirect points).
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
         .user_agent(concat!("New Horizon/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -874,7 +921,7 @@ fn build(c: &reqwest::Client, p: &Provider, key: Option<&str>, model: &str, body
         }
         Kind::Gemini => {
             let m = model.trim_start_matches("models/");
-            let mut r = c.post(format!("{base}/v1beta/models/{m}:streamGenerateContent?alt=sse")).header("content-type", "application/json").body(to_gemini(body).to_string());
+            let mut r = c.post(format!("{base}/v1beta/models/{m}:streamGenerateContent?alt=sse")).header("content-type", "application/json").body(to_gemini_for(body, m).to_string());
             if let Some(k) = key {
                 r = r.header("x-goog-api-key", k);
             }
@@ -903,6 +950,7 @@ pub fn plain_error(p_name: &str, status: u16, text: &str) -> String {
         })
         .unwrap_or_else(|| text.chars().take(300).collect());
     let why = match status {
+        300..=399 => "answered with a redirect to another address, which New Horizon doesn't follow with your key. Check the provider's address.",
         401 | 403 => "didn't accept the key. Check it in Models → Providers.",
         402 => "says the account is out of credit.",
         404 => "doesn't know that model (or the address is wrong).",
@@ -935,6 +983,7 @@ fn plainer(body: &Value, text: &str) -> Value {
             o.remove(*k);
         }
         o.insert("nh_effort".into(), json!("medium"));
+        o.insert("nh_plain".into(), json!(true));
         if text.to_ascii_lowercase().contains("max_tokens") {
             o.remove("max_tokens");
         }
@@ -1376,6 +1425,9 @@ pub async fn cloud_fetch(
     let stop = open_add(id);
     let send = |v: Value| on_event.send(v).is_ok();
     let http = client()?;
+    let request_chars = body.len();
+    // Tokens used so far, kept for an answer that is stopped or breaks off (the provider bills those too).
+    let partial: Mutex<Usage> = Mutex::new(Usage::default());
     let result: Result<Usage, String> = async {
         for attempt in 0..2 {
             let fut = build(&http, &p, key.as_deref(), &model, &req).send();
@@ -1415,6 +1467,7 @@ pub async fn cloud_fetch(
                         }
                     }
                 }
+                *partial.lock().unwrap_or_else(|e| e.into_inner()) = t.partial(request_chars);
                 if streamed && !out.is_empty() {
                     for part in crate::enginekey::split_text(&out, crate::enginekey::PIECE_MAX) {
                         if !send(json!({ "data": part })) {
@@ -1431,6 +1484,7 @@ pub async fn cloud_fetch(
                     whole.add(&ch);
                 }
             }
+            *partial.lock().unwrap_or_else(|e| e.into_inner()) = t.partial(request_chars);
             if let Some(e) = t.error.take() {
                 return Err(format!("{}: {e}", p.name));
             }
@@ -1458,13 +1512,18 @@ pub async fn cloud_fetch(
             }
             Ok(())
         }
-        Err(e) if e == "STOPPED" => {
-            send(json!({ "end": true }));
-            Ok(())
-        }
         Err(e) => {
-            send(json!({ "error": e.clone() }));
-            Err(e)
+            let u = *partial.lock().unwrap_or_else(|x| x.into_inner());
+            if u.output > 0 {
+                record(&store, &p, &model, u, project.as_deref(), purpose.as_deref().unwrap_or("chat"));
+            }
+            if e == "STOPPED" {
+                send(json!({ "end": true }));
+                Ok(())
+            } else {
+                send(json!({ "error": e.clone() }));
+                Err(e)
+            }
         }
     }
 }
@@ -1532,6 +1591,48 @@ mod tests {
     }
 
     #[test]
+    fn reasoning_models_get_room_and_a_low_effort() {
+        let b = to_openai(&body(), "gpt-5-mini", Kind::Openai);
+        assert_eq!(b["reasoning_effort"], "low");
+        assert!(b["max_completion_tokens"].as_u64().unwrap() > 500);
+        assert!(b.get("temperature").is_none());
+        let mut hard = body();
+        hard["nh_effort"] = json!("max");
+        assert_eq!(to_openai(&hard, "o3", Kind::Openai)["reasoning_effort"], "high");
+        let plain = to_openai(&body(), "gpt-4.1", Kind::Openai);
+        assert!(plain.get("reasoning_effort").is_none());
+        assert_eq!(plain["max_completion_tokens"], 500);
+        assert!(reasons("openai/o4-mini") && !reasons("gpt-4o") && !reasons("o1x"));
+        let g = to_gemini_for(&body(), "gemini-2.5-flash");
+        assert_eq!(g["generationConfig"]["thinkingConfig"]["thinkingBudget"], 512);
+        assert!(g["generationConfig"]["maxOutputTokens"].as_u64().unwrap() > 500);
+        let old = to_gemini_for(&body(), "gemini-2.0-flash");
+        assert!(old["generationConfig"].get("thinkingConfig").is_none());
+        let mut retry = body();
+        retry["nh_plain"] = json!(true);
+        assert!(to_gemini_for(&retry, "gemini-2.5-pro")["generationConfig"].get("thinkingConfig").is_none());
+    }
+
+    #[test]
+    fn anthropic_thinks_only_without_tool_turns() {
+        let mut b = body();
+        b["nh_effort"] = json!("max");
+        assert!(to_anthropic(&b, "c").get("thinking").is_none()); // the body has a tool call and a tool answer
+        let mut plain = json!({ "messages": [{ "role": "user", "content": "hi" }], "nh_effort": "max" });
+        assert!(to_anthropic(&plain, "c").get("thinking").is_some());
+        plain["nh_effort"] = json!("low");
+        assert!(to_anthropic(&plain, "c").get("thinking").is_none());
+    }
+
+    #[test]
+    fn stopped_answers_still_count() {
+        let mut t = Translator::new(Kind::Compatible);
+        t.feed(&json!({ "choices": [{ "index": 0, "delta": { "content": "abcdefghij" } }] }));
+        let u = t.partial(400);
+        assert_eq!((u.input, u.output, u.estimated), (100, 3, true));
+    }
+
+    #[test]
     fn anthropic_body_takes_turns_and_carries_tools_and_pictures() {
         let b = to_anthropic(&body(), "claude-x");
         assert_eq!(b["system"], "Be brief.");
@@ -1549,8 +1650,7 @@ mod tests {
         assert_eq!(b["tools"][0]["input_schema"]["type"], "object");
         assert_eq!(b["stop_sequences"], json!(["User:"]));
         assert_eq!(b["temperature"], 0.6);
-        let mut hard = body();
-        hard["nh_effort"] = json!("max");
+        let hard = json!({ "messages": [{ "role": "user", "content": "hi" }], "nh_effort": "max", "temperature": 0.6, "max_tokens": 500 });
         let h = to_anthropic(&hard, "claude-x");
         assert!(h.get("temperature").is_none());
         assert!(h["max_tokens"].as_u64().unwrap() > h["thinking"]["budget_tokens"].as_u64().unwrap());
@@ -1699,7 +1799,6 @@ mod tests {
         });
         (format!("http://127.0.0.1:{port}"), h)
     }
-    use std::io::Read;
 
     fn provider(kind: Kind, base: &str) -> Provider {
         Provider { id: "t".into(), kind, name: "Test".into(), base_url: base.into(), models: vec![], enabled: true, monthly_limit: None, preset: None, key_for: None, key_tail: None }

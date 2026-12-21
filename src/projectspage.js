@@ -61,11 +61,11 @@
 
   // ---------------- asking the model a small job ----------------
   /** One whole answer from the model that answers now (cloud or this computer). */
-  async function askOnce(system, user, maxTokens = 700, purpose = "summary") {
+  async function askOnce(system, user, maxTokens = 700, purpose = "summary", signal) {
     const body = { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: maxTokens, temperature: 0.3, stream: false };
     if (!engine.cloud && engine.tools) body.chat_template_kwargs = { enable_thinking: false };
     if (!engine.cloud && nhTraits().stop.length) body.stop = [...nhTraits().stop];
-    const res = await NHAsk.post(body, undefined, { purpose, quiet: true });
+    const res = await NHAsk.post(body, signal, { purpose, quiet: true });
     if (!res.ok) throw await engineError(res);
     const j = await res.json();
     let text = j.choices?.[0]?.message?.content || "";
@@ -141,6 +141,8 @@
         "Summarize the earlier part of a conversation so it can continue without it. Keep every fact, decision, number, name, file and open question that may matter later; drop small talk. Write short paragraphs or bullet points, at most 250 words.",
         `${c.summary?.text ? `Summary so far:\n${c.summary.text}\n\nWhat came after:\n` : ""}${text}`,
         500,
+        "summary",
+        signal,
       );
       if (signal?.aborted || !sum) return;
       c.summary = { count: upTo, text: sum, ts: Date.now() };
@@ -149,6 +151,7 @@
       if (typeof saveChats === "function") saveChats();
       afterRender();
     } catch (e) {
+      if (signal?.aborted) return;
       console.error("Couldn't summarize the chat:", e); // the old way (leaving out the start) still works
     }
   }
