@@ -181,6 +181,7 @@ async function refreshEngine() {
     }
   }
   else engine = { model: "legend", port: Number(new URLSearchParams(location.search).get("port")) || 8080, error: null, tools: new URLSearchParams(location.search).has("tools"), traits: { qwen: false, depth: null, stop: ["User:", "<|eot_id|>"] } };
+  if (window.NHRoute && invoke) engine = NHRoute.overlay(engine); // 0.8: a cloud model picked by hand answers instead (router.js)
   els.modelName.textContent = modelName();
 }
 /** The name of the model that answers. */
@@ -203,6 +204,7 @@ async function followEngine() {
   try {
     for (let i = 0; i < 1500; i++) {
       await refreshEngine();
+      if (engine.cloud) { cloudReady(); return; }
       if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; }
       if (engine.asleep) { baseUrl = ASLEEP_URL; setStatus("ready", ASLEEP_TEXT); updateSend(); return; }
       if (engine.port) {
@@ -216,6 +218,24 @@ async function followEngine() {
   } finally { following = false; }
 }
 if (listen) listen("engine-state", () => followEngine());
+
+/** 0.8: a cloud model was picked: Send works without the engine here. */
+function cloudReady() {
+  baseUrl = baseUrl || ASLEEP_URL;
+  const c = engine.cloud;
+  setStatus("ready", c.local ? `${engine.name} · ${c.providerName}` : `Cloud: ${engine.name} · ${c.providerName}`);
+  updateSend();
+}
+/** The answering model changed (router.js): show it, and get the engine here ready if it answers now. */
+function routeChanged() {
+  if (!invoke || WEB) return;
+  engine = NHRoute.overlay(engine);
+  els.modelName.textContent = modelName();
+  if (engine.cloud) cloudReady(); else waitForEngine();
+  updateMode();
+  if (!els.modelMenu.hidden) renderMenu();
+}
+window.NHRoute?.onChange(routeChanged);
 
 /** Start loading the model as soon as the person starts typing, so it's ready by the time they send. */
 let lastWake = 0;
@@ -234,6 +254,7 @@ async function waitForEngine() {
     if (tries === 10 && invoke) setStatus("starting", window.NHSetup?.loadingText() || "Starting the AI…"); // setup.js
     try {
       await refreshEngine();
+      if (engine.cloud) { cloudReady(); updateMode(); return; } // 0.8: a cloud model answers; nothing to load here
       if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; } // firstrun.js: a new install downloads its model
       if (engine.asleep && !WEB) {
         baseUrl = ASLEEP_URL;
@@ -274,6 +295,13 @@ async function engineError(res) {
     const words = Math.round((engine.context || 4096) * 0.55).toLocaleString();
     const e = new Error(`That is too much for ${modelName()} to read at once (it can take about ${words} words, including the chat so far). Try a shorter message, start a new chat, or use a model with a bigger memory.`);
     e.friendly = true;
+    return e;
+  }
+  if (engine.cloud) { // 0.8: providers.rs puts the provider's own reason in plain words
+    let msg = "";
+    try { msg = JSON.parse(body).error?.message || ""; } catch { /* not JSON */ }
+    const e = new Error(msg || `${engine.cloud.providerName} answered ${res.status}${body ? ": " + body.slice(0, 200) : "."}`);
+    e.plain = true;
     return e;
   }
   return new Error(`The engine answered ${res.status}${body ? ": " + body.slice(0, 200) : "."}`);
@@ -421,6 +449,7 @@ function whenIdle(fn) {
 }
 function newChat() {
   if (!live && whenIdle(newChat)) return; // a plain answer keeps going into its own chat
+  if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat"); // 0.8: back to the Chat section
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
   closeDrawer();
   render();
@@ -437,6 +466,7 @@ function openChat(id) {
   if (!live && whenIdle(() => openChat(id))) return;
   const c = chats.find((x) => x.id === id);
   if (!c || (c !== current && !canLeaveChat())) return;
+  if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat"); // 0.8: back to the Chat section
   current = c;
   current.context = current.context || [];
   if (activeProject && c.project !== activeProject) activeProject = null;
@@ -481,7 +511,7 @@ const sameShape = (a, b) => a.length === b.length && a.every((n, k) => n === b[k
 /** A new row for message i (added at the end of the chat; render puts it in its place). */
 function makeRow(it, i) {
   if (it.kind === "tool") return addToolCard(it.label, it.detail, it.result, it.denied, it);
-  const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i });
+  const b = addBubble(it.role, it.content, it.file, { model: it.model, index: i, route: it.route });
   if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
   if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = window.NHChat?.thoughtLabel(it.thinkSecs) || "Thought it through";
   window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
@@ -537,6 +567,7 @@ function render() {
   // Anything else in the chat area (the start screen) stays above the messages.
   if (rows[0]) for (let node = rows[0].nextElementSibling; node;) { const next = node.nextElementSibling; if (!want.has(node)) els.messages.insertBefore(node, rows[0]); node = next; }
   renderProjectBits();
+  window.nhAfterRender?.(); // 0.8: the summary of a long chat's start (projectspage.js)
   // The newest answer keeps its buttons in view; a failed one keeps its "Restart the AI" button, and a
   // chat answer can be asked again.
   let last = null; // the newest message that isn't a tool step
@@ -937,6 +968,7 @@ function addBubble(role, text, file, opts = {}) {
     const who = document.createElement("span");
     who.className = "who";
     who.textContent = opts.model || "New Horizon";
+    window.NHRoute?.decorate(who, opts.route); // 0.8: where the answer ran, and why that model (router.js)
     const actions = document.createElement("div");
     actions.className = "msg-actions";
     const copy = document.createElement("button");
@@ -1046,6 +1078,7 @@ function startTurn(text, files) {
   current.mode = mode;
   if (!chats.includes(current)) { chats.unshift(current); renderList(); } // in the list now: another chat can be opened while it answers
   const item = { role: "user", content: text };
+  if (!current.items.length && current.project) window.NHProjects?.log(projectOf(current), `Chat started: ${current.title}`); // 0.8: project activity
   if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
   window.NHVision?.attach(item); // attached pictures go with the question (vision.js)
   current.items.push(item);
@@ -1067,6 +1100,8 @@ function guidance() {
   if (remembered) parts.push(remembered);
   const p = projectOf(current);
   if (p?.instructions?.trim()) parts.push(`Instructions for my project "${p.name}": ${p.instructions.trim()}`);
+  const pm = window.nhProjectMemoryNote?.(); // 0.8: the project's approved memory (projectspage.js)
+  if (pm) parts.push(pm);
   if (STYLES[style].note) parts.push(STYLES[style].note);
   const visual = window.nhPreviewNote?.(); // preview.js: "draw me a horse" for the small models, which skip the system message
   if (visual) parts.push(visual);
@@ -1161,8 +1196,12 @@ function chatMessages() {
   // New Horizon Pro and Ultra read system messages; the BitNet models don't, so for them it all rides on the question.
   if (engine.tools && notes.length) system += "\n\n" + notes.join("\n\n");
   if (engine.tools && ref) system += "\n\nReference files for this project:\n\n" + ref;
+  // 0.8: the start of a long chat may be summarized (projectspage.js NHWorking): the summary stands for it.
+  const skip = current.summary?.text ? current.summary.count : 0;
+  if (skip) system += `\n\nSummary of the earlier part of this conversation:\n${current.summary.text}`;
   const msgs = [{ role: "system", content: system }];
-  for (const it of current.items) {
+  for (const [idx, it] of current.items.entries()) {
+    if (idx < skip) continue;
     if (it.kind === "tool") continue;
     // Error text and empty "(stopped)" answers were never said by the model: leave them out.
     if (it.role === "assistant" && (it.failed || /^\((stopped|no answer yet)\)$/.test(it.content || ""))) continue;
@@ -1195,7 +1234,8 @@ async function sendChat(text, opts = {}) {
   if (WEB) await refreshEngine().catch(() => {});
   const chat = current; // the answer belongs to this chat, even if the person opens another one meanwhile
   const who = modelName();
-  const bubble = addBubble("assistant", "", null, { enter: true, model: who });
+  const route = window.NHRoute?.stamp();
+  const bubble = addBubble("assistant", "", null, { enter: true, model: who, route });
   const row = bubble.closest(".msg");
   row.classList.add("live");
   row.setAttribute("aria-busy", "true"); // screen readers read the answer once, when it is finished
@@ -1228,6 +1268,7 @@ async function sendChat(text, opts = {}) {
   };
   const paint = window.NHChat?.painter(draw) || { schedule: draw, flush() {} };
   try {
+    await window.NHWorking?.prepare(chat, abort.signal); // 0.8: summarize a chat too long to read (projectspage.js)
     const messages = chatMessages();
     const body = { messages, stream: true, ...effortOptions() };
     fitMaxTokens(messages, body);
@@ -1268,7 +1309,7 @@ async function sendChat(text, opts = {}) {
       reply = reply || await explainFailure(err);
       setAnswer(bubble, reply);
       addRestart(bubble, text);
-      chat.items.push({ role: "assistant", content: reply, model: who, failed: true });
+      chat.items.push({ role: "assistant", content: reply, model: who, failed: true, route });
       finishLive(row, bubble);
       return;
     }
@@ -1287,7 +1328,7 @@ async function sendChat(text, opts = {}) {
   if (!reply.trim()) setAnswer(bubble, cut === "thinking" ? "(no answer yet)" : "(stopped)");
   chat.items.push({
     role: "assistant", content: reply.trim() || (cut === "thinking" ? "(no answer yet)" : "(stopped)"), thinking: thought || undefined,
-    thinkSecs: thought ? thinkSecs : undefined, model: who, looped: looped || undefined, cut,
+    thinkSecs: thought ? thinkSecs : undefined, model: who, looped: looped || undefined, cut, route,
   });
 }
 /** The answer is finished: the row stops looking live. */
@@ -1551,8 +1592,9 @@ async function toolLoop(context, defs, maxResult, retryText) {
         // An answer that repeated itself (repeat.js): keep the first copy, with a note.
         const looped = !!window.NHRepeat && NHRepeat.loopCut(answer) >= 0;
         if (looped) answer = NHRepeat.trim(answer);
-        addBubble("assistant", answer, null, { enter: true, model: who });
-        current.items.push({ role: "assistant", content: answer, model: who, looped: looped || undefined });
+        const route = window.NHRoute?.stamp();
+        addBubble("assistant", answer, null, { enter: true, model: who, route });
+        current.items.push({ role: "assistant", content: answer, model: who, looped: looped || undefined, route });
         return;
       }
       for (const call of calls) {
@@ -1765,6 +1807,14 @@ async function send(text, opts = {}) {
   window.NHA11y?.answering(); // a11y.js: screen readers hear the answer once, when it is done
   // Whatever goes wrong, the app must not stay stuck on Stop: always finish the turn.
   let failed = null;
+  // 0.8: the model for this question (router.js): the one picked by hand, or the routing mode's choice.
+  const routed = !!(window.NHRoute && invoke && !WEB);
+  if (routed) {
+    const history = current.items.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0);
+    NHRoute.forQuestion({ text, images: window.NHVision?.count() || 0, history, project: current.project, tools: mode === "work" });
+    engine = NHRoute.overlay(engine);
+    els.modelName.textContent = modelName();
+  }
   try {
     const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
     if (mode !== "work" || !special) await ensurePlugins(); // plugins start when first used
@@ -1774,6 +1824,11 @@ async function send(text, opts = {}) {
     else await sendChat(text, opts);
   } catch (err) {
     if (err?.name !== "AbortError") { failed = err; console.error(err); }
+  }
+  if (routed) {
+    NHRoute.endQuestion();
+    engine = NHRoute.overlay(engine);
+    els.modelName.textContent = modelName();
   }
   saveChats();
   busy = false;
@@ -1805,7 +1860,11 @@ function updateMode() {
   els.emptyTitle.textContent = work ? "Work with your files" : "What are you working on?";
   els.emptyText.textContent = work
     ? `${engine.tools ? modelName() : "New Horizon Pro or Ultra"} can read, search and change files in the folder you choose, run commands and use plugins. It asks before changing anything.`
-    : "Everything runs on this computer, and nothing you type leaves it. Start with an idea below, or ask anything.";
+    : engine.cloud && !engine.cloud.local
+      ? `${modelName()} runs in the cloud at ${engine.cloud.providerName}: what you type here is sent there. Pick a model on this computer in the menu below to keep it private.`
+      : window.NHRoute && NHRoute.state.mode !== "manual" && NHRoute.cloudModels().length
+        ? `New Horizon picks a model for each question (${NHRoute.MODES[NHRoute.state.mode].label}), and each answer says where it ran.`
+        : "Everything runs on this computer, and nothing you type leaves it. Start with an idea below, or ask anything.";
   els.workNote.textContent = pluginTools.length ? `${pluginTools.length} plugin tools ready`
     : pluginList.length ? `${pluginList.length} plugin${pluginList.length === 1 ? "" : "s"}, started when first used` : "";
   if (work && typeof nhNext !== "undefined" && nhNext.mode) nhDisarm(); // assist.js: Study and Search chips are for chats
@@ -1924,11 +1983,13 @@ function renderMenu() {
       closeMenu();
       if (isDownloading(m.id)) { openModels(); return; }
       if (!m.installed) { queueDownloads([m.id]); return; }
+      if (engine.cloud && engine.local?.model === m.id) { window.NHRoute?.localPicked(); return; } // back to this computer, same model
       if (!current) useModel(m.id);
     };
     box.appendChild(b);
   }
   window.NHImagine?.cards(box, "menu"); // imagine.js: the picture model (doesn't replace the chat model)
+  if (!WEB && invoke) window.NHRoute?.menu(box); // 0.8: cloud models and how to pick (router.js)
   if (WEB) {
     const b = document.createElement("div");
     b.className = "menu-item current";
@@ -2157,6 +2218,7 @@ async function useModel(id) {
   closeMenu();
   if (busy) { abort?.abort(); for (let i = 0; busy && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); } // finish the answer first
   setStatus("starting", "Switching model…");
+  window.NHRoute?.localPicked(true); // 0.8: a model on this computer picked by hand answers from now on
   try {
     await invoke("switch_model", { id });
   } catch (err) {

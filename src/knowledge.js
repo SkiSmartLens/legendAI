@@ -1,0 +1,180 @@
+// New Horizon 0.8: the Knowledge section (roadmap Stage 3).
+// One place to search, read, edit and delete what New Horizon knows: every chat (the database's
+// full-text index), personal memory, each project's memory, instructions and reference files.
+// Nothing here is sent anywhere: searching happens in the app's database and in this page.
+// Loaded after main.js, memory.js, shell.js and projectspage.js.
+(() => {
+  "use strict";
+  if (!window.NHShell) return;
+  const el = NHShell.el;
+  let query = "";
+  let filter = "all";
+  let seq = 0;
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  /** A short piece of `text` around the first match of `q`, with the match marked. */
+  function snippet(text, q, len = 180) {
+    const t = String(text || "").replace(/\s+/g, " ");
+    const i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1;
+    if (i < 0) return esc(t.slice(0, len)) + (t.length > len ? "…" : "");
+    const a = Math.max(0, i - 60), b = Math.min(t.length, i + q.length + 110);
+    return (a ? "…" : "") + esc(t.slice(a, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length, b)) + (b < t.length ? "…" : "");
+  }
+
+  NHShell.register("knowledge", {
+    title: "Knowledge",
+    render(body) {
+      body.appendChild(el("p", "page-sub", "Everything New Horizon knows, in one place: your chats, what it remembers about you, and each project's memory, instructions and files. Search, read, change or delete any of it. It all stays on this computer."));
+      const bar = el("form", "k-search");
+      const input = el("input");
+      input.type = "search";
+      input.placeholder = "Search chats, memory and files";
+      input.value = query;
+      input.setAttribute("aria-label", "Search your knowledge");
+      bar.appendChild(input);
+      body.appendChild(bar);
+      const filters = el("div", "k-filters");
+      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["files", "Files"], ["projects", "Projects"]]) {
+        const b = el("button", "k-filter" + (filter === id ? " on" : ""), name);
+        b.type = "button";
+        b.onclick = () => { filter = id; NHShell.redraw(); };
+        filters.appendChild(b);
+      }
+      body.appendChild(filters);
+      const out = el("div");
+      body.appendChild(out);
+      const run = () => { query = input.value.trim(); draw(out); };
+      let t = null;
+      input.oninput = () => { clearTimeout(t); t = setTimeout(run, 220); };
+      bar.onsubmit = (e) => { e.preventDefault(); run(); };
+      draw(out);
+      setTimeout(() => input.focus(), 0);
+    },
+  });
+
+  async function draw(out) {
+    const mine = ++seq;
+    out.innerHTML = "";
+    if (!query) return overview(out);
+    const q = query.toLowerCase();
+    const hits = [];
+    // Chats: the database's index (every word of every chat), else titles and words in the page.
+    if (filter === "all" || filter === "chats") {
+      let ids = null;
+      try { ids = window.NHStore?.search ? await NHStore.search(query) : null; } catch { ids = null; }
+      if (mine !== seq) return;
+      const found = ids ? ids.map((id) => chats.find((c) => c.id === id)).filter(Boolean)
+        : chats.filter((c) => c.title.toLowerCase().includes(q) || c.items.some((it) => typeof it.content === "string" && it.content.toLowerCase().includes(q)));
+      for (const c of found.slice(0, 40)) {
+        const it = c.items.find((x) => typeof x.content === "string" && x.content.toLowerCase().includes(q));
+        const p = projectOf(c);
+        hits.push({ kind: "Chat", title: c.title, sub: (p ? `${p.name} · ` : "") + `${c.items.length} messages`, html: it ? snippet(it.content, query) : "", open: () => { NHShell.go("chat"); openChat(c.id); } });
+      }
+    }
+    if (filter === "all" || filter === "memory") {
+      if (typeof memory === "object") memory.facts.forEach((f) => { if (f.toLowerCase().includes(q)) hits.push({ kind: "About you", title: f, html: "", open: () => { query = ""; filter = "memory"; NHShell.redraw(); } }); });
+      for (const p of projects) for (const m of p.memory || []) if (m.text.toLowerCase().includes(q)) hits.push({ kind: `${p.name} memory${m.status === "proposed" ? " (proposed)" : ""}`, title: m.text, html: "", open: () => NHShell.go("projects", p.id) });
+    }
+    if (filter === "all" || filter === "files") {
+      for (const p of projects) for (const f of p.files || []) {
+        if (f.name.toLowerCase().includes(q) || (f.text || "").toLowerCase().includes(q)) hits.push({ kind: `${p.name} file`, title: f.name, html: snippet(f.text, query), open: () => NHShell.go("projects", p.id) });
+      }
+    }
+    if (filter === "all" || filter === "projects") {
+      for (const p of projects) if (p.name.toLowerCase().includes(q) || (p.instructions || "").toLowerCase().includes(q) || (p.tasks || []).some((t) => t.text.toLowerCase().includes(q))) {
+        hits.push({ kind: "Project", title: p.name, html: snippet(p.instructions || (p.tasks || []).map((t) => t.text).join(" · "), query), open: () => NHShell.go("projects", p.id) });
+      }
+    }
+    if (mine !== seq) return;
+    out.appendChild(el("p", "msg-line", hits.length ? `${hits.length} found` : "Nothing found. Try fewer or other words."));
+    const list = el("div", "row-list");
+    for (const h of hits) {
+      const r = el("button", "row-item x-card clickable k-hit");
+      r.type = "button";
+      const g = el("div", "grow");
+      g.append(el("div", "k-kind", h.kind), el("div", "ri-title", h.title));
+      if (h.sub) g.appendChild(el("div", "ri-sub", h.sub));
+      if (h.html) { const s = el("div", "ri-sub"); s.innerHTML = h.html; g.appendChild(s); }
+      r.appendChild(g);
+      r.onclick = h.open;
+      list.appendChild(r);
+    }
+    out.appendChild(list);
+  }
+
+  function overview(out) {
+    // About you: personal memory
+    if (filter === "all" || filter === "memory") {
+      out.appendChild(el("h2", "section-title", "About you"));
+      if (typeof memory !== "object") out.appendChild(el("p", "empty-note", "Memory isn't available here."));
+      else {
+        const lo = el("label", "switch-row");
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = !!memory.on;
+        cb.onchange = () => { memory.on = cb.checked; memorySave(); };
+        const t = el("div");
+        t.append(el("b", null, "Use what New Horizon remembers about you"), el("span", null, "The facts below go with every chat (the ones that fit, most relevant first). Say \"remember that…\" in a chat, or add them here."));
+        lo.append(cb, t);
+        out.appendChild(lo);
+        const list = el("div", "row-list");
+        list.style.marginTop = "10px";
+        if (!memory.facts.length) list.appendChild(el("p", "empty-note", "Nothing remembered yet."));
+        memory.facts.forEach((f, i) => {
+          const r = el("div", "row-item");
+          r.appendChild(el("div", "grow ri-title", f));
+          const e = el("button", "btn-outline small", "Edit"); e.type = "button";
+          e.onclick = () => { const v = prompt("Edit:", f); if (v == null) return; if (v.trim()) memory.facts[i] = v.trim().slice(0, 200); else memory.facts.splice(i, 1); memorySave(); NHShell.redraw(); };
+          const d = el("button", "btn-outline small", "Forget"); d.type = "button";
+          d.onclick = () => { memory.facts.splice(i, 1); memorySave(); NHShell.redraw(); };
+          r.append(e, d);
+          list.appendChild(r);
+        });
+        const add = el("form", "btn-row");
+        const inp = el("input", "text-in"); inp.placeholder = "Something to remember about you"; inp.style.flex = "1"; inp.maxLength = 200;
+        const b = el("button", "btn-outline small", "Add"); b.type = "submit";
+        add.append(inp, b);
+        add.onsubmit = (e) => { e.preventDefault(); if (inp.value.trim()) { memoryAdd(inp.value); memorySave(); NHShell.redraw(); } };
+        list.appendChild(add);
+        out.appendChild(list);
+      }
+    }
+    // Projects' memory
+    if (filter === "all" || filter === "memory" || filter === "projects") {
+      out.appendChild(el("h2", "section-title", "Project memory"));
+      const grid = el("div", "card-grid");
+      if (!projects.length) grid.appendChild(el("p", "empty-note", "No projects yet."));
+      for (const p of projects) {
+        const mem = p.memory || [];
+        const c = el("button", "x-card clickable");
+        c.type = "button";
+        const ok = mem.filter((m) => m.status === "approved");
+        const prop = mem.length - ok.length;
+        c.append(el("h3", null, p.name), el("p", null, ok.length ? ok.slice(0, 3).map((m) => m.text).join(" · ") : "Nothing remembered yet."));
+        if (prop) c.appendChild(el("span", "pill warn", `${prop} to review`));
+        c.onclick = () => NHShell.go("projects", p.id);
+        grid.appendChild(c);
+      }
+      out.appendChild(grid);
+    }
+    // Files
+    if (filter === "all" || filter === "files") {
+      out.appendChild(el("h2", "section-title", "Files"));
+      const list = el("div", "row-list");
+      let n = 0;
+      for (const p of projects) for (const f of p.files || []) {
+        n++;
+        const r = el("button", "row-item x-card clickable");
+        r.type = "button";
+        const g = el("div", "grow");
+        g.append(el("div", "ri-title", f.name), el("div", "ri-sub", `${p.name} · ${(f.text || "").length.toLocaleString()} characters`));
+        r.appendChild(g);
+        r.onclick = () => NHShell.go("projects", p.id);
+        list.appendChild(r);
+      }
+      if (!n) list.appendChild(el("p", "empty-note", "No reference files yet. Add them on a project's page. To ask questions about a whole folder of documents, use Ask a folder in the Tools menu under the message box."));
+      out.appendChild(list);
+    }
+    if (filter === "chats") {
+      out.appendChild(el("p", "empty-note", `Type to search all ${chats.length} chats, every word of them.`));
+    }
+  }
+})();

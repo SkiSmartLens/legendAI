@@ -20,8 +20,49 @@
     return m?.traits || NONE;
   }
 
-  /** Sends one chat-completions request. Returns the Response (its body streams when body.stream is set). */
-  function post(body, signal) {
+  /**
+   * Sends one chat-completions request. Returns the Response (its body streams when body.stream is set).
+   * 0.8: when the answering model is a cloud model (router.js puts it in `engine.cloud`, or `opts.route`
+   * names one), the request goes to it through the app (cloudlink.js) instead of the engine here.
+   * `opts.route`: "local" for this computer, or {provider, model}; `opts.purpose`: a word for the usage log.
+   */
+  async function post(body, signal, opts = {}) {
+    const e = typeof engine === "object" && engine ? engine : {};
+    const route = opts.route === "local" ? null : opts.route || e.cloud || null;
+    if (route && window.NHCloud) return cloud(route, body, signal, opts);
+    return local(body, signal);
+  }
+
+  async function cloud(route, body, signal, opts) {
+    const project = opts.project !== undefined ? opts.project : (typeof current === "object" ? current?.project : null) || null;
+    const b = { ...body, nh_effort: typeof effort === "string" ? effort : "medium" };
+    const purpose = opts.purpose || (body.tools ? "tools" : "chat");
+    // A question that may cost more than the amount set in Models → Routing is shown first (once per answer).
+    const est = purpose === "chat" && !opts.quiet ? window.NHRoute?.estimate(b) : null;
+    if (est != null && est > (window.NHRoute?.state.ask ?? 0.05) &&
+        !confirm(`This question may cost about $${est < 0.1 ? est.toFixed(3) : est.toFixed(2)} with ${route.providerName || route.provider} (a long chat is sent again with every question). Send it?`)) {
+      throw new DOMException("Not sent.", "AbortError");
+    }
+    try {
+      return await NHCloud.fetch(route, b, signal, { project, purpose });
+    } catch (err) {
+      // A project's files and memory go to a provider only after a yes for that project and provider.
+      if (err?.code !== "CONSENT" || !project || typeof projects === "undefined") throw err;
+      const p = projects.find((x) => x.id === project);
+      const name = route.providerName || route.provider;
+      if (!p || !confirm(`${err.message}\n\nSend this project's files and memory to ${name} for this and later chats in "${p.name}"? You can take this back in the project's settings.`)) {
+        const e2 = new Error(`Not sent: "${p?.name || "This project"}" keeps its files and memory on this computer unless you allow ${name}. Pick a model on this computer, or allow it when asked.`);
+        e2.plain = true;
+        throw e2;
+      }
+      p.cloudOk = [...new Set([...(p.cloudOk || []), route.provider])];
+      if (typeof saveProjects === "function") saveProjects();
+      await window.NHStore?.flush?.("cloud");
+      return NHCloud.fetch(route, b, signal, { project, purpose });
+    }
+  }
+
+  function local(body, signal) {
     const fetchIt = typeof engineFetch === "function" ? engineFetch : (window.NHEngine?.fetch || fetch);
     return fetchIt(`${baseUrl}/v1/chat/completions`, {
       method: "POST",

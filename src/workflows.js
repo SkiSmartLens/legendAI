@@ -1,0 +1,641 @@
+// New Horizon 0.8: workflows (roadmap Stage 4).
+// A workflow is a saved list of steps that run one after another, each one visible:
+//   ask      ask a model (this computer, a cloud model, or let New Horizon pick), with a prompt that can
+//            use {{input}} (what you typed when starting it), {{previous}} and {{step N}} (earlier results)
+//   web      search the web (when web search is on) and keep the results as text
+//   files    read files you pick when it runs, or the project's reference files
+//   tool     call a plugin's tool with arguments (the plugin asks for your Allow, checked by the app)
+//   approve  stop and show the result so far: you can change it, then Continue or Stop
+//   coder    hand a task to New Horizon Coder (Workspace mode) in a folder you choose
+//   save     put the result in a new chat, a file, the project's memory (proposed) or the clipboard
+// Fixed steps rather than an open-ended agent, so the small models on this computer can do the steps
+// that suit them. Every run is kept (history), a failed step can be retried, and workflows can be
+// exported as a file to share and imported again. Workflows and runs are rows in the app's database
+// (db.rs lists "workflows" and "runs"). Plugin calls go through the app's permission check
+// (permissions.rs) like a chat's. Loaded after main.js, shell.js and projectspage.js.
+(() => {
+  "use strict";
+  if (!window.NHShell) return;
+  const el = NHShell.el;
+  const T = window.__TAURI__?.core;
+  const WF_KEY = "nh-workflows", RUN_KEY = "nh-runs";
+  const MAX_RUNS = 60;
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const TYPES = {
+    ask: "Ask a model",
+    web: "Search the web",
+    files: "Read files",
+    tool: "Use a plugin",
+    approve: "Wait for my OK",
+    coder: "Hand to Coder",
+    save: "Save the result",
+  };
+
+  let flows = [];
+  let runs = [];
+  let loaded = false;
+  let view = { kind: "list" }; // {kind: "list"} | {kind: "edit", id} | {kind: "run", id}
+  let running = null; // {run, abort, wait: resolve fn for approve}
+
+  // ---------------- saving ----------------
+  async function load() {
+    if (loaded) return;
+    loaded = true;
+    if (window.NHStore?.file) {
+      const [a, b] = await Promise.all([NHStore.load("workflows", WF_KEY).catch(() => null), NHStore.load("runs", RUN_KEY).catch(() => null)]);
+      if (a) flows = a.list.filter((x) => x && x.id && Array.isArray(x.steps));
+      if (b) runs = b.list.filter((x) => x && x.id);
+    } else {
+      try { flows = JSON.parse(localStorage.getItem(WF_KEY)) || []; } catch { flows = []; }
+      try { runs = JSON.parse(localStorage.getItem(RUN_KEY)) || []; } catch { runs = []; }
+    }
+    if (!flows.length && !localStorage.getItem("nh-workflows-seeded")) {
+      flows = TEMPLATES.map((t) => ({ ...clone(t), id: uid(), created: Date.now() }));
+      try { localStorage.setItem("nh-workflows-seeded", "1"); } catch { /* */ }
+      saveFlows();
+    }
+  }
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  function saveFlows() {
+    if (window.NHStore?.file) NHStore.save("workflows", () => JSON.stringify(flows));
+    else try { localStorage.setItem(WF_KEY, JSON.stringify(flows)); } catch { /* full */ }
+  }
+  function saveRuns() {
+    runs = runs.slice(0, MAX_RUNS);
+    if (window.NHStore?.file) NHStore.save("runs", () => JSON.stringify(runs));
+    else try { localStorage.setItem(RUN_KEY, JSON.stringify(runs)); } catch { /* full */ }
+  }
+
+  // ---------------- the three starter templates ----------------
+  const TEMPLATES = [
+    {
+      name: "Research", description: "Searches the web, then writes a short answer with its sources.", inputLabel: "What do you want to find out?",
+      steps: [
+        { type: "web", title: "Search the web", query: "{{input}}" },
+        { type: "ask", title: "Write the answer", model: "auto", prompt: "Using only the search results below, answer the question in a few short paragraphs. Say where each fact comes from (the site's name). If the results don't answer it, say so.\n\nQuestion: {{input}}\n\nSearch results:\n{{previous}}" },
+        { type: "approve", title: "Check it" },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
+      name: "Documents to spreadsheet", description: "Reads the documents you pick and puts what you ask for into a table you can open in Excel.", inputLabel: "Which columns do you want? (e.g. date, company, total)",
+      steps: [
+        { type: "files", title: "Pick the documents", source: "pick" },
+        { type: "ask", title: "Make the table", model: "auto", prompt: "From each document below, take these values: {{input}}.\nAnswer with a CSV table only: a header row with those column names, then one row per document. Put quotes around values that contain commas. Leave a value empty when the document doesn't say.\n\n{{previous}}" },
+        { type: "approve", title: "Check the table" },
+        { type: "save", title: "Save as a spreadsheet", to: "file", name: "table.csv" },
+      ],
+    },
+    {
+      name: "Coding", description: "Plans a change with you, then hands it to New Horizon Coder, which edits the files and runs the tests.", inputLabel: "What should be built or fixed?",
+      steps: [
+        { type: "ask", title: "Plan it", model: "auto", prompt: "Make a short, numbered plan for this coding task: what to look at, what to change and how to check it works. No code yet.\n\nTask: {{input}}" },
+        { type: "approve", title: "Agree the plan" },
+        { type: "coder", title: "Hand to Coder", task: "{{input}}\n\nFollow this plan:\n{{previous}}" },
+      ],
+    },
+  ];
+
+  // ---------------- running ----------------
+  /** {{input}}, {{previous}} and {{step N}} in `text`. */
+  function fill(text, run, i) {
+    return String(text || "").replace(/\{\{\s*(input|previous|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
+      if (/^input$/i.test(what)) return run.input || "";
+      if (/^previous$/i.test(what)) {
+        for (let k = i - 1; k >= 0; k--) if (run.steps[k].output != null) return run.steps[k].output;
+        return "";
+      }
+      const s = run.steps[Number(n) - 1];
+      return s?.output ?? "";
+    });
+  }
+
+  /** The route a step asks for: "local", a cloud key, "auto" (routing decides) or "current". */
+  function routeFor(step, prompt, run) {
+    const m = step.model || "current";
+    if (m === "local") return { route: "local", name: (engine.local || engine).name || "this computer" };
+    if (m.startsWith("cloud:")) {
+      const c = window.NHRoute?.byKey(m);
+      if (!c) throw new Error("That cloud model isn't set up any more. Pick another model for this step.");
+      return { route: { provider: c.provider, model: c.model, providerName: c.providerName }, name: c.name };
+    }
+    if (m === "auto" && window.NHRoute) {
+      const d = NHRoute.decide({ text: prompt, history: 0, project: run.project });
+      if (!d.key) return { route: "local", name: "this computer", why: d.why };
+      const c = NHRoute.byKey(d.key);
+      return { route: { provider: c.provider, model: c.model, providerName: c.providerName }, name: c.name, why: d.why };
+    }
+    if (engine.cloud) return { route: { provider: engine.cloud.provider, model: engine.cloud.model, providerName: engine.cloud.providerName }, name: engine.name };
+    return { route: "local", name: modelName() };
+  }
+
+  async function askStep(step, run, i, signal) {
+    const prompt = fill(step.prompt, run, i);
+    const { route, name, why } = routeFor(step, prompt, run);
+    const loc = engine.local || engine;
+    const cloud = route !== "local";
+    const ctx = cloud ? (NHRoute.byKey(`cloud:${route.provider}/${route.model}`)?.context || 128000) : (loc.context || 4096);
+    const room = Math.floor(ctx * 0.6 * 3.2);
+    const text = prompt.length > room ? prompt.slice(0, room) + "\n\n[cut: too long for this model]" : prompt;
+    const body = { messages: [{ role: "user", content: text }], max_tokens: Math.min(4000, Math.floor(ctx / 3)), temperature: 0.4, stream: false };
+    if (!cloud) {
+      if (loc.tools) body.chat_template_kwargs = { enable_thinking: false };
+      const tr = window.NHAsk?.traits(loc.model);
+      if (tr?.stop?.length) body.stop = [...tr.stop];
+      if (!baseUrl) throw new Error("The model on this computer isn't ready yet.");
+    }
+    run.steps[i].note = `${name}${why ? ` · ${why}` : ""}`;
+    const res = await NHAsk.post(body, signal, { route: cloud ? route : "local", purpose: "workflow", project: run.project || null, quiet: true });
+    if (!res.ok) throw await engineError(res);
+    const j = await res.json();
+    return String(j.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  }
+
+  async function webStep(step, run, i) {
+    if (!T?.invoke) throw new Error("Web search works in the New Horizon app.");
+    const st = await T.invoke("web_search_get").catch(() => null);
+    if (!st?.enabled) throw new Error("Web search is off. Turn it on in Settings (Tools and plugins), then retry this step.");
+    const q = fill(step.query || "{{input}}", run, i).slice(0, 300);
+    const d = await T.invoke("web_search", { query: q, pages: 3, pageChars: 1500 });
+    const list = d?.results || [];
+    if (!list.length) return "No results.";
+    return list.map((r, k) => `[${k + 1}] ${r.title || ""} (${r.url || ""})\n${(r.text || r.snippet || "").trim()}`).join("\n\n");
+  }
+
+  function pickFiles() {
+    return new Promise((resolve) => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.multiple = true;
+      inp.accept = ".txt,.md,.csv,.json,.html,.htm,.xml,.pdf,.docx,.odt,.rtf,.log,.yml,.yaml";
+      inp.onchange = () => resolve([...inp.files]);
+      window.addEventListener("focus", () => setTimeout(() => { if (!inp.files?.length) resolve([]); }, 800), { once: true });
+      inp.click();
+    });
+  }
+  async function filesStep(step, run) {
+    if (step.source === "project") {
+      const p = projects.find((x) => x.id === run.project);
+      if (!p?.files?.length) throw new Error("Pick a project with reference files for this workflow (its settings), or let it ask for files.");
+      return p.files.map((f) => `=== ${f.name} ===\n${f.text}`).join("\n\n");
+    }
+    const list = await pickFiles();
+    if (!list.length) throw new Error("No files were picked.");
+    const { files, note } = await readTextFiles(list.slice(0, 20), 400000);
+    if (!files.length) throw new Error(note || "Those files couldn't be read.");
+    return files.map((f) => `=== ${f.name} ===\n${f.text}`).join("\n\n");
+  }
+
+  async function toolStep(step, run, i, signal, card) {
+    if (!T?.invoke) throw new Error("Plugins work in the New Horizon app.");
+    const server = step.server, tool = step.tool;
+    if (!server || !tool) throw new Error("Choose the plugin and tool for this step.");
+    let args;
+    try { args = JSON.parse(fill(step.args || "{}", run, i)); } catch { throw new Error("The tool's arguments aren't valid JSON after filling in the results. Check the step."); }
+    if (!pluginTools.some((x) => x.server === server && x.tool === tool) && typeof startPlugins === "function") await startPlugins([server]);
+    const safe = window.nhPluginSafe?.(server, tool);
+    if (!safe) {
+      const ok = await approval(card, `Allow ${window.nhPluginNames?.[server] || server} to run ${tool}?`, JSON.stringify(args, null, 2), signal, null, i);
+      if (!ok) throw new Error("You didn't allow the plugin.");
+    }
+    const grant = safe ? null : await T.invoke("mcp_grant", { server, tool, args, always: false });
+    return String(await T.invoke("mcp_call", { server, tool, args, grant }));
+  }
+
+  /**
+   * A yes or no in the run view (drawn by runPage, so it survives leaving the page and coming back):
+   * resolves true for Allow, {text} for Continue (with the text as changed), false for Deny or Stop.
+   */
+  function approval(_card, question, detail, signal, editable, i) {
+    return new Promise((resolve) => {
+      const done = (v) => {
+        signal?.removeEventListener("abort", stop);
+        if (running) { running.wait = null; running.ask = null; }
+        resolve(v);
+      };
+      const stop = () => done(false);
+      signal?.addEventListener("abort", stop, { once: true });
+      if (running) { running.wait = done; running.ask = { i, question, detail, editable }; }
+      redrawRun();
+    });
+  }
+  /** The open question of a running workflow, under its step. */
+  function askBox(ask) {
+    const box = el("div", "x-card");
+    box.style.margin = "0 14px 12px";
+    box.appendChild(el("h3", null, ask.question));
+    let area = null;
+    if (ask.editable != null) {
+      area = el("textarea", "text-in");
+      area.rows = 12;
+      area.style.width = "100%";
+      area.value = ask.editable;
+      box.appendChild(area);
+    } else if (ask.detail) {
+      const pre = el("pre", null, ask.detail.slice(0, 20000));
+      pre.style.whiteSpace = "pre-wrap";
+      box.appendChild(pre);
+    }
+    const bar = el("div", "btn-row");
+    const yes = el("button", "btn-primary small", ask.editable != null ? "Continue" : "Allow"); yes.type = "button";
+    const no = el("button", "btn-outline small", ask.editable != null ? "Stop here" : "Deny"); no.type = "button";
+    yes.onclick = () => running?.wait?.(area ? { text: area.value } : true);
+    no.onclick = () => running?.wait?.(false);
+    bar.append(yes, no);
+    box.appendChild(bar);
+    return box;
+  }
+
+  async function saveStep(step, run, i) {
+    const text = fill("{{previous}}", run, i);
+    const wf = flows.find((f) => f.id === run.flow);
+    switch (step.to) {
+      case "file": {
+        const name = fill(step.name || `${wf?.name || "result"}.txt`, run, i).replace(/[\\/:*?"<>|]+/g, " ").trim() || "result.txt";
+        const body = /\.csv$/i.test(name) ? text.replace(/^```[a-z]*\n?|\n?```$/gim, "").trim() + "\n" : text;
+        const ok = await saveText(name, body);
+        return ok === false ? "Not saved." : `Saved as ${name}.`;
+      }
+      case "memory": {
+        const p = projects.find((x) => x.id === run.project);
+        if (!p) throw new Error("This workflow isn't tied to a project, so there is no project memory to add to.");
+        p.memory = [...(p.memory || []), { id: uid(), kind: "fact", text: text.slice(0, 300), status: "proposed", ts: Date.now() }];
+        window.NHProjects?.log(p, `Workflow "${run.name}" proposed a memory item`);
+        saveProjects();
+        return `Added to ${p.name}'s memory, waiting for your OK on the project page.`;
+      }
+      case "clipboard":
+        return (await copyText(text)) ? "Copied." : "Couldn't copy.";
+      default: {
+        const c = { id: Date.now().toString(36), title: `${run.name}: ${(run.input || "").slice(0, 36)}`.trim(), mode: "chat", items: [], context: [], project: run.project || undefined };
+        if (run.input) c.items.push({ role: "user", content: run.input });
+        c.items.push({ role: "assistant", content: text, model: `Workflow: ${run.name}` });
+        chats.unshift(c);
+        saveChats();
+        renderList();
+        run.chat = c.id;
+        return "Saved as a chat.";
+      }
+    }
+  }
+
+  async function coderStep(step, run, i) {
+    const task = fill(step.task || "{{previous}}", run, i);
+    NHShell.go("chat");
+    if (mode !== "work" && typeof setMode === "function") await setMode("work");
+    if (mode !== "work") throw new Error("Coder needs Workspace mode (New Horizon Pro or a bigger model, or a cloud model with tools).");
+    els.prompt.value = task;
+    els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!folder) {
+      setToast("Choose the folder to work in, then press Send.", 8000);
+      return "Handed to Coder: choose the folder, then press Send.";
+    }
+    setToast("The task is in the message box: check it, then press Send.", 8000);
+    return "Handed to Coder.";
+  }
+
+  /** Runs `run` from step `from` (0 to start; a retry starts at the failed step). */
+  async function execute(run, from = 0) {
+    if (running) { setToast("Another workflow is running. Stop it first.", 5000); return; }
+    const abort = new AbortController();
+    running = { run, abort, wait: null };
+    run.state = "running";
+    run.ended = null;
+    saveRuns();
+    redrawRun();
+    try {
+      for (let i = from; i < run.steps.length; i++) {
+        const s = run.steps[i];
+        const def = run.def[i];
+        s.state = "running";
+        s.error = null;
+        s.started = Date.now();
+        redrawRun();
+        const card = document.querySelector(`.run-step[data-i="${i}"]`) || document.body;
+        try {
+          if (def.type === "ask") s.output = await askStep(def, run, i, abort.signal);
+          else if (def.type === "web") s.output = await webStep(def, run, i);
+          else if (def.type === "files") s.output = await filesStep(def, run, i);
+          else if (def.type === "tool") s.output = await toolStep(def, run, i, abort.signal, card);
+          else if (def.type === "approve") {
+            s.state = "waiting";
+            const prev = fill("{{previous}}", run, i);
+            const r = await approval(card, def.message || "Look it over. Change anything you like, then continue.", null, abort.signal, prev, i);
+            if (!r) { s.state = "stopped"; run.state = "stopped"; break; }
+            s.output = r.text;
+          } else if (def.type === "coder") s.output = await coderStep(def, run, i);
+          else if (def.type === "save") s.output = await saveStep(def, run, i);
+          if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
+          s.state = "done";
+        } catch (e) {
+          if (e?.name === "AbortError" || abort.signal.aborted) { s.state = "stopped"; run.state = "stopped"; break; }
+          s.state = "failed";
+          s.error = e?.message || String(e);
+          run.state = "failed";
+          break;
+        } finally {
+          s.ended = Date.now();
+          saveRuns();
+          redrawRun();
+        }
+      }
+      if (run.state === "running") run.state = "done";
+    } finally {
+      run.ended = Date.now();
+      running = null;
+      saveRuns();
+      const p = projects.find((x) => x.id === run.project);
+      if (p) { window.NHProjects?.log(p, `Workflow "${run.name}" ${run.state === "done" ? "finished" : run.state}`); saveProjects(); }
+      redrawRun();
+    }
+  }
+
+  function start(wf, input) {
+    const run = {
+      id: uid(), flow: wf.id, name: wf.name, input: input || "", project: wf.project || null, started: Date.now(), state: "running",
+      def: clone(wf.steps), steps: wf.steps.map((s) => ({ title: s.title || TYPES[s.type], type: s.type, state: "waiting-to-run", output: null })),
+    };
+    runs.unshift(run);
+    view = { kind: "run", id: run.id };
+    NHShell.go("workflows", view);
+    execute(run, 0);
+  }
+
+  // ---------------- pages ----------------
+  NHShell.register("workflows", {
+    title: (v) => {
+      const x = v || view;
+      if (x.kind === "edit") return x.id ? `Edit: ${flows.find((f) => f.id === x.id)?.name || "workflow"}` : "New workflow";
+      if (x.kind === "run") return runs.find((r) => r.id === x.id)?.name || "Run";
+      return "Workflows";
+    },
+    async render(body, v) {
+      if (v && typeof v === "object") view = v;
+      await load();
+      if (view.kind === "edit") editPage(body);
+      else if (view.kind === "run") runPage(body);
+      else listPage(body);
+    },
+  });
+  const goView = (v) => { view = v; NHShell.go("workflows", v); };
+  function redrawRun() { if (NHShell.shown === "workflows" && view.kind === "run") NHShell.redraw(); }
+
+  function listPage(body) {
+    body.appendChild(el("p", "page-sub", "A workflow is a list of steps you can run again any time: ask a model, search the web, read files, use a plugin, wait for your OK, save the result. Each step shows what it did, and every run is kept below."));
+    const bar = el("div", "btn-row");
+    const add = el("button", "btn-primary small", "New workflow"); add.type = "button";
+    add.onclick = () => goView({ kind: "edit", id: null });
+    const imp = el("button", "btn-outline small", "Import"); imp.type = "button";
+    imp.onclick = async () => {
+      const list = await pickFiles();
+      if (!list[0]) return;
+      try {
+        const w = JSON.parse(await list[0].text());
+        const one = (x) => {
+          if (!x || typeof x.name !== "string" || !Array.isArray(x.steps)) throw new Error("That file isn't a New Horizon workflow.");
+          const steps = x.steps.filter((s) => TYPES[s?.type]).map((s) => ({ ...s }));
+          return { name: x.name.slice(0, 80), description: String(x.description || "").slice(0, 300), inputLabel: String(x.inputLabel || "").slice(0, 120), steps, id: uid(), created: Date.now() };
+        };
+        const got = (Array.isArray(w.workflows) ? w.workflows : [w]).map(one);
+        flows.unshift(...got);
+        saveFlows();
+        setToast(`Imported ${got.map((g) => g.name).join(", ")}. Plugin steps ask before they run.`, 6000);
+        NHShell.redraw();
+      } catch (e) { alert(e.message || e); }
+    };
+    bar.append(add, imp);
+    body.appendChild(bar);
+    const grid = el("div", "card-grid");
+    grid.style.marginTop = "14px";
+    if (!flows.length) grid.appendChild(el("p", "empty-note", "No workflows yet."));
+    for (const wf of flows) {
+      const c = el("div", "x-card");
+      const h = el("h3", null, wf.name);
+      const p = projects.find((x) => x.id === wf.project);
+      if (p) h.append(" ", el("span", "pill", p.name));
+      c.append(h, el("p", null, wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → ")));
+      c.appendChild(el("p", null, `${wf.steps.length} step${wf.steps.length === 1 ? "" : "s"}`));
+      const b = el("div", "btn-row");
+      const run = el("button", "btn-primary small", "Run"); run.type = "button";
+      run.onclick = () => {
+        const needs = wf.steps.some((s) => /\{\{\s*input\s*\}\}/i.test(JSON.stringify(s)));
+        const input = needs ? prompt(wf.inputLabel || "What should it work on?") : "";
+        if (needs && input == null) return;
+        start(wf, input);
+      };
+      const edit = el("button", "btn-outline small", "Edit"); edit.type = "button";
+      edit.onclick = () => goView({ kind: "edit", id: wf.id });
+      const exp = el("button", "btn-outline small", "Export"); exp.type = "button";
+      exp.onclick = () => {
+        const { id, created, project, ...rest } = wf;
+        saveText(`${wf.name.replace(/[\\/:*?"<>|]+/g, " ")}.nhworkflow.json`, JSON.stringify({ newHorizonWorkflow: 1, ...rest }, null, 2)).catch((e) => alert(e));
+      };
+      b.append(run, edit, exp);
+      c.appendChild(b);
+      grid.appendChild(c);
+    }
+    body.appendChild(grid);
+    if (!flows.length || !flows.some((f) => TEMPLATES.some((t) => t.name === f.name))) {
+      const t = el("div", "btn-row");
+      t.style.marginTop = "10px";
+      const b = el("button", "btn-outline small", "Add the starter templates"); b.type = "button";
+      b.onclick = () => { flows.push(...TEMPLATES.map((x) => ({ ...clone(x), id: uid(), created: Date.now() }))); saveFlows(); NHShell.redraw(); };
+      t.appendChild(b);
+      body.appendChild(t);
+    }
+
+    body.appendChild(el("h2", "section-title", "History"));
+    const list = el("div", "row-list");
+    if (!runs.length) list.appendChild(el("p", "empty-note", "No runs yet."));
+    for (const r of runs.slice(0, 30)) {
+      const row = el("button", "row-item x-card clickable");
+      row.type = "button";
+      const g = el("div", "grow");
+      g.append(el("div", "ri-title", `${r.name}${r.input ? `: ${r.input.slice(0, 60)}` : ""}`), el("div", "ri-sub", new Date(r.started).toLocaleString()));
+      row.append(g, stateTag(r.state));
+      row.onclick = () => goView({ kind: "run", id: r.id });
+      list.appendChild(row);
+    }
+    if (runs.length) {
+      const clear = el("button", "btn-outline small", "Clear history"); clear.type = "button";
+      clear.onclick = () => { if (!confirm("Delete the history of finished runs?")) return; runs = runs.filter((r) => r.state === "running"); saveRuns(); NHShell.redraw(); };
+      list.appendChild(clear);
+    }
+    body.appendChild(list);
+  }
+
+  function stateTag(s) {
+    const map = { done: ["Done", "ok"], failed: ["Failed", "bad"], stopped: ["Stopped", "warn"], running: ["Running", ""] };
+    const [t, c] = map[s] || [s, ""];
+    return el("span", "pill " + c, t);
+  }
+
+  function modelOptions(sel, value) {
+    const opts = [["auto", "Let New Horizon pick"], ["current", "The model in use"], ["local", "This computer"]];
+    for (const m of window.NHRoute?.cloudModels() || []) opts.push([m.key, `${m.name} · ${m.providerName}`]);
+    for (const [v, t] of opts) { const o = el("option", null, t); o.value = v; if (v === (value || "auto")) o.selected = true; sel.appendChild(o); }
+  }
+
+  function editPage(body) {
+    const orig = view.id ? flows.find((f) => f.id === view.id) : null;
+    const wf = orig ? clone(orig) : { name: "", description: "", inputLabel: "", steps: [{ type: "ask", title: "Ask a model", model: "auto", prompt: "{{input}}" }] };
+    const grid = el("div", "form-grid");
+    const field = (label, input, full, hint) => { const l = el("label", "field" + (full ? " full" : "")); l.append(label, input); if (hint) l.appendChild(el("span", "hint-text", hint)); grid.appendChild(l); return input; };
+    const name = field("Name", el("input")); name.value = wf.name; name.maxLength = 80;
+    const proj = field("Project (optional)", el("select"), false, "Its privacy settings apply, its files can be read, and results can go to its memory.");
+    for (const [v, t] of [["", "None"], ...projects.map((p) => [p.id, p.name])]) { const o = el("option", null, t); o.value = v; if ((wf.project || "") === v) o.selected = true; proj.appendChild(o); }
+    const desc = field("What it does", el("input"), true); desc.value = wf.description || "";
+    const inl = field("Question asked when it starts", el("input"), true, "Its answer is {{input}} in the steps. Leave it out of the steps if none is needed."); inl.value = wf.inputLabel || ""; inl.placeholder = "What should it work on?";
+    body.appendChild(grid);
+    body.appendChild(el("h2", "section-title", "Steps"));
+    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result and {{step 2}} the result of step 2."));
+    const list = el("div", "step-list");
+    const drawSteps = () => {
+      list.innerHTML = "";
+      wf.steps.forEach((s, i) => list.appendChild(stepCard(wf, s, i, drawSteps)));
+    };
+    drawSteps();
+    body.appendChild(list);
+    const addBar = el("div", "btn-row");
+    addBar.style.margin = "12px 0";
+    const addSel = el("select", "text-in");
+    for (const [k, t] of Object.entries(TYPES)) { const o = el("option", null, t); o.value = k; addSel.appendChild(o); }
+    const addBtn = el("button", "btn-outline small", "Add step"); addBtn.type = "button";
+    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : {}) }); drawSteps(); };
+    addBar.append(addSel, addBtn);
+    body.appendChild(addBar);
+    const msg = el("p", "msg-line");
+    const bar = el("div", "btn-row");
+    const save = el("button", "btn-primary small", "Save"); save.type = "button";
+    save.onclick = () => {
+      wf.name = name.value.trim();
+      if (!wf.name) { msg.textContent = "Give it a name."; msg.className = "msg-line bad"; return; }
+      if (!wf.steps.length) { msg.textContent = "Add at least one step."; msg.className = "msg-line bad"; return; }
+      wf.description = desc.value.trim();
+      wf.inputLabel = inl.value.trim();
+      wf.project = proj.value || undefined;
+      wf.updated = Date.now();
+      if (orig) Object.assign(orig, wf);
+      else flows.unshift({ ...wf, id: uid(), created: Date.now() });
+      saveFlows();
+      goView({ kind: "list" });
+    };
+    const cancel = el("button", "btn-outline small", "Cancel"); cancel.type = "button";
+    cancel.onclick = () => goView({ kind: "list" });
+    bar.append(save, cancel);
+    if (orig) {
+      const del = el("button", "btn-outline small danger", "Delete workflow"); del.type = "button";
+      del.onclick = () => { if (!confirm(`Delete "${orig.name}"? Its run history stays.`)) return; flows = flows.filter((f) => f !== orig); saveFlows(); goView({ kind: "list" }); };
+      bar.appendChild(del);
+    }
+    body.append(bar, msg);
+  }
+
+  function stepCard(wf, s, i, redraw) {
+    const c = el("div", "step-card");
+    const head = el("div", "sc-head");
+    const title = el("input", "text-in grow"); title.value = s.title || TYPES[s.type]; title.oninput = () => { s.title = title.value; };
+    title.setAttribute("aria-label", `Step ${i + 1} name`);
+    head.append(el("span", "pill", TYPES[s.type]), title);
+    const mv = (d) => { const j = i + d; if (j < 0 || j >= wf.steps.length) return; [wf.steps[i], wf.steps[j]] = [wf.steps[j], wf.steps[i]]; redraw(); };
+    for (const [t, fn, lab] of [["↑", () => mv(-1), "Move up"], ["↓", () => mv(1), "Move down"], ["×", () => { wf.steps.splice(i, 1); redraw(); }, "Remove"]]) {
+      const b = el("button", "btn-outline small", t); b.type = "button"; b.title = lab; b.setAttribute("aria-label", `${lab}: step ${i + 1}`); b.onclick = fn; head.appendChild(b);
+    }
+    c.appendChild(head);
+    const text = (key, ph, rows) => { const a = el(rows ? "textarea" : "input"); if (!rows) a.type = "text"; a.value = s[key] || ""; a.placeholder = ph; a.oninput = () => { s[key] = a.value; }; c.appendChild(a); return a; };
+    if (s.type === "ask") {
+      const sel = el("select", "text-in");
+      modelOptions(sel, s.model);
+      sel.onchange = () => { s.model = sel.value; };
+      c.appendChild(sel);
+      text("prompt", "What to ask, e.g. Summarize this in 5 bullet points:\n\n{{previous}}", true);
+    } else if (s.type === "web") {
+      text("query", "What to search for, e.g. {{input}}");
+    } else if (s.type === "files") {
+      const sel = el("select", "text-in");
+      for (const [v, t] of [["pick", "Ask me to pick files when it runs"], ["project", "The project's reference files"]]) { const o = el("option", null, t); o.value = v; if ((s.source || "pick") === v) o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { s.source = sel.value; };
+      c.appendChild(sel);
+    } else if (s.type === "tool") {
+      const sel = el("select", "text-in");
+      const o0 = el("option", null, "Choose a plugin tool…"); o0.value = ""; sel.appendChild(o0);
+      const have = (typeof pluginTools !== "undefined" ? pluginTools : []);
+      for (const t of have) { const o = el("option", null, `${window.nhPluginNames?.[t.server] || t.server}: ${t.tool}`); o.value = `${t.server}\u0000${t.tool}`; if (t.server === s.server && t.tool === s.tool) o.selected = true; sel.appendChild(o); }
+      if (s.server && !have.some((t) => t.server === s.server && t.tool === s.tool)) { const o = el("option", null, `${s.server}: ${s.tool} (starts when it runs)`); o.value = `${s.server}\u0000${s.tool}`; o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { const [a, b] = sel.value.split("\u0000"); s.server = a || undefined; s.tool = b || undefined; const d = have.find((t) => t.server === a && t.tool === b); if (d && !s.args) { const props = Object.keys(d.def?.parameters?.properties || {}); s.args = JSON.stringify(Object.fromEntries(props.map((p) => [p, ""])), null, 2); redraw(); } };
+      c.appendChild(sel);
+      if (!have.length) c.appendChild(el("p", "msg-line", "Plugins that are switched on appear here once they have started (switch them on in Extensions, then open this again)."));
+      text("args", '{"query": "{{input}}"}', true);
+    } else if (s.type === "approve") {
+      text("message", "What to check (optional)");
+    } else if (s.type === "coder") {
+      text("task", "The task for Coder, e.g. {{input}}\n\nPlan:\n{{previous}}", true);
+    } else if (s.type === "save") {
+      const sel = el("select", "text-in");
+      for (const [v, t] of [["chat", "A new chat"], ["file", "A file"], ["memory", "The project's memory (proposed)"], ["clipboard", "The clipboard"]]) { const o = el("option", null, t); o.value = v; if ((s.to || "chat") === v) o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { s.to = sel.value; redraw(); };
+      c.appendChild(sel);
+      if (s.to === "file") text("name", "File name, e.g. summary.md or table.csv");
+    }
+    return c;
+  }
+
+  function runPage(body) {
+    const run = runs.find((r) => r.id === view.id);
+    if (!run) { body.appendChild(el("p", "empty-note", "That run isn't kept any more.")); return; }
+    const top = el("div", "btn-row");
+    top.appendChild(stateTag(run.state));
+    if (run.input) top.appendChild(el("span", "msg-line", `“${run.input.slice(0, 140)}”`));
+    body.appendChild(top);
+    const bar = el("div", "btn-row");
+    bar.style.margin = "12px 0";
+    const back = el("button", "btn-outline small", "All workflows"); back.type = "button";
+    back.onclick = () => goView({ kind: "list" });
+    bar.appendChild(back);
+    if (running?.run === run) {
+      const stop = el("button", "btn-outline small danger", "Stop"); stop.type = "button";
+      stop.onclick = () => { running?.abort.abort(); running?.wait?.(false); };
+      bar.appendChild(stop);
+    } else {
+      const failed = run.steps.findIndex((s) => s.state === "failed" || s.state === "stopped");
+      if (failed >= 0) {
+        const retry = el("button", "btn-primary small", `Retry from step ${failed + 1}`); retry.type = "button";
+        retry.onclick = () => { for (let k = failed; k < run.steps.length; k++) { run.steps[k].state = "waiting-to-run"; run.steps[k].output = null; run.steps[k].error = null; } execute(run, failed); };
+        bar.appendChild(retry);
+      }
+      const wf = flows.find((f) => f.id === run.flow);
+      if (wf) { const again = el("button", "btn-outline small", "Run again"); again.type = "button"; again.onclick = () => start(wf, run.input); bar.appendChild(again); }
+      if (run.chat && chats.some((c) => c.id === run.chat)) { const open = el("button", "btn-outline small", "Open the chat"); open.type = "button"; open.onclick = () => { NHShell.go("chat"); openChat(run.chat); }; bar.appendChild(open); }
+    }
+    body.appendChild(bar);
+    const list = el("div", "run-steps");
+    run.steps.forEach((s, i) => {
+      const d = el("details", "run-step");
+      d.dataset.i = i;
+      d.dataset.state = s.state;
+      d.open = s.state === "running" || s.state === "failed" || s.state === "waiting" || (i === run.steps.length - 1 && s.state === "done") || (s.state === "done" && run.def[i].type === "ask" && i === lastAsk(run));
+      const sum = el("summary");
+      const mark = { done: "✓", failed: "!", running: "…", waiting: "?", stopped: "–" }[s.state] || String(i + 1);
+      sum.append(el("span", "rs-state", mark), el("span", "grow ri-title", s.title));
+      if (s.started && s.ended) sum.appendChild(el("span", "ri-sub", `${Math.max(1, Math.round((s.ended - s.started) / 1000))} s`));
+      d.appendChild(sum);
+      if (s.note) d.appendChild(el("div", "rs-out ri-sub", s.note));
+      if (running?.run === run && running.ask?.i === i) { d.open = true; d.appendChild(askBox(running.ask)); }
+      if (s.error) d.appendChild(el("div", "rs-out msg-line bad", s.error));
+      if (s.output) {
+        const out = el("div", "rs-out" + (run.def[i].type === "ask" ? " md" : ""));
+        if (run.def[i].type === "ask" && typeof setAnswer === "function") setAnswer(out, s.output);
+        else out.textContent = s.output.length > 20000 ? s.output.slice(0, 20000) + "…" : s.output;
+        d.appendChild(out);
+        const cp = el("button", "btn-outline small", "Copy"); cp.type = "button"; cp.style.margin = "0 14px 12px";
+        cp.onclick = async () => flash(cp, await copyText(s.output));
+        d.appendChild(cp);
+      }
+      list.appendChild(d);
+    });
+    body.appendChild(list);
+  }
+  const lastAsk = (run) => { for (let i = run.def.length - 1; i >= 0; i--) if (run.def[i].type === "ask") return i; return -1; };
+
+  window.NHWorkflows = { start, fill, TEMPLATES, get flows() { return flows; } };
+})();

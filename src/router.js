@@ -1,0 +1,282 @@
+// New Horizon 0.8: which model answers (Stages 1 and 2 of the roadmap).
+//
+// The engine on this computer is always there; cloud models come from the providers the person added
+// (src-tauri/src/providers.rs). The person either picks one model by hand (Manual) or lets a rule pick it
+// for each question:
+//   - Local first: this computer, unless the question needs something its model can't do (pictures, a
+//     message longer than it can read); then the best cloud model that can.
+//   - Best quality: the strongest cloud model set up, for every question.
+//   - Budget: free first (this computer), else the cheapest cloud model that can do it.
+//   - Automatic: privacy first, then what the question needs, then how hard it looks.
+// Every answer says which model wrote it and why, with a Change button (decorate). Rules, not a judge
+// model: a small model guessing difficulty would be slow and unreliable (see the audit).
+//
+// While a cloud model answers, the page's `engine` shows that model (overlay): main.js's checks for
+// tools, pictures and context size then fit it, and ask.js sends the request to the cloud (cloudlink.js).
+// Loaded before main.js; it uses main.js's globals only when called.
+(() => {
+  const T = window.__TAURI__?.core;
+  const KEY = "nh-route";
+  const MODES = {
+    manual: { label: "Manual", sub: "The model you pick answers everything" },
+    local: { label: "Local first", sub: "This computer, cloud only when it can't" },
+    best: { label: "Best quality", sub: "Your strongest cloud model" },
+    budget: { label: "Budget", sub: "Free on this computer, else the cheapest" },
+    auto: { label: "Automatic", sub: "Privacy, then what the question needs" },
+  };
+  const NONE_TRAITS = Object.freeze({ qwen: false, depth: null, stop: [] });
+
+  let state = (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05 };
+    } catch { /* none saved */ }
+    return { mode: "manual", pick: null, ask: 0.05 };
+  })();
+  let overview = { local_only: false, providers: [], presets: [] };
+  let turn = null; // the route chosen for the question being answered: {key, why}
+  const listeners = new Set();
+
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* full */ } };
+  const changed = () => { for (const f of listeners) try { f(); } catch (e) { console.error(e); } };
+
+  /** Every cloud model that can be used now: enabled providers that have a key (or need none). */
+  function cloudModels() {
+    const out = [];
+    for (const p of overview.providers || []) {
+      if (!p.enabled || (p.needs_key && !p.has_key)) continue;
+      for (const m of p.models || []) {
+        out.push({
+          key: `cloud:${p.id}/${m.id}`, provider: p.id, providerName: p.name, preset: p.preset, model: m.id,
+          name: m.name || m.id, tools: !!m.tools, vision: !!m.vision, context: m.context || 128000,
+          tier: m.tier || "balanced", price_in: m.price_in ?? null, price_out: m.price_out ?? null,
+          local: /^http:\/\/(127\.0\.0\.1|localhost)/.test(p.base_url || ""),
+        });
+      }
+    }
+    return out;
+  }
+  const byKey = (key) => cloudModels().find((m) => m.key === key) || null;
+
+  async function refresh() {
+    if (!T?.invoke) return overview;
+    try { overview = await T.invoke("providers_get"); } catch (e) { console.error(e); }
+    // A picked model that went away (provider removed, key forgotten) falls back to this computer.
+    if (state.pick && !byKey(state.pick)) { state.pick = null; save(); }
+    changed();
+    return overview;
+  }
+
+  /** Is a project or the whole app kept on this computer? */
+  function localOnly(projectId) {
+    if (overview.local_only) return "Local only is on for the whole app";
+    const p = typeof projects !== "undefined" ? projects.find((x) => x.id === projectId) : null;
+    if (p?.localOnly) return `${p.name} is set to Local only`;
+    return "";
+  }
+
+  const TIER = { fast: 1, balanced: 2, best: 3 };
+  const price = (m) => (m.price_in == null || m.price_out == null ? null : m.price_in + 3 * m.price_out);
+  const local = () => (typeof engine === "object" && engine ? (engine.local || engine) : {});
+  const localOk = () => { const l = local(); return !!(l.model && !l.error); };
+
+  /** Rough tokens of a question and the chat so far. */
+  function sizeOf(q) {
+    return Math.ceil(((q.text || "").length + (q.history || 0)) / 3.2) + (q.images || 0) * 1100;
+  }
+
+  /** What the question needs, from its words. */
+  function looksHard(text, effortId) {
+    if (["xhigh", "max"].includes(effortId)) return true;
+    const t = text || "";
+    if (t.length > 1500) return true;
+    const signs = [/```/, /\b(prove|derive|debug|refactor|architecture|optimi[sz]e|algorithm|complexity|theorem|step[- ]by[- ]step|analy[sz]e|compare .* and)\b/i, /\b(write|build|implement) (a|an|the) (program|app|function|class|script|parser|server)\b/i];
+    return signs.filter((r) => r.test(t)).length >= 1 && t.length > 120;
+  }
+
+  /**
+   * Picks the model for one question. `q`: {text, images, history (characters of chat so far), project,
+   * tools (needs tools)}. Returns {key: "cloud:..." or null for this computer, why}.
+   */
+  function decide(q) {
+    const all = cloudModels();
+    const private_ = localOnly(q.project);
+    if (state.mode === "manual") {
+      const m = state.pick ? byKey(state.pick) : null;
+      if (m && private_) return { key: null, why: `${private_}, so this computer answered`, forced: true };
+      return { key: m ? m.key : null, why: "" };
+    }
+    if (private_) return { key: null, why: `${private_}, so this computer answered` };
+    const l = local();
+    const need = sizeOf(q);
+    const localCtx = (l.context || 4096) * 0.8;
+    const localCan = localOk() && (!q.images || l.vision) && need < localCtx && (!q.tools || l.tools);
+    const fits = all.filter((m) => (!q.images || m.vision) && (!q.tools || m.tools) && need < m.context * 0.8);
+    const best = [...fits].sort((a, b) => (TIER[b.tier] || 2) - (TIER[a.tier] || 2) || (price(b) ?? 0) - (price(a) ?? 0))[0];
+    const cheap = [...fits].sort((a, b) => (price(a) ?? 1e9) - (price(b) ?? 1e9) || (a.local ? -1 : 0) - (b.local ? -1 : 0))[0];
+    const balanced = fits.find((m) => m.tier === "balanced") || best;
+    const reasonNot = !localOk() ? "no model on this computer is ready"
+      : q.images && !l.vision ? "the model on this computer can't see pictures"
+      : need >= localCtx ? "this is more than the model on this computer can read at once"
+      : q.tools && !l.tools ? "the model on this computer can't use tools" : "";
+    switch (state.mode) {
+      case "local":
+        if (localCan) return { key: null, why: "Local first: this computer can answer it" };
+        return best ? { key: best.key, why: `Local first, but ${reasonNot}` } : { key: null, why: "Local first (no cloud model can do more)" };
+      case "best":
+        return best ? { key: best.key, why: "Best quality: your strongest cloud model" } : { key: null, why: "Best quality, but no cloud model is set up" };
+      case "budget":
+        if (localCan) return { key: null, why: "Budget: free on this computer" };
+        return cheap ? { key: cheap.key, why: `Budget: the cheapest model that can do it (${reasonNot})` } : { key: null, why: "Budget (no cloud model can do more)" };
+      default: { // auto
+        const eff = typeof effort === "string" ? effort : "medium";
+        if (!localCan && best) return { key: (q.images || need >= localCtx ? best : balanced).key, why: `Automatic: ${reasonNot}` };
+        if (looksHard(q.text, eff) && best) return { key: best.key, why: "Automatic: this looks like a hard question" };
+        if (localCan) return { key: null, why: "Automatic: a quick question, answered on this computer" };
+        return balanced ? { key: balanced.key, why: "Automatic: no model on this computer is ready" } : { key: null, why: "Automatic" };
+      }
+    }
+  }
+
+  /** The `engine` the page should see: this computer's, or a cloud model's on top of it. */
+  function overlay(base) {
+    const loc = base?.local || base || {};
+    const key = turn?.key !== undefined ? turn.key : state.mode === "manual" ? state.pick : null;
+    const m = key ? byKey(key) : null;
+    if (!m || localOnly(typeof current === "object" ? current?.project : null)) return loc;
+    return {
+      ...loc, local: loc, model: m.key, name: m.name, tools: m.tools, vision: m.vision, context: m.context,
+      traits: NONE_TRAITS, error: null, asleep: false, port: loc.port || "cloud",
+      cloud: { provider: m.provider, model: m.model, providerName: m.providerName, local: m.local, price_in: m.price_in, price_out: m.price_out },
+    };
+  }
+
+  /** Choose the model for the next question (main.js sendChat, before the request is built). */
+  function forQuestion(q) {
+    turn = decide(q);
+    return turn;
+  }
+  function endQuestion() { turn = null; }
+
+  /** What the answer was stamped with: shown under it ("Claude Sonnet · Anthropic · why"). */
+  function stamp() {
+    const e = typeof engine === "object" ? engine : {};
+    const why = turn?.why && (state.mode !== "manual" || turn.forced) ? turn.why : undefined;
+    if (e.cloud) return { cloud: true, provider: e.cloud.providerName, local: !!e.cloud.local, why };
+    return { cloud: false, why };
+  }
+
+  /** The line under an answer's name: where it ran, why, and a Change button. */
+  function decorate(who, route) {
+    if (!route) return;
+    who.classList.toggle("cloud", !!route.cloud && !route.local);
+    const bits = [];
+    if (route.cloud) bits.push(route.local ? `${route.provider} on this computer` : `${route.provider} · cloud`);
+    else if (route.why) bits.push("this computer");
+    if (!bits.length) return;
+    const tag = document.createElement("span");
+    tag.className = "route-tag" + (route.cloud && !route.local ? " cloud" : "");
+    tag.textContent = bits.join(" · ");
+    if (route.why) tag.title = route.why;
+    who.append(" ", tag);
+    if (route.why) {
+      const why = document.createElement("button");
+      why.type = "button";
+      why.className = "route-why";
+      why.textContent = "Why?";
+      why.title = route.why;
+      why.onclick = (ev) => {
+        ev.stopPropagation();
+        const s = typeof setToast === "function" ? setToast : alert;
+        s(`${route.why}. Change how New Horizon picks models in the model menu under the message box.`, 7000);
+      };
+      who.append(" ", why);
+    }
+  }
+
+  /** Estimated dollars for a request, when the model has prices. */
+  function estimate(body) {
+    const e = typeof engine === "object" ? engine : {};
+    if (!e.cloud || e.cloud.price_in == null || e.cloud.price_out == null) return null;
+    const chars = JSON.stringify(body.messages || []).length;
+    const input = chars / 3.5, output = body.max_tokens || 2000;
+    return (input * e.cloud.price_in + output * e.cloud.price_out) / 1e6;
+  }
+
+  function choose(key) {
+    state.pick = key && byKey(key) ? key : null;
+    state.mode = "manual";
+    save();
+    changed();
+  }
+  function setMode(m) {
+    if (!MODES[m]) return;
+    state.mode = m;
+    save();
+    changed();
+  }
+  function setAsk(v) { state.ask = Math.max(0, Number(v) || 0); save(); }
+
+  // The model menu under the message box: cloud models and the routing modes, after this computer's models.
+  function menu(box) {
+    const all = cloudModels();
+    const sep = () => { const d = document.createElement("div"); d.className = "menu-sep"; return d; };
+    const label = (text, sub) => { const p = document.createElement("p"); p.className = "menu-label"; p.textContent = text; if (sub) { const s = document.createElement("span"); s.textContent = sub; p.append(" ", s); } return p; };
+    const check = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const item = (name, sub, on, click, tag) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "menu-item" + (on ? " current" : "");
+      b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", String(on));
+      b.innerHTML = `<span class="check">${on ? check : ""}</span><span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span><span class="mi-tag"></span>`;
+      b.querySelector(".mi-name").textContent = name;
+      b.querySelector(".mi-sub").textContent = sub;
+      b.querySelector(".mi-tag").textContent = tag || "";
+      b.onclick = (ev) => { ev.stopPropagation(); click(); };
+      return b;
+    };
+    if (all.length) {
+      box.append(sep(), label("Cloud", "your own keys"));
+      for (const m of all) {
+        const on = state.mode === "manual" && state.pick === m.key;
+        const cost = price(m) == null ? "" : `$${m.price_in}/$${m.price_out} per M`;
+        box.append(item(m.name, `${m.providerName}${m.local ? " (this computer)" : ""}${m.vision ? " · pictures" : ""}${m.tools ? " · tools" : ""}`, on, () => { closeMenuSafe(); choose(m.key); }, cost));
+      }
+    }
+    box.append(sep(), label("How to pick", all.length ? "for each question" : "add a cloud provider for more"));
+    for (const [id, m] of Object.entries(MODES)) {
+      const on = state.mode === id;
+      const b = item(m.label, m.sub, on, () => { setMode(id); if (typeof renderMenu === "function") renderMenu(); });
+      if (id !== "manual" && !all.length) b.disabled = true;
+      box.append(b);
+    }
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "menu-item add-provider";
+    add.innerHTML = '<span class="check"></span><span class="mi-text"><p class="mi-name">Add a cloud model…</p><p class="mi-sub">OpenAI, Anthropic, Gemini, OpenRouter, Ollama and more, with your own key</p></span>';
+    add.onclick = (ev) => { ev.stopPropagation(); closeMenuSafe(); window.NHShell?.go("models", "providers"); };
+    box.append(add);
+  }
+  const closeMenuSafe = () => { try { if (typeof closeMenu === "function") closeMenu(); } catch { /* */ } };
+
+  /** Routing (not Manual) would send a question with pictures to a cloud model that can see them. */
+  function couldSee() {
+    if (state.mode === "manual" || localOnly(typeof current === "object" ? current?.project : null)) return false;
+    return cloudModels().some((m) => m.vision);
+  }
+
+  /** A local model was chosen by hand: cloud picking stops. */
+  function localPicked(quiet) {
+    if (state.mode === "manual" && state.pick) { state.pick = null; save(); if (!quiet) changed(); }
+  }
+
+  window.NHRoute = {
+    MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
+    choose, setMode, setAsk, menu, localOnly, localPicked, couldSee,
+    get state() { return state; }, get overview() { return overview; },
+    onChange(f) { listeners.add(f); return () => listeners.delete(f); },
+    _set(o) { overview = o; }, // tests
+  };
+  refresh();
+})();

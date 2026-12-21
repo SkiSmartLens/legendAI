@@ -1,0 +1,419 @@
+// New Horizon 0.8: the Models section (roadmap Stages 1 and 2).
+// Tabs: On this computer (the downloaded models, with the existing Models panel for downloads), Cloud
+// providers (add a provider and its key, choose its models, test them, set prices and a monthly limit),
+// Routing (how New Horizon picks a model for each question) and Usage (tokens and cost per model).
+// Keys go straight to the app's password store (providers.rs); this page only ever sees their last four
+// characters. Loaded after main.js and shell.js.
+(() => {
+  "use strict";
+  const T = window.__TAURI__?.core;
+  if (!window.NHShell) return;
+  const el = NHShell.el;
+  let tab = "computer";
+  let adding = null;   // {preset} while the add form is open
+  let editingId = null;  // provider whose models are being edited
+  let picking = null;    // {id, list, chosen:Set}: choosing models from the provider's list
+
+  const money = (v) => (v == null ? "–" : v < 0.01 && v > 0 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
+  const num = (n) => Number(n || 0).toLocaleString();
+  const say = (box, text, kind) => { box.textContent = text; box.className = "msg-line" + (kind ? " " + kind : ""); };
+
+  NHShell.register("models", {
+    title: "Models",
+    render(body, arg) {
+      if (arg && ["computer", "providers", "routing", "usage"].includes(arg)) tab = arg;
+      const tabs = el("div", "tabs");
+      tabs.setAttribute("role", "tablist");
+      for (const [id, name] of [["computer", "On this computer"], ["providers", "Cloud providers"], ["routing", "Routing"], ["usage", "Usage"]]) {
+        const b = el("button", "tab" + (tab === id ? " on" : ""), name);
+        b.type = "button";
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(tab === id));
+        b.onclick = () => { tab = id; NHShell.go("models", id); };
+        tabs.appendChild(b);
+      }
+      body.appendChild(tabs);
+      const pane = el("div");
+      body.appendChild(pane);
+      if (!T?.invoke && tab !== "computer") {
+        pane.appendChild(el("p", "empty-note", "Cloud providers can be set up in the New Horizon app."));
+        return;
+      }
+      ({ computer, providers, routing, usage })[tab](pane);
+    },
+  });
+
+  // ---------------- On this computer ----------------
+  function computer(pane) {
+    pane.appendChild(el("p", "page-sub", "These models run on this computer: nothing you type leaves it. Bigger models are smarter but need more memory. Only one runs at a time; the app loads it when you type and frees the memory when you stop."));
+    const list = (typeof models !== "undefined" ? models : []).filter((m) => m.installed);
+    const rows = el("div", "row-list");
+    if (!list.length) rows.appendChild(el("p", "empty-note", "No model is downloaded yet."));
+    for (const m of list) {
+      const r = el("div", "row-item");
+      const g = el("div", "grow");
+      g.append(el("div", "ri-title", m.name), el("div", "ri-sub", [m.base, m.params, m.tools ? "uses tools" : "", typeof fmtGB === "function" ? fmtGB(m.size) : ""].filter(Boolean).join(" · ")));
+      r.appendChild(g);
+      const local = typeof engine === "object" ? (engine.local || engine) : {};
+      if (local.model === m.id && !engine.cloud) r.appendChild(el("span", "pill ok", "In use"));
+      else {
+        const use = el("button", "btn-outline small", "Use");
+        use.type = "button";
+        use.onclick = () => { if (typeof useModel === "function") { NHShell.go("chat"); useModel(m.id); } };
+        r.appendChild(use);
+      }
+      rows.appendChild(r);
+    }
+    pane.appendChild(rows);
+    const bar = el("div", "btn-row");
+    bar.style.marginTop = "14px";
+    const manage = el("button", "btn-primary small", "Download and manage models");
+    manage.type = "button";
+    manage.onclick = () => { if (typeof openModels === "function") openModels(); };
+    bar.appendChild(manage);
+    pane.appendChild(bar);
+  }
+
+  // ---------------- Cloud providers ----------------
+  async function providers(pane) {
+    pane.appendChild(el("p", "page-sub", "Add a cloud model with your own key: you pay the provider directly, and New Horizon never sees or pays for it. Keys are kept in your computer's password store and only sent to that provider. Nothing changes until you add one: New Horizon stays fully offline by default."));
+    const box = el("div");
+    pane.appendChild(box);
+    box.appendChild(el("p", "msg-line", "Loading…"));
+    let ov;
+    try { ov = await NHRoute.refresh(); } catch (e) { box.textContent = String(e); return; }
+    box.innerHTML = "";
+
+    const lo = el("label", "switch-row");
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.checked = !!ov.local_only;
+    cb.onchange = async () => {
+      try { NHRoute._set(await T.invoke("providers_local_only", { on: cb.checked })); await NHRoute.refresh(); } catch (e) { alert(e); }
+      NHShell.redraw();
+    };
+    const t = el("div");
+    t.append(el("b", null, "Local only"), el("span", null, "Nothing leaves this computer, whatever is picked: cloud models are refused by the app itself. Projects have their own Local only switch too."));
+    lo.append(cb, t);
+    box.appendChild(lo);
+    if (ov.where_kept === "file") box.appendChild(el("p", "msg-line", "This computer has no password store running, so keys are kept in a private file readable only by you."));
+
+    box.appendChild(el("h2", "section-title", "Your providers"));
+    const list = el("div", "card-grid");
+    if (!ov.providers.length) list.appendChild(el("p", "empty-note", "No cloud provider yet. Add one below."));
+    for (const p of ov.providers) list.appendChild(providerCard(p));
+    box.appendChild(list);
+
+    if (picking) box.appendChild(pickModels(ov));
+    else if (editingId) { const p = ov.providers.find((x) => x.id === editingId); if (p) box.appendChild(editModels(p)); }
+
+    box.appendChild(el("h2", "section-title", "Add a provider"));
+    if (!adding) {
+      const grid = el("div", "card-grid");
+      for (const pr of ov.presets) {
+        const c = el("button", "x-card clickable");
+        c.type = "button";
+        c.append(el("h3", null, pr.name), el("p", null, pr.id === "custom" ? "Any service that speaks OpenAI's format" : pr.needs_key ? (pr.kind === "compatible" ? "OpenAI-compatible, your own key" : "Your own key") : "Runs on this computer, no key needed"));
+        c.onclick = () => { adding = { preset: pr }; NHShell.redraw(); };
+        grid.appendChild(c);
+      }
+      box.appendChild(grid);
+    } else box.appendChild(addForm(adding.preset));
+  }
+
+  function providerCard(p) {
+    const c = el("div", "x-card provider-card");
+    const head = el("div", "pc-head");
+    head.appendChild(el("h3", null, p.name));
+    if (p.needs_key) head.appendChild(el("span", "pill " + (p.has_key ? "ok" : "warn"), p.has_key ? `Key ••••${p.key_tail}` : "No key"));
+    else head.appendChild(el("span", "pill ok", "This computer"));
+    if (!p.enabled) head.appendChild(el("span", "pill", "Off"));
+    c.appendChild(head);
+    c.appendChild(el("p", null, p.base_url));
+    const chips = el("div", "model-chips");
+    if (!p.models.length) chips.appendChild(el("span", "msg-line", "No models chosen yet."));
+    for (const m of p.models.slice(0, 8)) chips.appendChild(el("span", "model-chip", m.name || m.id));
+    if (p.models.length > 8) chips.appendChild(el("span", "model-chip", `+${p.models.length - 8} more`));
+    c.appendChild(chips);
+    if (p.monthly_limit) c.appendChild(el("p", null, `This month: ${money(p.spent_month)} of your ${money(p.monthly_limit)} limit`));
+    else if (p.spent_month > 0) c.appendChild(el("p", null, `This month: ${money(p.spent_month)}`));
+    const msg = el("p", "msg-line");
+    const bar = el("div", "btn-row");
+    const btn = (text, fn, cls = "btn-outline small") => { const b = el("button", cls, text); b.type = "button"; b.onclick = fn; bar.appendChild(b); return b; };
+    btn("Choose models", async () => {
+      say(msg, "Asking the provider for its models…");
+      try {
+        const list = await T.invoke("provider_models", { id: p.id });
+        picking = { id: p.id, list, chosen: new Set(p.models.map((m) => m.id)) };
+        editingId = null;
+        NHShell.redraw();
+      } catch (e) { say(msg, String(e), "bad"); }
+    });
+    if (p.models.length) btn("Edit models", () => { editingId = p.id; picking = null; NHShell.redraw(); });
+    if (p.models.length) {
+      const test = btn("Test", async () => {
+        test.disabled = true;
+        say(msg, `Asking ${p.models[0].name || p.models[0].id}…`);
+        try { say(msg, await T.invoke("provider_test", { id: p.id, model: p.models[0].id }), "ok"); }
+        catch (e) { say(msg, String(e), "bad"); }
+        test.disabled = false;
+      });
+    }
+    btn(p.enabled ? "Switch off" : "Switch on", () => saveProvider({ ...strip(p), enabled: !p.enabled }, null, msg));
+    btn("Settings", () => { adding = { preset: { id: p.preset || "custom", name: p.name, base_url: p.base_url, kind: p.kind, needs_key: p.needs_key }, edit: p }; NHShell.redraw(); });
+    btn("Remove", async () => {
+      if (!confirm(`Remove ${p.name}? Its key is deleted from this computer. The usage log stays.`)) return;
+      try { NHRoute._set(await T.invoke("providers_remove", { id: p.id })); await NHRoute.refresh(); NHShell.redraw(); } catch (e) { say(msg, String(e), "bad"); }
+    }, "btn-outline small danger");
+    c.append(bar, msg);
+    return c;
+  }
+
+  /** The provider as the app stores it (without the page's extra fields). */
+  function strip(p) {
+    return { id: p.id, kind: p.kind, name: p.name, base_url: p.base_url, models: p.models, enabled: p.enabled, monthly_limit: p.monthly_limit ?? null, preset: p.preset ?? null, key_for: p.key_for ?? null };
+  }
+
+  async function saveProvider(p, key, msg, forgetKey) {
+    try {
+      NHRoute._set(await T.invoke("providers_save", { provider: p, key: key || null, forgetKey: !!forgetKey }));
+      await NHRoute.refresh();
+      NHShell.redraw();
+      return true;
+    } catch (e) { if (msg) say(msg, String(e), "bad"); else alert(e); return false; }
+  }
+
+  function addForm(preset) {
+    const edit = adding.edit;
+    const f = el("form", "x-card");
+    f.appendChild(el("h3", null, edit ? `${edit.name} settings` : `Add ${preset.name}`));
+    const grid = el("div", "form-grid");
+    const field = (label, input, hint, full) => {
+      const l = el("label", "field" + (full ? " full" : ""));
+      l.append(label, input);
+      if (hint) l.appendChild(hint instanceof Node ? hint : el("span", "hint-text", hint));
+      grid.appendChild(l);
+      return input;
+    };
+    const name = el("input"); name.value = edit?.name || preset.name.replace(/ \(this computer\)$/, ""); name.maxLength = 60;
+    field("Name", name);
+    const url = el("input"); url.value = edit?.base_url || preset.base_url || ""; url.placeholder = "https://…/v1";
+    field("Address", url, preset.kind === "compatible" ? "The address that ends in /v1 for most services." : "Leave as it is unless you use a gateway.");
+    let kind = edit?.kind || preset.kind;
+    if (preset.id === "custom" && !edit) {
+      const sel = el("select");
+      for (const [v, t] of [["compatible", "OpenAI-compatible"], ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Google Gemini"]]) { const o = el("option", null, t); o.value = v; sel.appendChild(o); }
+      sel.onchange = () => { kind = sel.value; };
+      field("Speaks the format of", sel);
+    }
+    const key = el("input"); key.type = "password"; key.autocomplete = "off"; key.spellcheck = false;
+    key.placeholder = edit?.has_key ? `Saved: ••••${edit.key_tail} (type a new one to replace it)` : preset.needs_key ? "Paste your key" : "Not needed for a server on this computer";
+    let hint = "Kept in your computer's password store. You won't see it again here, only its last four characters.";
+    if (preset.key_help) {
+      const h = el("span", "hint-text");
+      const a = el("a", "md-link", "Get a key");
+      a.href = preset.key_help;
+      h.append(hint + " ", a);
+      hint = h;
+    }
+    field("API key", key, hint, true);
+    const limit = el("input"); limit.type = "number"; limit.min = "0"; limit.step = "1"; limit.placeholder = "No limit";
+    if (edit?.monthly_limit) limit.value = edit.monthly_limit;
+    field("Monthly limit in dollars (optional)", limit, "Cloud calls to this provider stop when the logged cost for the month reaches it. Costs are counted only for models you give prices.");
+    f.appendChild(grid);
+    const msg = el("p", "msg-line");
+    const bar = el("div", "btn-row");
+    const save = el("button", "btn-primary small", edit ? "Save" : "Add and choose models"); save.type = "submit";
+    const cancel = el("button", "btn-outline small", "Cancel"); cancel.type = "button";
+    cancel.onclick = () => { adding = null; NHShell.redraw(); };
+    bar.append(save, cancel);
+    if (edit?.has_key) {
+      const forget = el("button", "btn-outline small danger", "Delete the key"); forget.type = "button";
+      forget.onclick = () => { if (confirm("Delete the saved key from this computer?")) saveProvider({ ...strip(edit) }, null, msg, true).then((ok) => { if (ok) adding = null; NHShell.redraw(); }); };
+      bar.appendChild(forget);
+    }
+    f.append(bar, msg);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      save.disabled = true;
+      const p = edit ? { ...strip(edit) } : { id: "", kind, name: "", base_url: "", models: [], enabled: true, monthly_limit: null, preset: preset.id === "custom" ? null : preset.id, key_for: null };
+      p.name = name.value.trim();
+      p.base_url = url.value.trim();
+      p.kind = kind;
+      p.monthly_limit = limit.value ? Math.max(0, Number(limit.value)) : null;
+      if (!edit && preset.needs_key && !key.value.trim() && !/^http:\/\/(127\.0\.0\.1|localhost)/.test(p.base_url)) { say(msg, "Paste the key from your account at the provider.", "bad"); save.disabled = false; return; }
+      say(msg, "Saving…");
+      const ok = await saveProvider(p, key.value.trim(), msg);
+      key.value = "";
+      save.disabled = false;
+      if (!ok) return;
+      adding = null;
+      if (!edit) {
+        const added = NHRoute.overview.providers[NHRoute.overview.providers.length - 1];
+        if (added) {
+          try {
+            const list = await T.invoke("provider_models", { id: added.id });
+            // A few to start with: the provider's own guess of fast, balanced and best.
+            const chosen = new Set();
+            for (const tier of ["best", "balanced", "fast"]) { const m = list.find((x) => x.tier === tier && !chosen.has(x.id)); if (m) chosen.add(m.id); }
+            picking = { id: added.id, list, chosen };
+          } catch (err) { setTimeout(() => alert(`${added.name} was added, but its models couldn't be listed: ${err}`), 50); }
+        }
+      }
+      NHShell.redraw();
+    };
+    return f;
+  }
+
+  function pickModels(ov) {
+    const p = ov.providers.find((x) => x.id === picking.id);
+    const c = el("div", "x-card");
+    if (!p) { picking = null; return c; }
+    c.appendChild(el("h3", null, `Choose ${p.name} models`));
+    c.appendChild(el("p", null, `${picking.list.length} models. The ones you tick appear in the model menu and in routing. You can set prices and what each one can do afterwards.`));
+    const q = el("input", "text-in"); q.placeholder = "Filter models"; q.type = "search";
+    c.appendChild(q);
+    const list = el("div", "pick-list");
+    const draw = () => {
+      list.innerHTML = "";
+      const f = q.value.trim().toLowerCase();
+      for (const m of picking.list) {
+        if (f && !`${m.id} ${m.name}`.toLowerCase().includes(f)) continue;
+        const l = el("label");
+        const cb = el("input"); cb.type = "checkbox"; cb.checked = picking.chosen.has(m.id);
+        cb.onchange = () => { if (cb.checked) picking.chosen.add(m.id); else picking.chosen.delete(m.id); };
+        const t = el("span"); t.append(m.name || m.id);
+        if (m.name && m.name !== m.id) t.append(el("span", "pl-sub", ` ${m.id}`));
+        const bits = [m.tier, m.vision ? "pictures" : "", m.context ? `${Math.round(m.context / 1000)}K` : "", m.price_in != null ? `$${m.price_in}/$${m.price_out}` : ""].filter(Boolean).join(" · ");
+        l.append(cb, t, el("span", "pl-sub", bits));
+        list.appendChild(l);
+      }
+    };
+    q.oninput = draw;
+    draw();
+    c.appendChild(list);
+    const bar = el("div", "btn-row");
+    const save = el("button", "btn-primary small", "Save"); save.type = "button";
+    const cancel = el("button", "btn-outline small", "Cancel"); cancel.type = "button";
+    const msg = el("p", "msg-line");
+    save.onclick = async () => {
+      const keep = p.models.filter((m) => picking.chosen.has(m.id));
+      const added = picking.list.filter((m) => picking.chosen.has(m.id) && !keep.some((k) => k.id === m.id));
+      if (await saveProvider({ ...strip(p), models: [...keep, ...added] }, null, msg)) { picking = null; NHShell.redraw(); }
+    };
+    cancel.onclick = () => { picking = null; NHShell.redraw(); };
+    bar.append(save, cancel);
+    c.append(bar, msg);
+    return c;
+  }
+
+  function editModels(p) {
+    const c = el("div", "x-card");
+    c.appendChild(el("h3", null, `${p.name} models`));
+    c.appendChild(el("p", null, "Prices are dollars per million tokens (in, out), from the provider's price page. With prices, New Horizon shows costs, warns before an expensive question and keeps your monthly limit. Tier tells routing how strong a model is."));
+    const rows = el("div", "row-list");
+    const draft = p.models.map((m) => ({ ...m }));
+    draft.forEach((m, i) => {
+      const r = el("div", "model-edit");
+      const name = el("input"); name.value = m.name || m.id; name.title = m.id; name.oninput = () => { m.name = name.value; };
+      const pin = el("input"); pin.type = "number"; pin.step = "0.01"; pin.min = "0"; pin.placeholder = "$ in"; pin.value = m.price_in ?? ""; pin.oninput = () => { m.price_in = pin.value === "" ? null : Number(pin.value); };
+      const pout = el("input"); pout.type = "number"; pout.step = "0.01"; pout.min = "0"; pout.placeholder = "$ out"; pout.value = m.price_out ?? ""; pout.oninput = () => { m.price_out = pout.value === "" ? null : Number(pout.value); };
+      const tier = el("select");
+      for (const t of ["fast", "balanced", "best"]) { const o = el("option", null, t); o.value = t; if ((m.tier || "balanced") === t) o.selected = true; tier.appendChild(o); }
+      tier.onchange = () => { m.tier = tier.value; };
+      const box = (label, key) => { const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!m[key]; cb.onchange = () => { m[key] = cb.checked; }; l.append(cb, label); return l; };
+      const del = el("button", "btn-outline small danger", "×"); del.type = "button"; del.title = "Remove this model"; del.setAttribute("aria-label", `Remove ${m.id}`);
+      del.onclick = () => { draft.splice(i, 1); r.remove(); };
+      r.append(name, pin, pout, tier, box("tools", "tools"), box("pictures", "vision"), del);
+      rows.appendChild(r);
+    });
+    c.appendChild(rows);
+    const msg = el("p", "msg-line");
+    const bar = el("div", "btn-row");
+    const save = el("button", "btn-primary small", "Save"); save.type = "button";
+    save.onclick = async () => { if (await saveProvider({ ...strip(p), models: draft }, null, msg)) { editingId = null; NHShell.redraw(); } };
+    const cancel = el("button", "btn-outline small", "Close"); cancel.type = "button";
+    cancel.onclick = () => { editingId = null; NHShell.redraw(); };
+    bar.append(save, cancel);
+    c.append(bar, msg);
+    return c;
+  }
+
+  // ---------------- Routing ----------------
+  function routing(pane) {
+    pane.appendChild(el("p", "page-sub", "How New Horizon picks the model for each question. Every answer says where it ran and why, and the model menu under the message box changes it any time. Projects set to Local only, and Local only for the whole app, always win."));
+    const n = NHRoute.cloudModels().length;
+    if (!n) pane.appendChild(el("p", "empty-note", "Routing needs at least one cloud model (Cloud providers tab). Until then everything runs on this computer."));
+    const list = el("div", "row-list");
+    const more = {
+      manual: "Nothing automatic: the model shown under the message box answers every question.",
+      local: "This computer answers. Only when it can't (pictures it can't see, a message longer than it can read, no model ready) does the strongest cloud model that can take it.",
+      best: "Your strongest cloud model (tier \"best\") answers everything that may leave this computer.",
+      budget: "Free first: this computer answers when it can; otherwise the cheapest cloud model that can do the job (models with prices first).",
+      auto: "Privacy first, then what the question needs (pictures, length, tools), then how hard it looks (code, proofs, long multi-part questions and the higher effort levels go to the strongest model; quick questions stay on this computer).",
+    };
+    for (const [id, m] of Object.entries(NHRoute.MODES)) {
+      const l = el("label", "switch-row");
+      const r = el("input"); r.type = "radio"; r.name = "route-mode"; r.checked = NHRoute.state.mode === id; r.disabled = id !== "manual" && !n;
+      r.onchange = () => { NHRoute.setMode(id); NHShell.redraw(); };
+      const t = el("div"); t.append(el("b", null, m.label), el("span", null, more[id]));
+      l.append(r, t);
+      list.appendChild(l);
+    }
+    pane.appendChild(list);
+    pane.appendChild(el("h2", "section-title", "Before an expensive question"));
+    const l = el("label", "field");
+    const inp = el("input"); inp.type = "number"; inp.min = "0"; inp.step = "0.01"; inp.value = NHRoute.state.ask;
+    inp.onchange = () => NHRoute.setAsk(inp.value);
+    l.append("Ask first when a question may cost more than (dollars)", inp, el("span", "hint-text", "Worked out from the chat's length and the model's prices before it is sent. 0 asks every time; models without prices never ask."));
+    pane.appendChild(l);
+  }
+
+  // ---------------- Usage ----------------
+  async function usage(pane) {
+    pane.appendChild(el("p", "page-sub", "Every cloud request is logged on this computer with the tokens the provider reported. Costs use the prices you set for each model, so check them against your provider's own bill."));
+    const box = el("div");
+    pane.appendChild(box);
+    let u;
+    try { u = await T.invoke("usage_get", { days: 30 }); } catch (e) { box.appendChild(el("p", "msg-line bad", String(e))); return; }
+    const top = el("div", "card-grid");
+    const card = (label, value) => { const c = el("div", "x-card"); c.append(el("p", null, label), el("div", "big-number", value)); top.appendChild(c); };
+    const reqs = u.by_model.reduce((t, r) => t + r.requests, 0);
+    card("Cost this month", money(u.month_cost));
+    card("Cloud requests, last 30 days", num(reqs));
+    card("Tokens, last 30 days", num(u.by_model.reduce((t, r) => t + r.input + r.output, 0)));
+    box.appendChild(top);
+    box.appendChild(el("h2", "section-title", "By model, last 30 days"));
+    if (!u.by_model.length) box.appendChild(el("p", "empty-note", "No cloud requests yet. Everything ran on this computer."));
+    else {
+      const t = el("table", "small-table");
+      t.innerHTML = "<thead><tr><th>Model</th><th>Provider</th><th class=num>Requests</th><th class=num>Tokens in</th><th class=num>Tokens out</th><th class=num>Cost</th></tr></thead>";
+      const tb = el("tbody");
+      for (const r of u.by_model) {
+        const tr = el("tr");
+        const cost = r.cost == null ? "no prices" : money(r.cost) + (r.unpriced ? " +" : "");
+        for (const [v, cls] of [[r.model], [r.provider_name], [num(r.requests), "num"], [num(r.input), "num"], [num(r.output) + (r.estimated ? "*" : ""), "num"], [cost, "num"]]) tr.appendChild(el("td", cls || null, v));
+        tb.appendChild(tr);
+      }
+      t.appendChild(tb);
+      box.appendChild(t);
+      if (u.by_model.some((r) => r.estimated)) box.appendChild(el("p", "msg-line", "* Some answers came without token counts; those were estimated from their length."));
+    }
+    if (u.recent.length) {
+      box.appendChild(el("h2", "section-title", "Latest requests"));
+      const t = el("table", "small-table");
+      t.innerHTML = "<thead><tr><th>When</th><th>Model</th><th>For</th><th class=num>Tokens</th><th class=num>Cost</th></tr></thead>";
+      const tb = el("tbody");
+      for (const r of u.recent) {
+        const tr = el("tr");
+        for (const [v, cls] of [[new Date(r.ts * 1000).toLocaleString()], [`${r.model} · ${r.provider_name}`], [r.purpose], [num(r.input + r.output), "num"], [money(r.cost), "num"]]) tr.appendChild(el("td", cls || null, v));
+        tb.appendChild(tr);
+      }
+      t.appendChild(tb);
+      box.appendChild(t);
+    }
+  }
+
+  // The old Models link and the model menu's "Manage models" open this section; downloads keep their panel.
+  document.getElementById("open-models")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); NHShell.go("models", "computer"); }, true);
+})();

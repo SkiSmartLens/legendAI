@@ -26,7 +26,7 @@
   const nameOf = (id) => models.find((m) => m.id === id)?.name || NAMES[id] || "New Horizon";
   const projector = (id) => info?.projectors?.find((p) => p.model === id);
   const mb = (bytes) => `${Math.round(bytes / 1e6)} MB`;
-  const canSee = () => !!engine.vision;
+  const canSee = () => !!engine.vision || !!window.NHRoute?.couldSee?.(); // 0.8: a cloud model may take the pictures (router.js)
 
   async function refreshInfo() {
     if (!invoke) return;

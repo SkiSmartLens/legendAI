@@ -1,0 +1,422 @@
+// New Horizon 0.8: projects as pages, project memory and working memory (roadmap Stage 3).
+//
+// A project page holds everything about one project: its chats, instructions, reference files, memory,
+// tasks, activity and privacy (Local only, and which cloud providers may see its files and memory).
+// - Project memory: decisions, bugs, tasks and facts worth keeping. The model proposes them from the
+//   project's chats ("Suggest from chats"); nothing is kept until the person approves it. Approved memory
+//   goes with every chat in the project (the part that fits, most relevant first: projectMemoryNote).
+// - Working memory: when a chat gets longer than the model can read, its earliest part is summarized
+//   once (NHWorking.prepare, before an answer) instead of silently dropped; the summary is shown at the
+//   top of the chat and goes with every later question.
+// Project fields added in 0.8 (all optional): memory [{id, text, kind, status: "proposed"|"approved", ts,
+// chat}], tasks [{id, text, done, ts}], activity [{ts, text}], localOnly, cloudOk [provider ids].
+// Loaded after main.js and shell.js.
+(() => {
+  "use strict";
+  if (!window.NHShell) return;
+  const el = NHShell.el;
+  const KINDS = { decision: "Decision", bug: "Bug", task: "Task", fact: "Fact", preference: "Preference" };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const byId = (id) => projects.find((p) => p.id === id);
+  const ago = (ts) => {
+    const s = Math.max(0, (Date.now() - ts) / 1000);
+    if (s < 90) return "just now";
+    if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
+    if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
+    return new Date(ts).toLocaleDateString();
+  };
+
+  /** Something happened in a project: kept on its page (newest 100). */
+  function log(p, text) {
+    if (!p) return;
+    p.activity = [{ ts: Date.now(), text }, ...(p.activity || [])].slice(0, 100);
+  }
+  const persist = () => { if (typeof saveProjects === "function") saveProjects(); };
+
+  // ---------------- what goes with each chat ----------------
+  const words = (t) => new Set(String(t || "").toLowerCase().match(/[a-z0-9\u00c0-\uffff]{3,}/g) || []);
+  /** Approved memory of the chat's project that fits `budget` characters, the most relevant first. */
+  function projectMemoryNote(budget = 1400) {
+    const p = typeof projectOf === "function" ? projectOf(current) : null;
+    const items = (p?.memory || []).filter((m) => m.status === "approved");
+    if (!items.length) return "";
+    const lastQ = [...(current?.items || [])].reverse().find((it) => it.role === "user")?.content || "";
+    const q = words(lastQ);
+    const scored = items.map((m, i) => {
+      let s = 0;
+      for (const w of words(m.text)) if (q.has(w)) s++;
+      return { m, s: s * 10 + (m.kind === "decision" ? 3 : m.kind === "preference" ? 2 : 0) + i / 1000 };
+    }).sort((a, b) => b.s - a.s);
+    const out = [];
+    let used = 0;
+    for (const { m } of scored) {
+      const line = `- ${KINDS[m.kind] || "Note"}: ${m.text}`;
+      if (used + line.length > budget) continue;
+      out.push(line);
+      used += line.length;
+    }
+    return out.length ? `What I keep in mind for the project "${p.name}":\n${out.join("\n")}` : "";
+  }
+  window.nhProjectMemoryNote = projectMemoryNote;
+
+  // ---------------- asking the model a small job ----------------
+  /** One whole answer from the model that answers now (cloud or this computer). */
+  async function askOnce(system, user, maxTokens = 700, purpose = "summary") {
+    const body = { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: maxTokens, temperature: 0.3, stream: false };
+    if (!engine.cloud && engine.tools) body.chat_template_kwargs = { enable_thinking: false };
+    if (!engine.cloud && nhTraits().stop.length) body.stop = [...nhTraits().stop];
+    const res = await NHAsk.post(body, undefined, { purpose, quiet: true });
+    if (!res.ok) throw await engineError(res);
+    const j = await res.json();
+    let text = j.choices?.[0]?.message?.content || "";
+    return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  }
+
+  /** The words of a chat as a plain transcript, up to `max` characters (newest kept). */
+  function transcript(c, max, from = 0) {
+    const lines = [];
+    for (const it of c.items.slice(from)) {
+      if (it.kind === "tool" || it.failed) continue;
+      if (typeof it.content !== "string" || !it.content.trim()) continue;
+      lines.push(`${it.role === "user" ? "Person" : "Assistant"}: ${it.content.trim()}`);
+    }
+    let t = lines.join("\n\n");
+    if (t.length > max) t = "…" + t.slice(t.length - max);
+    return t;
+  }
+
+  /** The model reads the project's newest chats and proposes memory, kept as "proposed". */
+  async function suggestMemory(p, onNote) {
+    const room = Math.floor((engine.context || 4096) * 0.5 * 3.2);
+    const cs = chats.filter((c) => c.project === p.id && c.items.length).slice(0, 4);
+    if (!cs.length) throw new Error("This project has no chats yet.");
+    const text = cs.map((c) => `### Chat: ${c.title}\n${transcript(c, Math.floor(room / cs.length))}`).join("\n\n");
+    const known = (p.memory || []).map((m) => `- ${m.text}`).join("\n").slice(0, 1200);
+    onNote?.(`Reading ${cs.length} chat${cs.length > 1 ? "s" : ""} with ${modelName()}…`);
+    const out = await askOnce(
+      "You keep the memory of a project. From the chats, list what is worth remembering for later chats: decisions made, bugs found (and fixes), open tasks, important facts and the person's preferences for this project. " +
+      "One item per line, as `kind: text`, where kind is decision, bug, task, fact or preference. Each text is one short, self-contained sentence. At most 8 items. Leave out anything already known. If nothing is worth keeping, write NONE.",
+      `Project: ${p.name}\n${p.instructions ? `Instructions: ${p.instructions}\n` : ""}${known ? `Already known:\n${known}\n` : ""}\n${text}`,
+      600,
+    );
+    const items = [];
+    for (const line of out.split("\n")) {
+      const m = line.replace(/^[\s\-*•\d.)]+/, "").match(/^(decision|bug|task|fact|preference)\s*[:\-–]\s*(.{6,300})$/i);
+      if (!m) continue;
+      const t = m[2].trim();
+      if ((p.memory || []).some((x) => x.text.toLowerCase() === t.toLowerCase())) continue;
+      items.push({ id: uid(), kind: m[1].toLowerCase(), text: t, status: "proposed", ts: Date.now() });
+    }
+    p.memory = [...(p.memory || []), ...items];
+    if (items.length) log(p, `${items.length} memory item${items.length > 1 ? "s" : ""} proposed from chats`);
+    persist();
+    return items.length;
+  }
+
+  // ---------------- working memory: summarize instead of dropping ----------------
+  const tokensOf = (t) => Math.ceil(String(t || "").length / 3.2) + 6;
+  /**
+   * Before an answer: when the chat no longer fits what the model can read, summarize its earliest part
+   * (everything but the last 4 messages that isn't summarized yet), once. The summary replaces those
+   * messages in what the model is sent (chatMessages skips them).
+   */
+  async function prepare(c, signal) {
+    if (!c || c.mode === "work") return;
+    const ctx = engine.context || (engine.tools ? 8192 : 4096);
+    const room = ctx - Math.min(typeof maxTokens === "function" ? maxTokens() : 1500, Math.floor(ctx / 3));
+    const from = c.summary?.count || 0;
+    const items = c.items;
+    let total = tokensOf(c.summary?.text);
+    for (let i = from; i < items.length; i++) total += tokensOf(typeof items[i].content === "string" ? items[i].content : "") + (items[i].images?.length || 0) * 1100;
+    if (total < room * 0.85 || items.length - from < 8) return;
+    // Summarize up to the 4th-last message, in a piece the model can read.
+    const upTo = items.length - 4;
+    const piece = { items: items.slice(0, upTo) };
+    const readable = Math.floor(ctx * 0.55 * 3.2);
+    let text = transcript(piece, readable, from);
+    if (!text) return;
+    try {
+      setToast?.("This chat is longer than the model can read at once, so New Horizon is summarizing its start…", 6000);
+      const sum = await askOnce(
+        "Summarize the earlier part of a conversation so it can continue without it. Keep every fact, decision, number, name, file and open question that may matter later; drop small talk. Write short paragraphs or bullet points, at most 250 words.",
+        `${c.summary?.text ? `Summary so far:\n${c.summary.text}\n\nWhat came after:\n` : ""}${text}`,
+        500,
+      );
+      if (signal?.aborted || !sum) return;
+      c.summary = { count: upTo, text: sum, ts: Date.now() };
+      c.dropped = 0; // the summary takes the place of messages left out
+      c.toldDropped = true;
+      if (typeof saveChats === "function") saveChats();
+      afterRender();
+    } catch (e) {
+      console.error("Couldn't summarize the chat:", e); // the old way (leaving out the start) still works
+    }
+  }
+  window.NHWorking = { prepare };
+
+  /** The summary at the top of a chat that has one. */
+  function afterRender() {
+    const box = els.messages;
+    let note = box.querySelector(":scope > .summary-note");
+    if (!current?.summary?.text) { note?.remove(); return; }
+    if (!note) {
+      note = el("details", "summary-note");
+      note.append(el("summary"), el("div", "sn-text"));
+      box.insertBefore(note, box.querySelector(":scope > .msg, :scope > .tool"));
+    }
+    note.querySelector("summary").textContent = `The first ${current.summary.count} messages are summarized for the model (it can't read this whole chat at once)`;
+    note.querySelector(".sn-text").textContent = current.summary.text;
+  }
+  window.nhAfterRender = afterRender;
+
+  // ---------------- the Projects section ----------------
+  NHShell.register("projects", {
+    title: (id) => (id && byId(id) ? byId(id).name : "Projects"),
+    render(body, id) {
+      const p = id && byId(id);
+      if (p) return projectPage(body, p);
+      listPage(body);
+    },
+  });
+
+  function listPage(body) {
+    body.appendChild(el("p", "page-sub", "A project keeps the chats, files, instructions and memory of one piece of work together, so every chat in it starts knowing what matters."));
+    const bar = el("div", "btn-row");
+    const add = el("button", "btn-primary small", "New project");
+    add.type = "button";
+    bar.appendChild(add);
+    body.appendChild(bar);
+    const form = el("form", "x-card");
+    form.hidden = true;
+    form.style.margin = "14px 0";
+    const name = el("input"); name.placeholder = "Name, e.g. Science fair, Novel, Job search"; name.maxLength = 80;
+    const ins = el("textarea"); ins.placeholder = "Instructions for every chat in it (optional): who it's for, tone, what to keep in mind";
+    const nl = el("label", "field"); nl.append("Name", name);
+    const il = el("label", "field"); il.append("Instructions", ins);
+    const fb = el("div", "btn-row");
+    const ok = el("button", "btn-primary small", "Create"); ok.type = "submit";
+    const no = el("button", "btn-outline small", "Cancel"); no.type = "button";
+    no.onclick = () => { form.hidden = true; };
+    fb.append(ok, no);
+    form.append(nl, il, fb);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const n = name.value.trim();
+      if (!n) return;
+      const p = { id: "p" + Date.now().toString(36), name: n, instructions: ins.value.trim(), files: [], memory: [], tasks: [], activity: [] };
+      log(p, "Project created");
+      projects.unshift(p);
+      persist();
+      if (typeof renderList === "function") renderList();
+      NHShell.go("projects", p.id);
+    };
+    add.onclick = () => { form.hidden = false; name.focus(); };
+    body.appendChild(form);
+
+    const grid = el("div", "card-grid");
+    grid.style.marginTop = "14px";
+    if (!projects.length) grid.appendChild(el("p", "empty-note", "No projects yet. Make one for a class, a hobby or anything you come back to."));
+    for (const p of projects) {
+      const c = el("button", "x-card clickable");
+      c.type = "button";
+      const h = el("h3", null, p.name);
+      if (p.localOnly) h.append(" ", el("span", "pill ok", "Local only"));
+      const n = chats.filter((x) => x.project === p.id).length;
+      const mem = (p.memory || []).filter((m) => m.status === "approved").length;
+      const prop = (p.memory || []).filter((m) => m.status === "proposed").length;
+      const open = (p.tasks || []).filter((t) => !t.done).length;
+      c.append(h, el("p", null, [`${n} chat${n === 1 ? "" : "s"}`, p.files?.length ? `${p.files.length} file${p.files.length > 1 ? "s" : ""}` : "", mem ? `${mem} remembered` : "", open ? `${open} open task${open > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")));
+      if (prop) c.appendChild(el("span", "pill warn", `${prop} to review`));
+      if (p.instructions) c.appendChild(el("p", null, p.instructions.length > 120 ? p.instructions.slice(0, 120) + "…" : p.instructions));
+      c.onclick = () => NHShell.go("projects", p.id);
+      grid.appendChild(c);
+    }
+    body.appendChild(grid);
+  }
+
+  function projectPage(body, p) {
+    const top = el("div", "btn-row");
+    const chat = el("button", "btn-primary small", "New chat in this project"); chat.type = "button";
+    chat.onclick = () => { NHShell.go("chat"); enterProject(p.id); };
+    const all = el("button", "btn-outline small", "All projects"); all.type = "button";
+    all.onclick = () => NHShell.go("projects");
+    const del = el("button", "btn-outline small danger", "Delete project"); del.type = "button";
+    del.onclick = () => {
+      const before = projects.length;
+      deleteProject(p.id); // main.js asks first
+      if (projects.length < before) NHShell.go("projects");
+    };
+    top.append(chat, all, del);
+    body.appendChild(top);
+
+    // Privacy
+    body.appendChild(el("h2", "section-title", "Privacy"));
+    const lo = el("label", "switch-row");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = !!p.localOnly;
+    cb.onchange = () => { p.localOnly = cb.checked || undefined; log(p, cb.checked ? "Set to Local only" : "Cloud models allowed"); persist(); window.NHRoute?.refresh(); NHShell.redraw(); };
+    const lt = el("div");
+    lt.append(el("b", null, "Local only"), el("span", null, "This project's chats use only models on this computer, whatever is picked. The app refuses cloud requests for it."));
+    lo.append(cb, lt);
+    body.appendChild(lo);
+    if (!p.localOnly && p.cloudOk?.length) {
+      const names = p.cloudOk.map((id) => NHRoute?.overview.providers.find((x) => x.id === id)?.name || id);
+      const r = el("div", "row-item");
+      const g = el("div", "grow");
+      g.append(el("div", "ri-title", "Allowed to read this project's files and memory"), el("div", "ri-sub", names.join(", ")));
+      const x = el("button", "btn-outline small", "Take back"); x.type = "button";
+      x.onclick = () => { p.cloudOk = []; log(p, "Cloud access to files and memory taken back"); persist(); NHShell.redraw(); };
+      r.append(g, x);
+      body.appendChild(r);
+    }
+
+    // Instructions
+    body.appendChild(el("h2", "section-title", "Instructions"));
+    const ins = el("textarea", "text-in");
+    ins.style.width = "100%";
+    ins.rows = 4;
+    ins.value = p.instructions || "";
+    ins.placeholder = "What every chat in this project should know or do";
+    const insMsg = el("p", "msg-line");
+    ins.onchange = () => { p.instructions = ins.value.trim(); log(p, "Instructions changed"); persist(); insMsg.textContent = "Saved."; };
+    body.append(ins, insMsg);
+
+    // Memory
+    const mem = p.memory || [];
+    const h = el("h2", "section-title", "Memory");
+    body.appendChild(h);
+    body.appendChild(el("p", "page-sub", "What New Horizon keeps in mind in this project's chats. The model proposes items from the chats; only the ones you approve are used."));
+    const mbar = el("div", "btn-row");
+    const sug = el("button", "btn-outline small", "Suggest from chats"); sug.type = "button";
+    const addM = el("button", "btn-outline small", "Add"); addM.type = "button";
+    const mmsg = el("p", "msg-line");
+    sug.onclick = async () => {
+      sug.disabled = true;
+      try { const n = await suggestMemory(p, (t) => { mmsg.textContent = t; }); mmsg.textContent = n ? `${n} new item${n > 1 ? "s" : ""} to review.` : "Nothing new worth keeping."; if (n) setTimeout(() => NHShell.redraw(), 600); }
+      catch (e) { mmsg.textContent = e.message || String(e); mmsg.className = "msg-line bad"; }
+      sug.disabled = false;
+    };
+    addM.onclick = () => {
+      const text = prompt("What should New Horizon remember for this project?");
+      if (!text?.trim()) return;
+      p.memory = [...mem, { id: uid(), kind: "fact", text: text.trim().slice(0, 300), status: "approved", ts: Date.now() }];
+      log(p, "Memory added");
+      persist();
+      NHShell.redraw();
+    };
+    mbar.append(sug, addM);
+    body.append(mbar, mmsg);
+    const ml = el("div", "row-list");
+    if (!mem.length) ml.appendChild(el("p", "empty-note", "Nothing yet."));
+    for (const m of [...mem].sort((a, b) => (a.status === "proposed" ? -1 : 0) - (b.status === "proposed" ? -1 : 0))) ml.appendChild(memoryRow(p, m));
+    body.appendChild(ml);
+
+    // Tasks
+    body.appendChild(el("h2", "section-title", "Tasks"));
+    const tl = el("div", "row-list");
+    for (const t of p.tasks || []) {
+      const r = el("label", "row-item");
+      const c = el("input"); c.type = "checkbox"; c.checked = !!t.done;
+      c.onchange = () => { t.done = c.checked; log(p, `${c.checked ? "Done" : "Reopened"}: ${t.text}`); persist(); };
+      const g = el("div", "grow ri-title", t.text);
+      if (t.done) g.style.textDecoration = "line-through";
+      const x = el("button", "btn-outline small", "×"); x.type = "button"; x.setAttribute("aria-label", `Remove ${t.text}`);
+      x.onclick = (e) => { e.preventDefault(); p.tasks = p.tasks.filter((y) => y !== t); persist(); NHShell.redraw(); };
+      r.append(c, g, x);
+      tl.appendChild(r);
+    }
+    const tf = el("form", "btn-row");
+    const ti = el("input", "text-in"); ti.placeholder = "Add a task"; ti.style.flex = "1";
+    const tb = el("button", "btn-outline small", "Add"); tb.type = "submit";
+    tf.append(ti, tb);
+    tf.onsubmit = (e) => { e.preventDefault(); const t = ti.value.trim(); if (!t) return; p.tasks = [...(p.tasks || []), { id: uid(), text: t.slice(0, 200), done: false, ts: Date.now() }]; log(p, `Task added: ${t.slice(0, 60)}`); persist(); NHShell.redraw(); };
+    tl.appendChild(tf);
+    body.appendChild(tl);
+
+    // Files
+    body.appendChild(el("h2", "section-title", "Reference files"));
+    body.appendChild(el("p", "page-sub", `Text from these goes with every chat in the project (up to ${MAX_PROJECT_CHARS.toLocaleString()} characters in all, so small models can read it).`));
+    const fl = el("div", "row-list");
+    for (const f of p.files || []) {
+      const r = el("div", "row-item");
+      const g = el("div", "grow");
+      g.append(el("div", "ri-title", f.name), el("div", "ri-sub", `${(f.text || "").length.toLocaleString()} characters`));
+      const x = el("button", "btn-outline small", "Remove"); x.type = "button";
+      x.onclick = () => { p.files = p.files.filter((y) => y !== f); log(p, `File removed: ${f.name}`); persist(); NHShell.redraw(); };
+      r.append(g, x);
+      fl.appendChild(r);
+    }
+    const fin = el("input"); fin.type = "file"; fin.multiple = true; fin.hidden = true;
+    fin.accept = ".txt,.md,.markdown,.csv,.json,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.sql,.yml,.yaml,.xml,.toml,.ini,.log,.tex,.pdf,.docx,.odt,.rtf";
+    const fb = el("button", "btn-outline small", "Add files"); fb.type = "button";
+    const fmsg = el("p", "msg-line");
+    fb.onclick = () => fin.click();
+    fin.onchange = async () => {
+      const used = (p.files || []).reduce((t, f) => t + (f.text || "").length, 0);
+      const { files, note } = await readTextFiles([...fin.files].slice(0, 10), MAX_PROJECT_CHARS - used);
+      p.files = [...(p.files || []), ...files];
+      for (const f of files) log(p, `File added: ${f.name}`);
+      persist();
+      fmsg.textContent = note || "";
+      NHShell.redraw();
+    };
+    fl.append(fin, fb, fmsg);
+    body.appendChild(fl);
+
+    // Chats
+    const cs = chats.filter((c) => c.project === p.id);
+    body.appendChild(el("h2", "section-title", `Chats (${cs.length})`));
+    const cl = el("div", "row-list");
+    if (!cs.length) cl.appendChild(el("p", "empty-note", "No chats yet."));
+    for (const c of cs.slice(0, 50)) {
+      const r = el("button", "row-item x-card clickable");
+      r.type = "button";
+      const g = el("div", "grow");
+      const last = [...c.items].reverse().find((it) => it.role === "user");
+      g.append(el("div", "ri-title", c.title), el("div", "ri-sub", last ? String(last.content).slice(0, 140) : ""));
+      r.appendChild(g);
+      r.onclick = () => { NHShell.go("chat"); activeProject = p.id; openChat(c.id); renderList(); };
+      cl.appendChild(r);
+    }
+    body.appendChild(cl);
+
+    // Activity
+    body.appendChild(el("h2", "section-title", "Activity"));
+    const al = el("div", "row-list");
+    const acts = p.activity || [];
+    if (!acts.length) al.appendChild(el("p", "empty-note", "Nothing yet."));
+    for (const a of acts.slice(0, 20)) {
+      const r = el("div", "row-item");
+      r.append(el("div", "grow ri-title", a.text), el("span", "ri-sub", ago(a.ts)));
+      al.appendChild(r);
+    }
+    body.appendChild(al);
+  }
+
+  function memoryRow(p, m) {
+    const r = el("div", "row-item" + (m.status === "proposed" ? " proposed" : ""));
+    r.appendChild(el("span", "pill" + (m.status === "proposed" ? " warn" : ""), m.status === "proposed" ? `Proposed ${KINDS[m.kind] || ""}` : KINDS[m.kind] || "Note"));
+    const g = el("div", "grow ri-title", m.text);
+    r.appendChild(g);
+    const btn = (t, fn, cls = "btn-outline small") => { const b = el("button", cls, t); b.type = "button"; b.onclick = fn; r.appendChild(b); };
+    if (m.status === "proposed") {
+      btn("Keep", () => { m.status = "approved"; log(p, `Remembered: ${m.text.slice(0, 60)}`); persist(); NHShell.redraw(); }, "btn-primary small");
+      btn("Drop", () => { p.memory = p.memory.filter((x) => x !== m); persist(); NHShell.redraw(); });
+    } else {
+      btn("Edit", () => {
+        const t = prompt("Edit this memory item:", m.text);
+        if (t == null) return;
+        if (!t.trim()) p.memory = p.memory.filter((x) => x !== m); else m.text = t.trim().slice(0, 300);
+        persist();
+        NHShell.redraw();
+      });
+      btn("Forget", () => { p.memory = p.memory.filter((x) => x !== m); log(p, `Forgot: ${m.text.slice(0, 60)}`); persist(); NHShell.redraw(); });
+    }
+    return r;
+  }
+
+  // The old Projects link and the project bar's Edit open the project page.
+  document.getElementById("open-projects")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); NHShell.go("projects"); }, true);
+  document.getElementById("project-edit")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); if (activeProject) NHShell.go("projects", activeProject); }, true);
+
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce };
+})();
