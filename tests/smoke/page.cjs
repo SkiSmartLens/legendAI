@@ -750,6 +750,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(heads.includes("Today") && heads.includes("Older") && !heads.includes("Recent"), "the chat list is grouped by day: " + heads.join(", "));
     run(`activeProject = ${JSON.stringify(was)}; renderList()`);
   }
+  // Workflows: a result's list becomes project tasks; {{today}}
+  {
+    const pid = run("projects[0].id");
+    const before = run("projects[0].tasks.length");
+    const wf = { id: "wf-tasks", name: "Notes to tasks test", project: pid, steps: [
+      { type: "text", title: "List", text: "Today: {{today}}\n- Email Ms. Lee about the lab (due 2027-01-15)\n- Buy poster board\n* Buy poster board\nnot a task line" },
+      { type: "save", title: "Add", to: "tasks" },
+    ] };
+    w.NHWorkflows.flows.push(wf);
+    await w.NHWorkflows.start(wf, "");
+    await sleep(300);
+    const tasks = run("projects[0].tasks");
+    const added = tasks.slice(before);
+    check(added.length === 2 && added[0].text === "Email Ms. Lee about the lab" && added[0].due === "2027-01-15" && added[1].text === "Buy poster board", "a workflow adds its list to the project's tasks: " + JSON.stringify(added.map((t) => [t.text, t.due])));
+    check(/\d{4}-\d{2}-\d{2}/.test(w.NHWorkflows.runs[0]?.steps?.[0]?.output || ""), "{{today}} is filled in");
+    check(w.NHWorkflows.TEMPLATES.some((t) => t.name === "Study guide") && w.NHWorkflows.TEMPLATES.some((t) => t.name === "Notes to tasks"), "the study guide and notes-to-tasks templates are offered");
+    run(`projects[0].tasks = projects[0].tasks.slice(0, ${before})`);
+    w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

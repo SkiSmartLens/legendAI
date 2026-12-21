@@ -121,6 +121,23 @@
       ],
     },
     {
+      name: "Study guide", description: "Reads your class notes or readings and makes a study guide: the main ideas, key terms and practice questions with answers.", inputLabel: "What is the test on? (optional)",
+      steps: [
+        { type: "files", title: "Pick your notes", source: "pick" },
+        { type: "ask", title: "Read each one", model: "auto", each: true, prompt: "From the notes below, list the main ideas, the key terms with one-line meanings, and anything likely to be tested. Be brief.\n\nNotes \"{{name}}\":\n{{file}}" },
+        { type: "ask", title: "Write the study guide", model: "auto", prompt: "Make one study guide from these notes (the test topic, if given: {{input}}). Start with a short summary, then the key terms, then 8 practice questions of mixed kinds. Put the answers at the very end, under \"Answers\".\n\n{{previous}}" },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
+      name: "Notes to tasks", description: "Turns meeting or class notes into tasks with due dates, added to a project after you check them. Pick the project in Edit.", inputLabel: "Paste your notes",
+      steps: [
+        { type: "ask", title: "Find the tasks", model: "auto", prompt: "Today is {{today}}. List every task, to-do or deadline in the notes below, one per line, starting with \"- \". Write each as a short action. When a date is given or clear, end the line with (due YYYY-MM-DD). Write nothing else.\n\nNotes:\n{{input}}" },
+        { type: "approve", title: "Check the tasks" },
+        { type: "save", title: "Add to the project's tasks", to: "tasks" },
+      ],
+    },
+    {
       name: "Coding", description: "Plans a change with you, then hands it to New Horizon Coder, which edits the files and runs the tests.", inputLabel: "What should be built or fixed?",
       steps: [
         { type: "ask", title: "Plan it", model: "auto", prompt: "Make a short, numbered plan for this coding task: what to look at, what to change and how to check it works. No code yet.\n\nTask: {{input}}" },
@@ -149,8 +166,9 @@
   }
 
   function fill(text, run, i) {
-    return String(text || "").replace(/\{\{\s*(input|previous|tasks|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
+    return String(text || "").replace(/\{\{\s*(input|previous|tasks|today|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
       if (/^input$/i.test(what)) return run.input || "";
+      if (/^today$/i.test(what)) { const d = new Date(); return `${d.toLocaleDateString(undefined, { weekday: "long" })}, ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
       if (/^tasks$/i.test(what)) return tasksText(run);
       if (/^previous$/i.test(what)) {
         // A check's verdict isn't a result to work on: {{previous}} after it is the step before it.
@@ -365,6 +383,22 @@
     return box;
   }
 
+  /** The tasks in a model's list: lines starting with -, * or a number; "(due 2027-01-15)" sets the date. */
+  function tasksFrom(text) {
+    const out = [];
+    for (const raw of String(text || "").split("\n")) {
+      const m = raw.match(/^\s*(?:[-*•]|\d+[.)])\s+(?:\[[ xX]?\]\s*)?(.+?)\s*$/);
+      if (!m) continue;
+      let t = m[1].replace(/\*\*/g, "").trim();
+      let due;
+      const d = t.match(/\(?\s*(?:due|by)?:?\s*(\d{4}-\d{2}-\d{2})\s*\)?\s*$/i);
+      if (d) { due = d[1]; t = t.slice(0, d.index).replace(/[\s,;:-]+$/, ""); }
+      if (t.length >= 2) out.push({ text: t.slice(0, 200), due });
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
   async function saveStep(step, run, i) {
     const text = fill("{{previous}}", run, i);
     const wf = flows.find((f) => f.id === run.flow);
@@ -383,12 +417,26 @@
         saveProjects();
         return `Added to ${p.name}'s memory, waiting for your OK on the project page.`;
       }
+      case "tasks": {
+        // One task for each list line ("- Do this (due 2027-01-15)"), added to the workflow's project.
+        const p = projects.find((x) => x.id === run.project);
+        if (!p) throw new Error("This workflow isn't tied to a project, so there is no task list to add to. Pick its project in Edit.");
+        const got = tasksFrom(text);
+        if (!got.length) return "No tasks found in the result.";
+        const have = new Set((p.tasks || []).map((t) => t.text.toLowerCase()));
+        const fresh = got.filter((t) => { const k = t.text.toLowerCase(); if (have.has(k)) return false; have.add(k); return true; });
+        p.tasks = [...(p.tasks || []), ...fresh.map((t) => ({ id: uid(), text: t.text, done: false, ts: Date.now(), due: t.due }))];
+        if (fresh.length) window.NHProjects?.log(p, `Workflow "${run.name}" added ${fresh.length} task${fresh.length > 1 ? "s" : ""}`);
+        saveProjects();
+        return fresh.length ? `Added ${fresh.length} task${fresh.length > 1 ? "s" : ""} to ${p.name}${got.length > fresh.length ? ` (${got.length - fresh.length} were there already)` : ""}.` : `All ${got.length} tasks were in ${p.name} already.`;
+      }
       case "clipboard":
         return (await copyText(text)) ? "Copied." : "Couldn't copy.";
       default: {
         const c = { id: Date.now().toString(36), title: `${run.name}: ${(run.input || "").slice(0, 36)}`.trim(), mode: "chat", items: [], context: [], project: run.project || undefined };
         if (run.input) c.items.push({ role: "user", content: run.input });
         c.items.push({ role: "assistant", content: text, model: `Workflow: ${run.name}` });
+        c.ts = Date.now(); // the chat list's Today
         chats.unshift(c);
         saveChats();
         renderList();
@@ -654,7 +702,7 @@
     }).catch(() => {});
     body.appendChild(grid);
     body.appendChild(el("h2", "section-title", "Steps"));
-    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result, {{step 2}} the result of step 2 and {{tasks}} your projects' open tasks with their due dates."));
+    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result, {{step 2}} the result of step 2 {{tasks}} your projects' open tasks with their due dates, and {{today}} today's date."));
     const list = el("div", "step-list");
     const drawSteps = () => {
       list.innerHTML = "";
@@ -786,7 +834,7 @@
       text("task", "The task for Coder, e.g. {{input}}\n\nPlan:\n{{previous}}", true);
     } else if (s.type === "save") {
       const sel = el("select", "text-in");
-      for (const [v, t] of [["chat", "A new chat"], ["file", "A file"], ["memory", "The project's memory (proposed)"], ["clipboard", "The clipboard"]]) { const o = el("option", null, t); o.value = v; if ((s.to || "chat") === v) o.selected = true; sel.appendChild(o); }
+      for (const [v, t] of [["chat", "A new chat"], ["file", "A file"], ["tasks", "The project's tasks (one per list line)"], ["memory", "The project's memory (proposed)"], ["clipboard", "The clipboard"]]) { const o = el("option", null, t); o.value = v; if ((s.to || "chat") === v) o.selected = true; sel.appendChild(o); }
       sel.onchange = () => { s.to = sel.value; redraw(); };
       c.appendChild(sel);
       if (s.to === "file") text("name", "File name, e.g. summary.md or table.csv");
