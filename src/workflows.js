@@ -841,12 +841,15 @@
 
   /** Under an answer: run one of your workflows on it (its words are {{input}}). */
   function answerAction(actions, bubble) {
+    // Not for a chat that stays on this computer: a workflow's steps may use cloud models.
+    if (typeof current === "object" && window.NHRoute?.localOnly(current?.project, current)) return;
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = "Use in a workflow";
     b.setAttribute("aria-haspopup", "menu");
     b.onclick = async (ev) => {
       ev.stopPropagation();
+      if (bubble.closest(".msg")?.classList.contains("live") || bubble.classList.contains("error")) { setToast("Use a finished answer: this one is still being written, or it failed.", 5000); return; }
       await load();
       const text = (bubble.dataset.raw || bubble.textContent || "").trim();
       if (!text) return;

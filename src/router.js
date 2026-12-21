@@ -181,7 +181,7 @@
       const k = nextKey;
       nextKey = undefined;
       const m = k ? byKey(k) : null;
-      if (!k || (m && !localOnly(q.project, q.chat))) {
+      if (!k || (m && !localOnly(q.project, q.chat) && (!q.images || m.vision))) {
         turn = { key: m ? m.key : null, why: m ? `You asked ${m.name} to answer` : "You asked the model on this computer to answer", forced: true };
         return turn;
       }
@@ -190,6 +190,7 @@
     return turn;
   }
   let nextKey; // undefined: none; null: this computer; else a cloud model's key
+  let menuFind = ""; // the model menu's find box
   function answerNextWith(key) { nextKey = key || null; }
   function endQuestion() { turn = null; }
 
@@ -316,6 +317,7 @@
       }
       // Many models (OpenRouter has hundreds): a box to narrow the list by name.
       if (rows.length > 8) {
+        const had = document.activeElement?.classList?.contains("menu-find");
         const f = document.createElement("input");
         f.type = "search";
         f.className = "menu-find";
@@ -323,11 +325,16 @@
         f.setAttribute("aria-label", "Find a cloud model");
         f.onclick = (ev) => ev.stopPropagation();
         f.onkeydown = (ev) => { if (ev.key !== "Escape" && ev.key !== "ArrowDown") ev.stopPropagation(); };
-        f.oninput = () => {
+        const apply = () => {
           const words = f.value.toLowerCase().split(/\s+/).filter(Boolean);
           for (const r of rows) r.hidden = !words.every((w) => r.dataset.find.includes(w));
         };
+        // The menu is drawn again often (downloads, memory checks): what was typed, and the focus, stay.
+        f.value = menuFind;
+        f.oninput = () => { menuFind = f.value; apply(); };
+        apply();
         box.append(f);
+        if (had) setTimeout(() => { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 0);
       }
       box.append(...rows);
     }

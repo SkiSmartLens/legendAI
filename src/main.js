@@ -615,7 +615,7 @@ function render() {
         lastRow.querySelector(".msg-actions")?.appendChild(again);
         made = [again];
         // 0.8: the same question to another model (router.js answers it with that one, once).
-        if (window.NHRoute && invoke && !WEB && NHRoute.cloudModels().length && !current.private) {
+        if (window.NHRoute && invoke && !WEB && NHRoute.cloudModels().length && !NHRoute.localOnly(current.project, current)) {
           const other = document.createElement("button");
           other.type = "button";
           other.textContent = "Ask another model";
@@ -640,7 +640,11 @@ function otherModelMenu(btn) {
   const items = [];
   const loc = engine.local || engine;
   if (loc.model && !loc.error) items.push({ key: null, name: modelName(loc), sub: "This computer" });
-  for (const c of NHRoute.cloudModels()) items.push({ key: c.key, name: c.name, sub: c.providerName });
+  // Only cloud models that may answer here and can take the question (pictures need one that sees).
+  const q = current.items[current.items.map((it) => it.role).lastIndexOf("user")];
+  if (!NHRoute.localOnly(current.project, current)) {
+    for (const c of NHRoute.cloudModels()) if (!q?.images?.length || c.vision) items.push({ key: c.key, name: c.name, sub: c.providerName });
+  }
   NHShell.popMenu(btn, items.slice(0, 12).map((it) => ({ ...it, run: () => { if (busy || !baseUrl) return; NHRoute.answerNextWith(it.key); retryLast(); } })), "Ask another model");
 }
 

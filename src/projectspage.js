@@ -390,9 +390,17 @@
       c.onchange = () => { t.done = c.checked; log(p, `${c.checked ? "Done" : "Reopened"}: ${t.text}`); persist(); NHShell.redraw(); };
       const g = el("div", "grow ri-title", t.text);
       if (t.done) g.style.textDecoration = "line-through";
-      if (t.due && !t.done) { const d = dueWords(t.due); g.append(" ", el("span", "pill" + (d.late ? " bad" : d.soon ? " warn" : ""), d.text)); }
+      const pill = el("span", "pill");
+      const showDue = () => {
+        const d = t.due && !t.done ? dueWords(t.due) : null;
+        pill.hidden = !d;
+        if (d) { pill.className = "pill" + (d.late ? " bad" : d.soon ? " warn" : ""); pill.textContent = d.text; }
+      };
+      showDue();
+      g.append(" ", pill);
       const due = el("input", "text-in due-in"); due.type = "date"; due.value = t.due || ""; due.setAttribute("aria-label", `Due date for ${t.text}`);
-      due.onchange = () => { t.due = due.value || undefined; persist(); NHShell.redraw(); };
+      // Saved as it's typed, without drawing the page again (that would take the focus out of the box).
+      due.onchange = () => { t.due = due.value || undefined; persist(); showDue(); };
       const x = el("button", "btn-outline small", "×"); x.type = "button"; x.setAttribute("aria-label", `Remove ${t.text}`);
       x.onclick = (e) => { e.preventDefault(); p.tasks = p.tasks.filter((y) => y !== t); persist(); NHShell.redraw(); };
       r.append(c, g, due, x);

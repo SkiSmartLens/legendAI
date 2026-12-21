@@ -181,7 +181,10 @@
   function updatePrice() {
     const e = typeof engine === "object" && engine ? engine : {};
     const c = e.cloud;
-    if (!c || c.price_in == null || c.price_out == null || (typeof current === "object" && current?.private)) { hint.hidden = true; return; }
+    const cur = typeof current === "object" ? current : null;
+    const proj = cur?.project && typeof projects !== "undefined" ? projects.find((x) => x.id === cur.project) : null;
+    // Not for a question that will run here anyway: a private chat, a Local only project, a project that uses the model here.
+    if (!c || c.price_in == null || c.price_out == null || window.NHRoute?.localOnly(cur?.project, cur) || proj?.model === "local") { hint.hidden = true; return; }
     const chat = (typeof current === "object" && current?.items) || [];
     const chars = 2500 + chat.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0) + (document.getElementById("prompt")?.value.length || 0);
     const dollars = ((chars / 3.5) * c.price_in + 800 * c.price_out) / 1e6;
@@ -318,7 +321,8 @@
 
   /** A small menu under `anchor`: [{name, sub, run}]. ↑ ↓ move, Esc closes, a click outside closes it. */
   function popMenu(anchor, items, label) {
-    document.querySelector(".pop-menu")?.remove();
+    const old = document.querySelector(".pop-menu");
+    if (old) (old._nhClose || (() => old.remove()))();
     const m = document.createElement("div");
     m.className = "menu pop-menu";
     m.setAttribute("role", "menu");
@@ -331,19 +335,23 @@
       b.innerHTML = '<span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>';
       b.querySelector(".mi-name").textContent = it.name;
       b.querySelector(".mi-sub").textContent = it.sub || "";
-      b.onclick = (ev) => { ev.stopPropagation(); m.remove(); it.run(); };
+      b.onclick = (ev) => { ev.stopPropagation(); close(); it.run(); };
       m.appendChild(b);
     }
+    // One way to close it, whatever closes it (a pick, Esc, a click outside, another menu).
+    const away = (ev) => { if (!m.contains(ev.target)) close(); };
+    function close() { m.remove(); document.removeEventListener("click", away, true); }
+    m._nhClose = close;
     anchor.after(m);
     m.querySelector("button")?.focus();
-    const away = (ev) => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("click", away, true); } };
-    setTimeout(() => document.addEventListener("click", away, true), 0);
+    setTimeout(() => { if (m.isConnected) document.addEventListener("click", away, true); }, 0);
     m.addEventListener("keydown", (ev) => {
       const bs = [...m.querySelectorAll("button")];
       const i = bs.indexOf(document.activeElement);
-      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); m.remove(); anchor.focus(); }
-      else if (ev.key === "ArrowDown") { ev.preventDefault(); bs[(i + 1) % bs.length]?.focus(); }
-      else if (ev.key === "ArrowUp") { ev.preventDefault(); bs[(i - 1 + bs.length) % bs.length]?.focus(); }
+      // Handled here alone (a11y.js moves focus in every menu too, which would move it twice).
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); anchor.focus(); }
+      else if (ev.key === "ArrowDown") { ev.preventDefault(); ev.stopPropagation(); bs[(i + 1) % bs.length]?.focus(); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); ev.stopPropagation(); bs[(i - 1 + bs.length) % bs.length]?.focus(); }
     });
     return m;
   }
