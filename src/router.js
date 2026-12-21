@@ -41,10 +41,12 @@
   const changed = () => { for (const f of listeners) try { f(); } catch (e) { console.error(e); } };
 
   /** Every cloud model that can be used now: enabled providers that have a key (or need none). */
-  function cloudModels() {
+  function cloudModels(all) {
     const out = [];
     for (const p of overview.providers || []) {
       if (!p.enabled || (p.needs_key && !p.has_key)) continue;
+      // Routing skips a provider that reached its monthly limit (picking it by hand still says why it stops).
+      if (!all && p.monthly_limit > 0 && p.spent_month >= p.monthly_limit) continue;
       for (const m of p.models || []) {
         out.push({
           key: `cloud:${p.id}/${m.id}`, provider: p.id, providerName: p.name, preset: p.preset, model: m.id,
@@ -56,7 +58,7 @@
     }
     return out;
   }
-  const byKey = (key) => cloudModels().find((m) => m.key === key) || null;
+  const byKey = (key) => cloudModels(true).find((m) => m.key === key) || null;
 
   async function refresh() {
     if (!T?.invoke) return overview;
@@ -245,7 +247,8 @@
 
   // The model menu under the message box: cloud models and the routing modes, after this computer's models.
   function menu(box) {
-    const all = cloudModels();
+    const all = cloudModels(true);
+    const atLimit = new Set((overview.providers || []).filter((p) => p.monthly_limit > 0 && p.spent_month >= p.monthly_limit).map((p) => p.id));
     const sep = () => { const d = document.createElement("div"); d.className = "menu-sep"; return d; };
     const label = (text, sub) => { const p = document.createElement("p"); p.className = "menu-label"; p.textContent = text; if (sub) { const s = document.createElement("span"); s.textContent = sub; p.append(" ", s); } return p; };
     const check = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -266,7 +269,7 @@
       box.append(sep(), label("Cloud", "your own keys"));
       for (const m of all) {
         const on = state.mode === "manual" && state.pick === m.key;
-        const cost = price(m) == null ? "" : `$${m.price_in}/$${m.price_out} per M`;
+        const cost = atLimit.has(m.provider) ? "monthly limit reached" : price(m) == null ? "" : `$${m.price_in}/$${m.price_out} per M`;
         box.append(item(m.name, `${m.providerName}${m.local ? " (this computer)" : ""}${m.vision ? " · pictures" : ""}${m.tools ? " · tools" : ""}`, on, () => { closeMenuSafe(); choose(m.key); }, cost));
       }
     }

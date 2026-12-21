@@ -344,7 +344,14 @@ pub fn to_anthropic(body: &Value, model: &str) -> Value {
     let o = req.as_object_mut().expect("object");
     let mut max = body.get("max_tokens").and_then(Value::as_u64).unwrap_or(8192).max(16);
     if !system.is_empty() {
-        o.insert("system".into(), json!(system.join("\n\n")));
+        let text = system.join("\n\n");
+        // A long system message (project files, memory, instructions) is cached by Anthropic, so the
+        // next questions in the chat cost a tenth for that part (it must be about 1,024 tokens or more).
+        if text.len() > 4500 {
+            o.insert("system".into(), json!([{ "type": "text", "text": text, "cache_control": { "type": "ephemeral" } }]));
+        } else {
+            o.insert("system".into(), json!(text));
+        }
     }
     let effort = effort_of(body);
     if thinks(effort) {
@@ -1487,6 +1494,9 @@ mod tests {
     fn anthropic_body_takes_turns_and_carries_tools_and_pictures() {
         let b = to_anthropic(&body(), "claude-x");
         assert_eq!(b["system"], "Be brief.");
+        let mut long = body();
+        long["messages"][0]["content"] = json!("x".repeat(5000));
+        assert_eq!(to_anthropic(&long, "c")["system"][0]["cache_control"]["type"], "ephemeral");
         let m = b["messages"].as_array().unwrap();
         assert_eq!(m.len(), 3);
         assert_eq!(m[0]["role"], "user");

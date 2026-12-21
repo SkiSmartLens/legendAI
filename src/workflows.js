@@ -1,7 +1,10 @@
 // New Horizon 0.8: workflows (roadmap Stage 4).
 // A workflow is a saved list of steps that run one after another, each one visible:
 //   ask      ask a model (this computer, a cloud model, or let New Horizon pick), with a prompt that can
-//            use {{input}} (what you typed when starting it), {{previous}} and {{step N}} (earlier results)
+//            use {{input}} (what you typed when starting it), {{previous}} and {{step N}} (earlier results);
+//            "once for each file" asks about each file of the last files step on its own ({{file}}, {{name}}),
+//            so small models that can't read every document at once still can do the job
+//   text     put text together without a model (a header row, a note, earlier results joined)
 //   web      search the web (when web search is on) and keep the results as text
 //   files    read files you pick when it runs, or the project's reference files
 //   tool     call a plugin's tool with arguments (the plugin asks for your Allow, checked by the app)
@@ -23,6 +26,7 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const TYPES = {
     ask: "Ask a model",
+    text: "Write text",
     web: "Search the web",
     files: "Read files",
     tool: "Use a plugin",
@@ -81,7 +85,8 @@
       name: "Documents to spreadsheet", description: "Reads the documents you pick and puts what you ask for into a table you can open in Excel.", inputLabel: "Which columns do you want? (e.g. date, company, total)",
       steps: [
         { type: "files", title: "Pick the documents", source: "pick" },
-        { type: "ask", title: "Make the table", model: "auto", prompt: "From each document below, take these values: {{input}}.\nAnswer with a CSV table only: a header row with those column names, then one row per document. Put quotes around values that contain commas. Leave a value empty when the document doesn't say.\n\n{{previous}}" },
+        { type: "ask", title: "Read each document", model: "auto", each: true, prompt: "From the document below, take these values: {{input}}.\nAnswer with one CSV line only (no header, no other words), the values in that order. Put quotes around a value that contains a comma. Leave a value empty when the document doesn't say.\n\nDocument \"{{name}}\":\n{{file}}" },
+        { type: "text", title: "Add the header row", text: "{{input}}\n{{previous}}" },
         { type: "approve", title: "Check the table" },
         { type: "save", title: "Save as a spreadsheet", to: "file", name: "table.csv" },
       ],
@@ -130,6 +135,21 @@
   }
 
   async function askStep(step, run, i, signal) {
+    if (step.each) {
+      let files = null;
+      for (let k = i - 1; k >= 0 && !files; k--) if (run.steps[k].files) files = run.steps[k].files;
+      if (!files) throw new Error("\"Once for each file\" needs a Read files step before it.");
+      const outs = [];
+      for (const [n, f] of files.entries()) {
+        if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+        run.steps[i].note = `File ${n + 1} of ${files.length}: ${f.name}`;
+        redrawRun();
+        const one = { ...step, each: false, prompt: String(step.prompt || "").replace(/\{\{\s*file\s*\}\}/gi, () => f.text).replace(/\{\{\s*name\s*\}\}/gi, () => f.name) };
+        outs.push(await askStep(one, run, i, signal));
+      }
+      run.steps[i].note = `${files.length} file${files.length > 1 ? "s" : ""}`;
+      return outs.join("\n");
+    }
     const prompt = fill(step.prompt, run, i);
     const { route, name, why } = routeFor(step, prompt, run);
     const loc = engine.local || engine;
@@ -173,16 +193,18 @@
       inp.click();
     });
   }
-  async function filesStep(step, run) {
+  async function filesStep(step, run, i) {
     if (step.source === "project") {
       const p = projects.find((x) => x.id === run.project);
       if (!p?.files?.length) throw new Error("Pick a project with reference files for this workflow (its settings), or let it ask for files.");
+      run.steps[i].files = p.files.map((f) => ({ name: f.name, text: f.text }));
       return p.files.map((f) => `=== ${f.name} ===\n${f.text}`).join("\n\n");
     }
     const list = await pickFiles();
     if (!list.length) throw new Error("No files were picked.");
     const { files, note } = await readTextFiles(list.slice(0, 20), 400000);
     if (!files.length) throw new Error(note || "Those files couldn't be read.");
+    run.steps[i].files = files.map((f) => ({ name: f.name, text: f.text }));
     return files.map((f) => `=== ${f.name} ===\n${f.text}`).join("\n\n");
   }
 
@@ -316,6 +338,7 @@
           if (def.type === "ask") s.output = await askStep(def, run, i, abort.signal);
           else if (def.type === "web") s.output = await webStep(def, run, i);
           else if (def.type === "files") s.output = await filesStep(def, run, i);
+          else if (def.type === "text") s.output = fill(def.text || "", run, i);
           else if (def.type === "tool") s.output = await toolStep(def, run, i, abort.signal, card);
           else if (def.type === "approve") {
             s.state = "waiting";
@@ -508,7 +531,7 @@
     const addSel = el("select", "text-in");
     for (const [k, t] of Object.entries(TYPES)) { const o = el("option", null, t); o.value = k; addSel.appendChild(o); }
     const addBtn = el("button", "btn-outline small", "Add step"); addBtn.type = "button";
-    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : {}) }); drawSteps(); };
+    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : type === "text" ? { text: "{{previous}}" } : {}) }); drawSteps(); };
     addBar.append(addSel, addBtn);
     body.appendChild(addBar);
     const msg = el("p", "msg-line");
@@ -557,6 +580,14 @@
       sel.onchange = () => { s.model = sel.value; };
       c.appendChild(sel);
       text("prompt", "What to ask, e.g. Summarize this in 5 bullet points:\n\n{{previous}}", true);
+      const l = el("label", "switch-row");
+      const cb = el("input"); cb.type = "checkbox"; cb.checked = !!s.each;
+      cb.onchange = () => { s.each = cb.checked || undefined; };
+      const t = el("div"); t.append(el("b", null, "Once for each file"), el("span", null, "Asks about each file of the Read files step on its own: {{file}} is the file's text, {{name}} its name. Results are joined, one per line."));
+      l.append(cb, t);
+      c.appendChild(l);
+    } else if (s.type === "text") {
+      text("text", "Text, e.g. {{input}}\n{{previous}}", true);
     } else if (s.type === "web") {
       text("query", "What to search for, e.g. {{input}}");
     } else if (s.type === "files") {
@@ -678,5 +709,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, fill, lastDue, TEMPLATES, get flows() { return flows; } };
+  window.NHWorkflows = { start, fill, lastDue, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();

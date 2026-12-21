@@ -283,6 +283,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   run("projects[0].localOnly = true;");
   check(w.NHRoute.decide({ text: "hi", project: run("projects[0].id") }).key === null, "Local only beats the project's cloud model");
   run("projects[0].localOnly = false; delete projects[0].model;");
+  // A workflow that asks about each project file on its own
+  run("projects[0].files = [{name:'a.txt', text:'Invoice A total 5'}, {name:'b.txt', text:'Invoice B total 7'}]; projects[0].localOnly = true;");
+  localReply = "row";
+  const wfEach = { id: "wfeach", name: "Each", project: run("projects[0].id"), steps: [{ type: "files", source: "project" }, { type: "ask", model: "local", each: true, prompt: "{{name}}: {{file}}" }, { type: "text", text: "total\n{{previous}}" }] };
+  run("void 0");
+  w.NHWorkflows.flows.push(wfEach);
+  w.NHWorkflows.start(wfEach, "");
+  await sleep(700);
+  const er = w.NHWorkflows.runs[0];
+  check(er.state === "done" && er.steps[2].output === "total\nrow\nrow", "each-file workflow: " + JSON.stringify(er.steps.map((x) => [x.state, x.output && x.output.slice(0, 30)])));
+  run("projects[0].localOnly = false;");
   // Schedules
   const LD = w.NHWorkflows.lastDue;
   const mon = new w.Date(2026, 11, 21, 9, 30); // a Monday, 9:30
