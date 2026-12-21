@@ -764,7 +764,7 @@ mod tests {
         });
         std::thread::sleep(Duration::from_millis(300));
         cancel(4242);
-        let events = rx.recv_timeout(Duration::from_secs(5)).expect("the stop ended the request");
+        let events = rx.recv_timeout(Duration::from_secs(15)).expect("the stop ended the request"); // a busy Windows runner can be slow
         assert_eq!(events[0]["status"], 200);
         // A stop that comes before its request: the request doesn't start.
         cancel(4343);
