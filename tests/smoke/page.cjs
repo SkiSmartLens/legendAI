@@ -223,6 +223,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(800);
     check((calls.cloud || 0) === before && run("current.items[current.items.length-1].content") === "Hello from this computer.", "nothing went to the cloud from the private chat");
     check(/stays here/.test($(".where-badge").textContent), "the badge says the chat stays here: " + $(".where-badge").textContent);
+    const pd2 = w.NHWorkflows.draftFromChat(run("current"));
+    check(pd2.steps.filter((x) => x.type === "ask").every((x) => x.model === "local"), "a workflow made from a private chat stays on this computer");
     $("#cm-private").click();
     await sleep(100);
     check(!run("current.private") && run("!!engine.cloud"), "letting cloud models answer it again brings the picked model back");
@@ -498,20 +500,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   // Back up everything, then restore into a fresh state
   {
-    const d = w.NHBackup.make();
+    const d = await w.NHBackup.make();
     check(d.newHorizonBackup === 1 && d.chats.length > 0 && d.projects.length > 0 && Array.isArray(d.workflows) && !JSON.stringify(d).includes("sk-test-key") && !d.projects.some((p) => "cloudOk" in p), "backup holds chats, projects and workflows, never keys");
-    const same = w.NHBackup.restore(JSON.parse(JSON.stringify(d)));
+    const same = await w.NHBackup.restore(JSON.parse(JSON.stringify(d)));
     check(same.chats === 0 && same.projects === 0 && same.skipped > 0, "restoring onto the same data adds nothing: " + w.NHBackup.say(same));
     const copy = JSON.parse(JSON.stringify(d));
     copy.chats = [{ id: "restored-1", title: "From the old laptop", items: [{ role: "user", content: "hi" }] }];
     copy.memory = { on: true, facts: ["Likes tea"] };
-    copy.workflows = [{ id: "wf-restored", name: "Old flow", steps: [{ type: "text", text: "x" }], watch: { folder: "/old" } }];
+    copy.workflows = [{ id: "wf-restored", name: "Old flow", steps: [{ type: "text", text: "x" }], watch: { folder: "/old" }, schedule: { every: "day", at: "08:00", last: 1000 } }];
     copy.prompts = [{ name: "old-one", text: "Old prompt" }];
-    const got = w.NHBackup.restore(copy);
+    const got = await w.NHBackup.restore(copy);
     check(got.chats === 1 && got.facts === 1 && got.workflows === 1 && got.prompts === 1, "restore adds what's new: " + w.NHBackup.say(got));
-    check(run("chats.some((c) => c.id === 'restored-1')") && !w.NHWorkflows.flows.find((f) => f.id === "wf-restored").watch, "restored chat is there, and the old computer's folder isn't watched");
+    const rw = w.NHWorkflows.flows.find((f) => f.id === "wf-restored");
+    check(run("chats.some((c) => c.id === 'restored-1')") && !rw.watch && rw.schedule.last > Date.now() - 60000, "restored chat is there; the old folder isn't watched, and the schedule counts from now");
     let bad = false;
-    try { w.NHBackup.restore({ hello: 1 }); } catch { bad = true; }
+    try { await w.NHBackup.restore({ hello: 1 }); } catch { bad = true; }
     check(bad, "a file that isn't a backup is refused");
     run("chats = chats.filter((c) => c.id !== 'restored-1'); memory.facts = memory.facts.filter((f) => f !== 'Likes tea');");
     w.NHPrompts.remove("old-one");

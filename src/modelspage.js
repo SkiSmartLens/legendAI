@@ -449,7 +449,7 @@
       box.append(bar, el("p", "msg-line", used >= 1 ? `${money(u.month_cost)} of ${money(ov.monthly_budget)}: the budget is used up, so cloud models stop until next month (models on this computer still work).` : `${money(u.month_cost)} of ${money(ov.monthly_budget)} used this month.`));
     }
     const f = el("form", "btn-row");
-    const inp = el("input", "text-in"); inp.type = "number"; inp.min = "0"; inp.step = "1"; inp.placeholder = "No budget"; inp.value = has ? ov.monthly_budget : ""; inp.style.width = "130px";
+    const inp = el("input", "text-in"); inp.type = "number"; inp.min = "0"; inp.step = "0.01"; inp.placeholder = "No budget"; inp.value = has ? ov.monthly_budget : ""; inp.style.width = "130px";
     inp.setAttribute("aria-label", "Monthly budget in dollars");
     const b = el("button", "btn-outline small", has ? "Change" : "Set budget"); b.type = "submit";
     f.append("$", inp, b);

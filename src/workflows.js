@@ -807,14 +807,21 @@
   }
   const lastAsk = (run) => { for (let i = run.def.length - 1; i >= 0; i--) if (run.def[i].type === "ask") return i; return -1; };
 
-  /** Workflows from a backup (backup.js): the ones not here yet, without folders to watch (another computer's). */
-  function adopt(list) {
+  /**
+   * Workflows from a backup (backup.js): the ones not here yet (after this computer's own are read, so they
+   * are never written over), without folders to watch (another computer's), and with any schedule counting
+   * from now, so nothing runs by itself just because it was restored.
+   */
+  async function adopt(list) {
+    await load();
     let n = 0;
     for (const x of list || []) {
       if (!x || typeof x.id !== "string" || typeof x.name !== "string" || !Array.isArray(x.steps)) continue;
       if (flows.some((f) => f.id === x.id)) continue;
       const { watch, ...rest } = x; // eslint-disable-line no-unused-vars
-      flows.push({ ...rest, steps: x.steps.filter((st) => TYPES[st?.type]) });
+      const wf = { ...rest, steps: x.steps.filter((st) => TYPES[st?.type]) };
+      if (wf.schedule) wf.schedule = { ...wf.schedule, last: Date.now() };
+      flows.push(wf);
       n++;
     }
     if (n) saveFlows();
@@ -836,15 +843,16 @@
       const m = window.NHRoute?.cloudModels(true).find((x) => x.name === ans.model);
       return m ? m.key : "auto";
     };
+    // A chat kept on this computer makes a workflow that stays here too.
     const steps = asks.slice(0, 12).map((it, i) => ({
       type: "ask",
       title: short(it.content),
-      model: modelFor(i),
+      model: c.private ? "local" : modelFor(i),
       prompt: i === 0 ? "{{input}}" : `Earlier result:\n{{previous}}\n\n${it.content.trim()}`,
     }));
     steps.push({ type: "save", title: "Save as a chat", to: "chat" });
     return {
-      name: (c.title || "From a chat").slice(0, 80), description: `Made from the chat "${c.title || "untitled"}".`,
+      name: (c.title || "From a chat").slice(0, 80), description: `Made from the chat "${c.title || "untitled"}".${c.private ? " Its steps use the model on this computer, as the chat did." : ""}`,
       inputLabel: short(asks[0].content).replace(/…$/, "") ? "What should it work on this time?" : "",
       project: c.project || undefined, steps, example: asks[0].content,
     };
@@ -922,5 +930,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, adopt, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, adopt, ready: load, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();

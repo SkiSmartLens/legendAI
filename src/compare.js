@@ -52,7 +52,7 @@
     let text = "", thought = "";
     try {
       if (v === "local" && !baseUrl) throw new Error("The model on this computer isn't ready yet.");
-      const res = await NHAsk.post(b, ctl.signal, { route: routeOf(v), purpose: "compare", quiet: true });
+      const res = await NHAsk.post(b, ctl.signal, { route: routeOf(v), purpose: "compare", quiet: true, chat: typeof current === "object" ? current : null });
       if (!res.ok || !res.body) throw await engineError(res);
       const paint = window.NHChat?.painter(() => setAnswer(out, text || (thought ? "(thinking…)" : ""))) || { schedule: () => setAnswer(out, text), flush() {} };
       await NHAsk.read(res, (j) => {
@@ -133,6 +133,7 @@
     overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
     let answers = [null, null];
     let asked = "";
+    let used = [null, null]; // the models that gave `answers` (the pickers may change afterwards)
     const history = () => {
       if (!wc.checked || !current) return [];
       return current.items.filter((it) => (it.role === "user" || it.role === "assistant") && !it.failed && typeof it.content === "string").slice(-12).map((it) => ({ role: it.role, content: it.content }));
@@ -145,6 +146,7 @@
       asked = text;
       go.disabled = true; stop.hidden = false; crit.hidden = keepA.hidden = keepB.hidden = true;
       const h = history();
+      used = [A.sel.value, B.sel.value];
       answers = await Promise.all([ask(A.p, A.sel.value, body(text, A.sel.value, h)), ask(B.p, B.sel.value, body(text, B.sel.value, h))]);
       aborts = [];
       go.disabled = false; stop.hidden = true;
@@ -163,10 +165,9 @@
     };
     const keep = (k, sel) => () => {
       if (!answers[k] || !current) return;
-      // Routing learns from it: the kept model counts as preferred over the other one (router.js).
-      const other = k === 0 ? B.sel : A.sel;
-      NHRoute.recordPick(sel.value, other.value);
       if (typeof startTurn === "function" && !busy) {
+        // Routing learns from it: the model that gave the kept answer counts as preferred (router.js).
+        NHRoute.recordPick(used[k], used[1 - k]);
         startTurn(asked);
         current.items.push({ role: "assistant", content: answers[k], model: nameOf(sel).split(" · ")[0], route: { cloud: sel.value !== "local", provider: nameOf(sel).split(" · ")[1], why: "Kept from a comparison" } });
         saveChats();

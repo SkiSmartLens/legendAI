@@ -6,7 +6,8 @@
 (() => {
   const VERSION = 1;
 
-  function make() {
+  async function make() {
+    await window.NHWorkflows?.ready?.(); // this computer's workflows are read when first needed
     const list = (typeof chats !== "undefined" ? chats : []).map((c) => slimChat(c, false));
     const projs = (typeof projects !== "undefined" ? projects : []).map(({ cloudOk, ...rest }) => rest); // which providers may read a project is this computer's choice
     return {
@@ -21,7 +22,7 @@
   }
 
   /** Adds what the backup has and this computer hasn't. Returns what was added, for the message. */
-  function restore(d) {
+  async function restore(d) {
     if (!d || d.newHorizonBackup !== VERSION) throw new Error("That file isn't a New Horizon backup.");
     const got = { chats: 0, projects: 0, facts: 0, workflows: 0, prompts: 0, skipped: 0 };
     if (Array.isArray(d.projects) && typeof projects !== "undefined") {
@@ -44,14 +45,14 @@
       if (fresh.length) { saveChats(); renderList(); }
     }
     if (d.memory && Array.isArray(d.memory.facts) && typeof memory === "object") {
+      // Through memoryAdd (memory.js): the same cleaning, duplicate check and limit as facts added by hand.
       for (const f of d.memory.facts) {
-        if (typeof f !== "string" || !f.trim() || memory.facts.includes(f)) continue;
-        memory.facts.push(f.slice(0, 200));
-        got.facts++;
+        if (typeof f !== "string" || !f.trim()) continue;
+        const before = memory.facts.length;
+        if (memoryAdd(f) && memory.facts.length > before) got.facts++;
       }
-      if (got.facts) memorySave();
     }
-    if (Array.isArray(d.workflows) && window.NHWorkflows) got.workflows = NHWorkflows.adopt(d.workflows);
+    if (Array.isArray(d.workflows) && window.NHWorkflows) got.workflows = await NHWorkflows.adopt(d.workflows);
     if (Array.isArray(d.prompts) && window.NHPrompts) {
       const have = new Set(NHPrompts.all().filter((p) => p.own).map((p) => p.name));
       for (const p of d.prompts) if (p && typeof p.name === "string" && typeof p.text === "string" && !have.has(NHPrompts.clean(p.name)) && NHPrompts.add(p.name, p.text)) got.prompts++;
@@ -68,11 +69,12 @@
     return got.skipped === 1 ? `${added} 1 thing already here was left as it is.` : `${added} ${got.skipped} things already here were left as they are.`;
   }
 
+  /** The backup, or null when the save was cancelled. */
   async function save() {
-    const d = make();
+    const d = await make();
     const day = new Date().toISOString().slice(0, 10);
-    await saveText(`New Horizon backup ${day}.nhbackup.json`, JSON.stringify(d));
-    return d;
+    const ok = await saveText(`New Horizon backup ${day}.nhbackup.json`, JSON.stringify(d));
+    return ok === false ? null : d;
   }
 
   function pickAndRestore(msg) {
@@ -83,7 +85,7 @@
       const f = inp.files?.[0];
       if (!f) return;
       try {
-        const got = restore(JSON.parse(await f.text()));
+        const got = await restore(JSON.parse(await f.text()));
         msg.textContent = say(got);
         msg.className = "msg-line ok";
       } catch (e) { msg.textContent = e.message || String(e); msg.className = "msg-line bad"; }

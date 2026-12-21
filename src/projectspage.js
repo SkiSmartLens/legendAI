@@ -88,8 +88,10 @@
   /** The model reads the project's newest chats and proposes memory, kept as "proposed". */
   async function suggestMemory(p, onNote) {
     const room = Math.floor((engine.context || 4096) * 0.5 * 3.2);
-    const cs = chats.filter((c) => c.project === p.id && c.items.length).slice(0, 4);
-    if (!cs.length) throw new Error("This project has no chats yet.");
+    // Chats kept on this computer are read only by a model here.
+    const here = !engine.cloud;
+    const cs = chats.filter((c) => c.project === p.id && c.items.length && (here || !c.private)).slice(0, 4);
+    if (!cs.length) throw new Error(here ? "This project has no chats yet." : "This project has no chats a cloud model may read (the others are kept on this computer). Pick a model on this computer to suggest from them.");
     const text = cs.map((c) => `### Chat: ${c.title}\n${transcript(c, Math.floor(room / cs.length))}`).join("\n\n");
     const known = (p.memory || []).map((m) => `- ${m.text}`).join("\n").slice(0, 1200);
     onNote?.(`Reading ${cs.length} chat${cs.length > 1 ? "s" : ""} with ${modelName()}…`);

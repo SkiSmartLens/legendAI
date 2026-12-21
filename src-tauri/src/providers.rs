@@ -1156,7 +1156,7 @@ pub async fn providers_remove(app: AppHandle, id: String) -> Result<Overview, St
     providers_get(app).await
 }
 
-/// "Local only" for the whole app: no request leaves the computer while it is on.
+/// 0.8: the most all cloud models together may cost in a calendar month (None: no budget).
 #[tauri::command]
 pub async fn providers_budget(app: AppHandle, dollars: Option<f64>) -> Result<Overview, String> {
     let dir = data_dir(&app)?;
@@ -1166,6 +1166,7 @@ pub async fn providers_budget(app: AppHandle, dollars: Option<f64>) -> Result<Ov
     providers_get(app).await
 }
 
+/// "Local only" for the whole app: no request leaves the computer while it is on.
 #[tauri::command]
 pub async fn providers_local_only(app: AppHandle, on: bool) -> Result<Overview, String> {
     let dir = data_dir(&app)?;

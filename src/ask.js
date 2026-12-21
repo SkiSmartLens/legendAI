@@ -35,7 +35,8 @@
 
   async function cloud(route, body, signal, opts) {
     // A chat kept on this computer never goes out (the chat menu), even when a cloud model was picked for it.
-    if (opts.project === undefined && typeof current === "object" && current?.private) {
+    const chat = opts.chat !== undefined ? opts.chat : typeof current === "object" ? current : null;
+    if (opts.project === undefined && chat?.private) {
       const e = new Error("This chat is kept on this computer, so it wasn't sent to a cloud model. Pick a model on this computer, or let cloud models answer it in the chat's menu (⋯).");
       e.plain = true;
       e.code = "LOCAL_ONLY";

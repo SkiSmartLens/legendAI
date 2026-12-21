@@ -587,7 +587,7 @@ function render() {
   renderProjectBits();
   renderPrivate();
   // A chat kept on this computer, or one that isn't, was opened: the answering model may change (router.js).
-  if (!!current?.private !== shownPrivate) { shownPrivate = !!current?.private; if (window.NHRoute && invoke && !WEB && !busy) routeChanged(); }
+  if (!!current?.private !== shownPrivate && !busy) { shownPrivate = !!current?.private; if (window.NHRoute && invoke && !WEB) routeChanged(); }
   window.nhAfterRender?.(); // 0.8: the summary of a long chat's start (projectspage.js)
   document.dispatchEvent(new Event("nh:rendered")); // 0.8: the start screen's "Pick up where you left off" (shell.js)
   // The newest answer keeps its buttons in view; a failed one keeps its "Restart the AI" button, and a
@@ -1318,7 +1318,7 @@ async function sendChat(text, opts = {}) {
     fitMaxTokens(messages, body);
     // llama.cpp reports how far it has read a long question, so the wait shows progress.
     if (window.NHRepeat?.engineKind(engine.model) === "gguf") body.return_progress = true;
-    const res = await NHAsk.post(body, abort.signal);
+    const res = await NHAsk.post(body, abort.signal, { chat });
     if (res.nhFellBack && route) { route.fellBack = res.nhFellBack; who = engine.local ? modelName(engine.local) : who; redecorate(bubble, route, who); } // offline: answered here (ask.js)
     if (res.status === 402) throw new Error("Your free trial has ended. Open the New Horizon app to enter a licence key.");
     if (!res.ok || !res.body) throw await engineError(res);
@@ -1620,6 +1620,7 @@ function nhCloseTurn(context, why) {
 
 /** Ask the model, run the tools it calls (with approval), repeat until it answers. */
 async function toolLoop(context, defs, maxResult, retryText) {
+  const toolChat = current; // the chat this answer belongs to (ask.js checks whether it is kept on this computer)
   let who = modelName();
   const thinking = addBubble("assistant", "", null, { enter: true, model: who });
   const thinkingRow = thinking.closest(".msg");
@@ -1629,7 +1630,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
     let fellBack = null;
     for (let step = 0; step < MAX_STEPS; step++) {
       // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).
-      const res = await NHAsk.post({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }, abort.signal);
+      const res = await NHAsk.post({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }, abort.signal, { chat: toolChat });
       if (res.nhFellBack) fellBack = res.nhFellBack; // offline: the model here answered (ask.js)
       if (!res.ok) throw await engineError(res);
       const msg = (await res.json()).choices[0].message;
