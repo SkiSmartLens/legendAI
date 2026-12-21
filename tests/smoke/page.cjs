@@ -546,11 +546,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   // The start screen: pick up where you left off
   {
+    const today = new Date();
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    run(`projects[0].tasks = [...(projects[0].tasks || []), { id: "due1", text: "Hand in the poster", done: false, ts: 1, due: ${JSON.stringify(iso)} }]`);
+    check(w.NHProjects.dueSoon(2)[0]?.words.text === "Due today", "a task due today is found");
     w.NHShell.go("chat");
     run("newChat()");
     await sleep(100);
     const rs = $(".resume");
     check(rs && !rs.hidden && /Your project/.test(rs.textContent) && /Your last chat/.test(rs.textContent), "start screen offers to pick up where you left off: " + rs?.textContent);
+    check(/Due today/.test(rs.textContent) && /Hand in the poster/.test(rs.textContent), "and the task due today");
     [...w.document.querySelectorAll(".resume-item")].find((b) => /Your project/.test(b.textContent))?.click();
     await sleep(100);
     check(w.NHShell.shown === "projects", "the project opens");

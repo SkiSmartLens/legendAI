@@ -276,6 +276,8 @@
       const open = (p.tasks || []).filter((t) => !t.done).length;
       c.append(h, el("p", null, [`${n} chat${n === 1 ? "" : "s"}`, p.files?.length ? `${p.files.length} file${p.files.length > 1 ? "s" : ""}` : "", mem ? `${mem} remembered` : "", open ? `${open} open task${open > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")));
       if (prop) c.appendChild(el("span", "pill warn", `${prop} to review`));
+      const next = (p.tasks || []).filter((t) => !t.done && t.due).sort((a, b) => a.due.localeCompare(b.due))[0];
+      if (next) { const w = dueWords(next.due); c.appendChild(el("span", "pill" + (w.late ? " bad" : w.soon ? " warn" : ""), `${w.text}: ${next.text.slice(0, 40)}`)); }
       if (p.instructions) c.appendChild(el("p", null, p.instructions.length > 120 ? p.instructions.slice(0, 120) + "…" : p.instructions));
       c.onclick = () => NHShell.go("projects", p.id);
       grid.appendChild(c);
@@ -379,22 +381,29 @@
     // Tasks
     body.appendChild(el("h2", "section-title", "Tasks"));
     const tl = el("div", "row-list");
-    for (const t of p.tasks || []) {
-      const r = el("label", "row-item");
+    // Open tasks first, the soonest due on top; done ones last.
+    const order = [...(p.tasks || [])].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.due || "9999") .localeCompare(b.due || "9999"));
+    for (const t of order) {
+      const r = el("div", "row-item");
       const c = el("input"); c.type = "checkbox"; c.checked = !!t.done;
-      c.onchange = () => { t.done = c.checked; log(p, `${c.checked ? "Done" : "Reopened"}: ${t.text}`); persist(); };
+      c.setAttribute("aria-label", `Done: ${t.text}`);
+      c.onchange = () => { t.done = c.checked; log(p, `${c.checked ? "Done" : "Reopened"}: ${t.text}`); persist(); NHShell.redraw(); };
       const g = el("div", "grow ri-title", t.text);
       if (t.done) g.style.textDecoration = "line-through";
+      if (t.due && !t.done) { const d = dueWords(t.due); g.append(" ", el("span", "pill" + (d.late ? " bad" : d.soon ? " warn" : ""), d.text)); }
+      const due = el("input", "text-in due-in"); due.type = "date"; due.value = t.due || ""; due.setAttribute("aria-label", `Due date for ${t.text}`);
+      due.onchange = () => { t.due = due.value || undefined; persist(); NHShell.redraw(); };
       const x = el("button", "btn-outline small", "×"); x.type = "button"; x.setAttribute("aria-label", `Remove ${t.text}`);
       x.onclick = (e) => { e.preventDefault(); p.tasks = p.tasks.filter((y) => y !== t); persist(); NHShell.redraw(); };
-      r.append(c, g, x);
+      r.append(c, g, due, x);
       tl.appendChild(r);
     }
     const tf = el("form", "btn-row");
     const ti = el("input", "text-in"); ti.placeholder = "Add a task"; ti.style.flex = "1";
+    const td = el("input", "text-in due-in"); td.type = "date"; td.setAttribute("aria-label", "Due date (optional)");
     const tb = el("button", "btn-outline small", "Add"); tb.type = "submit";
-    tf.append(ti, tb);
-    tf.onsubmit = (e) => { e.preventDefault(); const t = ti.value.trim(); if (!t) return; p.tasks = [...(p.tasks || []), { id: uid(), text: t.slice(0, 200), done: false, ts: Date.now() }]; log(p, `Task added: ${t.slice(0, 60)}`); persist(); NHShell.redraw(); };
+    tf.append(ti, td, tb);
+    tf.onsubmit = (e) => { e.preventDefault(); const t = ti.value.trim(); if (!t) return; p.tasks = [...(p.tasks || []), { id: uid(), text: t.slice(0, 200), done: false, ts: Date.now(), due: td.value || undefined }]; log(p, `Task added: ${t.slice(0, 60)}`); persist(); NHShell.redraw(); };
     tl.appendChild(tf);
     body.appendChild(tl);
 
@@ -550,5 +559,27 @@
   document.getElementById("open-projects")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); NHShell.go("projects"); }, true);
   document.getElementById("project-edit")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); if (activeProject) NHShell.go("projects", activeProject); }, true);
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject };
+  /** "Due today", "Due tomorrow", "Due Fri, Dec 26", "2 days late": for a YYYY-MM-DD date on this computer's calendar. */
+  function dueWords(day) {
+    const [y, m, d] = String(day).split("-").map(Number);
+    const due = new Date(y, (m || 1) - 1, d || 1);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const n = Math.round((due - today) / 86400000);
+    if (n < 0) return { text: n === -1 ? "1 day late" : `${-n} days late`, late: true, n };
+    if (n === 0) return { text: "Due today", soon: true, n };
+    if (n === 1) return { text: "Due tomorrow", soon: true, n };
+    return { text: `Due ${due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`, soon: n <= 3, n };
+  }
+  /** Open tasks due within `days` (or late), soonest first, across projects: [{project, task, words}]. */
+  function dueSoon(days = 3) {
+    const out = [];
+    for (const p of projects) for (const t of p.tasks || []) {
+      if (t.done || !t.due) continue;
+      const w = dueWords(t.due);
+      if (w.n <= days) out.push({ project: p, task: t, words: w });
+    }
+    return out.sort((a, b) => a.words.n - b.words.n);
+  }
+
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, dueWords, dueSoon };
 })();
