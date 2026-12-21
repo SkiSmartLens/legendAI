@@ -104,6 +104,14 @@
       ],
     },
     {
+      name: "Plan my day", description: "Reads your projects' open tasks and due dates and writes a short plan for today. Set it to run every weekday morning in Edit.", inputLabel: "",
+      steps: [
+        { type: "text", title: "Open tasks", text: "{{tasks}}" },
+        { type: "ask", title: "Write the plan", model: "auto", prompt: "Here are my open tasks:\n\n{{previous}}\n\nWrite a short, realistic plan for today: what to do first (anything late or due today or tomorrow), what can wait, and one tip to get started. Use a short list." },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
       name: "Summarize new files", description: "Watches a folder (choose it in Edit) and writes a short summary of every document that lands in it, as a chat you can read later.", inputLabel: "",
       steps: [
         { type: "files", title: "The new files", source: "new" },
@@ -124,9 +132,23 @@
 
   // ---------------- running ----------------
   /** {{input}}, {{previous}} and {{step N}} in `text`. */
+  /** Open project tasks as lines, soonest due first ({{tasks}}): the workflow's project only, if it has one. */
+  function tasksText(run) {
+    const list = [];
+    for (const p of projects) {
+      if (run.project && p.id !== run.project) continue;
+      for (const t of p.tasks || []) if (!t.done) list.push({ p, t });
+    }
+    if (!list.length) return "No open tasks.";
+    list.sort((a, b) => (a.t.due || "9999").localeCompare(b.t.due || "9999"));
+    const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    return `Today is ${today}.\n` + list.map(({ p, t }) => `- ${t.text} (${p.name}${t.due ? `, ${window.NHProjects?.dueWords(t.due).text.toLowerCase() || `due ${t.due}`}` : ", no date"})`).join("\n");
+  }
+
   function fill(text, run, i) {
-    return String(text || "").replace(/\{\{\s*(input|previous|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
+    return String(text || "").replace(/\{\{\s*(input|previous|tasks|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
       if (/^input$/i.test(what)) return run.input || "";
+      if (/^tasks$/i.test(what)) return tasksText(run);
       if (/^previous$/i.test(what)) {
         // A check's verdict isn't a result to work on: {{previous}} after it is the step before it.
         for (let k = i - 1; k >= 0; k--) if (run.steps[k].output != null && run.def?.[k]?.type !== "check") return run.steps[k].output;
@@ -621,7 +643,7 @@
     }).catch(() => {});
     body.appendChild(grid);
     body.appendChild(el("h2", "section-title", "Steps"));
-    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result and {{step 2}} the result of step 2."));
+    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result, {{step 2}} the result of step 2 and {{tasks}} your projects' open tasks with their due dates."));
     const list = el("div", "step-list");
     const drawSteps = () => {
       list.innerHTML = "";

@@ -521,6 +521,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await w.NHRoute.refresh();
     }
   }
+  // {{tasks}}: open project tasks for a plan
+  {
+    const r = { input: "", project: null, steps: [], def: [] };
+    const t = w.NHWorkflows.fill("{{tasks}}", r, 0);
+    check(/Today is/.test(t) && /Buy blue LED strips\.? \(Science fair, no date\)/.test(t), "{{tasks}} lists open tasks with when they're due: " + t.slice(0, 160));
+  }
   // A workflow from a chat
   {
     const c = { id: "wfc", title: "Trip plan", items: [{ role: "user", content: "Plan 3 days in Rome" }, { role: "assistant", content: "Day 1…", model: "Claude Best", route: { cloud: true, provider: "Anthropic" } }, { role: "user", content: "Now make it cheaper" }, { role: "assistant", content: "Cheaper…" }] };
