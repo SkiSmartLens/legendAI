@@ -43,8 +43,11 @@
   /** Every cloud model that can be used now: enabled providers that have a key (or need none). */
   function cloudModels(all) {
     const out = [];
+    // Past the monthly budget for all cloud models, routing uses only servers on this computer.
+    const overBudget = overview.monthly_budget > 0 && overview.spent_month >= overview.monthly_budget;
     for (const p of overview.providers || []) {
       if (!p.enabled || (p.needs_key && !p.has_key)) continue;
+      if (!all && overBudget && p.needs_key) continue;
       // Routing skips a provider that reached its monthly limit (picking it by hand still says why it stops).
       if (!all && p.monthly_limit > 0 && p.spent_month >= p.monthly_limit) continue;
       for (const m of p.models || []) {

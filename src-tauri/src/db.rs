@@ -468,6 +468,12 @@ pub fn usage_month(dir: &Path, provider: &str) -> Result<f64, String> {
     })
 }
 
+/// What all providers cost together this calendar month (dollars).
+pub fn usage_month_all(dir: &Path) -> Result<f64, String> {
+    let from = month_start();
+    with(dir, |conn| conn.query_row("SELECT COALESCE(SUM(cost), 0) FROM usage WHERE ts >= ?1", params![from], |r| r.get::<_, f64>(0)).map_err(|e| e.to_string()))
+}
+
 /// Totals by provider and model for the last `days`, this month's total, and the newest 40 requests.
 pub fn usage_summary(dir: &Path, days: u32) -> Result<serde_json::Value, String> {
     use serde_json::json;
@@ -502,7 +508,16 @@ pub fn usage_summary(dir: &Path, days: u32) -> Result<serde_json::Value, String>
             .map_err(e)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(e)?;
-        Ok(json!({ "days": days, "by_model": rows, "month_cost": month_cost, "recent": recent }))
+        // Day by day (on this computer's calendar), for the chart.
+        let mut st = conn
+            .prepare("SELECT date(ts, 'unixepoch', 'localtime') AS d, COUNT(*), COALESCE(SUM(cost), 0), SUM(input) + SUM(output) FROM usage WHERE ts >= ?1 GROUP BY d ORDER BY d")
+            .map_err(e)?;
+        let by_day = st
+            .query_map(params![from], |r| Ok(json!({ "day": r.get::<_, String>(0)?, "requests": r.get::<_, i64>(1)?, "cost": r.get::<_, f64>(2)?, "tokens": r.get::<_, i64>(3)? })))
+            .map_err(e)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e)?;
+        Ok(json!({ "days": days, "by_model": rows, "month_cost": month_cost, "recent": recent, "by_day": by_day }))
     })
 }
 
@@ -668,6 +683,13 @@ mod tests {
         assert_eq!(s["by_model"][0]["requests"], 2);
         assert_eq!(s["by_model"][0]["unpriced"], 1);
         assert_eq!(s["recent"].as_array().unwrap().len(), 2);
+        let other = UsageRow { provider: "anthropic".into(), provider_name: "Anthropic".into(), ..row(Some(0.25)) };
+        usage_add(&d, &other).unwrap();
+        assert!((usage_month_all(&d).unwrap() - 0.75).abs() < 1e-9);
+        let days = usage_summary(&d, 30).unwrap()["by_day"].as_array().unwrap().clone();
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0]["requests"], 3);
+        assert!((days[0]["cost"].as_f64().unwrap() - 0.75).abs() < 1e-9);
         save(&d, "projects", br#"[{"id":"p1","name":"A","localOnly":true}]"#).unwrap();
         assert!(row(None).input == 10);
         assert!(super::row(&d, "projects", "p1").unwrap().unwrap().contains("localOnly"));

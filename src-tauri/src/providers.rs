@@ -96,6 +96,9 @@ pub struct Config {
     pub local_only: bool,
     #[serde(default)]
     pub providers: Vec<Provider>,
+    /// 0.8: the most to spend on all cloud models together in a calendar month (dollars), if set.
+    #[serde(default)]
+    pub monthly_budget: Option<f64>,
 }
 
 /// The services offered in "Add a provider": kind, name, address, whether a key is needed, where to get one.
@@ -1025,8 +1028,12 @@ pub struct View {
 }
 
 fn needs_key(p: &Provider) -> bool {
-    let local = url::Url::parse(&p.base_url).ok().and_then(|u| u.host_str().map(|h| matches!(h, "127.0.0.1" | "localhost" | "[::1]" | "::1"))).unwrap_or(false);
-    !local
+    !is_here(p)
+}
+
+/// A model server on this computer (Ollama, LM Studio): free, so budgets don't stop it.
+fn is_here(p: &Provider) -> bool {
+    url::Url::parse(&p.base_url).ok().and_then(|u| u.host_str().map(|h| matches!(h, "127.0.0.1" | "localhost" | "[::1]" | "::1"))).unwrap_or(false)
 }
 
 fn tail_of(k: &str) -> String {
@@ -1052,6 +1059,9 @@ fn view(store: &Path, p: &Provider) -> View {
 #[derive(Serialize)]
 pub struct Overview {
     pub local_only: bool,
+    pub monthly_budget: Option<f64>,
+    /// All cloud models together this month (dollars, from the usage log).
+    pub spent_month: f64,
     pub where_kept: &'static str,
     pub providers: Vec<View>,
     pub presets: Vec<Value>,
@@ -1066,6 +1076,8 @@ pub async fn providers_get(app: AppHandle) -> Result<Overview, String> {
         let c = load(&dir);
         Ok(Overview {
             local_only: c.local_only,
+            monthly_budget: c.monthly_budget.filter(|b| *b > 0.0),
+            spent_month: crate::db::usage_month_all(&store).unwrap_or(0.0),
             where_kept: crate::secrets::where_kept(),
             providers: c.providers.iter().map(|p| view(&store, p)).collect(),
             presets: PRESETS
@@ -1145,6 +1157,15 @@ pub async fn providers_remove(app: AppHandle, id: String) -> Result<Overview, St
 }
 
 /// "Local only" for the whole app: no request leaves the computer while it is on.
+#[tauri::command]
+pub async fn providers_budget(app: AppHandle, dollars: Option<f64>) -> Result<Overview, String> {
+    let dir = data_dir(&app)?;
+    let mut c = load(&dir);
+    c.monthly_budget = dollars.filter(|d| d.is_finite() && *d > 0.0);
+    save(&dir, &c)?;
+    providers_get(app).await
+}
+
 #[tauri::command]
 pub async fn providers_local_only(app: AppHandle, on: bool) -> Result<Overview, String> {
     let dir = data_dir(&app)?;
@@ -1442,6 +1463,12 @@ pub async fn cloud_fetch(
         if let Some(text) = row {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             project_allows(&v, &p.id, &p.name)?;
+        }
+    }
+    if let Some(budget) = c.monthly_budget.filter(|b| *b > 0.0) {
+        let spent = crate::db::usage_month_all(&store).unwrap_or(0.0);
+        if spent >= budget && !is_here(&p) {
+            return Err(format!("LIMIT: Your cloud models have reached the monthly budget you set (${budget:.2}; ${spent:.2} used this month). Raise it in Models → Usage, or use a model on this computer."));
         }
     }
     if let Some(limit) = p.monthly_limit.filter(|l| *l > 0.0) {

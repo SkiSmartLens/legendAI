@@ -194,3 +194,13 @@
 .found-card { margin: 12px 0; border-color: var(--brand); background: var(--accent-soft); }
 .found-card h3 { margin: 0 0 4px; }
 .found-card p { margin: 0 0 10px; }
+
+/* Models → Usage: the monthly budget and the 30-day chart. */
+.budget-bar { height: 10px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; margin: 6px 0; max-width: 520px; }
+.budget-bar span { display: block; height: 100%; background: var(--brand); }
+.budget-bar.near span { background: #D97706; }
+.budget-bar.over span { background: #DC2626; }
+.usage-chart { width: 100%; max-width: 640px; height: auto; display: block; margin: 4px 0 8px; }
+.usage-chart rect { fill: var(--brand); opacity: .85; }
+.usage-chart rect:hover { opacity: 1; }
+.usage-chart text { fill: var(--muted); font-size: 11px; }

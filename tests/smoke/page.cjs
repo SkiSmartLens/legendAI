@@ -78,7 +78,8 @@ const invoke = async (cmd, args = {}) => {
     case "provider_models": return [{ id: "gpt-x", name: "gpt-x", tier: "best", tools: true, vision: true }, { id: "gpt-mini", name: "gpt-mini", tier: "fast", tools: true }];
     case "providers_detect": return providers.providers.some((p) => p.base_url === "http://127.0.0.1:11434/v1") ? [] : [{ preset: "ollama", name: "Ollama (this computer)", base_url: "http://127.0.0.1:11434/v1", models: ["llama3.2:3b", "qwen3:8b"] }];
     case "provider_test": return "Anthropic answered in 0.4 s: \"OK\"";
-    case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }] };
+    case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }], by_day: [{ day: new Date().toISOString().slice(0, 10), requests: 3, cost: 0.01, tokens: 300 }] };
+    case "providers_budget": providers.monthly_budget = args.dollars || null; providers.spent_month = 1.23; return JSON.parse(JSON.stringify(providers));
     case "cloud_fetch": calls.cloud = (calls.cloud || 0) + 1; calls.lastCloud = args; answer(args.onEvent, args.body, cloudReply); return;
     case "engine_fetch":
       if (args.path === "/health") { setTimeout(() => { args.onEvent.onmessage({ status: 200 }); args.onEvent.onmessage({ data: "{}" }); args.onEvent.onmessage({ end: true }); }, 1); return; }
@@ -377,6 +378,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(100);
     check(w.NHWorkflows.runs.length === before, "no new files, no run");
     flows.shift();
+  }
+  // Usage: chart and a monthly budget for all cloud models
+  {
+    w.NHShell.go("models", "usage");
+    await sleep(300);
+    check($(".usage-chart") && $(".usage-chart").querySelectorAll("rect").length === 30, "usage chart has 30 days");
+    const bf = [...w.document.querySelectorAll(".page-body form")].find((f) => /Set budget/.test(f.textContent));
+    check(bf, "budget form shown");
+    if (bf) {
+      bf.querySelector("input").value = "1";
+      bf.dispatchEvent(new w.Event("submit", { cancelable: true }));
+      await sleep(300);
+      check(w.NHRoute.overview.monthly_budget === 1 && $(".budget-bar.over"), "budget saved and shown as used up");
+      check(!w.NHRoute.cloudModels().some((m) => m.provider === "anthropic") && w.NHRoute.cloudModels(true).some((m) => m.provider === "anthropic"), "past the budget, routing leaves cloud models out");
+      await w.NHRoute._set(JSON.parse(JSON.stringify(await w.__TAURI__.core.invoke("providers_budget", { dollars: null }))));
+      await w.NHRoute.refresh();
+    }
   }
   // A workflow from a chat
   {

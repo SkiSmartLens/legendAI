@@ -411,6 +411,78 @@
   }
 
   // ---------------- Usage ----------------
+  /** The monthly budget for all cloud models together, and how much of it is used. */
+  function budget(box, u) {
+    const ov = NHRoute.overview;
+    box.appendChild(el("h2", "section-title", "Monthly budget"));
+    const has = ov.monthly_budget > 0;
+    if (has) {
+      const used = Math.min(1, u.month_cost / ov.monthly_budget);
+      const bar = el("div", "budget-bar" + (used >= 1 ? " over" : used >= 0.8 ? " near" : ""));
+      bar.setAttribute("role", "meter");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", String(ov.monthly_budget));
+      bar.setAttribute("aria-valuenow", String(u.month_cost));
+      bar.setAttribute("aria-label", "Cloud budget used this month");
+      const fill = el("span"); fill.style.width = `${Math.round(used * 100)}%`;
+      bar.appendChild(fill);
+      box.append(bar, el("p", "msg-line", used >= 1 ? `${money(u.month_cost)} of ${money(ov.monthly_budget)}: the budget is used up, so cloud models stop until next month (models on this computer still work).` : `${money(u.month_cost)} of ${money(ov.monthly_budget)} used this month.`));
+    }
+    const f = el("form", "btn-row");
+    const inp = el("input", "text-in"); inp.type = "number"; inp.min = "0"; inp.step = "1"; inp.placeholder = "No budget"; inp.value = has ? ov.monthly_budget : ""; inp.style.width = "130px";
+    inp.setAttribute("aria-label", "Monthly budget in dollars");
+    const b = el("button", "btn-outline small", has ? "Change" : "Set budget"); b.type = "submit";
+    f.append("$", inp, b);
+    if (has) { const off = el("button", "btn-outline small", "No budget"); off.type = "button"; off.onclick = () => setBudget(null); f.appendChild(off); }
+    f.onsubmit = (e) => { e.preventDefault(); setBudget(Number(inp.value) > 0 ? Number(inp.value) : null); };
+    box.append(f, el("p", "hint-text", "The most all cloud models together may cost in a calendar month, by the prices you set. Past it, New Horizon stops sending questions to them. Each provider can also have its own limit."));
+  }
+  async function setBudget(v) {
+    try { NHRoute._set(await T.invoke("providers_budget", { dollars: v })); await NHRoute.refresh(); NHShell.redraw(); } catch (e) { alert(e); }
+  }
+
+  /** Cost (or tokens, when no model has prices) per day for the last 30 days, as bars. */
+  function chart(box, days) {
+    if (!days.length) return;
+    box.appendChild(el("h2", "section-title", "Last 30 days"));
+    const byCost = days.some((d) => d.cost > 0);
+    const val = (d) => (byCost ? d.cost : d.tokens);
+    const map = new Map(days.map((d) => [d.day, d]));
+    const list = [];
+    const today = new Date();
+    for (let i = 29; i >= 0; i--) {
+      const t = new Date(today); t.setDate(t.getDate() - i);
+      const key = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+      list.push({ key, date: t, d: map.get(key) });
+    }
+    const max = Math.max(...list.map((x) => (x.d ? val(x.d) : 0)), 1e-9);
+    const W = 600, H = 120, bw = W / 30;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H + 18}`);
+    svg.setAttribute("class", "usage-chart");
+    svg.setAttribute("role", "img");
+    const total = list.reduce((t, x) => t + (x.d ? val(x.d) : 0), 0);
+    svg.setAttribute("aria-label", byCost ? `Cloud cost per day for the last 30 days, ${money(total)} in all` : `Cloud tokens per day for the last 30 days, ${num(total)} in all`);
+    list.forEach((x, i) => {
+      const v = x.d ? val(x.d) : 0;
+      const h = v ? Math.max(2, (v / max) * H) : 0;
+      const r = document.createElementNS(ns, "rect");
+      r.setAttribute("x", String(i * bw + 2)); r.setAttribute("y", String(H - h)); r.setAttribute("width", String(bw - 4)); r.setAttribute("height", String(h)); r.setAttribute("rx", "3");
+      const tip = document.createElementNS(ns, "title");
+      tip.textContent = `${x.date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${x.d ? `${byCost ? money(x.d.cost) : `${num(x.d.tokens)} tokens`}, ${num(x.d.requests)} request${x.d.requests === 1 ? "" : "s"}` : "nothing"}`;
+      r.appendChild(tip);
+      svg.appendChild(r);
+      if (i % 7 === 0 || i === 29) {
+        const tx = document.createElementNS(ns, "text");
+        tx.setAttribute("x", String(i * bw + bw / 2)); tx.setAttribute("y", String(H + 14)); tx.setAttribute("text-anchor", "middle");
+        tx.textContent = x.date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        svg.appendChild(tx);
+      }
+    });
+    box.appendChild(svg);
+  }
+
   async function usage(pane) {
     pane.appendChild(el("p", "page-sub", "Every cloud request is logged on this computer with the tokens the provider reported. Costs use the prices you set for each model, so check them against your provider's own bill."));
     const box = el("div");
@@ -424,6 +496,8 @@
     card("Cloud requests, last 30 days", num(reqs));
     card("Tokens, last 30 days", num(u.by_model.reduce((t, r) => t + r.input + r.output, 0)));
     box.appendChild(top);
+    budget(box, u);
+    chart(box, u.by_day || []);
     box.appendChild(el("h2", "section-title", "By model, last 30 days"));
     if (!u.by_model.length) box.appendChild(el("p", "empty-note", "No cloud requests yet. Everything ran on this computer."));
     else {
