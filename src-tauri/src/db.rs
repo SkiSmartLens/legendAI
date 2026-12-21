@@ -312,8 +312,10 @@ fn import(conn: &mut Connection, dir: &Path, list: &str) -> Result<(), String> {
         Ok(None) => false,
         Err(e) => e.starts_with("damaged"),
     };
-    if old.is_err() && !damaged {
-        return Err(old.unwrap_err());
+    if let Err(e) = old {
+        if !damaged {
+            return Err(e);
+        }
     }
     tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, 'yes')", params![flag]).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;

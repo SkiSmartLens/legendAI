@@ -458,7 +458,8 @@ fn schema_subset(v: &Value) -> Value {
 /// A Gemini tool call's id carries its thought signature, which Gemini wants back with the call.
 const SIG: &str = "nhsig:";
 
-/// Gemini's generateContent format.
+/// Gemini's generateContent format (tests: the model's name only changes how much it may think).
+#[cfg(test)]
 pub fn to_gemini(body: &Value) -> Value {
     to_gemini_for(body, "")
 }
