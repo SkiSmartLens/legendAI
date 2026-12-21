@@ -102,6 +102,15 @@
       ],
     },
     {
+      name: "Summarize new files", description: "Watches a folder (choose it in Edit) and writes a short summary of every document that lands in it, as a chat you can read later.", inputLabel: "",
+      steps: [
+        { type: "files", title: "The new files", source: "new" },
+        { type: "ask", title: "Summarize each file", model: "auto", each: true, prompt: "Summarize the document below in 3 to 5 bullet points: what it is, who it's from or about, any dates, amounts or things to do.\n\nDocument \"{{name}}\":\n{{file}}" },
+        { type: "text", title: "Put them together", text: "New files:\n{{input}}\n\n{{previous}}" },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
       name: "Coding", description: "Plans a change with you, then hands it to New Horizon Coder, which edits the files and runs the tests.", inputLabel: "What should be built or fixed?",
       steps: [
         { type: "ask", title: "Plan it", model: "auto", prompt: "Make a short, numbered plan for this coding task: what to look at, what to change and how to check it works. No code yet.\n\nTask: {{input}}" },
@@ -159,7 +168,9 @@
         outs.push(await askStep(one, run, i, signal));
       }
       run.steps[i].note = `${files.length} file${files.length > 1 ? "s" : ""}`;
-      return outs.join("\n");
+      // One line each (a table's rows) are joined as lines; longer answers get the file's name over them.
+      if (!outs.some((o) => o.includes("\n"))) return outs.join("\n");
+      return outs.map((o, n) => `### ${files[n].name}\n${o}`).join("\n\n");
     }
     const prompt = step.filled ? String(step.prompt || "") : fill(step.prompt, run, i);
     const { route, name, why } = routeFor(step, prompt, run);
@@ -205,6 +216,12 @@
     });
   }
   async function filesStep(step, run, i) {
+    // The files whose arrival started the run (a workflow that watches a folder); picked when run by hand.
+    if (step.source === "new" && run.newFiles?.length) {
+      run.steps[i].files = run.newFiles.map((f) => ({ name: f.name, text: f.text }));
+      run.steps[i].note = `${run.newFiles.length} new file${run.newFiles.length > 1 ? "s" : ""}`;
+      return run.newFiles.map((f) => `=== ${f.name} ===\n${f.text}`).join("\n\n");
+    }
     if (step.source === "folder") {
       if (!T?.invoke) throw new Error("Folders work in the New Horizon app.");
       if (!step.folder) throw new Error("Choose the folder for this step (read it once with Ask a folder).");
@@ -384,6 +401,7 @@
         }
       }
       if (run.state === "running") run.state = "done";
+      if (run.state === "done") delete run.newFiles; // the steps keep what they read; no second copy in the history
     } finally {
       run.ended = Date.now();
       running = null;
@@ -473,7 +491,8 @@
       const p = projects.find((x) => x.id === wf.project);
       if (p) h.append(" ", el("span", "pill", p.name));
       c.append(h, el("p", null, wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → ")));
-      const when = wf.schedule?.every ? ` · runs ${wf.schedule.every === "hour" ? "every hour" : `${wf.schedule.every === "day" ? "every day" : "weekdays"} at ${wf.schedule.at}`}` : "";
+      let when = wf.schedule?.every ? ` · runs ${wf.schedule.every === "hour" ? "every hour" : `${wf.schedule.every === "day" ? "every day" : "weekdays"} at ${wf.schedule.at}`}` : "";
+      if (wf.watch?.folder) when += ` · starts when files arrive in ${wf.watch.folder.split(/[\\/]/).filter(Boolean).pop() || wf.watch.folder}`;
       c.appendChild(el("p", null, `${wf.steps.length} step${wf.steps.length === 1 ? "" : "s"}${when}`));
       const b = el("div", "btn-row");
       const run = el("button", "btn-primary small", "Run"); run.type = "button";
@@ -546,6 +565,13 @@
     for (const [v, t] of [["", "No, only when I press Run"], ["day", "Every day"], ["weekday", "Every weekday"], ["hour", "Every hour"]]) { const o = el("option", null, t); o.value = v; if ((sched.every || "") === v) o.selected = true; every.appendChild(o); }
     const at = field("At", el("input"), false, "For daily runs."); at.type = "time"; at.value = sched.at || "08:00";
     const sinp = field("What it works on when it runs by itself ({{input}})", el("input"), true, "Steps that wait for your OK wait until you come back."); sinp.value = sched.input || "";
+    const watch = field("Start when new files appear in", el("select"), true, "A folder you added under Ask a folder. New and changed files start one run (up to 10 at a time); a Read files step set to \"The new files that started it\" reads them, and {{input}} lists their names. Checked every minute while New Horizon is open.");
+    { const o = el("option", null, "No folder"); o.value = ""; watch.appendChild(o); }
+    if (wf.watch?.folder) { const o = el("option", null, wf.watch.folder); o.value = wf.watch.folder; o.selected = true; watch.appendChild(o); }
+    T?.invoke("folder_list").then((list) => {
+      for (const f of list || []) { if (f.path === wf.watch?.folder) continue; const o = el("option", null, f.name ? `${f.name} (${f.path})` : f.path); o.value = f.path; watch.appendChild(o); }
+      if ((list || []).length === 0 && !wf.watch?.folder) watch.firstChild.textContent = "No folder (add one under Ask a folder first)";
+    }).catch(() => {});
     body.appendChild(grid);
     body.appendChild(el("h2", "section-title", "Steps"));
     body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result and {{step 2}} the result of step 2."));
@@ -575,6 +601,8 @@
       wf.inputLabel = inl.value.trim();
       wf.project = proj.value || undefined;
       wf.schedule = every.value ? { every: every.value, at: at.value || "08:00", input: sinp.value.trim(), last: wf.schedule?.last || Date.now() } : undefined;
+      // Files already in the folder don't start it: only those added or changed from now on.
+      wf.watch = watch.value ? { folder: watch.value, seen: wf.watch?.folder === watch.value ? wf.watch.seen : Date.now() } : undefined;
       wf.updated = Date.now();
       if (orig) Object.assign(orig, wf);
       else flows.unshift({ ...wf, id: uid(), created: Date.now() });
@@ -622,7 +650,7 @@
       text("query", "What to search for, e.g. {{input}}");
     } else if (s.type === "files") {
       const sel = el("select", "text-in");
-      for (const [v, t] of [["pick", "Ask me to pick files when it runs"], ["project", "The project's reference files"], ["folder", "Search a folder (read with Ask a folder)"]]) { const o = el("option", null, t); o.value = v; if ((s.source || "pick") === v) o.selected = true; sel.appendChild(o); }
+      for (const [v, t] of [["pick", "Ask me to pick files when it runs"], ["new", "The new files that started it (watched folder; asks when run by hand)"], ["project", "The project's reference files"], ["folder", "Search a folder (read with Ask a folder)"]]) { const o = el("option", null, t); o.value = v; if ((s.source || "pick") === v) o.selected = true; sel.appendChild(o); }
       sel.onchange = () => { s.source = sel.value; redraw(); };
       c.appendChild(sel);
       if (s.source === "folder") {
@@ -728,26 +756,53 @@
     if (sch.every === "weekday") while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
     return d.getTime();
   }
+  /** A run that starts by itself (a schedule or new files): shown, then run to its end or its first wait. */
+  async function autoRun(wf, input, why, extra = {}) {
+    const run = {
+      id: uid(), flow: wf.id, name: wf.name, input, project: wf.project || null, started: Date.now(), state: "running", auto: true, ...extra,
+      def: clone(wf.steps), steps: wf.steps.map((st) => ({ title: st.title || TYPES[st.type], type: st.type, state: "waiting-to-run", output: null })),
+    };
+    runs.unshift(run);
+    setToast(`Running the workflow "${wf.name}" (${why})…`, 5000);
+    await execute(run, 0);
+    setToast(`"${wf.name}" ${run.state === "done" ? "finished" : run.state === "stopped" ? "is waiting for you or was stopped" : "failed"}. See it under Workflows → History.`, 9000);
+    return run;
+  }
+
+  /** New files in a watched folder: one run for up to 10 of them. True when a run started. */
+  async function watchTick() {
+    for (const wf of flows) {
+      if (!wf.watch?.folder) continue;
+      let list;
+      try { list = await T.invoke("folder_new_files", { path: wf.watch.folder, since: wf.watch.seen || 0, read: true }); }
+      catch (e) { wf.watch.error = String(e?.message || e); continue; }
+      wf.watch.error = undefined;
+      if (!list?.length) continue;
+      wf.watch.seen = Math.max(wf.watch.seen || 0, ...list.map((f) => f.mtime));
+      saveFlows();
+      const files = list.filter((f) => !f.unreadable && f.text != null).map((f) => ({ name: f.rel, text: f.text }));
+      if (!files.length) continue;
+      const names = files.map((f) => f.name).join("\n");
+      await autoRun(wf, names, `${files.length} new file${files.length > 1 ? "s" : ""} in its folder`, { newFiles: files });
+      return true;
+    }
+    return false;
+  }
+
   async function tick() {
     if (running || !T?.invoke) return;
     await load();
+    if (await watchTick()) return; // one at a time
     for (const wf of flows) {
       const due = lastDue(wf.schedule);
       if (!due || (wf.schedule.last || 0) >= due) continue;
       wf.schedule.last = Date.now();
       saveFlows();
-      const run = {
-        id: uid(), flow: wf.id, name: wf.name, input: wf.schedule.input || "", project: wf.project || null, started: Date.now(), state: "running", auto: true,
-        def: clone(wf.steps), steps: wf.steps.map((st) => ({ title: st.title || TYPES[st.type], type: st.type, state: "waiting-to-run", output: null })),
-      };
-      runs.unshift(run);
-      setToast(`Running the workflow "${wf.name}" (it runs by itself on a schedule)…`, 5000);
-      await execute(run, 0);
-      setToast(`"${wf.name}" ${run.state === "done" ? "finished" : run.state === "stopped" ? "is waiting for you or was stopped" : "failed"}. See it under Workflows → History.`, 9000);
+      await autoRun(wf, wf.schedule.input || "", "it runs by itself on a schedule");
       return; // one at a time
     }
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, tick, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();

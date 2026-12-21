@@ -241,6 +241,32 @@ fn mtime_ms(md: &std::fs::Metadata) -> u64 {
     md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// A file that changed after a time (workflows that start when files arrive, src/workflows.js).
+#[derive(Debug, Clone, Serialize)]
+pub struct Fresh {
+    pub rel: String,
+    pub mtime: u64,
+    pub size: u64,
+    #[serde(skip)]
+    pub path: std::path::PathBuf,
+    #[serde(skip)]
+    pub kind: &'static str,
+}
+
+/// The readable files changed after `since` (ms) and before `settled` (ms: still being written after it),
+/// oldest first, at most `limit`.
+pub fn fresh(root: &Path, since: u64, settled: u64, limit: usize) -> Vec<Fresh> {
+    let (found, _) = walk(root);
+    let mut out: Vec<Fresh> = found
+        .into_iter()
+        .filter(|f| f.mtime > since && f.mtime <= settled)
+        .map(|f| Fresh { rel: f.rel, mtime: f.mtime, size: f.size, path: f.path, kind: f.kind })
+        .collect();
+    out.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel)));
+    out.truncate(limit);
+    out
+}
+
 /// Files worth reading, and how many were left out.
 fn walk(root: &Path) -> (Vec<Found>, usize) {
     let mut out = vec![];
@@ -596,6 +622,25 @@ mod tests {
             assert!(runs_as_program(&f));
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fresh_files_are_the_new_settled_readable_ones() {
+        let d = tmp("fresh");
+        std::fs::write(d.join("old.md"), "old").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::create_dir_all(d.join("in")).unwrap();
+        std::fs::write(d.join("in/new.txt"), "new").unwrap();
+        std::fs::write(d.join("photo.png"), [0u8, 1, 2]).unwrap();
+        std::fs::write(d.join(".hidden.md"), "x").unwrap();
+        let far = u64::MAX;
+        let got: Vec<String> = fresh(&d, since, far, 10).into_iter().map(|f| f.rel).collect();
+        assert_eq!(got, vec!["in/new.txt".to_string()]);
+        // still being written (changed after `settled`): not yet
+        assert!(fresh(&d, since, since, 10).is_empty());
+        assert_eq!(fresh(&d, 0, far, 1).len(), 1);
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {

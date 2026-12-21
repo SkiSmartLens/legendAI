@@ -1437,6 +1437,7 @@ pub fn run() {
             agent::folder_list,
             agent::folder_forget,
             agent::folder_search,
+            agent::folder_new_files,
             agent::folder_open_file,
             agent::plugin_catalog,
             agent::plugin_add,

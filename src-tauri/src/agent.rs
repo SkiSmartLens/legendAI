@@ -617,6 +617,43 @@ pub async fn folder_search(app: AppHandle, path: String, query: String, max_char
     .await
 }
 
+/// 0.8 (workflows that start when files arrive): the readable files of one of the person's folders
+/// (one they added under Ask a folder) changed after `since` (ms), oldest first, at most 10. Files changed
+/// in the last 5 seconds wait (they may still be being written). With `read`, each comes with its text
+/// (PDF and Word read like the index does), up to 100,000 characters each.
+#[tauri::command]
+pub async fn folder_new_files(app: AppHandle, path: String, since: u64, read: Option<bool>) -> Result<Vec<Value>, String> {
+    let root = canonical(&path)?;
+    let known = registry(&app).iter().filter_map(|v| v["path"].as_str().map(str::to_string)).any(|p| canonical(&p).ok().as_deref() == Some(root.as_path()));
+    if !known {
+        return Err("Add this folder under Ask a folder first.".into());
+    }
+    let read = read.unwrap_or(false);
+    blocking(move || {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let list = folders::fresh(&root, since, now.saturating_sub(5000), 10);
+        Ok(list
+            .into_iter()
+            .map(|f| {
+                let mut v = json!({ "rel": f.rel, "mtime": f.mtime, "size": f.size });
+                if read {
+                    let text = match std::fs::read(&f.path) {
+                        Ok(bytes) if f.kind == "text" => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                        Ok(bytes) => crate::docs::read(&f.rel, &bytes).ok().filter(|d| !d.scanned).map(|d| d.text),
+                        Err(_) => None,
+                    };
+                    match text {
+                        Some(t) => v["text"] = json!(t.chars().take(100_000).collect::<String>()),
+                        None => v["unreadable"] = json!(true),
+                    }
+                }
+                v
+            })
+            .collect())
+    })
+    .await
+}
+
 /// Open one of the folder's files in the app that normally opens it.
 #[tauri::command]
 pub fn folder_open_file(path: String, rel: String) -> Result<(), String> {

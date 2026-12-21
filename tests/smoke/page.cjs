@@ -95,6 +95,7 @@ const invoke = async (cmd, args = {}) => {
     case "plugin_catalog": return { yours: [], catalog: [], categories: [], found: [] };
     case "save_text_file": calls.saved = args; return true;
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
+    case "folder_new_files": return calls.newFiles ? calls.newFiles.splice(0) : [];
     case "folder_search": return [{ rel: "notes/sea.md", line: 3, kind: "text", text: "The blue whale is the largest animal.", score: 1 }];
     default: return null;
   }
@@ -343,6 +344,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let bad = false;
   try { w.NHImport.importChats({ hello: 1 }); } catch { bad = true; }
   check(bad, "a file that isn't an export is refused");
+  // A workflow that starts when files arrive in a folder
+  {
+    const flows = w.NHWorkflows.flows;
+    flows.unshift({ id: "watch1", name: "Inbox summary", steps: [{ type: "files", title: "New files", source: "new" }, { type: "ask", title: "Summarize", model: "local", prompt: "Summarize:\n{{previous}}" }], watch: { folder: "/home/me/docs", seen: 1000 } });
+    localReply = "A short summary.";
+    calls.newFiles = [{ rel: "in/invoice.txt", mtime: 5000, size: 10, text: "Invoice 42 for $10" }];
+    await w.NHWorkflows.tick();
+    await sleep(300);
+    const r = w.NHWorkflows.runs[0];
+    check(r.flow === "watch1" && r.state === "done" && r.input === "in/invoice.txt" && r.steps[1].output === "A short summary.", "new file starts the watched workflow: " + JSON.stringify({ state: r.state, input: r.input, out: r.steps[1]?.output }));
+    check(/Invoice 42/.test(r.steps[0].output) && !r.newFiles, "the new file's text was read, and not kept twice");
+    check(flows[0].watch.seen === 5000, "the folder is seen up to the newest file");
+    const before = w.NHWorkflows.runs.length;
+    await w.NHWorkflows.tick();
+    await sleep(100);
+    check(w.NHWorkflows.runs.length === before, "no new files, no run");
+    flows.shift();
+  }
   // Go anywhere (Ctrl K)
   w.NHShell.go("chat");
   await sleep(50);
