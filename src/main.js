@@ -1285,6 +1285,7 @@ async function sendChat(text, opts = {}) {
       }
       const c = j.choices?.[0] || {};
       if (c.finish_reason) finish = c.finish_reason;
+      if (j.usage && route?.cloud) route.usage = window.NHRoute?.cost(j.usage) || undefined; // 0.8: tokens and cost under the answer
       const d = c.delta || {};
       if (d.reasoning_content) {
         thought += d.reasoning_content;

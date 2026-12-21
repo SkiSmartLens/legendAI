@@ -166,18 +166,28 @@
     return { cloud: false, why };
   }
 
+  /** Tokens an answer used, and its cost when the model has prices: {in, out, cost}. */
+  function cost(u) {
+    const e = typeof engine === "object" ? engine : {};
+    const i = Number(u?.prompt_tokens) || 0, o = Number(u?.completion_tokens) || 0;
+    if (!i && !o) return null;
+    const c = e.cloud && e.cloud.price_in != null && e.cloud.price_out != null ? (i * e.cloud.price_in + o * e.cloud.price_out) / 1e6 : null;
+    return { in: i, out: o, cost: c };
+  }
+
   /** The line under an answer's name: where it ran, why, and a Change button. */
   function decorate(who, route) {
     if (!route) return;
     who.classList.toggle("cloud", !!route.cloud && !route.local);
     const bits = [];
     if (route.cloud) bits.push(route.local ? `${route.provider} on this computer` : `${route.provider} · cloud`);
+    if (route.cloud && route.usage) bits.push(route.usage.cost != null ? `$${route.usage.cost < 0.01 ? route.usage.cost.toFixed(4) : route.usage.cost.toFixed(3)}` : `${(route.usage.in + route.usage.out).toLocaleString()} tokens`);
     else if (route.why) bits.push("this computer");
     if (!bits.length) return;
     const tag = document.createElement("span");
     tag.className = "route-tag" + (route.cloud && !route.local ? " cloud" : "");
     tag.textContent = bits.join(" · ");
-    if (route.why) tag.title = route.why;
+    tag.title = [route.why, route.usage ? `${route.usage.in.toLocaleString()} tokens in, ${route.usage.out.toLocaleString()} out` : ""].filter(Boolean).join(" · ");
     who.append(" ", tag);
     if (route.why) {
       const why = document.createElement("button");
@@ -188,9 +198,18 @@
       why.onclick = (ev) => {
         ev.stopPropagation();
         const s = typeof setToast === "function" ? setToast : alert;
-        s(`${route.why}. Change how New Horizon picks models in the model menu under the message box.`, 7000);
+        s(`${route.why}.`, 7000);
       };
       who.append(" ", why);
+    }
+    if (route.why || route.cloud) {
+      const ch = document.createElement("button");
+      ch.type = "button";
+      ch.className = "route-why";
+      ch.textContent = "Change";
+      ch.title = "Choose another model or how New Horizon picks one";
+      ch.onclick = (ev) => { ev.stopPropagation(); document.getElementById("model-button")?.click(); };
+      who.append(" ", ch);
     }
   }
 
@@ -273,7 +292,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, menu, localOnly, localPicked, couldSee,
+    choose, setMode, setAsk, menu, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests

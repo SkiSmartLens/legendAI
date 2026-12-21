@@ -414,6 +414,19 @@
     }
   }
 
+  // Settings → Models: a way to the cloud providers and routing (polish.js puts it in its group).
+  const setPanel = document.querySelector("#settings-panel .panel");
+  if (setPanel && T?.invoke) {
+    const sec = el("div", "set-section");
+    sec.dataset.group = "models";
+    sec.append(el("h4", "set-head", "Cloud models and routing"), el("p", "m-sub", "Add OpenAI, Anthropic, Gemini, OpenRouter, Ollama or another provider with your own key, choose how New Horizon picks a model for each question, turn on Local only, and see what cloud answers cost."));
+    const b = el("button", "btn-outline small", "Open cloud providers");
+    b.type = "button";
+    b.onclick = () => { document.getElementById("settings-panel").hidden = true; NHShell.go("models", "providers"); };
+    sec.appendChild(b);
+    setPanel.appendChild(sec);
+  }
+
   // The old Models link and the model menu's "Manage models" open this section; downloads keep their panel.
   document.getElementById("open-models")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); NHShell.go("models", "computer"); }, true);
 })();

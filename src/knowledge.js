@@ -21,6 +21,82 @@
     return (a ? "…" : "") + esc(t.slice(a, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length, b)) + (b < t.length ? "…" : "");
   }
 
+  // ---------------- importing chats from ChatGPT and Claude exports ----------------
+  /** ChatGPT's conversations.json: each conversation's messages along its current branch. */
+  function fromChatGPT(list) {
+    const out = [];
+    for (const c of list) {
+      if (!c?.mapping) continue;
+      const msgs = [];
+      let node = c.current_node && c.mapping[c.current_node];
+      const seen = new Set();
+      while (node && !seen.has(node.id)) {
+        seen.add(node.id);
+        const m = node.message;
+        const role = m?.author?.role;
+        const parts = m?.content?.parts;
+        if ((role === "user" || role === "assistant") && Array.isArray(parts)) {
+          const text = parts.filter((p) => typeof p === "string").join("\n").trim();
+          if (text && m.content.content_type !== "code") msgs.unshift({ role, content: text });
+        }
+        node = node.parent && c.mapping[node.parent];
+      }
+      if (msgs.length) out.push({ id: "imp-gpt-" + (c.id || c.conversation_id || Math.random().toString(36).slice(2)), title: c.title || "ChatGPT chat", items: msgs, imported: "ChatGPT", ts: (c.create_time || 0) * 1000 });
+    }
+    return out;
+  }
+  /** Claude's conversations.json. */
+  function fromClaude(list) {
+    const out = [];
+    for (const c of list) {
+      if (!Array.isArray(c?.chat_messages)) continue;
+      const msgs = [];
+      for (const m of c.chat_messages) {
+        const role = m.sender === "human" ? "user" : m.sender === "assistant" ? "assistant" : null;
+        const text = (m.text || (Array.isArray(m.content) ? m.content.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "") || "").trim();
+        if (role && text) msgs.push({ role, content: text });
+      }
+      if (msgs.length) out.push({ id: "imp-claude-" + (c.uuid || Math.random().toString(36).slice(2)), title: c.name || "Claude chat", items: msgs, imported: "Claude", ts: Date.parse(c.created_at) || 0 });
+    }
+    return out;
+  }
+  /** Chats from an export file's JSON: {chats, from} or an error. */
+  function importChats(json) {
+    const list = Array.isArray(json) ? json : Array.isArray(json?.conversations) ? json.conversations : null;
+    if (!list) throw new Error("That file isn't a chat export. Use conversations.json from the ChatGPT or Claude export (unzip it first).");
+    const gpt = fromChatGPT(list);
+    const cl = gpt.length ? [] : fromClaude(list);
+    const got = gpt.length ? gpt : cl;
+    if (!got.length) throw new Error("No chats were found in that file.");
+    return { chats: got, from: gpt.length ? "ChatGPT" : "Claude" };
+  }
+  async function pickImport(msg) {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".json,application/json";
+    inp.onchange = async () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      try {
+        if (f.size > 300e6) throw new Error("That file is too big to read here (over 300 MB).");
+        const { chats: got, from } = importChats(JSON.parse(await f.text()));
+        const have = new Set(chats.map((c) => c.id));
+        const fresh = got.filter((c) => !have.has(c.id)).sort((a, b) => b.ts - a.ts);
+        for (const c of fresh) { delete c.ts; c.mode = "chat"; c.context = []; c.items.forEach((it) => { if (it.role === "assistant") it.model = from; }); }
+        chats.push(...fresh);
+        saveChats();
+        renderList();
+        msg.textContent = fresh.length ? `Imported ${fresh.length} chat${fresh.length > 1 ? "s" : ""} from ${from}${got.length > fresh.length ? ` (${got.length - fresh.length} were here already)` : ""}. They're in your chat list and in search.` : `All ${got.length} chats from that file are here already.`;
+        msg.className = "msg-line ok";
+      } catch (e) {
+        msg.textContent = e.message || String(e);
+        msg.className = "msg-line bad";
+      }
+    };
+    inp.click();
+  }
+  window.NHImport = { importChats };
+
   NHShell.register("knowledge", {
     title: "Knowledge",
     render(body) {
@@ -41,6 +117,13 @@
         filters.appendChild(b);
       }
       body.appendChild(filters);
+      const imp = el("div", "btn-row");
+      const ib = el("button", "btn-outline small", "Import chats from ChatGPT or Claude");
+      ib.type = "button";
+      const im = el("p", "msg-line");
+      ib.onclick = () => pickImport(im);
+      imp.append(ib);
+      body.append(imp, im);
       const out = el("div");
       body.appendChild(out);
       const run = () => { query = input.value.trim(); draw(out); };

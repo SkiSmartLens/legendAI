@@ -276,6 +276,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(1200);
   check(run("!!current.summary && current.summary.count > 0"), "long chat summarized: " + run("JSON.stringify(current.summary||null)"));
   check($(".summary-note"), "summary note shown");
+  // Importing chats from exports
+  const gpt = [{ id: "g1", title: "Trip", current_node: "c", mapping: { a: { id: "a", parent: null, message: null }, b: { id: "b", parent: "a", message: { author: { role: "user" }, content: { content_type: "text", parts: ["Plan a trip"] } } }, c: { id: "c", parent: "b", message: { author: { role: "assistant" }, content: { content_type: "text", parts: ["Go to Rome."] } } } } }];
+  const g = w.NHImport.importChats(gpt);
+  check(g.from === "ChatGPT" && g.chats[0].items.length === 2 && g.chats[0].items[1].content === "Go to Rome.", "ChatGPT export read");
+  const cl = [{ uuid: "u1", name: "Essay", created_at: "2026-01-01T00:00:00Z", chat_messages: [{ sender: "human", text: "Help" }, { sender: "assistant", text: "", content: [{ type: "text", text: "Sure." }] }] }];
+  const c2 = w.NHImport.importChats(cl);
+  check(c2.from === "Claude" && c2.chats[0].items[1].content === "Sure.", "Claude export read");
+  let bad = false;
+  try { w.NHImport.importChats({ hello: 1 }); } catch { bad = true; }
+  check(bad, "a file that isn't an export is refused");
   console.log(log.join("\n"));
   console.log("\nERRORS (" + errors.length + "):\n" + errors.slice(0, 40).join("\n---\n"));
   process.exit(errors.length ? 1 : 0);
