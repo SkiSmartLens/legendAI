@@ -540,7 +540,16 @@
     r.appendChild(g);
     const btn = (t, fn, cls = "btn-outline small") => { const b = el("button", cls, t); b.type = "button"; b.onclick = fn; r.appendChild(b); };
     if (m.status === "proposed") {
-      btn("Keep", () => { m.status = "approved"; log(p, `Remembered: ${m.text.slice(0, 60)}`); persist(); NHShell.redraw(); }, "btn-primary small");
+      if (m.kind === "task") {
+        // A task the model found goes on the project's task list, where it can be ticked off and given a date.
+        btn("Add to tasks", () => {
+          p.memory = p.memory.filter((x) => x !== m);
+          if (!(p.tasks || []).some((t) => t.text.toLowerCase() === m.text.toLowerCase())) p.tasks = [...(p.tasks || []), { id: uid(), text: m.text.slice(0, 200), done: false, ts: Date.now() }];
+          log(p, `Task added: ${m.text.slice(0, 60)}`);
+          persist();
+          NHShell.redraw();
+        }, "btn-primary small");
+      } else btn("Keep", () => { m.status = "approved"; log(p, `Remembered: ${m.text.slice(0, 60)}`); persist(); NHShell.redraw(); }, "btn-primary small");
       btn("Drop", () => { p.memory = p.memory.filter((x) => x !== m); persist(); NHShell.redraw(); });
     } else {
       btn("Edit", () => {

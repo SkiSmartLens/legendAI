@@ -300,6 +300,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const n = await w.NHProjects.suggestMemory(run("projects[0]"));
   check(n === 2, "two memory items proposed: " + n);
   run("projects[0].memory[0].status = 'approved'");
+  {
+    w.NHShell.go("projects", run("projects[0].id"));
+    await sleep(100);
+    const add = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Add to tasks");
+    check(add, "a proposed task can go on the task list");
+    add?.click();
+    await sleep(50);
+    check(run("projects[0].tasks.some((t) => /blue LED/.test(t.text)) && !projects[0].memory.some((m) => /blue LED/.test(m.text))"), "it moved from memory to tasks");
+    w.NHShell.go("chat");
+  }
   const note = w.nhProjectMemoryNote();
   check(/blue light/.test(note), "approved memory goes with chats");
   // Cloud consent: project with files, cloud picked
