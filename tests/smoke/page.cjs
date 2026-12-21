@@ -319,6 +319,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sent = calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "";
     check(/Passages/.test(sent) && /blue light/.test(sent), "the matching passages went to the model");
   }
+  // A workflow step that asks your knowledge
+  {
+    localReply = "Blue light [1].";
+    const t = await w.NHKnowledge.answerText("what light do we test the plants under");
+    check(/Blue light \[1\]/.test(t) && /Sources:\n\[1\] Chat/.test(t), "the knowledge step answers with its sources: " + t);
+  }
   // Workflows: seeded templates, then a simple ask + save run
   w.NHShell.go("workflows");
   await sleep(300);

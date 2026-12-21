@@ -100,6 +100,7 @@
   window.NHKnowledge = {
     search(q) { query = String(q || ""); filter = "all"; NHShell.go("knowledge"); },
     filter(f) { filter = f; query = ""; NHShell.go("knowledge"); },
+    answerText,
     ask(q) { query = String(q || ""); filter = "all"; NHShell.go("knowledge"); setTimeout(() => [...document.querySelectorAll(".k-search button")].find((b) => b.textContent === "Ask")?.click(), 0); },
   };
 
@@ -214,6 +215,27 @@
     return parts;
   }
 
+  function answerFrom(question, parts, signal) {
+    const sources = parts.map((x, i) => `[${i + 1}] ${x.name}\n${x.text}`).join("\n\n");
+    return NHProjects.askOnce(
+      "Answer the question using only the numbered passages from the person's own chats, notes and files. After each fact, put the number of the passage it comes from, like [2]. If the passages don't answer it, say so plainly and say what's missing. Be brief.",
+      `Question: ${question}\n\nPassages:\n\n${sources}`,
+      900,
+      "knowledge",
+      signal,
+    );
+  }
+
+  /** For a workflow step (workflows.js): the answer, then the sources it names, as plain text. */
+  async function answerText(question, signal) {
+    const ctx = engine.context || (engine.tools ? 8192 : 4096);
+    const parts = await gather(question, Math.max(2500, Math.min(40000, Math.floor(ctx * 3.2 * 0.5))));
+    if (!parts.length) return "Nothing in your chats, memory or files matches that question.";
+    const answer = await answerFrom(question, parts, signal);
+    const cited = [...new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].filter((n) => parts[n - 1]).sort((a, b) => a - b);
+    return cited.length ? `${answer}\n\nSources:\n${cited.map((n) => `[${n}] ${parts[n - 1].name}`).join("\n")}` : answer;
+  }
+
   async function askKnowledge(question, box, btn) {
     if (askCtl) { askCtl.abort(); askCtl = null; }
     if (!window.NHProjects?.askOnce || !window.NHRetrieve) return;
@@ -230,14 +252,7 @@
       if (ctl.signal.aborted) return;
       if (!parts.length) { box.textContent = ""; box.appendChild(el("p", "msg-line", "Nothing in your chats, memory or files matches that question. Try other words.")); return; }
       box.firstChild.textContent = `Reading ${parts.length} passage${parts.length > 1 ? "s" : ""} with ${typeof modelName === "function" ? modelName() : "the model"}…`;
-      const sources = parts.map((x, i) => `[${i + 1}] ${x.name}\n${x.text}`).join("\n\n");
-      const answer = await NHProjects.askOnce(
-        "Answer the question using only the numbered passages from the person's own chats, notes and files. After each fact, put the number of the passage it comes from, like [2]. If the passages don't answer it, say so plainly and say what's missing. Be brief.",
-        `Question: ${question}\n\nPassages:\n\n${sources}`,
-        900,
-        "knowledge",
-        ctl.signal,
-      );
+      const answer = await answerFrom(question, parts, ctl.signal);
       if (ctl.signal.aborted) return;
       box.textContent = "";
       const card = el("div", "x-card");

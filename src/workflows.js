@@ -28,6 +28,7 @@
     ask: "Ask a model",
     text: "Write text",
     web: "Search the web",
+    knowledge: "Ask my knowledge",
     files: "Read files",
     tool: "Use a plugin",
     approve: "Wait for my OK",
@@ -400,6 +401,13 @@
         try {
           if (def.type === "ask") s.output = await askStep(def, run, i, abort.signal);
           else if (def.type === "web") s.output = await webStep(def, run, i);
+          else if (def.type === "knowledge") {
+            // Your chats, memory, project files and folders (knowledge.js), answered with sources.
+            if (!window.NHKnowledge?.answerText) throw new Error("Knowledge isn't available here.");
+            const q = fill(def.question || "{{input}}", run, i).trim();
+            if (!q) throw new Error("Write the question for this step.");
+            s.output = await NHKnowledge.answerText(q, abort.signal);
+          }
           else if (def.type === "files") s.output = await filesStep(def, run, i);
           else if (def.type === "text") s.output = fill(def.text || "", run, i);
           else if (def.type === "tool") s.output = await toolStep(def, run, i, abort.signal, card);
@@ -626,7 +634,7 @@
     const addSel = el("select", "text-in");
     for (const [k, t] of Object.entries(TYPES)) { const o = el("option", null, t); o.value = k; addSel.appendChild(o); }
     const addBtn = el("button", "btn-outline small", "Add step"); addBtn.type = "button";
-    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : type === "text" ? { text: "{{previous}}" } : {}) }); drawSteps(); };
+    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : type === "knowledge" ? { question: "{{input}}" } : type === "text" ? { text: "{{previous}}" } : {}) }); drawSteps(); };
     addBar.append(addSel, addBtn);
     body.appendChild(addBar);
     const msg = el("p", "msg-line");
@@ -689,6 +697,9 @@
       text("text", "Text, e.g. {{input}}\n{{previous}}", true);
     } else if (s.type === "web") {
       text("query", "What to search for, e.g. {{input}}");
+    } else if (s.type === "knowledge") {
+      text("question", "The question, e.g. {{input}} or What did we decide about {{input}}?");
+      c.appendChild(el("p", "hint-text", "Answered from your chats, memory, project files and folders, with the sources it used. The model that answers is the one picked in the chat."));
     } else if (s.type === "files") {
       const sel = el("select", "text-in");
       for (const [v, t] of [["pick", "Ask me to pick files when it runs"], ["new", "The new files that started it (watched folder; asks when run by hand)"], ["project", "The project's reference files"], ["folder", "Search a folder (read with Ask a folder)"]]) { const o = el("option", null, t); o.value = v; if ((s.source || "pick") === v) o.selected = true; sel.appendChild(o); }
