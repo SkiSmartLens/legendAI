@@ -50,7 +50,8 @@
       e.code = "LOCAL_ONLY";
       throw e;
     }
-    const project = opts.project !== undefined ? opts.project : (typeof current === "object" ? current?.project : null) || null;
+    // The project of the chat being answered (which may not be the one open now), for the app's check.
+    const project = opts.project !== undefined ? opts.project : (opts.chat !== undefined ? opts.chat?.project : typeof current === "object" ? current?.project : null) || null;
     const b = { ...body, nh_effort: typeof effort === "string" ? effort : "medium" };
     const purpose = opts.purpose || (body.tools ? "tools" : "chat");
     // A question that may cost more than the amount set in Models → Routing is shown first (once per answer).

@@ -142,7 +142,8 @@
       const kind = RULE_KINDS[r.kind];
       if (!kind || !kind.test(q, r)) continue;
       const what = r.kind === "words" ? `Questions with "${String(r.words).split(",").map((w) => w.trim()).find((w) => w && (q.text || "").toLowerCase().includes(w.toLowerCase())) || r.words}"` : `${kind.label} questions`;
-      if (r.key === "local") { if (localCan) return { key: null, why: `Your rule: ${what} stay on this computer` }; continue; }
+      // Kept here even when the model here may struggle with it: the rule promises it doesn't leave.
+      if (r.key === "local") return { key: null, why: `Your rule: ${what} stay on this computer${localCan ? "" : " (the model here may not manage it)"}` };
       const m = fits.find((x) => x.key === r.key);
       if (m) return { key: m.key, why: `Your rule: ${what} go to ${m.name}` };
     }

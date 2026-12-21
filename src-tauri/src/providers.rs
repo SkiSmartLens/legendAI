@@ -649,6 +649,8 @@ pub struct Translator {
     pub finish: Option<String>,
     pub chars: usize,
     pub error: Option<String>,
+    /// The request's size in characters: the input estimate when the provider sends no counts.
+    pub request_chars: usize,
 }
 
 fn chunk(delta: Value) -> Value {
@@ -823,7 +825,8 @@ impl Translator {
     /// The last chunk: why it ended and the tokens used.
     pub fn last(&mut self) -> Value {
         if self.usage.input == 0 && self.usage.output == 0 {
-            self.usage = Usage { input: 0, output: (self.chars as u64).div_ceil(4), estimated: true };
+            // No counts from the provider: estimated from the lengths, so limits and budgets still see the cost.
+            self.usage = Usage { input: (self.request_chars as u64).div_ceil(4), output: (self.chars as u64).div_ceil(4), estimated: true };
         }
         let mut finish = self.finish.clone().unwrap_or_else(|| "stop".into());
         if self.tools > 0 && finish == "stop" {
@@ -836,6 +839,9 @@ impl Translator {
         })
     }
 }
+
+/// The most tool calls one answer may hold (Whole::add).
+const MAX_TOOL_CALLS: u64 = 64;
 
 /// Puts streamed chunks back together, for a request that asked for one whole answer (the tool loop).
 #[derive(Default)]
@@ -864,7 +870,12 @@ impl Whole {
             self.thinking.push_str(t);
         }
         for tc in d.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
-            let i = tc.get("index").and_then(Value::as_u64).unwrap_or(self.calls.len() as u64) as usize;
+            let i = tc.get("index").and_then(Value::as_u64).unwrap_or(self.calls.len() as u64);
+            // An index far past the calls so far is the provider's mistake (or worse): it isn't followed.
+            if i > MAX_TOOL_CALLS || i > self.calls.len() as u64 + 8 {
+                continue;
+            }
+            let i = i as usize;
             while self.calls.len() <= i {
                 self.calls.push(json!({ "id": format!("call_{}", self.calls.len()), "type": "function", "function": { "name": "", "arguments": "" } }));
             }
@@ -1342,6 +1353,14 @@ pub async fn provider_test(app: AppHandle, id: String, model: String) -> Result<
     Ok(format!("{} answered in {:.1} s{}", p.name, started.elapsed().as_secs_f32(), if said.is_empty() { String::new() } else { format!(": \"{said}\"") }))
 }
 
+/// The next whole line (with its newline) taken from the front of `buf`, decoded only once it's whole, so a
+/// character whose bytes came in two pieces stays one character.
+fn take_line(buf: &mut Vec<u8>) -> Option<String> {
+    let i = buf.iter().position(|b| *b == b'\n')?;
+    let line: Vec<u8> = buf.drain(..=i).collect();
+    Some(String::from_utf8_lossy(&line).into_owned())
+}
+
 /// One request read to its end, for tests and short jobs (summaries, routing checks).
 async fn ask_whole(c: &reqwest::Client, p: &Provider, key: Option<&str>, model: &str, body: &Value) -> Result<(String, Usage), String> {
     let mut body = body.clone();
@@ -1357,20 +1376,20 @@ async fn ask_whole(c: &reqwest::Client, p: &Provider, key: Option<&str>, model: 
             return Err(plain_error(&p.name, status, &text));
         }
         let mut t = Translator::new(p.kind);
+        t.request_chars = body.to_string().len();
         let mut whole = Whole::default();
-        let mut buf = String::new();
+        let mut buf: Vec<u8> = Vec::new();
         let mut stream = res.bytes_stream();
         while let Some(piece) = stream.next().await {
             let piece = piece.map_err(|e| format!("{} stopped answering: {}", p.name, short_err(&e)))?;
-            buf.push_str(&String::from_utf8_lossy(&piece));
-            while let Some(i) = buf.find('\n') {
-                let line: String = buf.drain(..=i).collect();
+            buf.extend_from_slice(&piece);
+            while let Some(line) = take_line(&mut buf) {
                 for c in lines_to_chunks(&mut t, &line) {
                     whole.add(&c);
                 }
             }
         }
-        for c in lines_to_chunks(&mut t, &buf) {
+        for c in lines_to_chunks(&mut t, &String::from_utf8_lossy(&buf)) {
             whole.add(&c);
         }
         if let Some(e) = t.error.take() {
@@ -1418,7 +1437,14 @@ fn record(store: &Path, p: &Provider, model: &str, u: Usage, project: Option<&st
 }
 
 /// What the project allows: Ok, or why the request may not leave the computer.
+#[cfg(test)]
 pub fn project_allows(project: &Value, provider: &str, provider_name: &str) -> Result<(), String> {
+    project_allows_with(project, false, provider, provider_name)
+}
+
+/// As `project_allows`, with `has_folder`: the project has a reference folder (folders.js, kv "project-folders"),
+/// whose passages its Ask can send, so it needs the same yes as its files.
+pub fn project_allows_with(project: &Value, has_folder: bool, provider: &str, provider_name: &str) -> Result<(), String> {
     if project.get("localOnly").and_then(Value::as_bool) == Some(true) {
         let name = project.get("name").and_then(Value::as_str).unwrap_or("This project");
         return Err(format!("LOCAL_ONLY: {name} is set to Local only, so its chats use only the models on this computer."));
@@ -1426,7 +1452,7 @@ pub fn project_allows(project: &Value, provider: &str, provider_name: &str) -> R
     let has_files = project.get("files").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
     let has_memory = project.get("memory").and_then(Value::as_array).is_some_and(|a| a.iter().any(|m| m.get("status").and_then(Value::as_str) != Some("proposed")));
     let ok = project.get("cloudOk").and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x == provider));
-    if (has_files || has_memory) && !ok {
+    if (has_files || has_memory || has_folder) && !ok {
         return Err(format!("CONSENT: This project's files and memory would be sent to {provider_name}."));
     }
     Ok(())
@@ -1460,10 +1486,18 @@ pub async fn cloud_fetch(
     if let Some(pid) = project.as_deref().filter(|s| !s.is_empty()) {
         let st = store.clone();
         let pid2 = pid.to_string();
-        let row = tauri::async_runtime::spawn_blocking(move || crate::db::row(&st, "projects", &pid2)).await.map_err(|e| e.to_string())??;
+        let (row, folders) = tauri::async_runtime::spawn_blocking(move || {
+            Ok::<_, String>((crate::db::row(&st, "projects", &pid2)?, crate::db::kv_get(&st, "project-folders").ok().flatten()))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         if let Some(text) = row {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            project_allows(&v, &p.id, &p.name)?;
+            let has_folder = folders
+                .and_then(|f| serde_json::from_str::<Value>(&f).ok())
+                .and_then(|f| f.get(pid).and_then(Value::as_str).map(|s| !s.is_empty()))
+                .unwrap_or(false);
+            project_allows_with(&v, has_folder, &p.id, &p.name)?;
         }
     }
     if let Some(budget) = c.monthly_budget.filter(|b| *b > 0.0) {
@@ -1509,8 +1543,11 @@ pub async fn cloud_fetch(
             }
             send(json!({ "status": 200, "type": if streamed { "text/event-stream" } else { "application/json" } }));
             let mut t = Translator::new(p.kind);
+            t.request_chars = request_chars;
+            // The provider took the request: its input is billed even if it's stopped before any answer.
+            *partial.lock().unwrap_or_else(|e| e.into_inner()) = t.partial(request_chars);
             let mut whole = Whole::default();
-            let mut buf = String::new();
+            let mut buf: Vec<u8> = Vec::new();
             let mut stream = res.bytes_stream();
             let mut out = String::new();
             loop {
@@ -1518,9 +1555,8 @@ pub async fn cloud_fetch(
                 let Some(next) = next else { return Err("STOPPED".into()) };
                 let Some(piece) = next else { break };
                 let piece = piece.map_err(|e| format!("{} stopped answering: {}", p.name, short_err(&e)))?;
-                buf.push_str(&String::from_utf8_lossy(&piece));
-                while let Some(i) = buf.find('\n') {
-                    let line: String = buf.drain(..=i).collect();
+                buf.extend_from_slice(&piece);
+                while let Some(line) = take_line(&mut buf) {
                     for ch in lines_to_chunks(&mut t, &line) {
                         if streamed {
                             out.push_str(&format!("data: {ch}\n\n"));
@@ -1539,7 +1575,7 @@ pub async fn cloud_fetch(
                     out.clear();
                 }
             }
-            for ch in lines_to_chunks(&mut t, &buf) {
+            for ch in lines_to_chunks(&mut t, &String::from_utf8_lossy(&buf)) {
                 if streamed {
                     out.push_str(&format!("data: {ch}\n\n"));
                 } else {
@@ -1576,7 +1612,7 @@ pub async fn cloud_fetch(
         }
         Err(e) => {
             let u = *partial.lock().unwrap_or_else(|x| x.into_inner());
-            if u.output > 0 {
+            if u.input + u.output > 0 {
                 record(&store, &p, &model, u, project.as_deref(), purpose.as_deref().unwrap_or("chat"));
             }
             if e == "STOPPED" {
@@ -1782,6 +1818,37 @@ mod tests {
     }
 
     #[test]
+    fn a_character_split_between_pieces_stays_whole() {
+        let mut buf: Vec<u8> = Vec::new();
+        let line = "data: {\"x\":\"caf\u{e9} \u{1F600}\"}\n".as_bytes().to_vec();
+        let cut = line.len() - 4; // inside the emoji
+        buf.extend_from_slice(&line[..cut]);
+        assert!(take_line(&mut buf).is_none());
+        buf.extend_from_slice(&line[cut..]);
+        let got = take_line(&mut buf).unwrap();
+        assert!(got.contains("caf\u{e9} \u{1F600}"), "{got}");
+        assert!(!got.contains('\u{FFFD}'));
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn a_huge_tool_call_index_is_ignored() {
+        let mut w = Whole::default();
+        w.add(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 1_000_000_000_000u64, "function": { "name": "x" } }] } }] }));
+        w.add(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "name": "ok", "arguments": "{}" } }] }, "finish_reason": "tool_calls" }] }));
+        let d = w.done();
+        assert_eq!(d["choices"][0]["message"]["tool_calls"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn no_counts_from_the_provider_still_counts_the_input() {
+        let mut t = Translator::new(Kind::Compatible);
+        t.request_chars = 4000;
+        let last = t.last();
+        assert_eq!(last["usage"]["prompt_tokens"], 1000);
+    }
+
+    #[test]
     fn gemini_stream_becomes_openai_pieces() {
         let mut t = Translator::new(Kind::Gemini);
         let mut w = Whole::default();
@@ -1839,6 +1906,9 @@ mod tests {
         let ok = json!({ "name": "Book", "files": [{ "name": "a" }], "cloudOk": ["openai"] });
         assert!(project_allows(&ok, "openai", "OpenAI").is_ok());
         assert!(project_allows(&json!({ "name": "Empty" }), "openai", "OpenAI").is_ok());
+        // A reference folder needs the same yes as files.
+        assert!(project_allows_with(&json!({ "name": "Notes" }), true, "openai", "OpenAI").unwrap_err().starts_with("CONSENT"));
+        assert!(project_allows_with(&json!({ "name": "Notes", "cloudOk": ["openai"] }), true, "openai", "OpenAI").is_ok());
     }
 
     #[test]

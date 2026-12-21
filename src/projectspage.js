@@ -63,8 +63,11 @@
   /** One whole answer from the model that answers now (cloud or this computer). */
   async function askOnce(system, user, maxTokens = 700, purpose = "summary", signal, extra = {}) {
     const body = { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: maxTokens, temperature: 0.3, stream: false };
-    if (!engine.cloud && engine.tools) body.chat_template_kwargs = { enable_thinking: false };
-    if (!engine.cloud && nhTraits().stop.length) body.stop = [...nhTraits().stop];
+    // Made for the model on this computer only when it goes there (a route given wins over the picked model;
+    // a request sent here while a cloud model is picked is fitted in ask.js).
+    const here = extra.route ? extra.route === "local" && !engine.cloud : !engine.cloud;
+    if (here && engine.tools) body.chat_template_kwargs = { enable_thinking: false };
+    if (here && nhTraits().stop.length) body.stop = [...nhTraits().stop];
     const res = await NHAsk.post(body, signal, { purpose, quiet: true, ...extra });
     if (!res.ok) throw await engineError(res);
     const j = await res.json();

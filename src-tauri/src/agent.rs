@@ -622,6 +622,9 @@ pub async fn folder_search(app: AppHandle, path: String, query: String, max_char
 /// handled at that very time), oldest first, at most 10. Files changed
 /// in the last 5 seconds wait (they may still be being written). With `read`, each comes with its text
 /// (PDF and Word read like the index does), up to 100,000 characters each.
+/// The biggest file a watched-folder workflow reads (folder_new_files).
+const NEW_FILE_MAX: u64 = 50 * 1024 * 1024;
+
 #[tauri::command]
 pub async fn folder_new_files(app: AppHandle, path: String, since: u64, done: Option<Vec<String>>, read: Option<bool>) -> Result<Vec<Value>, String> {
     let root = canonical(&path)?;
@@ -639,10 +642,17 @@ pub async fn folder_new_files(app: AppHandle, path: String, since: u64, done: Op
             .map(|f| {
                 let mut v = json!({ "rel": f.rel, "mtime": f.mtime, "size": f.size });
                 if read {
-                    let text = match std::fs::read(&f.path) {
-                        Ok(bytes) if f.kind == "text" => Some(String::from_utf8_lossy(&bytes).into_owned()),
-                        Ok(bytes) => crate::docs::read(&f.rel, &bytes).ok().filter(|d| !d.scanned).map(|d| d.text),
-                        Err(_) => None,
+                    // Checked again now, not only when the folder was listed: still inside the folder once
+                    // links are followed, still a file, and not too big to read.
+                    let bytes = coder::inside(&root, &f.rel)
+                        .ok()
+                        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= NEW_FILE_MAX))
+                        .and_then(|p| std::fs::read(p).ok())
+                        .filter(|b| b.len() as u64 <= NEW_FILE_MAX);
+                    let text = match bytes {
+                        Some(bytes) if f.kind == "text" => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                        Some(bytes) => crate::docs::read(&f.rel, &bytes).ok().filter(|d| !d.scanned).map(|d| d.text),
+                        None => None,
                     };
                     match text {
                         Some(t) => v["text"] = json!(t.chars().take(100_000).collect::<String>()),

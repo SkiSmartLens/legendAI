@@ -439,7 +439,7 @@
             if (!window.NHKnowledge?.answerText) throw new Error("Knowledge isn't available here.");
             const q = fill(def.question || "{{input}}", run, i).trim();
             if (!q) throw new Error("Write the question for this step.");
-            s.output = await NHKnowledge.answerText(q, abort.signal);
+            s.output = await NHKnowledge.answerText(q, abort.signal, run.project || null);
           }
           else if (def.type === "files") s.output = await filesStep(def, run, i);
           else if (def.type === "text") s.output = fill(def.text || "", run, i);
