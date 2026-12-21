@@ -97,7 +97,10 @@
   }
   window.NHImport = { importChats };
   /** Open Knowledge searching for `q` (jump.js). */
-  window.NHKnowledge = { search(q) { query = String(q || ""); NHShell.go("knowledge"); } };
+  window.NHKnowledge = {
+    search(q) { query = String(q || ""); NHShell.go("knowledge"); },
+    filter(f) { filter = f; query = ""; NHShell.go("knowledge"); },
+  };
 
   NHShell.register("knowledge", {
     title: "Knowledge",
@@ -112,7 +115,7 @@
       bar.appendChild(input);
       body.appendChild(bar);
       const filters = el("div", "k-filters");
-      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["files", "Files"], ["projects", "Projects"]]) {
+      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"]]) {
         const b = el("button", "k-filter" + (filter === id ? " on" : ""), name);
         b.type = "button";
         b.onclick = () => { filter = id; NHShell.redraw(); };
@@ -185,6 +188,11 @@
         hits.push({ kind: "Project", title: p.name, html: snippet(p.instructions || (p.tasks || []).map((t) => t.text).join(" · "), query), open: () => NHShell.go("projects", p.id) });
       }
     }
+    if (filter === "all" || filter === "prompts") {
+      for (const p of window.NHPrompts?.all() || []) {
+        if (p.name.includes(q) || p.text.toLowerCase().includes(q)) hits.push({ kind: "Prompt", title: `/${p.name}`, sub: p.text.replace(/\s+/g, " ").slice(0, 140), open: () => NHPrompts.insert(p) });
+      }
+    }
     if (mine !== seq) return;
     out.appendChild(el("p", "msg-line", hits.length ? `${hits.length} found` : "Nothing found. Try fewer or other words."));
     const list = el("div", "row-list");
@@ -203,6 +211,7 @@
   }
 
   function overview(out) {
+    if (filter === "prompts") { window.NHPrompts?.manage(out); return; }
     // About you: personal memory
     if (filter === "all" || filter === "memory") {
       out.appendChild(el("h2", "section-title", "About you"));

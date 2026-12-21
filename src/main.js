@@ -3005,6 +3005,7 @@ const SHORTCUTS = [
   [`${MOD} -`, "Smaller text"],
   [`${MOD} 0`, "Normal text size"],
   ["Enter", "Send"],
+  ["/ at the start", "Use a saved prompt"],
   ["Shift Enter", "New line"],
   ["↑ in an empty box", "Edit your last message"],
   ["Esc", "Stop the answer, or close a panel"],

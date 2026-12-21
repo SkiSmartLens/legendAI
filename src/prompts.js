@@ -1,0 +1,159 @@
+// New Horizon 0.8: saved prompts. Type / at the start of the message box to pick one (↑ ↓, Enter or Tab),
+// and its words go in the box, ready to finish and send. A few come built in; your own are made, changed and
+// deleted under Knowledge → Prompts, or with "Save as a prompt" in that list. Kept on this computer.
+(() => {
+  const KEY = "nh-prompts";
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const BUILT_IN = [
+    { name: "summarize", text: "Summarize this in a few bullet points, keeping every number, date and name:\n\n" },
+    { name: "explain", text: "Explain this simply, as if to a smart 12-year-old, with one everyday example:\n\n" },
+    { name: "email", text: "Write a short, friendly email that says: " },
+    { name: "reply", text: "Write a reply to this message. Keep it short and polite, and answer every question in it:\n\n" },
+    { name: "fix", text: "Fix the spelling and grammar in this, and change nothing else:\n\n" },
+    { name: "translate", text: "Translate this into English, keeping the tone:\n\n" },
+    { name: "plan", text: "Make a step-by-step plan for this, with what to do first and what could go wrong: " },
+    { name: "pros-cons", text: "List the pros and cons of this, then say which way you'd lean and why: " },
+    { name: "study", text: "Quiz me on this topic with 5 questions, one at a time, and tell me after each answer what I got right or wrong: " },
+  ];
+  let mine = (() => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v.filter((p) => p && p.name && typeof p.text === "string") : []; } catch { return []; } })();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch { /* full */ } };
+  const clean = (n) => String(n || "").trim().toLowerCase().replace(/^\/+/, "").replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 40);
+
+  /** Yours first, then the built-in ones you haven't replaced with your own of the same name. */
+  function all() {
+    const names = new Set(mine.map((p) => p.name));
+    return [...mine.map((p) => ({ ...p, own: true })), ...BUILT_IN.filter((p) => !names.has(p.name))];
+  }
+  function add(name, text) {
+    const n = clean(name);
+    if (!n || !String(text || "").trim()) return false;
+    mine = mine.filter((p) => p.name !== n);
+    mine.unshift({ name: n, text: String(text), created: Date.now() });
+    save();
+    return true;
+  }
+  function remove(name) { mine = mine.filter((p) => p.name !== name); save(); }
+
+  // ---------------- the list under the message box ----------------
+  const promptBox = document.getElementById("prompt");
+  const composer = document.getElementById("composer");
+  let pop = null, shown = [], active = 0;
+
+  function matches() {
+    const m = promptBox?.value.match(/^\/([\p{L}\p{N}_-]*)$/u);
+    if (!m) return null;
+    const q = m[1].toLowerCase();
+    return all().filter((p) => p.name.startsWith(q) || (q.length > 1 && p.name.includes(q))).slice(0, 8);
+  }
+  function close() { if (pop) pop.hidden = true; shown = []; promptBox?.removeAttribute("aria-activedescendant"); promptBox?.setAttribute("aria-expanded", "false"); }
+  function draw() {
+    const list = matches();
+    if (!list) return close();
+    if (!pop) {
+      pop = el("ul", "prompt-pop");
+      pop.id = "prompt-pop";
+      pop.setAttribute("role", "listbox");
+      pop.setAttribute("aria-label", "Saved prompts");
+      composer.appendChild(pop);
+      promptBox.setAttribute("aria-controls", "prompt-pop");
+    }
+    shown = list;
+    active = Math.min(active, Math.max(0, list.length - 1));
+    pop.textContent = "";
+    if (!list.length) {
+      pop.appendChild(el("li", "pp-empty", "No saved prompt by that name. Add your own under Knowledge → Prompts."));
+    }
+    list.forEach((p, i) => {
+      const li = el("li", "pp-item" + (i === active ? " active" : ""));
+      li.id = `pp-${i}`;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === active));
+      li.append(el("b", null, `/${p.name}`), el("span", null, p.text.replace(/\s+/g, " ").trim().slice(0, 90)));
+      li.onmousedown = (e) => { e.preventDefault(); use(i); };
+      pop.appendChild(li);
+    });
+    pop.hidden = false;
+    promptBox.setAttribute("aria-expanded", "true");
+    if (list.length) promptBox.setAttribute("aria-activedescendant", `pp-${active}`);
+  }
+  function use(i) {
+    const p = shown[i];
+    if (!p) return;
+    close();
+    promptBox.value = p.text;
+    promptBox.dispatchEvent(new Event("input", { bubbles: true }));
+    promptBox.focus();
+    // A [part in brackets] is selected, so typing replaces it; otherwise the cursor goes to the end.
+    const b = p.text.search(/\[[^\]\n]{1,60}\]/);
+    if (b >= 0) promptBox.setSelectionRange(b, b + p.text.slice(b).indexOf("]") + 1);
+    else promptBox.setSelectionRange(p.text.length, p.text.length);
+  }
+  if (promptBox && composer) {
+    promptBox.setAttribute("aria-expanded", "false");
+    promptBox.addEventListener("input", () => { active = 0; draw(); });
+    promptBox.addEventListener("blur", () => setTimeout(close, 120));
+    // Capture on the form: these keys belong to the list while it's open (before Enter sends).
+    composer.addEventListener("keydown", (e) => {
+      if (e.target !== promptBox || !pop || pop.hidden || !shown.length) {
+        if (e.key === "Escape" && pop && !pop.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); e.stopPropagation();
+        active = (active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+        draw();
+      } else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        e.preventDefault(); e.stopPropagation();
+        use(active);
+      } else if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation(); close();
+      }
+    }, true);
+  }
+
+  // ---------------- Knowledge → Prompts ----------------
+  function manage(out) {
+    out.appendChild(el("h2", "section-title", "Prompts"));
+    out.appendChild(el("p", "page-sub", "Type / at the start of the message box to use one. Words in [square brackets] are selected, so you can type over them."));
+    const form = el("form", "x-card prompt-form");
+    const name = el("input", "text-in"); name.placeholder = "Name, e.g. weekly-report"; name.maxLength = 40;
+    const text = el("textarea", "text-in"); text.placeholder = "The words that go in the message box, e.g. Write my weekly report from these notes: [notes]"; text.rows = 3;
+    const b = el("button", "btn-primary small", "Save prompt"); b.type = "submit";
+    const msg = el("p", "msg-line");
+    form.append(name, text, b, msg);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!add(name.value, text.value)) { msg.textContent = "Give it a name and some words."; msg.className = "msg-line bad"; return; }
+      if (typeof setToast === "function") setToast(`Saved. Type /${clean(name.value)} in the message box to use it.`, 5000);
+      window.NHShell?.redraw();
+    };
+    out.appendChild(form);
+    const list = el("div", "row-list");
+    for (const p of all()) {
+      const r = el("div", "row-item");
+      const t = el("div", "grow");
+      t.append(el("div", "ri-title", `/${p.name}${p.own ? "" : " (built in)"}`), el("div", "ri-sub", p.text.replace(/\s+/g, " ").trim().slice(0, 140)));
+      r.appendChild(t);
+      const e = el("button", "btn-outline small", "Edit"); e.type = "button";
+      e.onclick = () => { name.value = p.name; text.value = p.text; name.focus(); form.scrollIntoView?.({ block: "center" }); };
+      r.appendChild(e);
+      if (p.own) {
+        const d = el("button", "btn-outline small", "Delete"); d.type = "button";
+        d.onclick = () => { remove(p.name); window.NHShell?.redraw(); };
+        r.appendChild(d);
+      }
+      list.appendChild(r);
+    }
+    out.appendChild(list);
+  }
+
+  /** Put a prompt's words in the message box (Go anywhere). */
+  function insert(p) {
+    window.NHShell?.go("chat");
+    if (!promptBox) return;
+    shown = [p];
+    use(0);
+  }
+
+  window.NHPrompts = { all, add, remove, manage, insert, clean };
+})();

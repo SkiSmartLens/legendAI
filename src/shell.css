@@ -178,3 +178,14 @@
 .jump-detail { grid-column: 2; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jump-empty { padding: 14px 12px; color: var(--muted); }
 .jump-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+
+/* Saved prompts: the list above the message box when it starts with / (prompts.js). */
+#composer { position: relative; }
+.prompt-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(10, 20, 60, .16); z-index: 30; max-height: 320px; overflow: auto; }
+.pp-item { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.pp-item b { color: var(--ink); white-space: nowrap; }
+.pp-item span { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-item.active { background: var(--accent-soft); }
+.pp-empty { padding: 10px; color: var(--muted); font-size: 13px; }
+.prompt-form { display: grid; gap: 8px; margin: 6px 0 14px; }
+.prompt-form .btn-primary { justify-self: start; }

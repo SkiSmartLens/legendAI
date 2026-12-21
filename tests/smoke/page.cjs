@@ -362,6 +362,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(w.NHWorkflows.runs.length === before, "no new files, no run");
     flows.shift();
   }
+  // Saved prompts: / in the message box
+  {
+    w.NHShell.go("chat");
+    await sleep(50);
+    const pb = $("#prompt");
+    const sentBefore = run("current.items.length");
+    pb.value = "/sum";
+    pb.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await sleep(20);
+    check($(".prompt-pop") && !$(".prompt-pop").hidden && /\/summarize/.test($(".pp-item.active").textContent), "typing / shows saved prompts");
+    pb.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await sleep(50);
+    check(/^Summarize this/.test(pb.value) && run("current.items.length") === sentBefore && $(".prompt-pop").hidden, "Enter puts the prompt in the box without sending: " + pb.value.slice(0, 30));
+    check(w.NHPrompts.add("Weekly Report", "Write my weekly report from: [notes]"), "a prompt can be saved");
+    pb.value = "/weekly";
+    pb.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await sleep(20);
+    pb.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    check(pb.value === "Write my weekly report from: [notes]" && pb.value.slice(pb.selectionStart, pb.selectionEnd) === "[notes]", "your prompt goes in with its [part] selected");
+    pb.value = "";
+    pb.dispatchEvent(new w.Event("input", { bubbles: true }));
+    w.NHKnowledge.filter("prompts");
+    await sleep(100);
+    check(/weekly-report/.test($(".page-body").textContent) && /built in/.test($(".page-body").textContent), "Knowledge lists the prompts");
+    w.NHPrompts.remove("weekly-report");
+  }
   // Go anywhere (Ctrl K)
   w.NHShell.go("chat");
   await sleep(50);

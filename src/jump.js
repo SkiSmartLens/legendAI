@@ -21,6 +21,7 @@
     if (typeof openShortcuts === "function") add("Action", "Keyboard shortcuts", () => openShortcuts(), "", 1);
     add("Action", "Add a cloud provider", () => NHShell.go("models", "providers"), "OpenAI, Anthropic, Gemini, OpenRouter and more", 1);
     add("Action", "Usage and cost", () => NHShell.go("models", "usage"), "", 1);
+    add("Action", "Saved prompts", () => { window.NHKnowledge?.filter("prompts"); }, "Type / in the message box to use one", 1);
     if (q) add("Search", `Search everything for "${q}"`, () => window.NHKnowledge?.search(q), "Chats, memory, project files and folders", -1);
 
     // Chats, newest first (the list is kept newest first).
@@ -36,6 +37,7 @@
       add("Workflow", wf.name, () => NHShell.go("workflows", { kind: "edit", id: wf.id }), "Open", 1);
       add("Run", `Run ${wf.name}`, () => NHWorkflows.ask(wf), wf.steps.map((s) => s.title || s.type).join(" → ").slice(0, 90), 1);
     }
+    for (const p of window.NHPrompts?.all() || []) add("Prompt", `/${p.name}`, () => NHPrompts.insert(p), p.text.replace(/\s+/g, " ").trim().slice(0, 90), 0);
     // Models: this computer's installed ones, then the cloud ones that are set up.
     if (typeof models !== "undefined" && typeof useModel === "function") {
       for (const m of models) if (m.installed) add("Model", m.name, () => { NHShell.go("chat"); window.NHRoute?.localPicked(true); useModel(m.id); }, "On this computer", 0);
