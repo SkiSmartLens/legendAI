@@ -160,6 +160,7 @@
       words = ready ? "Local AI ready" : st?.classList.contains("error") ? "Local AI stopped" : "Local AI starting";
     }
     if (R?.overview?.local_only) words += " · Local only";
+    else if (typeof current === "object" && current?.private && shown === "chat") { kind = "local"; words = `${typeof modelName === "function" ? modelName(e.local || e) : (e.local || e).name || "This computer"} · this chat stays here`; }
     badge.dataset.kind = kind;
     if (text.textContent !== words) text.textContent = words;
   }

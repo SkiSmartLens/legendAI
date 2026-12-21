@@ -73,8 +73,9 @@
   }
 
   /** Is a project or the whole app kept on this computer? */
-  function localOnly(projectId) {
+  function localOnly(projectId, chat) {
     if (overview.local_only) return "Local only is on for the whole app";
+    if (chat?.private) return "This chat is kept on this computer";
     const p = typeof projects !== "undefined" ? projects.find((x) => x.id === projectId) : null;
     if (p?.localOnly) return `${p.name} is set to Local only`;
     return "";
@@ -107,7 +108,7 @@
    */
   function decide(q) {
     const all = cloudModels();
-    const private_ = localOnly(q.project);
+    const private_ = localOnly(q.project, q.chat);
     // A project can name its own model (its page, Privacy and model): it wins over the app's choice.
     const proj = typeof projects !== "undefined" ? projects.find((x) => x.id === q.project) : null;
     if (proj?.model && !private_) {
@@ -165,7 +166,7 @@
     const loc = base?.local || base || {};
     const key = turn?.key !== undefined ? turn.key : state.mode === "manual" ? state.pick : null;
     const m = key ? byKey(key) : null;
-    if (!m || localOnly(typeof current === "object" ? current?.project : null)) return loc;
+    if (!m || localOnly(typeof current === "object" ? current?.project : null, typeof current === "object" ? current : null)) return loc;
     return {
       ...loc, local: loc, model: m.key, name: m.name, tools: m.tools, vision: m.vision, context: m.context,
       traits: NONE_TRAITS, error: null, asleep: false, port: loc.port || "cloud",
@@ -317,7 +318,7 @@
 
   /** Routing (not Manual) would send a question with pictures to a cloud model that can see them. */
   function couldSee() {
-    if (state.mode === "manual" || localOnly(typeof current === "object" ? current?.project : null)) return false;
+    if (state.mode === "manual" || localOnly(typeof current === "object" ? current?.project : null, typeof current === "object" ? current : null)) return false;
     return cloudModels().some((m) => m.vision);
   }
 

@@ -212,6 +212,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHRoute.setFallback(true);
     w.__TAURI__.core.invoke = real;
   }
+  // A chat kept on this computer: the picked cloud model doesn't answer it
+  {
+    $("#cm-private").click();
+    await sleep(100);
+    check(run("current.private === true") && !run("engine.cloud"), "a private chat uses the model here even with a cloud model picked");
+    const before = calls.cloud || 0;
+    prompt.value = "Private question";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(800);
+    check((calls.cloud || 0) === before && run("current.items[current.items.length-1].content") === "Hello from this computer.", "nothing went to the cloud from the private chat");
+    check(/stays here/.test($(".where-badge").textContent), "the badge says the chat stays here: " + $(".where-badge").textContent);
+    $("#cm-private").click();
+    await sleep(100);
+    check(!run("current.private") && run("!!engine.cloud"), "letting cloud models answer it again brings the picked model back");
+  }
   // Back to local
   w.NHRoute.choose(null);
   await sleep(300);

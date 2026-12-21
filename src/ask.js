@@ -34,6 +34,13 @@
   }
 
   async function cloud(route, body, signal, opts) {
+    // A chat kept on this computer never goes out (the chat menu), even when a cloud model was picked for it.
+    if (opts.project === undefined && typeof current === "object" && current?.private) {
+      const e = new Error("This chat is kept on this computer, so it wasn't sent to a cloud model. Pick a model on this computer, or let cloud models answer it in the chat's menu (⋯).");
+      e.plain = true;
+      e.code = "LOCAL_ONLY";
+      throw e;
+    }
     const project = opts.project !== undefined ? opts.project : (typeof current === "object" ? current?.project : null) || null;
     const b = { ...body, nh_effort: typeof effort === "string" ? effort : "medium" };
     const purpose = opts.purpose || (body.tools ? "tools" : "chat");

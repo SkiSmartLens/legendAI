@@ -235,6 +235,7 @@ function redecorate(bubble, route, name) {
 }
 /** The answering model changed (router.js): show it, and get the engine here ready if it answers now. */
 let routeWasCloud = false;
+let shownPrivate = false; // whether the chat on screen is kept on this computer (render)
 let pendingEngineWait = false; // went back to a model here while an answer ran
 function routeChanged() {
   if (!invoke || WEB) return;
@@ -423,7 +424,7 @@ async function loadStored() {
 }
 let toldStorageFull = false;
 const slimChat = (c, light) => ({
-  id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined,
+  id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined, private: c.private || undefined,
   summary: c.summary || undefined, // 0.8: the summary of a long chat's start (projectspage.js NHWorking) is kept
   // When storage is full, older chats keep their words but drop the text of attached files.
   items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
@@ -584,6 +585,9 @@ function render() {
   // Anything else in the chat area (the start screen) stays above the messages.
   if (rows[0]) for (let node = rows[0].nextElementSibling; node;) { const next = node.nextElementSibling; if (!want.has(node)) els.messages.insertBefore(node, rows[0]); node = next; }
   renderProjectBits();
+  renderPrivate();
+  // A chat kept on this computer, or one that isn't, was opened: the answering model may change (router.js).
+  if (!!current?.private !== shownPrivate) { shownPrivate = !!current?.private; if (window.NHRoute && invoke && !WEB && !busy) routeChanged(); }
   window.nhAfterRender?.(); // 0.8: the summary of a long chat's start (projectspage.js)
   document.dispatchEvent(new Event("nh:rendered")); // 0.8: the start screen's "Pick up where you left off" (shell.js)
   // The newest answer keeps its buttons in view; a failed one keeps its "Restart the AI" button, and a
@@ -1852,7 +1856,7 @@ async function send(text, opts = {}) {
   const routed = !!(window.NHRoute && invoke && !WEB);
   if (routed) {
     const history = current.items.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0);
-    NHRoute.forQuestion({ text, images: window.NHVision?.count() || 0, history, project: current.project, tools: mode === "work" });
+    NHRoute.forQuestion({ text, images: window.NHVision?.count() || 0, history, project: current.project, chat: current, tools: mode === "work" });
     engine = NHRoute.overlay(engine);
     els.modelName.textContent = modelName();
   }
@@ -2973,6 +2977,21 @@ $("cm-export").onclick = () => { closeChatMenu(); exportChat(); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 $("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js
+// 0.8: a chat kept on this computer: no cloud model answers it, whatever is picked (router.js, ask.js).
+$("cm-private").onclick = () => {
+  closeChatMenu();
+  if (current.private) delete current.private; else current.private = true;
+  saveChats();
+  setToast(current.private ? "This chat stays on this computer: only models here answer it." : "This chat can use cloud models again.", 5000);
+  routeChanged();
+  renderPrivate();
+};
+function renderPrivate() {
+  const on = !!current?.private;
+  $("cm-private").querySelector(".mi-name").textContent = on ? "Let cloud models answer this chat" : "Keep this chat on this computer";
+  $("cm-private").setAttribute("aria-pressed", String(on));
+  document.body.classList.toggle("chat-private", on);
+}
 
 let toastTimer = null;
 function setToast(text, ms = 1800) {
