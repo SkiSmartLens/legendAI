@@ -651,6 +651,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     await w.NHRoute.refresh();
   }
+  // Find in this chat
+  {
+    w.NHShell.go("chat");
+    run("openChat(chats.find((c) => c.items.some((it) => it.role === 'assistant' && /Hello from/.test(it.content || ''))).id)");
+    await sleep(50);
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+    await sleep(30);
+    const fi = $(".find-bar input");
+    check(fi && w.document.activeElement === fi, "Ctrl F opens find in this chat");
+    fi.value = "hello";
+    fi.dispatchEvent(new w.Event("input"));
+    await sleep(20);
+    check(w.NHFind.count > 0 && /of/.test($(".find-count").textContent) && $(".msg.find-current"), "matches are found and the current one is marked: " + $(".find-count").textContent);
+    fi.value = "zzzz-not-here";
+    fi.dispatchEvent(new w.Event("input"));
+    check(/Not found/.test($(".find-count").textContent), "no match says so");
+    fi.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check($(".find-bar").hidden, "Esc closes find");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

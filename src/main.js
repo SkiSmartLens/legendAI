@@ -3063,6 +3063,7 @@ const MOD = isMac ? "⌘" : "Ctrl";
 const SHORTCUTS = [
   [`${MOD} N`, "New chat"],
   [`${MOD} K`, "Go anywhere: chats, projects, workflows, models, actions"],
+  [`${MOD} F`, "Find in this chat"],
   [`${MOD} Shift F`, "Search chats in the list"],
   [`${MOD} 1 to 6`, "Chat, Projects, Knowledge, Workflows, Models, Extensions"],
   [`${MOD} B`, "Show or hide the chat list"],

@@ -251,3 +251,12 @@
 /* Projects: archived ones, folded away under the list. */
 .archived-projects { margin-top: 18px; }
 .archived-projects summary { cursor: pointer; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
+
+/* Find in this chat (findchat.js, Ctrl/⌘ F). */
+.find-bar { display: flex; align-items: center; gap: 6px; max-width: 780px; width: calc(100% - 48px); margin: 8px auto 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.find-bar[hidden] { display: none; }
+.find-bar input { flex: 1; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 4px 6px; outline: none; }
+.find-count { color: var(--muted); font-size: 12px; min-width: 64px; text-align: right; }
+.msg.find-current .bubble { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 10px; }
+::highlight(nh-find) { background: rgba(250, 204, 21, .35); }
+::highlight(nh-find-now) { background: rgba(250, 160, 21, .75); color: #000; }
