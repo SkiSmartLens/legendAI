@@ -238,3 +238,6 @@
 /* "Ask another model" under an answer (main.js otherModelMenu). */
 .msg-actions { position: relative; }
 .other-model-menu { position: absolute; z-index: 30; top: 100%; left: 0; right: auto; bottom: auto; width: 300px; max-height: 320px; overflow: auto; }
+
+/* What the next question may cost, beside the model's name (shell.js). */
+.price-hint { margin-left: 4px; color: var(--muted); font-size: 12px; font-weight: 500; }

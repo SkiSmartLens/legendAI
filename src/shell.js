@@ -170,6 +170,30 @@
   setInterval(updateBadge, 3000);
   updateBadge();
 
+  // ---------------- what the next question may cost (a priced cloud model) ----------------
+  // Beside the model's name under the message box: the chat so far and the words typed, sent again with the
+  // question, plus a typical answer. A guess to plan by, not a bill.
+  const mb = document.getElementById("model-button");
+  const hint = document.createElement("span");
+  hint.className = "price-hint";
+  hint.hidden = true;
+  mb?.querySelector("#model-name")?.after(hint);
+  function updatePrice() {
+    const e = typeof engine === "object" && engine ? engine : {};
+    const c = e.cloud;
+    if (!c || c.price_in == null || c.price_out == null || (typeof current === "object" && current?.private)) { hint.hidden = true; return; }
+    const chat = (typeof current === "object" && current?.items) || [];
+    const chars = 2500 + chat.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0) + (document.getElementById("prompt")?.value.length || 0);
+    const dollars = ((chars / 3.5) * c.price_in + 800 * c.price_out) / 1e6;
+    hint.textContent = dollars < 0.001 ? "· under $0.001" : `· about $${dollars < 0.1 ? dollars.toFixed(3) : dollars.toFixed(2)}`;
+    hint.title = "About what the next question costs with this model: the chat so far is sent again with it, plus a typical answer.";
+    hint.hidden = false;
+  }
+  let priceT = null;
+  document.getElementById("prompt")?.addEventListener("input", () => { clearTimeout(priceT); priceT = setTimeout(updatePrice, 400); });
+  document.addEventListener("nh:rendered", updatePrice);
+  window.NHRoute?.onChange(() => setTimeout(updatePrice, 0));
+
   // ---------------- the start screen: greeting and "Your AI tools" ----------------
   function greeting() {
     const h = new Date().getHours();

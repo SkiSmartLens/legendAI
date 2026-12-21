@@ -189,6 +189,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(last?.role === "assistant" && last.content === "Hello from the cloud." && last.route?.cloud, "cloud answer saved with its route: " + JSON.stringify(last));
   check(JSON.parse(calls.lastCloud.body).nh_effort, "effort sent to the cloud");
   check(/cloud/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "answer tagged as cloud: " + $(".msg.ai:last-of-type .who")?.textContent);
+  // What the next question may cost
+  check(!$(".price-hint").hidden && $(".price-hint").textContent.includes("$"), "a priced cloud model shows what a question may cost: " + $(".price-hint")?.textContent);
   // Ask another model under the newest answer
   {
     w.NHRoute.choose(null);
