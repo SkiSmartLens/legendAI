@@ -46,6 +46,14 @@
   // ---------------- On this computer ----------------
   function computer(pane) {
     pane.appendChild(el("p", "page-sub", "These models run on this computer: nothing you type leaves it. Bigger models are smarter but need more memory. Only one runs at a time; the app loads it when you type and frees the memory when you stop."));
+    const hw = el("div", "card-grid");
+    hw.style.marginBottom = "16px";
+    const card = (label, value) => { const c = el("div", "x-card"); c.append(el("p", null, label), el("div", "big-number", value)); hw.appendChild(c); };
+    if (typeof ramGb !== "undefined" && ramGb) card("Memory", `${ramGb} GB`);
+    if (typeof freeBytes !== "undefined" && freeBytes) card("Free for models", typeof fmtGB === "function" ? fmtGB(freeBytes) : `${Math.round(freeBytes / 1e9)} GB`);
+    const rec = (typeof models !== "undefined" ? models : []).find((m) => m.id === window.nhRecommended);
+    if (rec) card("Best fit for this computer", rec.name);
+    if (hw.children.length) pane.appendChild(hw);
     const list = (typeof models !== "undefined" ? models : []).filter((m) => m.installed);
     const rows = el("div", "row-list");
     if (!list.length) rows.appendChild(el("p", "empty-note", "No model is downloaded yet."));
@@ -398,6 +406,14 @@
       t.appendChild(tb);
       box.appendChild(t);
       if (u.by_model.some((r) => r.estimated)) box.appendChild(el("p", "msg-line", "* Some answers came without token counts; those were estimated from their length."));
+    }
+    if (u.by_model.length && typeof saveText === "function") {
+      const ex = el("button", "btn-outline small", "Save as a spreadsheet (CSV)");
+      ex.type = "button";
+      ex.style.marginTop = "10px";
+      const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      ex.onclick = () => saveText("new-horizon-cloud-usage.csv", ["model,provider,requests,tokens_in,tokens_out,cost_usd", ...u.by_model.map((r) => [q(r.model), q(r.provider_name), r.requests, r.input, r.output, r.cost == null ? "" : r.cost.toFixed(6)].join(","))].join("\n") + "\n").catch((e) => alert(e));
+      box.appendChild(ex);
     }
     if (u.recent.length) {
       box.appendChild(el("h2", "section-title", "Latest requests"));

@@ -228,7 +228,11 @@
       NHShell.go("projects", p.id);
     };
     add.onclick = () => { form.hidden = false; name.focus(); };
-    body.appendChild(form);
+    const imp = el("button", "btn-outline small", "Import a project"); imp.type = "button";
+    const impMsg = el("p", "msg-line");
+    imp.onclick = () => importProject(impMsg);
+    bar.appendChild(imp);
+    body.append(impMsg, form);
 
     const grid = el("div", "card-grid");
     grid.style.marginTop = "14px";
@@ -263,7 +267,10 @@
       deleteProject(p.id); // main.js asks first
       if (projects.length < before) NHShell.go("projects");
     };
-    top.append(chat, all, del);
+    const exp = el("button", "btn-outline small", "Export"); exp.type = "button";
+    exp.title = "Save the project, its chats, files and memory as one file, to back it up or move it to another computer";
+    exp.onclick = () => exportProject(p);
+    top.append(chat, all, exp, del);
     body.appendChild(top);
 
     // Privacy
@@ -452,6 +459,41 @@
     body.appendChild(al);
   }
 
+  // ---------------- moving a project between computers ----------------
+  function exportProject(p) {
+    const { cloudOk, ...rest } = p; // which providers may read it is this computer's choice
+    const data = { newHorizonProject: 1, exported: new Date().toISOString(), project: rest, chats: chats.filter((c) => c.project === p.id).map((c) => slimChat(c, false)) };
+    saveText(`${p.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "project"}.nhproject.json`, JSON.stringify(data, null, 1)).catch((e) => alert(e));
+  }
+  function importProject(msg) {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".json,application/json";
+    inp.onchange = async () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      try {
+        const d = JSON.parse(await f.text());
+        if (!d?.newHorizonProject || !d.project?.name) throw new Error("That file isn't a New Horizon project.");
+        const id = "p" + Date.now().toString(36);
+        const pr = { ...d.project, id, name: projects.some((x) => x.name === d.project.name) ? `${d.project.name} (imported)` : d.project.name, cloudOk: undefined };
+        pr.files = Array.isArray(pr.files) ? pr.files.filter((x) => x && typeof x.name === "string").map((x) => ({ name: x.name, text: String(x.text || "") })) : [];
+        pr.memory = Array.isArray(pr.memory) ? pr.memory.filter((m) => m && typeof m.text === "string") : [];
+        log(pr, "Imported from a file");
+        const got = (Array.isArray(d.chats) ? d.chats : []).filter((c) => c && Array.isArray(c.items)).map((c, n) => ({ ...c, id: `${id}-${n}-${Date.now().toString(36)}`, project: id, context: [] }));
+        projects.unshift(pr);
+        chats.push(...got);
+        persist();
+        saveChats();
+        renderList();
+        msg.textContent = `Imported "${pr.name}" with ${got.length} chat${got.length === 1 ? "" : "s"}.`;
+        msg.className = "msg-line ok";
+        setTimeout(() => NHShell.go("projects", id), 600);
+      } catch (e) { msg.textContent = e.message || String(e); msg.className = "msg-line bad"; }
+    };
+    inp.click();
+  }
+
   function memoryRow(p, m) {
     const r = el("div", "row-item" + (m.status === "proposed" ? " proposed" : ""));
     r.appendChild(el("span", "pill" + (m.status === "proposed" ? " warn" : ""), m.status === "proposed" ? `Proposed ${KINDS[m.kind] || ""}` : KINDS[m.kind] || "Note"));
@@ -478,5 +520,5 @@
   document.getElementById("open-projects")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); NHShell.go("projects"); }, true);
   document.getElementById("project-edit")?.addEventListener("click", (e) => { e.stopImmediatePropagation(); if (activeProject) NHShell.go("projects", activeProject); }, true);
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce };
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject };
 })();

@@ -297,6 +297,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const er = w.NHWorkflows.runs[0];
   check(er.state === "done" && er.steps[2].output === "total\nrow\nrow", "each-file workflow: " + JSON.stringify(er.steps.map((x) => [x.state, x.output && x.output.slice(0, 30)])));
   run("projects[0].localOnly = false;");
+  // Exporting a project
+  w.NHProjects.exportProject(run("projects[0]"));
+  await sleep(100);
+  const ex = calls.saved && JSON.parse(calls.saved.text);
+  check(ex?.newHorizonProject === 1 && ex.project.name === "Science fair" && ex.chats.length >= 1 && !("cloudOk" in ex.project), "project export: " + (calls.saved?.name || "none"));
   // Schedules
   const LD = w.NHWorkflows.lastDue;
   const mon = new w.Date(2026, 11, 21, 9, 30); // a Monday, 9:30
