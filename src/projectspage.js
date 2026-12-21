@@ -300,6 +300,8 @@
     exp.onclick = () => exportProject(p);
     top.append(chat, all, exp, del);
     body.appendChild(top);
+    // Ask this project (knowledge.js): one answer from its chats, memory and files, with sources.
+    if (window.NHKnowledge?.askBox) { const ab = el("div"); ab.style.marginTop = "14px"; NHKnowledge.askBox(ab, p.id); body.appendChild(ab); }
 
     // Privacy
     body.appendChild(el("h2", "section-title", "Privacy and model"));

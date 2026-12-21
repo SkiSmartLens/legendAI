@@ -319,6 +319,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sent = calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "";
     check(/Passages/.test(sent) && /blue light/.test(sent), "the matching passages went to the model");
   }
+  // Ask this project, on its page
+  {
+    w.NHShell.go("projects", run("projects[0].id"));
+    await sleep(100);
+    const pf2 = [...w.document.querySelectorAll(".page-body form.k-search")][0];
+    check(pf2, "a project page has its own Ask");
+    localReply = "Under blue light [1].";
+    pf2.querySelector("input").value = "what light do we test plants under";
+    pf2.dispatchEvent(new w.Event("submit", { cancelable: true }));
+    await sleep(600);
+    check(/Under blue light/.test($(".page-body .k-answer").textContent) && /Chat/.test($(".page-body .k-answer").textContent), "the project's Ask answers from its chats");
+  }
   // A workflow step that asks your knowledge
   {
     localReply = "Blue light [1].";
