@@ -316,6 +316,38 @@
     },
   });
 
-  window.NHShell = { go, register, redraw, get shown() { return shown; }, el: (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; } };
+  /** A small menu under `anchor`: [{name, sub, run}]. ↑ ↓ move, Esc closes, a click outside closes it. */
+  function popMenu(anchor, items, label) {
+    document.querySelector(".pop-menu")?.remove();
+    const m = document.createElement("div");
+    m.className = "menu pop-menu";
+    m.setAttribute("role", "menu");
+    if (label) m.setAttribute("aria-label", label);
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "menu-item";
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = '<span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>';
+      b.querySelector(".mi-name").textContent = it.name;
+      b.querySelector(".mi-sub").textContent = it.sub || "";
+      b.onclick = (ev) => { ev.stopPropagation(); m.remove(); it.run(); };
+      m.appendChild(b);
+    }
+    anchor.after(m);
+    m.querySelector("button")?.focus();
+    const away = (ev) => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("click", away, true); } };
+    setTimeout(() => document.addEventListener("click", away, true), 0);
+    m.addEventListener("keydown", (ev) => {
+      const bs = [...m.querySelectorAll("button")];
+      const i = bs.indexOf(document.activeElement);
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); m.remove(); anchor.focus(); }
+      else if (ev.key === "ArrowDown") { ev.preventDefault(); bs[(i + 1) % bs.length]?.focus(); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); bs[(i - 1 + bs.length) % bs.length]?.focus(); }
+    });
+    return m;
+  }
+
+  window.NHShell = { go, register, redraw, popMenu, get shown() { return shown; }, el: (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; } };
   mark();
 })();

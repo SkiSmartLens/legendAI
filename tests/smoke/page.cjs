@@ -189,6 +189,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(last?.role === "assistant" && last.content === "Hello from the cloud." && last.route?.cloud, "cloud answer saved with its route: " + JSON.stringify(last));
   check(JSON.parse(calls.lastCloud.body).nh_effort, "effort sent to the cloud");
   check(/cloud/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "answer tagged as cloud: " + $(".msg.ai:last-of-type .who")?.textContent);
+  // Use an answer in a workflow
+  {
+    const ub = [...w.document.querySelectorAll(".msg.ai:last-of-type .msg-actions button")].find((b) => b.textContent === "Use in a workflow");
+    check(ub, "an answer can be used in a workflow");
+    ub?.click();
+    await sleep(100);
+    const item = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((b) => /Research/.test(b.textContent));
+    check(item, "the menu lists workflows that take a starting text");
+    w.document.querySelector(".pop-menu")?.remove();
+  }
   // What the next question may cost
   check(!$(".price-hint").hidden && $(".price-hint").textContent.includes("$"), "a priced cloud model shows what a question may cost: " + $(".price-hint")?.textContent);
   // Ask another model under the newest answer
@@ -200,7 +210,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(ob, "the newest answer offers another model");
     ob?.click();
     await sleep(50);
-    const opt = [...w.document.querySelectorAll(".other-model-menu .menu-item")].find((b) => /Claude Best/.test(b.textContent));
+    const opt = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((b) => /Claude Best/.test(b.textContent));
     check(opt, "its menu lists the cloud models");
     const before = calls.cloud || 0;
     opt?.click();

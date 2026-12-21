@@ -839,6 +839,24 @@
     return n;
   }
 
+  /** Under an answer: run one of your workflows on it (its words are {{input}}). */
+  function answerAction(actions, bubble) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Use in a workflow";
+    b.setAttribute("aria-haspopup", "menu");
+    b.onclick = async (ev) => {
+      ev.stopPropagation();
+      await load();
+      const text = (bubble.dataset.raw || bubble.textContent || "").trim();
+      if (!text) return;
+      const usable = flows.filter((wf) => wf.steps.some((s) => /\{\{\s*input\s*\}\}/i.test(JSON.stringify(s))));
+      if (!usable.length) { setToast("None of your workflows takes a starting text ({{input}}) yet. Make one under Workflows.", 6000); return; }
+      NHShell.popMenu(b, usable.slice(0, 12).map((wf) => ({ name: wf.name, sub: wf.description || wf.steps.map((s) => s.title || TYPES[s.type]).join(" → "), run: () => start(wf, text) })), "Use in a workflow");
+    };
+    actions.appendChild(b);
+  }
+
   // ---------------- a workflow from a chat ----------------
   /**
    * The chat's questions as steps: the first one is {{input}} (what you type when it starts), and each later
@@ -941,5 +959,5 @@
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
 
-  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, adopt, ready: load, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
+  window.NHWorkflows = { start, ask, fill, lastDue, tick, fromChat, draftFromChat, adopt, ready: load, answerAction, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();
