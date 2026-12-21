@@ -405,6 +405,35 @@ pub fn to_anthropic(body: &Value, model: &str) -> Value {
     req
 }
 
+/// A JSON Schema cut down to what Gemini's older `parameters` field takes (no $schema, $ref, defaults,
+/// additionalProperties, formats it doesn't know...).
+fn schema_subset(v: &Value) -> Value {
+    match v {
+        Value::Object(o) => {
+            let mut out = Map::new();
+            for (k, x) in o {
+                if matches!(k.as_str(), "$schema" | "$ref" | "$defs" | "definitions" | "$id" | "additionalProperties" | "default" | "examples" | "title" | "const" | "patternProperties" | "if" | "then" | "else" | "not" | "allOf" | "oneOf") {
+                    continue;
+                }
+                if k == "format" && !matches!(x.as_str(), Some("enum") | Some("date-time")) {
+                    continue;
+                }
+                if k == "type" && x.is_array() {
+                    // ["string", "null"] -> "string" (nullable)
+                    let first = x.as_array().and_then(|a| a.iter().find(|t| *t != "null")).cloned().unwrap_or(json!("string"));
+                    out.insert("type".into(), first);
+                    out.insert("nullable".into(), json!(true));
+                    continue;
+                }
+                out.insert(k.clone(), schema_subset(x));
+            }
+            Value::Object(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(schema_subset).collect()),
+        other => other.clone(),
+    }
+}
+
 /// A Gemini tool call's id carries its thought signature, which Gemini wants back with the call.
 const SIG: &str = "nhsig:";
 
@@ -534,7 +563,12 @@ pub fn to_gemini(body: &Value) -> Value {
                 let f = t.get("function")?;
                 let mut d = json!({ "name": f.get("name")?.as_str()?, "description": f.get("description").and_then(Value::as_str).unwrap_or("") });
                 if let Some(p) = f.get("parameters").filter(|p| p.is_object()) {
-                    d["parametersJsonSchema"] = p.clone();
+                    // Full JSON Schema where Gemini takes it; its older OpenAPI subset after a refusal.
+                    if body.get("nh_gemini_subset").is_some() {
+                        d["parameters"] = schema_subset(p);
+                    } else {
+                        d["parametersJsonSchema"] = p.clone();
+                    }
                 }
                 Some(d)
             })
@@ -883,13 +917,16 @@ fn refused_setting(status: u16, text: &str) -> bool {
     }
     let t = text.to_ascii_lowercase();
     ["unsupported", "not supported", "unknown", "unrecognized", "not allowed", "invalid", "does not support", "extra inputs", "only the default"].iter().any(|w| t.contains(w))
-        && ["temperature", "top_p", "stop", "stream_options", "reasoning", "max_tokens", "penalty", "seed", "parameter", "argument", "field", "thinking", "includethoughts", "parallel_tool_calls"].iter().any(|w| t.contains(w))
+        && ["temperature", "top_p", "stop", "stream_options", "reasoning", "max_tokens", "penalty", "seed", "parameter", "argument", "field", "thinking", "includethoughts", "parallel_tool_calls", "parametersjsonschema"].iter().any(|w| t.contains(w))
 }
 
 /// The same body without the optional settings, for one retry.
 fn plainer(body: &Value, text: &str) -> Value {
     let mut b = body.clone();
     if let Some(o) = b.as_object_mut() {
+        if text.contains("parametersJsonSchema") {
+            o.insert("nh_gemini_subset".into(), json!(true));
+        }
         for k in OPTIONAL {
             o.remove(*k);
         }
@@ -1529,6 +1566,16 @@ mod tests {
         assert_eq!(c[2]["parts"][0]["functionResponse"]["name"], "lookup");
         assert_eq!(g["tools"][0]["functionDeclarations"][0]["parametersJsonSchema"]["type"], "object");
         assert_eq!(g["generationConfig"]["maxOutputTokens"], 500);
+        let mut sub = b.clone();
+        sub["tools"][0]["function"]["parameters"] = json!({ "$schema": "x", "type": "object", "additionalProperties": false, "properties": { "q": { "type": ["string", "null"], "default": "a" } } });
+        sub["nh_gemini_subset"] = json!(true);
+        let gs = to_gemini(&sub);
+        let p = &gs["tools"][0]["functionDeclarations"][0]["parameters"];
+        assert!(p.get("$schema").is_none() && p.get("additionalProperties").is_none());
+        assert_eq!(p["properties"]["q"]["type"], "string");
+        assert_eq!(p["properties"]["q"]["nullable"], true);
+        assert!(refused_setting(400, "Invalid JSON payload received. Unknown name \"parametersJsonSchema\": Cannot find field."));
+        assert_eq!(plainer(&b, "Unknown name \"parametersJsonSchema\"")["nh_gemini_subset"], true);
     }
 
     #[test]

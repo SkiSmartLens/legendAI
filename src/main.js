@@ -308,6 +308,7 @@ async function engineError(res) {
 }
 async function explainFailure(err) {
   if (err?.friendly || err?.plain) return err.message; // the engine is up and said why
+  if (engine.cloud) return err?.message ? `${engine.cloud.providerName}: ${err.message}` : `${engine.cloud.providerName} didn't answer. Check the connection, or pick a model on this computer.`; // 0.8
   let info = null;
   try { if (invoke) info = await invoke("engine_info"); } catch { /* ignore */ }
   if (info?.error) return info.error;
