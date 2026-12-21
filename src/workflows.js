@@ -137,6 +137,8 @@
     const list = [];
     for (const p of projects) {
       if (run.project && p.id !== run.project) continue;
+      // Another project that keeps to this computer isn't listed (the steps may go to a cloud model).
+      if (!run.project && p.localOnly) continue;
       for (const t of p.tasks || []) if (!t.done) list.push({ p, t });
     }
     if (!list.length) return "No open tasks.";
