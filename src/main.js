@@ -614,6 +614,16 @@ function render() {
         again.onclick = retryLast;
         lastRow.querySelector(".msg-actions")?.appendChild(again);
         made = [again];
+        // 0.8: the same question to another model (router.js answers it with that one, once).
+        if (window.NHRoute && invoke && !WEB && NHRoute.cloudModels().length && !current.private) {
+          const other = document.createElement("button");
+          other.type = "button";
+          other.textContent = "Ask another model";
+          other.setAttribute("aria-haspopup", "menu");
+          other.onclick = (ev) => { ev.stopPropagation(); otherModelMenu(other); };
+          lastRow.querySelector(".msg-actions")?.appendChild(other);
+          made.push(other);
+        }
       }
       made.forEach((b) => { b._nhLabel = b.textContent; });
       lastRow._nhExtras = made;
@@ -623,6 +633,41 @@ function render() {
   }
   renderList();
   scrollDown(true);
+}
+
+/** The models to ask the last question again with (the answer's "Ask another model"). */
+function otherModelMenu(btn) {
+  document.querySelector(".other-model-menu")?.remove();
+  const m = document.createElement("div");
+  m.className = "menu other-model-menu";
+  m.setAttribute("role", "menu");
+  m.setAttribute("aria-label", "Ask another model");
+  const opts = [];
+  const loc = engine.local || engine;
+  if (loc.model && !loc.error) opts.push([null, modelName(loc), "This computer"]);
+  for (const c of NHRoute.cloudModels()) opts.push([c.key, c.name, c.providerName]);
+  for (const [key, name, sub] of opts.slice(0, 12)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-item";
+    b.setAttribute("role", "menuitem");
+    b.innerHTML = '<span class="mi-text"><p class="mi-name"></p><p class="mi-sub"></p></span>';
+    b.querySelector(".mi-name").textContent = name;
+    b.querySelector(".mi-sub").textContent = sub;
+    b.onclick = (ev) => { ev.stopPropagation(); m.remove(); if (busy || !baseUrl) return; NHRoute.answerNextWith(key); retryLast(); };
+    m.appendChild(b);
+  }
+  btn.after(m);
+  m.querySelector("button")?.focus();
+  const away = (ev) => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("click", away, true); } };
+  setTimeout(() => document.addEventListener("click", away, true), 0);
+  m.addEventListener("keydown", (ev) => {
+    const items = [...m.querySelectorAll("button")];
+    const i = items.indexOf(document.activeElement);
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); m.remove(); btn.focus(); }
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+  });
 }
 
 /** Ask the last question again. The earlier answer stays as version 1 (‹ 1 / 2 › under the question). */

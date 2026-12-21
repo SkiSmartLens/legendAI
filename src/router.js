@@ -176,9 +176,21 @@
 
   /** Choose the model for the next question (main.js sendChat, before the request is built). */
   function forQuestion(q) {
+    // "Ask another model" under an answer: that model answers the next question once (privacy still wins).
+    if (nextKey !== undefined) {
+      const k = nextKey;
+      nextKey = undefined;
+      const m = k ? byKey(k) : null;
+      if (!k || (m && !localOnly(q.project, q.chat))) {
+        turn = { key: m ? m.key : null, why: m ? `You asked ${m.name} to answer` : "You asked the model on this computer to answer", forced: true };
+        return turn;
+      }
+    }
     turn = decide(q);
     return turn;
   }
+  let nextKey; // undefined: none; null: this computer; else a cloud model's key
+  function answerNextWith(key) { nextKey = key || null; }
   function endQuestion() { turn = null; }
 
   /** What the answer was stamped with: shown under it ("Claude Sonnet · Anthropic · why"). */
@@ -348,7 +360,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, menu, localOnly, localPicked, couldSee, cost,
+    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, answerNextWith, menu, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests

@@ -234,3 +234,7 @@
 
 /* The model menu: a box to find a cloud model when there are many (router.js). */
 .menu-find { width: calc(100% - 16px); margin: 4px 8px 6px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+
+/* "Ask another model" under an answer (main.js otherModelMenu). */
+.msg-actions { position: relative; }
+.other-model-menu { position: absolute; z-index: 30; top: 100%; left: 0; right: auto; bottom: auto; width: 300px; max-height: 320px; overflow: auto; }

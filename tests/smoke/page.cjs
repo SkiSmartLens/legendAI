@@ -189,6 +189,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(last?.role === "assistant" && last.content === "Hello from the cloud." && last.route?.cloud, "cloud answer saved with its route: " + JSON.stringify(last));
   check(JSON.parse(calls.lastCloud.body).nh_effort, "effort sent to the cloud");
   check(/cloud/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "answer tagged as cloud: " + $(".msg.ai:last-of-type .who")?.textContent);
+  // Ask another model under the newest answer
+  {
+    w.NHRoute.choose(null);
+    await sleep(300);
+    run("render()");
+    const ob = [...w.document.querySelectorAll(".msg.last .msg-actions button")].find((b) => b.textContent === "Ask another model");
+    check(ob, "the newest answer offers another model");
+    ob?.click();
+    await sleep(50);
+    const opt = [...w.document.querySelectorAll(".other-model-menu .menu-item")].find((b) => /Claude Best/.test(b.textContent));
+    check(opt, "its menu lists the cloud models");
+    const before = calls.cloud || 0;
+    opt?.click();
+    await sleep(800);
+    const la = run("current.items[current.items.length-1]");
+    check((calls.cloud || 0) > before && la.content === "Hello from the cloud." && /You asked Claude Best/.test(la.route?.why || ""), "the question is asked again with that model: " + JSON.stringify(la.route));
+    check(!run("engine.cloud"), "and the next question goes back to the usual model");
+    w.NHRoute.choose("cloud:anthropic/claude-best");
+    await sleep(300);
+  }
   // Offline: the cloud model can't be reached, so the model here answers and the answer says so
   {
     const real = w.__TAURI__.core.invoke;
