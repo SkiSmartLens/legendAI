@@ -1543,6 +1543,7 @@ async function sendToolChat(text, opts) {
     startTurn(text, attachments);
     clearAttachment();
   }
+  await window.NHWorking?.prepare(current, abort?.signal); // 0.8: summarize a chat too long to read (projectspage.js)
   const msgs = chatMessages();
   const names = [toolPrefs.terminal && "a terminal", toolPrefs.chrome && chromeName !== null && "a Chrome window", pluginServers().some((s) => toolPrefs.plugins[s]) && "plugins", ...(window.nhExtraTools?.() || []).map((t) => t.name.replace(/_/g, " "))].filter(Boolean);
   msgs[0] = { ...msgs[0], content: msgs[0].content + "\n\nYou can use tools (" + names.join(", ") + ") when they help answer. " +

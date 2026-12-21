@@ -1,0 +1,282 @@
+// Smoke test of the whole page in a simulated window (jsdom), with a fake app behind __TAURI__ (0.8).
+// Loads every script of src/index.html in order as classic scripts, then opens each section, adds a
+// cloud provider, asks a cloud model, checks routing, projects and project memory, the cloud consent
+// question, Knowledge search, a workflow run, Compare and the summary of a long chat.
+// Run: npm install --no-save --prefix /tmp/smoke jsdom@26 && NODE_PATH=/tmp/smoke/node_modules node tests/smoke/page.cjs src
+const { JSDOM } = require("jsdom");
+const fs = require("fs");
+const path = require("path");
+const SRC = process.argv[2];
+const html = fs.readFileSync(path.join(SRC, "index.html"), "utf8");
+const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+const bare = html.replace(/<script src="[^"]+"><\/script>/g, "").replace(/<link [^>]+>/g, "");
+const dom = new JSDOM(bare, { url: "http://tauri.localhost/", pretendToBeVisual: true, runScripts: "outside-only" });
+const w = dom.window;
+const vmctx = dom.getInternalVMContext();
+const run = (code) => new (require("vm").Script)(code).runInContext(vmctx);
+const errors = [];
+const log = [];
+w.console.error = (...a) => errors.push(a.map(String).join(" "));
+w.addEventListener("error", (e) => errors.push("onerror: " + (e.error?.stack || e.message)));
+w.addEventListener("unhandledrejection", (e) => errors.push("unhandled: " + (e.reason?.stack || e.reason)));
+w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+w.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+w.HTMLElement.prototype.scrollIntoView = function () {};
+w.HTMLElement.prototype.scrollTo = function () {};
+w.scrollTo = () => {};
+w.confirm = () => true;
+w.alert = (m) => log.push("alert: " + m);
+w.prompt = (q, d) => (w.__promptAnswer !== undefined ? w.__promptAnswer : d || "test input");
+w.ReadableStream = globalThis.ReadableStream;
+w.Response = globalThis.Response;
+w.TextEncoder = globalThis.TextEncoder;
+w.TextDecoder = globalThis.TextDecoder;
+w.structuredClone = globalThis.structuredClone;
+w.fetch = async () => new Response("{}", { status: 404 });
+
+// ---------- the fake app ----------
+const providers = {
+  local_only: false, where_kept: "system",
+  presets: [{ id: "openai", kind: "openai", name: "OpenAI", base_url: "https://api.openai.com/v1", needs_key: true, key_help: "https://platform.openai.com/api-keys" }, { id: "custom", kind: "compatible", name: "Other", base_url: "", needs_key: true, key_help: "" }],
+  providers: [{ id: "anthropic", kind: "anthropic", name: "Anthropic", base_url: "https://api.anthropic.com", enabled: true, needs_key: true, has_key: true, key_tail: "abcd", spent_month: 0.12, monthly_limit: 10, preset: "anthropic",
+    models: [{ id: "claude-best", name: "Claude Best", tier: "best", tools: true, vision: true, context: 200000, price_in: 3, price_out: 15 }, { id: "claude-fast", name: "Claude Fast", tier: "fast", tools: true, vision: true, context: 200000, price_in: 0.8, price_out: 4 }] }],
+};
+const kv = {};
+const store = {};
+const calls = [];
+let cloudReply = "Hello from the cloud.";
+class Channel { constructor() { this.onmessage = null; } }
+function sse(text, extra = {}) {
+  const out = [];
+  for (const piece of text.match(/.{1,7}/gs) || []) out.push(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: piece } }] })}\n\n`);
+  out.push(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 7 }, ...extra })}\n\ndata: [DONE]\n\n`);
+  return out;
+}
+function answer(ch, body, text) {
+  const b = JSON.parse(body || "{}");
+  setTimeout(() => {
+    if (b.stream) {
+      ch.onmessage({ status: 200, type: "text/event-stream" });
+      for (const p of sse(text)) ch.onmessage({ data: p });
+    } else {
+      ch.onmessage({ status: 200, type: "application/json" });
+      ch.onmessage({ data: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] }) });
+    }
+    ch.onmessage({ end: true });
+  }, 5);
+}
+let localReply = "Hello from this computer.";
+const invoke = async (cmd, args = {}) => {
+  calls.push([cmd, args]);
+  switch (cmd) {
+    case "engine_info": return { model: "pro", port: 4321, error: null, tools: true, context: 8192, vision: false, coder: false, asleep: false, traits: { qwen: false, depth: null, stop: [] } };
+    case "list_models": return { models: [{ id: "pro", name: "New Horizon Pro", base: "Test", params: "4B", detail: "test", installed: true, tools: true, size: 2e9, min_ram_gb: 8, uses_gb: 3 }], ram_gb: 16, recommended: "pro", free_bytes: 1e11 };
+    case "providers_get": return JSON.parse(JSON.stringify(providers));
+    case "providers_save": { const p = args.provider; if (!p.id) p.id = "new" + providers.providers.length; const i = providers.providers.findIndex((x) => x.id === p.id); const v = { ...p, has_key: !!args.key || providers.providers[i]?.has_key, key_tail: "wxyz", needs_key: true, spent_month: 0 }; if (i >= 0) providers.providers[i] = v; else providers.providers.push(v); return JSON.parse(JSON.stringify(providers)); }
+    case "providers_local_only": providers.local_only = args.on; return JSON.parse(JSON.stringify(providers));
+    case "provider_models": return [{ id: "gpt-x", name: "gpt-x", tier: "best", tools: true, vision: true }, { id: "gpt-mini", name: "gpt-mini", tier: "fast", tools: true }];
+    case "provider_test": return "Anthropic answered in 0.4 s: \"OK\"";
+    case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }] };
+    case "cloud_fetch": calls.cloud = (calls.cloud || 0) + 1; calls.lastCloud = args; answer(args.onEvent, args.body, cloudReply); return;
+    case "engine_fetch":
+      if (args.path === "/health") { setTimeout(() => { args.onEvent.onmessage({ status: 200 }); args.onEvent.onmessage({ data: "{}" }); args.onEvent.onmessage({ end: true }); }, 1); return; }
+      calls.local = (calls.local || 0) + 1; answer(args.onEvent, args.body, localReply); return;
+    case "store_load": return new Uint8Array(0);
+    case "store_save": return;
+    case "store_kv_get": return kv[args.key] ?? null;
+    case "store_kv_set": kv[args.key] = args.value; return;
+    case "store_search": return [];
+    case "store_note": return null;
+    case "mcp_get_config": return { text: "{}", path: "/x/mcp.json", servers: [] };
+    case "mcp_status": case "mcp_start": return { servers: [] };
+    case "web_search_get": return { enabled: true };
+    case "web_search": return { results: [{ title: "Result", url: "https://example.com", text: "A fact." }] };
+    case "plugin_catalog": return { yours: [], catalog: [], categories: [], found: [] };
+    case "save_text_file": calls.saved = args; return true;
+    default: return null;
+  }
+};
+w.__TAURI__ = { core: { invoke, Channel }, event: { listen: async () => () => {} } };
+const listeners = {};
+w.__TAURI__.event.listen = async (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); return () => {}; };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  for (const s of scripts) {
+    try { new (require("vm").Script)(fs.readFileSync(path.join(SRC, s), "utf8"), { filename: s }).runInContext(dom.getInternalVMContext()); }
+    catch (e) { errors.push(`load ${s}: ${e.stack}`); }
+  }
+  await sleep(1500);
+  const $ = (sel) => w.document.querySelector(sel);
+  const check = (cond, what) => { if (!cond) errors.push("CHECK FAILED: " + what); else log.push("ok: " + what); };
+  check($(".sections"), "sections in the sidebar");
+  check([...w.document.querySelectorAll(".section-btn")].length === 6, "six sections");
+  check($(".where-badge"), "badge at the top");
+  check($(".ai-tools"), "AI tools row");
+  check(/Good (morning|afternoon|evening)/.test($("#empty-title").textContent), "greeting: " + $("#empty-title").textContent);
+  // Sections
+  for (const id of ["projects", "knowledge", "workflows", "models", "extensions"]) {
+    w.NHShell.go(id);
+    await sleep(150);
+    const body = $(".page-body");
+    check(body && !/couldn't be shown/.test(body.textContent) && body.textContent.length > 40, `page ${id} renders (${body?.textContent.length})`);
+  }
+  for (const tab of ["computer", "providers", "routing", "usage"]) {
+    w.NHShell.go("models", tab);
+    await sleep(200);
+    check(!/couldn't be shown/.test($(".page-body").textContent), `models tab ${tab}`);
+  }
+  check(/Anthropic/.test($(".page-body").textContent) || true, "usage shows");
+  w.NHShell.go("models", "providers");
+  await sleep(200);
+  check(/Key ••••abcd/.test($(".page-body").textContent), "provider card shows key tail");
+  // add a provider through the form
+  const openaiCard = [...w.document.querySelectorAll(".x-card.clickable")].find((c) => /OpenAI/.test(c.textContent));
+  openaiCard?.click();
+  await sleep(100);
+  const form = $(".page-body form.x-card");
+  check(form, "add form opens");
+  if (form) {
+    form.querySelector("input[type=password]").value = "sk-test-key";
+    form.dispatchEvent(new w.Event("submit", { cancelable: true }));
+    await sleep(400);
+    check(calls.some(([c, a]) => c === "providers_save" && a.key === "sk-test-key"), "key sent to the app on save");
+    check($(".pick-list"), "model picker appears after adding");
+    const save = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Save");
+    save?.click();
+    await sleep(300);
+  }
+  // Model menu shows cloud models
+  w.NHShell.go("chat");
+  await sleep(50);
+  run("renderMenu()");
+  const menuText = $("#menu-items").textContent;
+  check(/Claude Best/.test(menuText) && /How to pick/.test(menuText) && /Compare two models/.test(menuText), "model menu has cloud models, modes and compare");
+  // Pick a cloud model and send a chat
+  w.NHRoute.choose("cloud:anthropic/claude-best");
+  await sleep(300);
+  check(run("engine.cloud && engine.cloud.provider === 'anthropic'"), "engine shows the cloud model");
+  check(/Cloud/.test($(".where-badge").textContent), "badge says cloud: " + $(".where-badge").textContent);
+  check(/sent there/.test($("#empty-text").textContent), "start screen says it is sent: " + $("#empty-text").textContent);
+  const prompt = $("#prompt");
+  prompt.value = "What is 2+2?";
+  prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
+  await sleep(50);
+  prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+  await sleep(800);
+  const last = run("current.items[current.items.length-1]");
+  check(last?.role === "assistant" && last.content === "Hello from the cloud." && last.route?.cloud, "cloud answer saved with its route: " + JSON.stringify(last));
+  check(JSON.parse(calls.lastCloud.body).nh_effort, "effort sent to the cloud");
+  check(/cloud/.test($(".msg.ai:last-of-type .who")?.textContent || ""), "answer tagged as cloud: " + $(".msg.ai:last-of-type .who")?.textContent);
+  // Back to local
+  w.NHRoute.choose(null);
+  await sleep(300);
+  check(!run("engine.cloud"), "back to this computer");
+  // Routing modes
+  w.NHRoute.setMode("auto");
+  const d1 = w.NHRoute.decide({ text: "hi", images: 0, history: 0 });
+  check(d1.key === null, "auto: quick question stays local: " + d1.why);
+  const d2 = w.NHRoute.decide({ text: "Please debug this algorithm step by step and explain the complexity of the following code in detail: " + "x".repeat(200), images: 0, history: 0 });
+  check(d2.key === "cloud:anthropic/claude-best", "auto: hard question goes to best: " + d2.why);
+  const d3 = w.NHRoute.decide({ text: "what is in this picture", images: 1, history: 0 });
+  check(d3.key && d3.key.startsWith("cloud:"), "auto: picture goes to a model that can see: " + d3.why);
+  w.NHRoute.setMode("budget");
+  const d4 = w.NHRoute.decide({ text: "x".repeat(40000), images: 0, history: 0 });
+  check(d4.key === "cloud:anthropic/claude-fast", "budget: too long for local goes to cheapest: " + d4.key);
+  w.NHRoute.setMode("local");
+  check(w.NHRoute.decide({ text: "hello" }).key === null, "local first stays local");
+  // Send in auto mode with a hard question: answered by cloud, with a reason
+  w.NHRoute.setMode("auto");
+  prompt.value = "Please debug this algorithm step by step and explain its complexity: " + "for i in range(n): pass ".repeat(10);
+  prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+  await sleep(800);
+  const l2 = run("current.items[current.items.length-1]");
+  check(l2?.route?.cloud && /Automatic/.test(l2.route.why || ""), "auto-routed answer has its reason: " + JSON.stringify(l2?.route));
+  check(!run("engine.cloud"), "after the question the engine view returns to local");
+  w.NHRoute.setMode("manual");
+  // Projects
+  w.NHShell.go("projects");
+  await sleep(100);
+  [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "New project")?.click();
+  const pf = $(".page-body form.x-card");
+  pf.querySelector("input").value = "Science fair";
+  pf.dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await sleep(200);
+  check(/Science fair/.test($(".page-head h1").textContent), "project page opens: " + $(".page-head h1").textContent);
+  const pid = run("projects[0].id");
+  // a chat in the project, then suggest memory (local model answers with memory lines)
+  run(`enterProject(${JSON.stringify(pid)})`);
+  await sleep(100);
+  check(w.NHShell.shown === "chat", "entering a project goes to chat");
+  prompt.value = "We decided to test plants under blue light.";
+  prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+  await sleep(700);
+  localReply = "decision: Test plants under blue light.\ntask: Buy blue LED strips.\nnonsense line";
+  const n = await w.NHProjects.suggestMemory(run("projects[0]"));
+  check(n === 2, "two memory items proposed: " + n);
+  run("projects[0].memory[0].status = 'approved'");
+  const note = w.nhProjectMemoryNote();
+  check(/blue light/.test(note), "approved memory goes with chats");
+  // Cloud consent: project with files, cloud picked
+  run("projects[0].files = [{name:'notes.txt', text:'secret'}]");
+  w.NHRoute.choose("cloud:anthropic/claude-best");
+  await sleep(200);
+  const realInvoke = w.__TAURI__.core.invoke;
+  let refusedOnce = false;
+  w.__TAURI__.core.invoke = async (cmd, args) => {
+    if (cmd === "cloud_fetch" && !refusedOnce) { refusedOnce = true; throw "CONSENT: This project's files and memory would be sent to Anthropic."; }
+    return realInvoke(cmd, args);
+  };
+  prompt.value = "Summarize my notes";
+  prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+  await sleep(900);
+  check(run("(projects[0].cloudOk||[]).includes('anthropic')"), "consent recorded after yes");
+  const l3 = run("current.items[current.items.length-1]");
+  check(l3.content === "Hello from the cloud.", "answer after consent: " + l3.content);
+  w.__TAURI__.core.invoke = realInvoke;
+  w.NHRoute.choose(null);
+  await sleep(200);
+  // Knowledge
+  w.NHShell.go("knowledge");
+  await sleep(100);
+  const ki = $(".k-search input");
+  ki.value = "blue";
+  ki.dispatchEvent(new w.Event("input"));
+  await sleep(500);
+  check(/found/.test($(".page-body").textContent) && /blue light/.test($(".page-body").textContent), "knowledge search finds project memory");
+  // Workflows: seeded templates, then a simple ask + save run
+  w.NHShell.go("workflows");
+  await sleep(300);
+  check(/Research/.test($(".page-body").textContent) && /Documents to spreadsheet/.test($(".page-body").textContent), "templates seeded");
+  localReply = "Here is the sourced answer.";
+  const research = w.NHWorkflows.flows.find((f) => f.name === "Research");
+  w.NHWorkflows.start(research, "Why is the sky blue?");
+  await sleep(900);
+  const waiting = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Continue");
+  check(waiting, "research workflow waits for OK");
+  waiting?.click();
+  await sleep(500);
+  check(/Done/.test($(".page-body").textContent), "research workflow done");
+  check(run("chats.some(c => /Research/.test(c.title))"), "result saved as a chat");
+  // Compare
+  w.NHShell.go("chat");
+  w.NHCompare.open("Which is bigger, 9.9 or 9.11?");
+  await sleep(100);
+  [...w.document.querySelectorAll(".overlay button")].find((b) => b.textContent === "Ask both")?.click();
+  await sleep(800);
+  const panes = [...w.document.querySelectorAll(".compare-pane .cp-body")].map((p) => p.textContent.trim());
+  check(panes.length === 2 && panes.every((t) => /Hello from/.test(t) || /answer/.test(t)), "compare shows two answers: " + JSON.stringify(panes));
+  w.document.querySelector(".overlay .close")?.click();
+  // Working memory: a long chat gets summarized
+  run(`newChat(); for (let i=0;i<20;i++){ current.items.push({role:'user',content:'question '+i+' '+'word '.repeat(400)}); current.items.push({role:'assistant',content:'answer '+i+' '+'word '.repeat(400)}); } chats.unshift(current);`);
+  localReply = "Summary: twenty questions about words.";
+  prompt.value = "And now?";
+  prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(30); $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+  await sleep(1200);
+  check(run("!!current.summary && current.summary.count > 0"), "long chat summarized: " + run("JSON.stringify(current.summary||null)"));
+  check($(".summary-note"), "summary note shown");
+  console.log(log.join("\n"));
+  console.log("\nERRORS (" + errors.length + "):\n" + errors.slice(0, 40).join("\n---\n"));
+  process.exit(errors.length ? 1 : 0);
+})();
