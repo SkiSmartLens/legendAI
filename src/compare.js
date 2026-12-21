@@ -163,6 +163,9 @@
     };
     const keep = (k, sel) => () => {
       if (!answers[k] || !current) return;
+      // Routing learns from it: the kept model counts as preferred over the other one (router.js).
+      const other = k === 0 ? B.sel : A.sel;
+      NHRoute.recordPick(sel.value, other.value);
       if (typeof startTurn === "function" && !busy) {
         startTurn(asked);
         current.items.push({ role: "assistant", content: answers[k], model: nameOf(sel).split(" · ")[0], route: { cloud: sel.value !== "local", provider: nameOf(sel).split(" · ")[1], why: "Kept from a comparison" } });

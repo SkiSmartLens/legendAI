@@ -311,6 +311,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(800);
   const panes = [...w.document.querySelectorAll(".compare-pane .cp-body")].map((p) => p.textContent.trim());
   check(panes.length === 2 && panes.every((t) => /Hello from/.test(t) || /answer/.test(t)), "compare shows two answers: " + JSON.stringify(panes));
+  {
+    const sels = [...w.document.querySelectorAll(".compare-pane select")];
+    const kept = sels[1]?.value, other = sels[0]?.value;
+    [...w.document.querySelectorAll(".overlay button")].find((b) => /Keep B/.test(b.textContent))?.click();
+    await sleep(50);
+    const pk = w.NHRoute.state.picks;
+    check(kept && pk[kept]?.won === 1 && pk[other]?.lost === 1, "keeping an answer counts as a pick: " + JSON.stringify(pk));
+    // Three more picks make a clear favorite for Best quality
+    w.NHRoute.resetPicks();
+    for (let i = 0; i < 3; i++) w.NHRoute.recordPick("cloud:anthropic/claude-fast", "cloud:anthropic/claude-best");
+    w.NHRoute.setMode("best");
+    const fd = w.NHRoute.decide({ text: "hi" });
+    check(fd.key === "cloud:anthropic/claude-fast" && /preferred/.test(fd.why), "a clear favorite from comparisons wins: " + JSON.stringify(fd));
+    w.NHRoute.resetPicks();
+    w.NHRoute.setMode("manual");
+  }
   w.document.querySelector(".overlay .close")?.click();
   // Working memory: a long chat gets summarized
   run(`newChat(); for (let i=0;i<20;i++){ current.items.push({role:'user',content:'question '+i+' '+'word '.repeat(400)}); current.items.push({role:'assistant',content:'answer '+i+' '+'word '.repeat(400)}); } chats.unshift(current);`);

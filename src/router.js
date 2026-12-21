@@ -29,9 +29,9 @@
   let state = (() => {
     try {
       const s = JSON.parse(localStorage.getItem(KEY));
-      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05, fallback: s.fallback !== false };
+      if (s && MODES[s.mode]) return { mode: s.mode, pick: s.pick || null, ask: s.ask ?? 0.05, fallback: s.fallback !== false, picks: s.picks && typeof s.picks === "object" ? s.picks : {} };
     } catch { /* none saved */ }
-    return { mode: "manual", pick: null, ask: 0.05, fallback: true };
+    return { mode: "manual", pick: null, ask: 0.05, fallback: true, picks: {} };
   })();
   let overview = { local_only: false, providers: [], presets: [] };
   let turn = null; // the route chosen for the question being answered: {key, why}
@@ -81,6 +81,8 @@
   }
 
   const TIER = { fast: 1, balanced: 2, best: 3 };
+  /** How much you prefer a model from comparisons you kept an answer from: wins minus losses. */
+  const liked = (m) => { const p = state.picks?.[m.key]; return p ? (p.won || 0) - (p.lost || 0) : 0; };
   const price = (m) => (m.price_in == null || m.price_out == null ? null : m.price_in + 3 * m.price_out);
   const local = () => (typeof engine === "object" && engine ? (engine.local || engine) : {});
   const localOk = () => { const l = local(); return !!(l.model && !l.error); };
@@ -124,7 +126,15 @@
     const localCtx = (l.context || 4096) * 0.8;
     const localCan = localOk() && (!q.images || l.vision) && need < localCtx && (!q.tools || l.tools);
     const fits = all.filter((m) => (!q.images || m.vision) && (!q.tools || m.tools) && need < m.context * 0.8);
-    const best = [...fits].sort((a, b) => (TIER[b.tier] || 2) - (TIER[a.tier] || 2) || (price(b) ?? 0) - (price(a) ?? 0))[0];
+    // Your comparisons count: a model you clearly prefer (3 or more picks ahead) is "best", and within a
+    // tier the one you picked more often comes first.
+    const favorite = [...fits].filter((m) => liked(m) >= 3).sort((a, b) => liked(b) - liked(a))[0];
+    const best = favorite || [...fits].sort((a, b) => (TIER[b.tier] || 2) - (TIER[a.tier] || 2) || liked(b) - liked(a) || (price(b) ?? 0) - (price(a) ?? 0))[0];
+    const fav = (why) => {
+      if (!favorite || best !== favorite) return why;
+      const head = why.split(":")[0]; // "Best quality", "Automatic", or "Local first, but …"
+      return `${head}: ${favorite.name}, because you preferred its answers in comparisons`;
+    };
     const cheap = [...fits].sort((a, b) => (price(a) ?? 1e9) - (price(b) ?? 1e9) || (a.local ? -1 : 0) - (b.local ? -1 : 0))[0];
     const balanced = fits.find((m) => m.tier === "balanced") || best;
     const reasonNot = !localOk() ? "no model on this computer is ready"
@@ -134,16 +144,16 @@
     switch (state.mode) {
       case "local":
         if (localCan) return { key: null, why: "Local first: this computer can answer it" };
-        return best ? { key: best.key, why: `Local first, but ${reasonNot}` } : { key: null, why: "Local first (no cloud model can do more)" };
+        return best ? { key: best.key, why: fav(`Local first, but ${reasonNot}`) } : { key: null, why: "Local first (no cloud model can do more)" };
       case "best":
-        return best ? { key: best.key, why: "Best quality: your strongest cloud model" } : { key: null, why: "Best quality, but no cloud model is set up" };
+        return best ? { key: best.key, why: fav("Best quality: your strongest cloud model") } : { key: null, why: "Best quality, but no cloud model is set up" };
       case "budget":
         if (localCan) return { key: null, why: "Budget: free on this computer" };
         return cheap ? { key: cheap.key, why: `Budget: the cheapest model that can do it (${reasonNot})` } : { key: null, why: "Budget (no cloud model can do more)" };
       default: { // auto
         const eff = typeof effort === "string" ? effort : "medium";
         if (!localCan && best) return { key: (q.images || need >= localCtx ? best : balanced).key, why: `Automatic: ${reasonNot}` };
-        if (looksHard(q.text, eff) && best) return { key: best.key, why: "Automatic: this looks like a hard question" };
+        if (looksHard(q.text, eff) && best) return { key: best.key, why: fav("Automatic: this looks like a hard question") };
         if (localCan) return { key: null, why: "Automatic: a quick question, answered on this computer" };
         return balanced ? { key: balanced.key, why: "Automatic: no model on this computer is ready" } : { key: null, why: "Automatic" };
       }
@@ -248,6 +258,16 @@
     changed();
   }
   function setAsk(v) { state.ask = Math.max(0, Number(v) || 0); save(); }
+  /** A comparison where you kept `won`'s answer over `lost`'s (model keys, or "local"). */
+  function recordPick(won, lost) {
+    if (!won || !lost || won === lost) return;
+    state.picks = state.picks || {};
+    const add = (k, f) => { const p = (state.picks[k] = state.picks[k] || { won: 0, lost: 0 }); p[f] = (p[f] || 0) + 1; };
+    add(won, "won");
+    add(lost, "lost");
+    save();
+  }
+  function resetPicks() { state.picks = {}; save(); }
   /** Whether the model on this computer answers when a cloud model can't be reached. */
   function setFallback(on) { state.fallback = !!on; save(); }
 
@@ -308,7 +328,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, setFallback, menu, localOnly, localPicked, couldSee, cost,
+    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, menu, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests

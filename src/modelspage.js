@@ -402,6 +402,26 @@
     inp.onchange = () => NHRoute.setAsk(inp.value);
     l.append("Ask first when a question may cost more than (dollars)", inp, el("span", "hint-text", "Worked out from the chat's length and the model's prices before it is sent. 0 asks every time; models without prices never ask."));
     pane.appendChild(l);
+    // What comparisons taught routing (compare.js → router.js).
+    const picks = Object.entries(NHRoute.state.picks || {}).filter(([, v]) => v.won || v.lost);
+    pane.appendChild(el("h2", "section-title", "What your comparisons taught it"));
+    if (!picks.length) pane.appendChild(el("p", "empty-note", "Compare two models (in the model menu) and keep the better answer: Automatic, Best quality and Local first then lean toward the models you prefer."));
+    else {
+      const t = el("table", "small-table");
+      t.innerHTML = "<thead><tr><th>Model</th><th class=num>Kept</th><th class=num>Not kept</th></tr></thead>";
+      const tb = el("tbody");
+      const nameOf = (k) => (k === "local" ? "The model on this computer" : NHRoute.byKey(k)?.name || k.replace(/^cloud:/, ""));
+      for (const [k, v] of picks.sort((a, b) => (b[1].won - b[1].lost) - (a[1].won - a[1].lost))) {
+        const tr = el("tr");
+        for (const [x, c] of [[nameOf(k)], [num(v.won || 0), "num"], [num(v.lost || 0), "num"]]) tr.appendChild(el("td", c || null, x));
+        tb.appendChild(tr);
+      }
+      t.appendChild(tb);
+      pane.appendChild(t);
+      const r = el("button", "btn-outline small", "Forget these"); r.type = "button"; r.style.marginTop = "8px";
+      r.onclick = () => { NHRoute.resetPicks(); NHShell.redraw(); };
+      pane.appendChild(r);
+    }
     pane.appendChild(el("h2", "section-title", "When you're offline"));
     const fb = el("label", "check-row");
     const box = el("input"); box.type = "checkbox"; box.checked = NHRoute.state.fallback !== false;
