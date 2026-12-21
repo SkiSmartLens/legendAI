@@ -83,7 +83,7 @@
         const { chats: got, from } = importChats(JSON.parse(await f.text()));
         const have = new Set(chats.map((c) => c.id));
         const fresh = got.filter((c) => !have.has(c.id)).sort((a, b) => b.ts - a.ts);
-        for (const c of fresh) { delete c.ts; c.mode = "chat"; c.context = []; c.items.forEach((it) => { if (it.role === "assistant") it.model = from; }); }
+        for (const c of fresh) { if (!(c.ts > 0)) delete c.ts; c.mode = "chat"; c.context = []; c.items.forEach((it) => { if (it.role === "assistant") it.model = from; }); }
         chats.push(...fresh);
         saveChats();
         renderList();

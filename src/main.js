@@ -426,6 +426,7 @@ let toldStorageFull = false;
 const slimChat = (c, light) => ({
   id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined, private: c.private || undefined,
   notes: c.notes || undefined, // 0.8: the chat's own notes (chatnotes.js)
+  ts: c.ts || undefined, // 0.8: when it was last used (the chat list's groups)
   summary: c.summary || undefined, // 0.8: the summary of a long chat's start (projectspage.js NHWorking) is kept
   // When storage is full, older chats keep their words but drop the text of attached files.
   items: light ? c.items.map((it) => (it.files ? { ...it, files: it.files.map((f) => ({ name: f.name, text: "" })) } : it)) : c.items,
@@ -843,6 +844,19 @@ let listRoom = LIST_BATCH;
 // chat changes only the rows it touches instead of drawing the whole list again.
 let listNodes = new Map(); // chat (or "head:Pinned", "more:...", "empty:...") -> its node in the list now
 const listKey = (c) => `${c.title}\n${c.pinned ? 1 : 0}\n${c.mode}\n${c.id === current.id ? 1 : 0}\n${c.private ? 1 : 0}`;
+/** When a chat was last used: its `ts` (set when a question is sent), else when it was made (its id). */
+function chatTime(c) {
+  if (c.ts) return c.ts;
+  const born = parseInt(c.id, 36);
+  return born > 1.5e12 && born < Date.now() + 864e5 ? born : 0;
+}
+/** 0 today, 1 yesterday, 2 the 7 days before, 3 the 30 days before, 4 older or unknown. */
+function ageBucket(t) {
+  if (!t) return 4;
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  const today = d.getTime(), day = 864e5;
+  return t >= today ? 0 : t >= today - day ? 1 : t >= today - 7 * day ? 2 : t >= today - 30 * day ? 3 : 4;
+}
 function renderList() {
   if (document.activeElement?.matches?.("#history input.rename:not(.done)")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
@@ -877,7 +891,13 @@ function renderList() {
     }
   };
   group("Pinned", list.filter((c) => c.pinned));
-  group(q ? "Matches" : "Recent", list.filter((c) => !c.pinned));
+  if (q) group("Matches", list.filter((c) => !c.pinned));
+  else {
+    // 0.8: by when each chat was last used (Today, Yesterday, ...), newest first in each.
+    const buckets = [[], [], [], [], []];
+    for (const c of list) if (!c.pinned) buckets[ageBucket(chatTime(c))].push(c);
+    ["Today", "Yesterday", "Previous 7 days", "Previous 30 days", "Older"].forEach((name, i) => group(name, buckets[i].sort((a, b) => chatTime(b) - chatTime(a))));
+  }
   if (hidden) {
     const text = `Show more (${hidden} more chat${hidden === 1 ? "" : "s"})`;
     node("more", text, () => {
@@ -1140,6 +1160,7 @@ function scrollDown(force) {
 
 function startTurn(text, files) {
   if (current.title === "New chat") current.title = text.slice(0, 48).trim() || "New chat";
+  current.ts = Date.now(); // last used: the chat list's Today, Yesterday... (renderList)
   current.mode = mode;
   if (!chats.includes(current)) { chats.unshift(current); renderList(); } // in the list now: another chat can be opened while it answers
   const item = { role: "user", content: text };

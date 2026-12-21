@@ -739,6 +739,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // The chat list groups chats by when they were last used
+  {
+    const was = run("activeProject");
+    run("activeProject = null; chats[chats.length - 1].ts = Date.now() - 40 * 864e5; renderList()");
+    const heads = [...w.document.querySelectorAll("#history .list-head")].map((h) => h.textContent);
+    check(heads.includes("Today") && heads.includes("Older") && !heads.includes("Recent"), "the chat list is grouped by day: " + heads.join(", "));
+    run(`activeProject = ${JSON.stringify(was)}; renderList()`);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
