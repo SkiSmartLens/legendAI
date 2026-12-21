@@ -342,7 +342,8 @@ pub fn relay_from(
         if !register(id, &stream, page) {
             return Err("Stopped.".to_string());
         }
-        relay_on(stream, &request, &mut send)
+        let tracked = still_open(id); // false only if the connection couldn't be kept for a stop
+        relay_on(stream, &request, &mut send, || tracked && !still_open(id))
     })();
     finish(id);
     result
@@ -357,7 +358,12 @@ fn read_line(r: &mut BufReader<TcpStream>, line: &mut String) -> Result<(), Stri
     }
 }
 
-fn relay_on(mut stream: TcpStream, request: &str, send: &mut impl FnMut(Value) -> bool) -> Result<(), String> {
+/// Whether request `id` is still wanted: a stop or a reload takes it out of the open list.
+fn still_open(id: u32) -> bool {
+    requests().open.iter().any(|(x, s, _, _)| *x == id && s.is_some())
+}
+
+fn relay_on(mut stream: TcpStream, request: &str, send: &mut impl FnMut(Value) -> bool, stopped: impl Fn() -> bool) -> Result<(), String> {
     stream.write_all(request.as_bytes()).map_err(|e| format!("The AI engine didn't answer ({e})."))?;
     let closer = stream.try_clone().ok();
     let mut r = BufReader::with_capacity(16 * 1024, stream);
@@ -397,7 +403,7 @@ fn relay_on(mut stream: TcpStream, request: &str, send: &mut impl FnMut(Value) -
             let outcome = read_body(&mut r, chunked, length, &mut |bytes| tx.send(Body::Bytes(bytes.to_vec())).is_ok());
             let _ = tx.send(Body::Done(outcome));
         });
-        if !pass_on(&rx, send) {
+        if !pass_on(&rx, send, &stopped) {
             // The window stopped listening: close the connection so the engine stops and the reader ends.
             if let Some(c) = &closer {
                 let _ = c.shutdown(Shutdown::Both);
@@ -464,11 +470,16 @@ fn read_body(
 /// Pass the body on to the window: the first piece at once, then at most one piece per `FLUSH_EVERY`
 /// (with everything that came in meanwhile), whole characters only, at most `PIECE_MAX` bytes each; then
 /// `{end}` or `{error}`. False: the window stopped listening.
-fn pass_on(rx: &mpsc::Receiver<Body>, send: &mut impl FnMut(Value) -> bool) -> bool {
+fn pass_on(rx: &mpsc::Receiver<Body>, send: &mut impl FnMut(Value) -> bool, stopped: &impl Fn() -> bool) -> bool {
     const BROKE: &str = "The AI engine's answer broke off.";
     let mut pending: Vec<u8> = Vec::new();
     let mut last_sent: Option<Instant> = None;
     loop {
+        // A stop or a reload ends the answer here, between pieces, whatever the socket does: on Windows a
+        // shut-down connection can go on delivering what the engine still sends.
+        if stopped() {
+            return false;
+        }
         let mut done = match rx.recv() {
             Ok(Body::Bytes(b)) => {
                 pending.extend_from_slice(&b);
