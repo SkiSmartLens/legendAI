@@ -311,6 +311,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check(n === 2, "two memory items proposed: " + n);
   run("projects[0].memory[0].status = 'approved'");
   {
+    run("render()");
+    const rb = [...w.document.querySelectorAll(".msg.ai .msg-actions button")].find((b) => b.textContent === "Remember in project");
+    check(rb, "an answer in a project chat can be remembered in the project");
+    const before = run("projects[0].memory.length");
+    rb?.click();
+    check(run("projects[0].memory.length") === before + 1 && run("projects[0].memory[projects[0].memory.length - 1].status") === "approved", "it goes in the project's memory");
+  }
+  {
     w.NHShell.go("projects", run("projects[0].id"));
     await sleep(100);
     const add = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Add to tasks");

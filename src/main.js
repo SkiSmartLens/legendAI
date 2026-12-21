@@ -1040,6 +1040,7 @@ function addBubble(role, text, file, opts = {}) {
     }
     window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
     window.NHWorkflows?.answerAction(actions, bubble); // 0.8: Use in a workflow (workflows.js)
+    window.NHProjects?.answerAction(actions, bubble); // 0.8: Remember in project (projectspage.js)
     col.append(who, bubble, actions);
     row.appendChild(col);
   }

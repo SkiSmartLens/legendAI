@@ -598,5 +598,27 @@
     return out.sort((a, b) => a.words.n - b.words.n);
   }
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, dueWords, dueSoon };
+  /** Under an answer in a project's chat: keep a line of it in the project's memory (you edit it first). */
+  function answerAction(actions, bubble) {
+    const c = typeof current === "object" ? current : null;
+    const p = c?.project ? byId(c.project) : null;
+    if (!p) return;
+    const b = el("button", null, "Remember in project");
+    b.type = "button";
+    b.title = `Keep a line from this answer in ${p.name}'s memory, so later chats in it know it`;
+    b.onclick = () => {
+      const text = (bubble.dataset.raw || bubble.textContent || "").replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
+      if (!text) return;
+      const first = (text.match(/^.{20,300}?[.!?](\s|$)/) || [text.slice(0, 300)])[0].trim();
+      const v = prompt(`What should ${p.name} remember? (Change it as you like.)`, first);
+      if (v == null || !v.trim()) return;
+      p.memory = [...(p.memory || []), { id: uid(), kind: "fact", text: v.trim().slice(0, 300), status: "approved", ts: Date.now() }];
+      log(p, `Remembered: ${v.trim().slice(0, 60)}`);
+      persist();
+      if (typeof setToast === "function") setToast(`${p.name} will remember that. See it on the project's page.`, 5000);
+    };
+    actions.appendChild(b);
+  }
+
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, dueWords, dueSoon, answerAction };
 })();
