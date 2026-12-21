@@ -1627,4 +1627,98 @@ mod tests {
         assert_eq!(guess(Kind::Openai, "gpt-5").tier.as_deref(), Some("best"));
         assert!(guess(Kind::Gemini, "gemini-x").vision);
     }
+
+    /// A pretend provider on this computer: answers every request with `body` as an event stream.
+    fn fake_server(body: &'static str) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            if let Ok(Some(mut req)) = server.recv_timeout(Duration::from_secs(20)) {
+                let mut b = String::new();
+                let _ = req.as_reader().read_to_string(&mut b);
+                let headers: Vec<String> = req.headers().iter().map(|h| format!("{}: {}", h.field, h.value)).collect();
+                seen.push(req.url().to_string());
+                seen.push(b);
+                seen.extend(headers);
+                let resp = tiny_http::Response::from_string(body).with_header("Content-Type: text/event-stream".parse::<tiny_http::Header>().unwrap());
+                let _ = req.respond(resp);
+            }
+            seen
+        });
+        (format!("http://127.0.0.1:{port}"), h)
+    }
+    use std::io::Read;
+
+    fn provider(kind: Kind, base: &str) -> Provider {
+        Provider { id: "t".into(), kind, name: "Test".into(), base_url: base.into(), models: vec![], enabled: true, monthly_limit: None, preset: None, key_for: None, key_tail: None }
+    }
+
+    #[test]
+    fn talks_to_an_openai_style_server() {
+        let (base, h) = fake_server("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"O\"}}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"K\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n");
+        let p = provider(Kind::Compatible, &format!("{base}/v1"));
+        let c = client().unwrap();
+        let (text, u) = tauri::async_runtime::block_on(ask_whole(&c, &p, Some("sk-1"), "m", &json!({ "messages": [{ "role": "user", "content": "hi" }], "min_p": 0.1 }))).unwrap();
+        assert_eq!(text, "OK");
+        assert_eq!((u.input, u.output), (9, 2));
+        let seen = h.join().unwrap();
+        assert_eq!(seen[0], "/v1/chat/completions");
+        assert!(seen[1].contains("\"model\":\"m\"") && !seen[1].contains("min_p"));
+        assert!(seen.iter().any(|h| h.eq_ignore_ascii_case("authorization: Bearer sk-1")));
+    }
+
+    #[test]
+    fn talks_to_an_anthropic_style_server() {
+        let (base, h) = fake_server("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":4,\"output_tokens\":1}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":3}}\n\n");
+        let p = provider(Kind::Anthropic, &base);
+        let c = client().unwrap();
+        let (text, u) = tauri::async_runtime::block_on(ask_whole(&c, &p, Some("ak"), "claude", &json!({ "messages": [{ "role": "system", "content": "s" }, { "role": "user", "content": "hi" }] }))).unwrap();
+        assert_eq!(text, "Hi");
+        assert_eq!((u.input, u.output), (4, 3));
+        let seen = h.join().unwrap();
+        assert_eq!(seen[0], "/v1/messages");
+        assert!(seen.iter().any(|h| h.eq_ignore_ascii_case("x-api-key: ak")));
+        assert!(seen.iter().any(|h| h.eq_ignore_ascii_case("anthropic-version: 2023-06-01")));
+    }
+
+    #[test]
+    fn talks_to_a_gemini_style_server() {
+        let (base, h) = fake_server("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Yo\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":2,\"candidatesTokenCount\":1}}\n\n");
+        let p = provider(Kind::Gemini, &base);
+        let c = client().unwrap();
+        let (text, _) = tauri::async_runtime::block_on(ask_whole(&c, &p, Some("gk"), "models/gemini-x", &json!({ "messages": [{ "role": "user", "content": "hi" }] }))).unwrap();
+        assert_eq!(text, "Yo");
+        let seen = h.join().unwrap();
+        assert_eq!(seen[0], "/v1beta/models/gemini-x:streamGenerateContent?alt=sse");
+        assert!(seen.iter().any(|h| h.eq_ignore_ascii_case("x-goog-api-key: gk")));
+    }
+
+    #[test]
+    fn a_refused_setting_is_retried_without_it() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let mut bodies = Vec::new();
+            for n in 0..2 {
+                let Ok(Some(mut req)) = server.recv_timeout(Duration::from_secs(20)) else { break };
+                let mut b = String::new();
+                let _ = req.as_reader().read_to_string(&mut b);
+                bodies.push(b);
+                let resp = if n == 0 {
+                    tiny_http::Response::from_string("{\"error\":{\"message\":\"Unsupported parameter: 'temperature' is not supported with this model.\"}}").with_status_code(400)
+                } else {
+                    tiny_http::Response::from_string("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n")
+                };
+                let _ = req.respond(resp);
+            }
+            bodies
+        });
+        let p = provider(Kind::Openai, &format!("http://127.0.0.1:{port}/v1"));
+        let c = client().unwrap();
+        let (text, _) = tauri::async_runtime::block_on(ask_whole(&c, &p, Some("k"), "o9", &json!({ "messages": [{ "role": "user", "content": "x" }], "temperature": 0.5 }))).unwrap();
+        assert_eq!(text, "done");
+        let bodies = h.join().unwrap();
+        assert!(bodies[0].contains("temperature") && !bodies[1].contains("temperature"));
+    }
 }
