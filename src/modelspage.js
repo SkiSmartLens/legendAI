@@ -24,16 +24,33 @@
       if (arg && ["computer", "providers", "routing", "usage"].includes(arg)) tab = arg;
       const tabs = el("div", "tabs");
       tabs.setAttribute("role", "tablist");
-      for (const [id, name] of [["computer", "On this computer"], ["providers", "Cloud providers"], ["routing", "Routing"], ["usage", "Usage"]]) {
+      tabs.setAttribute("aria-label", "Models");
+      const TABS = [["computer", "On this computer"], ["providers", "Cloud providers"], ["routing", "Routing"], ["usage", "Usage"]];
+      // A tab keeps the focus when it's picked (the page is drawn again), and ← → Home End move between them.
+      const pick = (id) => { tab = id; NHShell.go("models", id); setTimeout(() => document.querySelector(".tabs .tab.on")?.focus(), 0); };
+      for (const [id, name] of TABS) {
         const b = el("button", "tab" + (tab === id ? " on" : ""), name);
         b.type = "button";
+        b.id = `models-tab-${id}`;
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", String(tab === id));
-        b.onclick = () => { tab = id; NHShell.go("models", id); };
+        b.setAttribute("aria-controls", "models-tabpanel");
+        b.tabIndex = tab === id ? 0 : -1;
+        b.onclick = () => pick(id);
+        b.onkeydown = (e) => {
+          const i = TABS.findIndex(([x]) => x === id);
+          const to = { ArrowRight: (i + 1) % TABS.length, ArrowLeft: (i - 1 + TABS.length) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+          if (to == null) return;
+          e.preventDefault();
+          pick(TABS[to][0]);
+        };
         tabs.appendChild(b);
       }
       body.appendChild(tabs);
       const pane = el("div");
+      pane.id = "models-tabpanel";
+      pane.setAttribute("role", "tabpanel");
+      pane.setAttribute("aria-labelledby", `models-tab-${tab}`);
       body.appendChild(pane);
       if (!T?.invoke && tab !== "computer") {
         pane.appendChild(el("p", "empty-note", "Cloud providers can be set up in the New Horizon app."));

@@ -124,9 +124,12 @@
       body.appendChild(answerBox);
       askB.onclick = () => { const v = input.value.trim(); if (!v) { input.focus(); return; } askKnowledge(v, answerBox, askB); };
       const filters = el("div", "k-filters");
+      filters.setAttribute("role", "group");
+      filters.setAttribute("aria-label", "Show");
       for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"]]) {
         const b = el("button", "k-filter" + (filter === id ? " on" : ""), name);
         b.type = "button";
+        b.setAttribute("aria-pressed", String(filter === id));
         b.onclick = () => { filter = id; NHShell.redraw(); };
         filters.appendChild(b);
       }
