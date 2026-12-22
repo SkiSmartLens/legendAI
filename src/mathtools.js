@@ -41,11 +41,13 @@
     // A filter, then the tools in groups.
     const find = el("input", "text-in mathtools-find");
     find.type = "search"; find.placeholder = "Find a tool (matrix, triangle, mean…)"; find.setAttribute("aria-label", "Find a math tool");
-    const none = el("p", "msg-line", "No tool matches. Try fewer letters.");
-    none.hidden = true;
+    const none = el("p", "msg-line", "");
+    none.setAttribute("role", "status");
     const items = [];
-    for (const g of GROUPS) {
-      const tools = available().filter((t) => t[4] === g);
+    const fold = (t) => t.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase();
+    // A tool with a group that isn't listed still shows, under Other.
+    for (const g of [...GROUPS, "Other"]) {
+      const tools = available().filter((t) => (GROUPS.includes(t[4]) ? t[4] : "Other") === g);
       if (!tools.length) continue;
       const sec = el("div", "mathtools-group");
       const head = el("h3", "mathtools-head", g);
@@ -57,26 +59,41 @@
         // Focus is put back on the opener first, so the tool picked returns there when it closes.
         b.onclick = () => { closeIt(true); run(); };
         sec.append(b);
-        items.push({ b, sec, text: `${name} ${sub} ${g}`.toLowerCase() });
+        items.push({ b, sec, text: fold(`${name} ${sub} ${g}`) });
       }
       list.append(sec);
     }
     const filter = () => {
-      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const words = fold(find.value).split(/\s+/).filter(Boolean);
       let shown = 0;
       for (const it of items) { it.b.hidden = !words.every((w) => it.text.includes(w)); if (!it.b.hidden) shown++; }
       for (const sec of list.children) sec.hidden = ![...sec.querySelectorAll(".mathtools-item")].some((b) => !b.hidden);
-      none.hidden = shown > 0;
+      none.textContent = !words.length ? "" : shown ? `${shown} tool${shown === 1 ? "" : "s"} match.` : "No tool matches. Try fewer letters.";
     };
     find.addEventListener("input", filter);
+    // Up and down move through the tools shown; up from the first goes back to the box.
+    list.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const vis = items.filter((it) => !it.b.hidden).map((it) => it.b), i = vis.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      if (e.key === "ArrowDown") vis[Math.min(vis.length - 1, i + 1)].focus();
+      else if (i === 0) find.focus();
+      else vis[i - 1].focus();
+    });
     find.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter") { const first = items.find((it) => !it.b.hidden); if (first) { e.preventDefault(); first.b.click(); } }
       else if (e.key === "ArrowDown") { const first = items.find((it) => !it.b.hidden); if (first) { e.preventDefault(); first.b.focus(); } }
     });
     p.append(h, el("p", "panel-sub", "Worked out on this computer, without a model, so they work offline and give the same answer every time."), find, none, list);
     o.appendChild(p);
     document.body.appendChild(o);
-    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      // Escape in the box with text in it clears the text first.
+      if (e.target === find && find.value) { e.preventDefault(); e.stopImmediatePropagation(); find.value = ""; filter(); return; }
+      const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = () => closeIt();
     let downOn = null;
