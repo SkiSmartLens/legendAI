@@ -180,11 +180,13 @@
   mb?.querySelector("#model-name")?.after(hint);
   function updatePrice() {
     const e = typeof engine === "object" && engine ? engine : {};
-    const c = e.cloud;
     const cur = typeof current === "object" ? current : null;
+    // A chat that keeps its own model (its menu) is priced with that one.
+    const own = cur?.model && cur.model !== "local" ? window.NHRoute?.byKey(cur.model) : null;
+    const c = own || e.cloud;
     const proj = cur?.project && typeof projects !== "undefined" ? projects.find((x) => x.id === cur.project) : null;
-    // Not for a question that will run here anyway: a private chat, a Local only project, a project that uses the model here.
-    if (!c || c.price_in == null || c.price_out == null || window.NHRoute?.localOnly(cur?.project, cur) || proj?.model === "local") { hint.hidden = true; return; }
+    // Not for a question that will run here anyway: a private chat, a Local only project, a chat or project that uses the model here.
+    if (!c || c.price_in == null || c.price_out == null || window.NHRoute?.localOnly(cur?.project, cur) || cur?.model === "local" || (!own && proj?.model === "local")) { hint.hidden = true; return; }
     const chat = (typeof current === "object" && current?.items) || [];
     const chars = 2500 + chat.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0) + (document.getElementById("prompt")?.value.length || 0);
     const dollars = ((chars / 3.5) * c.price_in + 800 * c.price_out) / 1e6;
