@@ -1,5 +1,5 @@
 // Systems of linear equations (Go anywhere, and Math tools): two to four equations like 2x + 3y = 7, one per
-// line, solved exactly with fractions by elimination: one solution, none (the lines are parallel), or
+// line, solved exactly with fractions by elimination: one solution, none (they contradict each other), or
 // infinitely many (written with a free variable). Worked out on this computer, without a model.
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
@@ -12,35 +12,57 @@
   const div = (a, b) => Q(a.n * b.d, a.d * b.n);
   const zero = (a) => a.n === 0n;
   const str = (a) => (a.d === 1n ? String(a.n) : `${a.n}/${a.d}`);
-  const fromText = (t) => { const m = /^(\d*)\.(\d+)$/.exec(t); if (!m) return Q(BigInt(t)); const d = 10n ** BigInt(m[2].length); return Q(BigInt(m[1] || "0") * d + BigInt(m[2]), d); };
+  const fromText = (t) => {
+    if (/^\d+\.?$/.test(t)) return Q(BigInt(t.replace(".", "")));
+    const m = /^(\d*)\.(\d+)$/.exec(t);
+    if (!m) throw new Error(`New Horizon can't read the number "${t}".`);
+    const d = 10n ** BigInt(m[2].length);
+    return Q(BigInt(m[1] || "0") * d + BigInt(m[2]), d);
+  };
 
-  /** "2x + 3y - z = 7" -> { coef: {x: 2, y: 3, z: -1}, rhs } (both sides may have terms). */
+  /** "2x + 3y - z = 7" -> { coef: {x: 2, y: 3, z: -1}, rhs } (both sides may have terms). Only linear terms
+   *  with one-letter variables: a number, a letter or both (2x, 1/2x, x/2, 3*y), each after + or -. */
   function readEquation(line) {
-    const s = line.toLowerCase().replace(/[−–]/g, "-").replace(/\s+/g, "").replace(/·|\*/g, "");
+    const shown = line.trim();
+    const s = line.toLowerCase().replace(/[−–]/g, "-").replace(/·/g, "*");
     const parts = s.split("=");
-    if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error(`"${line.trim()}" needs one = sign, like 2x + 3y = 7.`);
-    const coef = {}, rhs = { v: Q(0n) };
+    if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) throw new Error(`"${shown}" needs one = sign, like 2x + 3y = 7.`);
+    const coef = {};
+    let rhs = Q(0n);
+    const isNum = (t) => t !== undefined && /^(\d+\.?\d*|\.\d+)$/.test(t);
+    const isVar = (t) => t !== undefined && /^[a-z]$/.test(t);
     const side = (text, sign) => {
-      const re = /([+-]?)(\d*\.?\d*)(?:\/(\d+))?([a-z]?)/gy;
-      let at = 0;
-      while (at < text.length) {
-        re.lastIndex = at;
-        const m = re.exec(text);
-        if (!m || m[0] === "" || (m[0] === "+" || m[0] === "-")) throw new Error(`New Horizon can't read "${text.slice(at, at + 8)}" in "${line.trim()}".`);
-        at = re.lastIndex;
-        const [, sg, num, den, v] = m;
-        if (!num && !v) throw new Error(`New Horizon can't read "${line.trim()}".`);
-        let c = num ? fromText(num) : Q(1n);
-        if (den) c = div(c, Q(BigInt(den)));
-        if (sg === "-") c = Q(-c.n, c.d);
-        if (sign < 0) c = Q(-c.n, c.d);
+      const toks = text.replace(/\.\s*$/, "").match(/\d+\.?\d*|\.\d+|[a-z]|[-+*\/]|\S/g) || [];
+      let i = 0, first = true;
+      while (i < toks.length) {
+        let sg = 1, saw = false;
+        while (toks[i] === "+" || toks[i] === "-") { if (toks[i] === "-") sg = -sg; saw = true; i++; }
+        if (!first && !saw) throw new Error(`In "${shown}", put + or - between terms. Only linear equations with one-letter variables work here (no xy or x2).`);
+        first = false;
+        let c = Q(1n), num = false, v = null;
+        if (isNum(toks[i])) {
+          c = fromText(toks[i++]); num = true;
+          for (;;) {
+            if ((toks[i] === "*" || toks[i] === "/") && isNum(toks[i + 1])) { const n = fromText(toks[i + 1]); c = toks[i] === "*" ? mul(c, n) : div(c, n); i += 2; continue; }
+            if (toks[i] === "*" && isVar(toks[i + 1])) { i++; break; }
+            break;
+          }
+        }
+        if (isVar(toks[i])) {
+          v = toks[i++];
+          if (isVar(toks[i]) || isNum(toks[i])) throw new Error(`"${v}${toks[i]}" in "${shown}": only one-letter variables and linear terms work here, with + or - between terms.`);
+          if (toks[i] === "/" && isNum(toks[i + 1])) { c = div(c, fromText(toks[i + 1])); i += 2; }
+        }
+        if (!num && !v) throw new Error(`New Horizon can't read "${toks.slice(i, i + 3).join("")}" in "${shown}".`);
+        if (i < toks.length && toks[i] !== "+" && toks[i] !== "-") throw new Error(`New Horizon can't read "${toks.slice(i, i + 3).join("")}" in "${shown}" (brackets and products of letters aren't handled).`);
+        if (sg * sign < 0) c = Q(-c.n, c.d);
         if (v) coef[v] = add(coef[v] || Q(0n), c);
-        else rhs.v = sub(rhs.v, c); // a number on the left goes to the right
+        else rhs = sub(rhs, c); // a number on the left goes to the right
       }
     };
     side(parts[0], 1);
     side(parts[1], -1);
-    return { coef, rhs: rhs.v };
+    return { coef, rhs };
   }
 
   /** Solve: { vars, kind: "one" | "none" | "many", values?: {x: "3"}, general?: ["x = 2 - t", ...] } */
@@ -49,7 +71,8 @@
     if (lines.length < 2) throw new Error("Write at least two equations, one per line.");
     if (lines.length > 4) throw new Error("Four equations at most.");
     const eqs = lines.map(readEquation);
-    const vars = [...new Set(eqs.flatMap((e) => Object.keys(e.coef)))].sort((a, b) => (a === "x" ? -1 : b === "x" ? 1 : a.localeCompare(b)));
+    const rank = (v) => { const k = "xyzw".indexOf(v); return k >= 0 ? k : 4 + v.charCodeAt(0); }; // x, y, z, w, then a, b, …
+    const vars = [...new Set(eqs.flatMap((e) => Object.keys(e.coef)))].sort((a, b) => rank(a) - rank(b));
     if (!vars.length) throw new Error("There are no letters to solve for.");
     if (vars.length > 4) throw new Error("Four letters at most.");
     // Row reduction to reduced row echelon form.
@@ -83,7 +106,7 @@
         const k = M[i][fc];
         if (zero(k)) continue;
         const neg = Q(-k.n, k.d), abs = Q(neg.n < 0n ? -neg.n : neg.n, neg.d);
-        const ks = abs.n === 1n && abs.d === 1n ? "" : str(abs);
+        const ks = abs.n === 1n && abs.d === 1n ? "" : abs.d === 1n ? str(abs) : `(${str(abs)})`; // (1/2)y, not 1/2y
         t = t === "0" ? `${neg.n < 0n ? "-" : ""}${ks}${vars[fc]}` : `${t} ${neg.n < 0n ? "-" : "+"} ${ks}${vars[fc]}`;
       }
       return `${vars[c]} = ${t}`;
@@ -133,7 +156,8 @@
       const ans = el("p", "sys-answer");
       let said;
       if (r.kind === "one") said = r.vars.map((v) => `${v} = ${r.values[v]}`).join(", ");
-      else if (r.kind === "none") said = "no solution: the equations contradict each other (parallel lines or planes)";
+      else if (r.kind === "none") said = "no solution: the equations contradict each other (elimination ends with 0 equal to a number that isn't 0)";
+      else if (!r.general.length) said = `infinitely many solutions: every value of ${r.free.join(" and ")} works (each equation is always true)`;
       else said = `infinitely many solutions: ${r.general.join(", ")}, for any ${r.free.join(" and ")}`;
       ans.append(el("strong", null, "Answer: "), document.createTextNode(said));
       out.append(ans);
