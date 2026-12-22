@@ -132,6 +132,14 @@ Extensions, each a full page.
 - **Change this answer** (More, on the last answer): simpler, more detail, shorter, with an example, as steps,
   or for a 10-year-old. **Homework hints** is a practice partner that gives hints, not answers.
 - **Plugins per project:** a project's page can turn plugins off for its chats.
+- **Charts:** More → Chart this table draws an answer's table as bars, a line or a pie (Save picture); the /chart
+  prompt asks for a chart block, drawn in the answer.
+- **Check, then fix:** Check this answer can also check against the web (with web search on), and a note that
+  found something can be sent back to fix the last answer.
+- **Study plan** workflow: a day-by-day plan up to a test, added to a project's tasks with dates after you check it.
+- **PDF pages:** longer PDFs are read with their page numbers, so answers can say which page.
+- **Graphics card:** Models → On this computer shows it; with a dedicated card, Ollama or LM Studio can run bigger
+  models on it, and New Horizon adds them.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
