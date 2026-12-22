@@ -375,3 +375,13 @@
 .focus-time { font-variant-numeric: tabular-nums; font-size: 15px; margin-right: auto; }
 .focus-title { margin: 0 0 6px; font-weight: 600; }
 .focus-sub { margin: 4px 0 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Your week (week.js) */
+.week-lead { margin: 4px 0 12px; }
+.week-chart { display: flex; gap: 8px; align-items: flex-end; height: 150px; margin: 8px 0; }
+.week-day { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; min-width: 0; }
+.week-bar { flex: 1; width: 100%; max-width: 36px; display: flex; align-items: flex-end; background: var(--accent-soft); border-radius: 6px; overflow: hidden; }
+.week-fill { width: 100%; background: var(--accent-text); border-radius: 6px 6px 0 0; min-height: 0; }
+.week-lab { font-size: 12px; margin-top: 4px; }
+.week-day.today .week-lab { font-weight: 600; }
+.week-extra { font-size: 11px; color: var(--muted); min-height: 14px; white-space: nowrap; }

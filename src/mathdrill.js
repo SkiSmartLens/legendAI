@@ -213,7 +213,7 @@
       tries++;
       foot.replaceChildren();
       if (m === "right") {
-        if (tries === 1) { right++; streak++; done++; } // a retry was counted at its first try
+        if (tries === 1) { right++; streak++; done++; window.NHWeek?.log("drill", true); } // a retry was counted at its first try
         out.textContent = `Right: ${prob.shown}.${tries > 1 ? "" : streak >= 3 ? ` That's ${streak} in a row.` : ""} Press Enter for the next one.`;
         out.className = "drill-out right";
         showScore();
@@ -221,7 +221,7 @@
       }
       out.textContent = m === "partial" ? `That's part of it: there ${prob.answers.length === 2 ? "are two answers" : "is more"}. ${prob.how}` : `Not quite. ${prob.how}`;
       out.className = "drill-out wrong";
-      if (tries === 1) { done++; streak = 0; showScore(); }
+      if (tries === 1) { done++; streak = 0; showScore(); window.NHWeek?.log("drill", false); }
       const show = el("button", "btn-outline small", "Show the answer"); show.type = "button";
       show.onclick = () => { out.textContent = `The answer: ${prob.shown}. ${prob.how}`; show.remove(); };
       foot.append(show);

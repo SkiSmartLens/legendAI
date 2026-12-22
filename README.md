@@ -166,6 +166,8 @@ Extensions, each a full page.
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
   like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
+- **Your week** (Go anywhere): focus minutes, flashcards reviewed and practice problems for each of the last
+  7 days, with how many days in a row you've studied. Counted on this computer only.
 - **Study a function** (Go anywhere): type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out its domain, zeros,
   y-intercept, holes, vertical, horizontal and slant asymptotes, end behaviour, turning points, where it goes up
   and down, and whether it's even or odd, with a graph. Found numerically on this computer, without a model; Ask

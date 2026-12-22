@@ -1943,6 +1943,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     d.next.click();
     check(d.out.textContent === "" && d.box.value === "", "New problem starts fresh");
     d.close();
+    // Your week: that problem was counted (wrong at its first try), and focus minutes come from focus.js's log
+    const wk = w.NHWeek.days();
+    check(wk.length === 7 && wk[6].drill === 1 && wk[6].right === 0, "Your week counts the practice problem: " + JSON.stringify(wk[6]));
+    w.localStorage.setItem("nh-focus-log", JSON.stringify({ [wk[5].key]: 50, [wk[6].key]: 25 }));
+    w.localStorage.setItem("nh-week", JSON.stringify({ [wk[6].key]: { drill: 1, right: 0 } }));
+    w.NHWeek.log("cards"); w.NHWeek.log("cards");
+    const sum = w.NHWeek.summary().text;
+    check(sum === "1 h 15 min of focus, 2 flashcards reviewed and 1 practice problem (0 right).", "the week in one sentence: " + sum);
+    check(w.NHWeek.streak() === 2, "two days in a row: " + w.NHWeek.streak());
+    w.NHWeek.open();
+    const wp = w.document.querySelector(".week-panel");
+    check(wp && wp.querySelectorAll(".week-day").length === 7 && /Thursday|Monday|Tuesday|Wednesday|Friday|Saturday|Sunday/.test(wp.querySelector(".week-day").getAttribute("aria-label")), "the week panel shows 7 days");
+    wp.querySelector(".close").click();
+    w.localStorage.removeItem("nh-focus-log"); w.localStorage.removeItem("nh-week");
   }
   // Study a function: domain, zeros, asymptotes and turning points, found on this computer, with a graph
   {
