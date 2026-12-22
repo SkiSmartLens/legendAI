@@ -1918,6 +1918,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/Not quite/.test(d.out.textContent) && [...w.document.querySelectorAll(".drill-panel button")].some((b) => b.textContent === "Show the answer"), "a wrong answer says so: " + d.out.textContent);
     d.box.value = p.answers.map(String).join(" or x = "); d.check.click();
     check(/^Right/.test(d.out.textContent), "the right answer is marked right: " + d.out.textContent);
+    check(w.NHDrill.mark({ answers: [Math.sqrt(3) / 2], exact: true }, "√3/2") === "right" && w.NHDrill.mark({ answers: [Math.sqrt(3) / 2], exact: true }, "0.8660254037844386") === "decimal" && w.NHDrill.mark({ answers: [], none: true }, "undefined") === "right" && w.NHDrill.mark({ answers: [2 * Math.PI / 3], exact: true }, "2π/3") === "right" && w.NHDrill.mark({ answers: [120] }, "120°") === "right", "unit-circle answers: √3/2, undefined, 2π/3, 120°");
     check(w.NHDrill.mark({ answers: [-2, 3] }, "x = 3") === "partial" && w.NHDrill.mark({ answers: [2 / 3] }, "2/3") === "right" && w.NHDrill.mark({ answers: [], none: true }, "none") === "right" && w.NHDrill.mark({ answers: [1] }, "banana") === "unread", "answers are read as numbers, fractions and none");
     check(d.problem === p && /^1 of 1|^0 of 1/.test(w.document.querySelector(".drill-score").textContent), "a problem is counted once, at its first try: " + w.document.querySelector(".drill-score").textContent);
     d.next.click();

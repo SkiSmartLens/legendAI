@@ -71,6 +71,34 @@
       const q = base === 10 ? `Solve for x: log(x${lin(-a)}) = ${n}` : `Solve for x: log_${base}(x${lin(-a)}) = ${n}`;
       return { q, answers: [x], shown: `x = ${x}`, how: `Rewrite it as a power: x${lin(-a)} = ${base}^${n}.`, single: true };
     } },
+    inverse: { name: "Inverse functions", make() {
+      const a = nz(-5, 5), b = ri(-9, 9), x = ri(-6, 6), k = a * x + b;
+      return { q: `f(x) = ${coef(a, "x")}${lin(b)}. What is f⁻¹(${k})?`, answers: [x], shown: String(x), how: `f⁻¹(${k}) is the x that makes f(x) = ${k}: solve ${coef(a, "x")}${lin(b)} = ${k}.`, single: true };
+    } },
+    trig: { name: "Unit circle values", make() {
+      // [angle in sixths/quarters of π as text, radians, degrees]
+      const angles = [["0", 0], ["π/6", 30], ["π/4", 45], ["π/3", 60], ["π/2", 90], ["2π/3", 120], ["3π/4", 135], ["5π/6", 150], ["π", 180], ["7π/6", 210], ["5π/4", 225], ["4π/3", 240], ["3π/2", 270], ["5π/3", 300], ["7π/4", 315], ["11π/6", 330]];
+      const [name, deg] = pick(angles);
+      const fn = pick(["sin", "cos", "tan"]);
+      const r = (deg * Math.PI) / 180;
+      const exact = (v) => { // the exact form of a unit-circle value
+        const s = v < 0 ? "-" : "", a = Math.abs(v);
+        for (const [n, t] of [[0, "0"], [0.5, "1/2"], [Math.SQRT2 / 2, "√2/2"], [Math.sqrt(3) / 2, "√3/2"], [1, "1"], [Math.sqrt(3) / 3, "√3/3"], [Math.sqrt(3), "√3"]]) if (Math.abs(a - n) < 1e-9) return n === 0 ? "0" : s + t;
+        return String(v);
+      };
+      if (fn === "tan" && (deg === 90 || deg === 270)) return { q: `What is tan(${name})? Write undefined if it has no value.`, answers: [], none: true, shown: "undefined (cos is 0 there)", how: "tan = sin / cos, and cos is 0 at the top and bottom of the circle." };
+      const v = fn === "sin" ? Math.sin(r) : fn === "cos" ? Math.cos(r) : Math.tan(r);
+      const clean = Math.abs(v) < 1e-12 ? 0 : v;
+      return { q: `What is ${fn}(${name})? Give the exact value, like √3/2.`, answers: [clean], shown: exact(clean), how: `${name} is ${deg}°. On the unit circle, cos is the x and sin is the y${fn === "tan" ? ", and tan = sin / cos" : ""}; the reference angle sets the size and the quadrant sets the sign.`, single: true, exact: true };
+    } },
+    radians: { name: "Degrees and radians", make() {
+      const deg = pick([30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330, 360, -45, -90, 720]);
+      const r = (deg * Math.PI) / 180;
+      const g = gcd(Math.abs(deg), 180), n = deg / g, d = 180 / g;
+      const name = `${n === 1 ? "" : n === -1 ? "-" : n}π${d === 1 ? "" : `/${d}`}`;
+      if (Math.random() < 0.5) return { q: `Write ${deg}° in radians (with π, like 2π/3).`, answers: [r], shown: name, how: "Multiply by π/180.", single: true, exact: true };
+      return { q: `Write ${name} radians in degrees.`, answers: [deg], shown: `${deg}°`, how: "Multiply by 180/π.", single: true };
+    } },
     domain: { name: "Domains", make() {
       const a = ri(-8, 8);
       if (Math.random() < 0.5) return { q: `f(x) = sqrt(x${lin(-a)}). Its domain is x ≥ what number?`, answers: [a], shown: `x ≥ ${a}`, how: "What's under a square root can't be negative: set it ≥ 0.", single: true };
@@ -82,8 +110,8 @@
   function readAnswer(text) {
     const s = String(text || "").trim().toLowerCase();
     if (!s) return null;
-    if (/^(none|no solution|no asymptote|there (is|are) none|dne|∅|no)\.?$/.test(s)) return { values: [], none: true };
-    const parts = s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b[a-z]\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+    if (/^(none|no solution|no asymptote|there (is|are) none|dne|∅|no|undefined|undef)\.?$/.test(s)) return { values: [], none: true };
+    const parts = s.replace(/°|\bdeg(?:rees?)?\b|\brad(?:ians?)?\b/g, "").replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b[a-z]\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
     const values = [];
     for (const p of parts) {
       try {
@@ -106,7 +134,11 @@
     const want = prob.answers;
     const got = a.values.filter((v, i) => a.values.findIndex((w) => close(v, w)) === i);
     const hits = got.filter((v) => want.some((w) => close(v, w))).length;
-    if (hits === want.length && got.length === want.length) return "right";
+    if (hits === want.length && got.length === want.length) {
+      // "Give the exact value": 0.866 is the right size but not exact (√3/2 is).
+      if (prob.exact && /\d\.\d/.test(String(text)) && !want.every((w) => Number.isInteger(w))) return "decimal";
+      return "right";
+    }
     if (hits && got.length < want.length && hits === got.length) return "partial";
     return "wrong";
   }
@@ -176,6 +208,7 @@
     check.onclick = () => {
       if (!prob || out.classList.contains("right")) return;
       const m = mark(prob, box.value);
+      if (m === "decimal") { out.textContent = "That's the right size, but write it exactly (with √ or π), not as a decimal."; out.className = "drill-out"; return; }
       if (m === "unread") { out.textContent = "New Horizon couldn't read that answer. Write a number (like -3, 2/3 or sqrt(2)), two with a comma, or none."; out.className = "drill-out"; return; }
       tries++;
       foot.replaceChildren();
