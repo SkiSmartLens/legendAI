@@ -109,17 +109,20 @@
     const row = el("div", "btn-row");
     const add = (text, fn, primary) => { const b = el("button", primary ? "btn-primary small" : "btn-outline small", text); b.type = "button"; b.onclick = () => { closeIt(); fn(); }; row.append(b); };
     if (due && window.NHReview?.open) add(`Review ${plural(due, "card")} due now`, () => NHReview.open(), true);
-    if (window.NHFocus) add("Start a focus session", () => NHFocus.start(25));
+    const running = window.NHFocus?.now;
+    if (window.NHFocus && !(running && running.kind === "focus" && running.end > Date.now())) add("Start a focus session", () => NHFocus.start(25));
     if (window.NHDrill) add("Math practice", () => NHDrill.open());
 
     p.append(h, lead, chart, key, row, el("p", "panel-sub", "Counted on this computer only."));
     o.appendChild(p);
     document.body.appendChild(o);
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
     (row.querySelector("button") || x).focus();
   }
 

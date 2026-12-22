@@ -139,7 +139,15 @@
       for (const [k, v] of rows) facts.append(el("dt", null, k), el("dd", null, v));
       if (!fromBox) box.value = rad && rad !== "0" ? `${dec(deg)}° (${rad})` : `${dec(deg)}°`;
     }
-    const set = (d, fromBox) => { deg = d; draw(fromBox); };
+    // The facts are read out once things settle (not at every key or arrow press).
+    let quiet = null;
+    const set = (d, fromBox) => {
+      deg = d;
+      facts.setAttribute("aria-live", "off");
+      draw(fromBox);
+      clearTimeout(quiet);
+      if (!dragging) quiet = setTimeout(() => { facts.setAttribute("aria-live", "polite"); facts.replaceChildren(...facts.childNodes); }, 700);
+    };
 
     // Dragging: the angle from the centre, pulled to a special angle within 4°.
     const fromPointer = (ev) => {
@@ -185,7 +193,7 @@
         const rad = radians(Math.round(deg * 1e6) / 1e6);
         closeIt();
         if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-        els.prompt.value = `On the unit circle, why is the point at ${dec(deg)}°${rad ? ` (${rad})` : ""} ${a.exact ? `(${a.exact.cos}, ${a.exact.sin})` : `about (${dec(a.cos)}, ${dec(a.sin)})`}? Explain with the reference angle and the signs in its quadrant, step by step.`;
+        els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `On the unit circle, why is the point at ${dec(deg)}°${rad ? ` (${rad})` : ""} ${a.exact ? `(${a.exact.cos}, ${a.exact.sin})` : `about (${dec(a.cos)}, ${dec(a.sin)})`}? Explain with the reference angle and the signs in its quadrant, step by step.`;
         els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
         els.prompt.focus();
       };
@@ -193,10 +201,12 @@
     }
 
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
 
     const first = readAngle(start);
     set(Number.isFinite(first) ? first : 30);

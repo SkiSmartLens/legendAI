@@ -117,7 +117,7 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
     let downOn = null;
@@ -141,7 +141,7 @@
         ask.onclick = () => {
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = `Help me analyze the literary devices in this passage, and what effect each one has. Don't write my analysis for me: ask me questions and point me to lines.\n\n${box.value.trim()}`;
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Help me analyze the literary devices in this passage, and what effect each one has. Don't write my analysis for me: ask me questions and point me to lines.\n\n${box.value.trim()}`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
         };

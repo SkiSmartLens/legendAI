@@ -168,9 +168,12 @@
     while (p.length > 1 && isZero(p[0])) { p = p.slice(1); zeroMult++; }
     const lead = p[p.length - 1].n, last = p[0].n;
     if (Math.abs(lead) > 1e6 || Math.abs(last) > 1e6) throw new Error("The numbers are too big to list every candidate.");
-    const cands = [];
+    const cands = [], seen = new Set();
+    const cauchy = 1 + Math.max(0, ...p.slice(0, -1).map((c) => Math.abs(c.n / c.d) / Math.abs(lead)));
     if (deg(p) >= 1) for (const a of divisors(last)) for (const b of divisors(lead)) {
-      for (const s of [1, -1]) { const c = F(s * a, b); if (!cands.some((x) => x.n === c.n && x.d === c.d)) cands.push(c); }
+      if (a / b > cauchy + 1e-9) continue; // can't be a zero (and keeps the list short)
+      for (const s of [1, -1]) { const c = F(s * a, b), key = `${c.n}/${c.d}`; if (!seen.has(key)) { seen.add(key); cands.push(c); } }
+      if (cands.length > 20000) throw new Error("There are too many candidates to try here.");
     }
     cands.sort((x, y) => x.n / x.d - y.n / y.d);
     const zeros = zeroMult ? [{ z: ZERO, m: zeroMult }] : [];
@@ -282,18 +285,20 @@
     o.appendChild(pn);
     document.body.appendChild(o);
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
     const keep = () => { try { localStorage.setItem("nh-poly", JSON.stringify({ p: box.value.slice(0, 500), by: byBox.value.slice(0, 200) })); } catch { /* full */ } };
-    const fail = (e) => out.replaceChildren(el("p", "msg-line", `New Horizon couldn't do it: ${e?.message || e}`));
+    const fail = (e) => { foot.replaceChildren(); out.replaceChildren(el("p", "msg-line", `New Horizon couldn't do it: ${e?.message || e}`)); };
     const line = (label, text) => { const p = el("p", "poly-line"); p.append(el("strong", null, label + " "), document.createTextNode(text)); return p; };
     const askBtn = (text) => {
       foot.replaceChildren();
       if (typeof els !== "object" || !els.prompt) return;
       const ask = el("button", "btn-outline small", "Ask how to do it by hand"); ask.type = "button";
-      ask.onclick = () => { closeIt(); if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat"); els.prompt.value = text; els.prompt.dispatchEvent(new Event("input", { bubbles: true })); els.prompt.focus(); };
+      ask.onclick = () => { closeIt(); if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat"); els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + text; els.prompt.dispatchEvent(new Event("input", { bubbles: true })); els.prompt.focus(); };
       foot.append(ask);
     };
 

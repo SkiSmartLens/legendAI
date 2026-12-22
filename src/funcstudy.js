@@ -324,10 +324,12 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const close = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); close(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = close;
-    o.addEventListener("click", (e) => { if (e.target === o) close(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) close(); }); // a drag that ends outside doesn't close it
     box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
     go.onclick = () => {
       try { localStorage.setItem("nh-func", box.value.slice(0, 500)); } catch { /* full */ }
@@ -350,7 +352,7 @@
         ask.onclick = () => {
           close();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = `Show me how to find these by hand for f(${res.v}) = ${res.text}, step by step, the way a precalculus class would. ` +
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Show me how to find these by hand for f(${res.v}) = ${res.text}, step by step, the way a precalculus class would. ` +
             `New Horizon worked them out numerically:\n${res.facts.map(([k, val]) => `- ${k}: ${val}`).join("\n")}`;
           els.prompt.dispatchEvent(new Event("input"));
           els.prompt.focus();

@@ -126,10 +126,12 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
     for (const b of [box, nBox]) b.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
     const line = (label, text) => { const q = el("p", "seq-line"); q.append(el("strong", null, label + " "), document.createTextNode(text)); return q; };
 
@@ -137,7 +139,8 @@
       try { localStorage.setItem("nh-seq", box.value.slice(0, 400)); } catch { /* full */ }
       out.replaceChildren(); foot.replaceChildren();
       let a;
-      try { a = read(box.value); } catch (e) { out.append(el("p", "msg-line", e.message)); return; }
+      const asked = box.value.trim();
+      try { a = read(asked); } catch (e) { out.append(el("p", "msg-line", e.message)); return; }
       const want = Number(nBox.value);
       const k = Math.max(1, Math.min(10000, Math.round(Number.isFinite(want) && nBox.value !== "" ? want : 20)));
       if (String(k) !== String(nBox.value)) nBox.value = String(k);
@@ -162,7 +165,7 @@
         ask.onclick = () => {
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = `Show me how to find the pattern in the sequence ${box.value.trim()} by hand: what kind it is, the nth-term formula, and the sum of the first ${k} terms.` + (pat ? ` (My computer got ${pat.nth}.)` : "");
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Show me how to find the pattern in the sequence ${asked} by hand: what kind it is, the nth-term formula, and the sum of the first ${k} terms.` + (pat ? ` (My computer got ${pat.nth}.)` : "");
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
         };

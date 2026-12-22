@@ -210,10 +210,12 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
 
     let prob = null, tries = 0, right = 0, done = 0, streak = 0;
     const showScore = () => { score.textContent = done ? `${right} of ${done} right${streak >= 3 ? ` · ${streak} in a row` : ""}` : ""; };
@@ -257,7 +259,7 @@
           const said = box.value.trim();
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = `I'm practicing this problem: ${prob.q}\nMy answer was ${said}, which isn't right. Give me a hint about where I went wrong, but don't tell me the answer.`;
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `I'm practicing this problem: ${prob.q}\nMy answer was ${said}, which isn't right. Give me a hint about where I went wrong, but don't tell me the answer.`;
           els.prompt.dispatchEvent(new Event("input"));
           els.prompt.focus();
         };

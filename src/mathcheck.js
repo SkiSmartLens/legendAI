@@ -451,10 +451,12 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const close = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); close(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = close;
-    o.addEventListener("click", (e) => { if (e.target === o) close(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) close(); }); // a drag that ends outside doesn't close it
     go.onclick = () => {
       try { localStorage.setItem("nh-math-steps", box.value.slice(0, 5000)); } catch { /* full */ }
       const res = check(box.value);
@@ -483,7 +485,7 @@
           const steps = res.map((r, i) => `${i + 1}. ${r.text}${i === firstWrong ? "   ← this step" : ""}`).join("\n");
           close();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = `Here is my math work. Step ${firstWrong + 1} doesn't follow from the step before it (${res[firstWrong].note}). ` +
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Here is my math work. Step ${firstWrong + 1} doesn't follow from the step before it (${res[firstWrong].note}). ` +
             `Explain what went wrong in that step and give me a hint to fix it, but don't give me the final answer.\n\n${steps}`;
           els.prompt.dispatchEvent(new Event("input"));
           els.prompt.focus();

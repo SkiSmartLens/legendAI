@@ -220,9 +220,10 @@
       if (drawn.has(t)) return;
       drawn.add(t);
       mk("circle", { cx: sx(x), cy: Y, r: 5.5, class: filled ? "nl-dot" : "nl-open" });
-      const close = labels.some((q) => Math.abs(q - sx(x)) < 34 + t.length * 3);
-      mk("text", { x: sx(x), y: close ? Y - 12 : Y + 24, class: "nl-label", "text-anchor": "middle" }, t);
-      if (!close) labels.push(sx(x));
+      const need = 30 + t.length * 3;
+      const free = (row) => !labels.some((q) => q.row === row && Math.abs(q.x - sx(x)) < need);
+      const row = free(0) ? 0 : free(1) ? 1 : null; // below the line, else above it, else no label (the dot still shows)
+      if (row !== null) { mk("text", { x: sx(x), y: row ? Y - 12 : Y + 24, class: "nl-label", "text-anchor": "middle" }, t); labels.push({ x: sx(x), row }); }
     };
     for (const u of r.runs) {
       if (Number.isFinite(u.lo)) dot(u.lo, u.loIn);
@@ -257,17 +258,20 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
-    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
     box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
 
     go.onclick = () => {
       try { localStorage.setItem("nh-ineq", box.value.slice(0, 500)); } catch { /* full */ }
       out.replaceChildren(); foot.replaceChildren();
       let r;
-      try { r = solve(box.value); } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't solve it: ${e?.message || e}`)); return; }
+      const asked = box.value.trim();
+      try { r = solve(asked); } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't solve it: ${e?.message || e}`)); return; }
       const ans = el("p", "ineq-answer");
       ans.append(el("strong", null, "Answer: "), document.createTextNode(r.answer));
       out.append(ans);
@@ -309,7 +313,7 @@
         ask.onclick = () => {
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = `Show me how to solve ${box.value.trim()} by hand, step by step${r.op === "=" ? "" : ": move everything to one side, find the critical points, make a sign chart, and write the answer in interval notation"}. (My computer got ${r.answer}.)`;
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Show me how to solve ${asked} by hand, step by step${r.op === "=" ? "" : ": move everything to one side, find the critical points, make a sign chart, and write the answer in interval notation"}. (My computer got ${r.answer}.)`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
         };
