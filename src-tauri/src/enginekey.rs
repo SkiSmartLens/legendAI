@@ -701,8 +701,12 @@ mod tests {
     }
 
     fn collect(port: u16, key: Option<&str>) -> Vec<Value> {
+        // Each request its own number: tests run at the same time, and one request ending must not look
+        // like another one's Stop (still_open).
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100_000);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut out = Vec::new();
-        relay(port, 7, "POST", "/v1/chat/completions", Some("{}"), key, |v| {
+        relay(port, id, "POST", "/v1/chat/completions", Some("{}"), key, |v| {
             out.push(v);
             true
         })
