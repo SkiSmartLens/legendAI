@@ -539,7 +539,24 @@ function makeRow(it, i) {
   if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
   if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = window.NHChat?.thoughtLabel(it.thinkSecs) || "Thought it through";
   window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
-  return b.closest(".msg");
+  const row = b.closest(".msg");
+  if (it.ts) {
+    const t = document.createElement("time");
+    t.className = "msg-time";
+    t.dateTime = new Date(it.ts).toISOString();
+    t.textContent = msgTime(it.ts);
+    t.title = new Date(it.ts).toLocaleString();
+    (row.querySelector(".msg-actions") || row).appendChild(t);
+  }
+  return row;
+}
+/** "3:41 PM" today, "Mon 3:41 PM" this week, else the date and time. */
+function msgTime(ts) {
+  const d = new Date(ts), now = new Date();
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  if (now - d < 6 * 864e5) return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
 }
 /** The newest answer's extras (Try again or Restart, and .last) come off a row that is no longer newest. */
 function dropExtras(row) {
@@ -556,6 +573,10 @@ function render() {
   }
   els.title.textContent = current.title;
   els.empty.hidden = current.items.length > 0;
+  // 0.8: messages added since the chat was opened get the time they arrived (shown on hover, and in exports).
+  if (current._seen == null) current._seen = current.items.length;
+  for (let k = current._seen; k < current.items.length; k++) if (!current.items[k].ts) current.items[k].ts = Date.now();
+  current._seen = current.items.length;
   const n = current.items.length;
   const rows = [];
   const kept = new Map();
@@ -3008,7 +3029,7 @@ function chatAsMarkdown(c) {
   for (const it of c.items) {
     if (it.kind === "tool") { out.push(`> ${it.label}${it.detail ? `: ${it.detail}` : ""}`, ""); continue; }
     const who = it.role === "user" ? "You" : (it.model || "New Horizon");
-    out.push(`**${who}:**`, "");
+    out.push(`**${who}:**${it.ts ? ` _${new Date(it.ts).toLocaleString()}_` : ""}`, "");
     if (it.file) out.push(`_Attached: ${it.file}_`, "");
     out.push(it.content || "", "");
   }
@@ -3043,7 +3064,7 @@ function chatAsHtml(c) {
     const pics = it.images?.length ? `<p class="note">(${it.images.length} picture${it.images.length > 1 ? "s" : ""} attached)</p>` : "";
     const file = it.file ? `<p class="note">Attached: ${esc(it.file)}</p>` : "";
     const body = you ? `<p>${esc(it.content).replace(/\n/g, "<br>")}</p>` : markdown(it.content);
-    out.push(`<section class="m ${you ? "you" : "ai"}"><p class="who">${you ? "You" : esc(it.model || "New Horizon")}</p>${file}${pics}<div class="b">${body}</div></section>`);
+    out.push(`<section class="m ${you ? "you" : "ai"}"><p class="who">${you ? "You" : esc(it.model || "New Horizon")}${it.ts ? ` · ${esc(new Date(it.ts).toLocaleString())}` : ""}</p>${file}${pics}<div class="b">${body}</div></section>`);
   }
   const notes = c.notes ? `<aside><b>Notes for this chat</b><p>${esc(c.notes).replace(/\n/g, "<br>")}</p></aside>` : "";
   const css = "body{font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1b1f24;background:#fff}h1{font-size:26px;margin:0 0 4px}.sub{color:#667;margin:0 0 24px}"

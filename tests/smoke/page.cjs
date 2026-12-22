@@ -1083,6 +1083,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // New messages show when they arrived
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    await sleep(40);
+    prompt.value = "What time is it?";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(20);
+    $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(800);
+    check(run("current.items.every((it) => it.ts > 0)") && w.document.querySelectorAll("#messages .msg-time").length >= 2, "new messages show when they arrived");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
