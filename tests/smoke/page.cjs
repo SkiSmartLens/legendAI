@@ -1383,6 +1383,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run(`projects[0].pluginsOff = undefined; pluginList = []; delete toolPrefs.plugins.weather;`);
     w.NHShell.go("chat");
   }
+  // Unsent text outlasts closing the app (by chat; not for private chats)
+  {
+    const prevChat = run("current.id");
+    run("newChat()");
+    $("#prompt").value = "half a thought";
+    $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
+    run("writeDrafts()");
+    const saved = JSON.parse(w.localStorage.getItem("nh-drafts") || "{}");
+    check(saved.box?.t === "half a thought", "the unsent text is kept for the next start");
+    $("#prompt").value = "";
+    run("draftsRestored = false; restoreDraft()");
+    check($("#prompt").value === "half a thought", "and comes back in a new chat when its chat wasn't saved");
+    $("#prompt").value = "";
+    $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
+    run("writeDrafts()");
+    check(!JSON.parse(w.localStorage.getItem("nh-drafts") || "{}").box, "an emptied box forgets it");
+    run("current.private = true");
+    $("#prompt").value = "a secret";
+    $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
+    run("writeDrafts(); current.private = false");
+    check(!/a secret/.test(w.localStorage.getItem("nh-drafts") || ""), "a private chat's text isn't kept");
+    $("#prompt").value = "";
+    run("updateSend()");
+    run(`openChat(${JSON.stringify(prevChat)})`);
+    await sleep(50);
+  }
   // Change this answer: a follow-up as if typed, the draft kept
   {
     await sleep(300);

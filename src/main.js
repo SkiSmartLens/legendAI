@@ -440,6 +440,7 @@ async function loadStored() {
   storeWaiting = { chats: false, projects: false };
   renderList();
   renderProjectBits();
+  restoreDraft();
 }
 let toldStorageFull = false;
 const slimChat = (c, light) => ({
@@ -502,6 +503,46 @@ function newChat() {
 // 0.8: each chat keeps its own unsent message while you move between chats (until the app closes), so text
 // half-written in one chat isn't sent in another. Leaving a chat with no messages yet takes the text along.
 const drafts = new Map(); // chat -> unsent text
+// 0.8: unsent text also outlasts closing the app (localStorage "nh-drafts", by chat id, 30 days; private chats'
+// text isn't kept). "box" is the message box itself, for a new chat that wasn't saved yet.
+const DRAFTS_KEY = "nh-drafts";
+let savedDrafts = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(DRAFTS_KEY) || "{}");
+    const out = {};
+    for (const [k, x] of Object.entries(v && typeof v === "object" ? v : {})) if (x && typeof x.t === "string" && Date.now() - (x.ts || 0) < 30 * 86400000) out[k] = x;
+    return out;
+  } catch { return {}; }
+})();
+let draftTimer = 0;
+function writeDrafts() { clearTimeout(draftTimer); draftTimer = 0; try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(savedDrafts)); } catch { /* full: kept until the app closes */ } }
+function keepDraft(chat, text, soon = true) {
+  if (!chat?.id) return;
+  const t = chat.private ? "" : String(text || "");
+  if (t.trim()) {
+    savedDrafts[chat.id] = { t: t.slice(0, 20000), ts: Date.now() };
+    savedDrafts.box = { t: t.slice(0, 20000), ts: Date.now(), chat: chat.id };
+  } else {
+    delete savedDrafts[chat.id];
+    if (savedDrafts.box?.chat === chat.id) delete savedDrafts.box;
+  }
+  if (soon) { clearTimeout(draftTimer); draftTimer = setTimeout(writeDrafts, 800); } else writeDrafts();
+}
+window.addEventListener("beforeunload", () => { if (draftTimer) writeDrafts(); });
+let draftsRestored = false;
+/** Once the chats are read: the open chat's unsent text comes back (or the box's, for a chat never saved). */
+function restoreDraft() {
+  if (draftsRestored) return;
+  draftsRestored = true;
+  if (!els.prompt || els.prompt.value.trim() || !current || current.private) return;
+  const own = savedDrafts[current.id]?.t;
+  const box = savedDrafts.box;
+  const orphan = box && !chats.some((c) => c.id === box.chat && c !== current) && !current.items.length ? box.t : "";
+  const t = own || orphan;
+  if (!t) return;
+  els.prompt.value = t;
+  els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+}
 function swapDraft(from, to) {
   if (!els.prompt || from === to) return;
   const typed = els.prompt.value;
@@ -515,7 +556,8 @@ function swapDraft(from, to) {
     return;
   }
   if (typed.trim()) drafts.set(from, typed); else drafts.delete(from);
-  const next = drafts.get(to) || "";
+  keepDraft(from, typed);
+  const next = drafts.get(to) || (!to?.private && savedDrafts[to?.id]?.t) || "";
   drafts.delete(to);
   if (next === typed) return;
   els.prompt.value = next;
@@ -3628,9 +3670,11 @@ els.form.addEventListener("submit", async (e) => {
   if (window.nhLicence?.blocked()) return; // trial ended (licence.js; off in this release)
   els.prompt.value = "";
   els.prompt.style.height = "";
+  keepDraft(current, "", false);
   send(text);
 });
 els.prompt.addEventListener("input", () => {
+  keepDraft(current, els.prompt.value);
   const acts = els.attachment.querySelector(".attach-actions"); // 0.8: only while the box is empty
   if (acts) acts.hidden = !!els.prompt.value.trim();
   if (els.prompt.value.trim()) wakeEngine();
@@ -3724,6 +3768,7 @@ function toggleSidebar() {
 (async () => {
   newChat();
   loadStored(); // app: chats from their file (shows them when read)
+  if (chatStore === "local") restoreDraft(); // the browser version: chats are read already
   await loadModels();
   refreshModelViews();
   setEffort(effort);
