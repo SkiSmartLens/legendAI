@@ -2031,9 +2031,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const q = R("x^2 - 3x", "2", "5");
       check(/^4:/.test(q["Average rate of change"]) && q["Secant line"] === "y = 4x − 10" && /^1 /.test(q["Instantaneous rate at x = 2"]) && q["Tangent line"] === "y = x − 4", "average and instantaneous rates: " + JSON.stringify(q));
       check(/corner/.test(R("abs(x)", "0")["Instantaneous rate at x = 0"]) && /vertical/.test(R("cbrt(x)", "0")["Instantaneous rate at x = 0"]) && /cusp/.test(R("x^(2/3)", "0")["Instantaneous rate at x = 0"]) && R("sqrt(x)", "4", "9")["Secant line"] === "y = (1/5)x + 6/5", "corners, vertical tangents, cusps and fraction slopes");
+      check(/^22\.36/.test(R("sqrt(x)", "0.0005")["Instantaneous rate at x = 0.0005"]) && R("sin(x)", "0", "pi")["Secant line"] === "y = 0" && /^1 /.test(R("x + 10^10", "1")["Instantaneous rate at x = 1"]) && R("2sqrt(3)*x", "1")["Tangent line"] === "y = (2√3)x" && /^1096\.63/.test(R("e^x", "7")["Instantaneous rate at x = 7"]), "near a domain edge, zero slopes, big values, roots and 6 figures");
       const rp = w.NHRoc.open("sin(x)", "0", "");
       check(rp && /Tangent liney = x/.test(rp.out.textContent) && rp.out.querySelector(".rate-graph .nh-graph"), "the rate panel: " + rp?.out.textContent.slice(0, 150));
-      rp.close();
+      rp?.close();
     }
     // Binomial theorem
     {

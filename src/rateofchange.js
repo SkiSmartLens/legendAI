@@ -6,7 +6,8 @@
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const n6 = (x) => (Number.isFinite(x) ? String(Number((Math.abs(x) < 1e-10 ? 0 : x).toPrecision(6))) : "undefined");
-  const exact = (x) => { const t = window.NHFunc?.nice ? window.NHFunc.nice(x) : n6(x); return /^-?\d+\.\d{5,}/.test(t) ? n6(x) : t; };
+  // An exact form (1/5, π, √3) when nice() finds one; a plain decimal to 6 figures otherwise (nice() rounds to 4).
+  const exact = (x) => { const t = window.NHFunc?.nice ? window.NHFunc.nice(x) : n6(x); return /^-?[\d.]+$/.test(t) && !Number.isInteger(x) ? n6(x) : t; };
   /** Plain digits for the graph's reader. */
   const plain = (v) => { if (Math.abs(v) < 1e-12) return "0"; const t = Number(v.toPrecision(12)); return Math.abs(t) >= 1e21 || Math.abs(t) < 1e-6 ? t.toFixed(20).replace(/\.?0+$/, "") : String(t); };
 
@@ -31,18 +32,34 @@
   function slopeAt(f, a) {
     const fa = f(a);
     if (!Number.isFinite(fa)) return { kind: "none", why: `f(${exact(a)}) isn't defined` };
-    const sc = Math.max(1, Math.abs(a));
+    // Steps in proportion to a (at least 0.01), so a point close to 0 (√x at 0.0005) is looked at closely enough.
+    const sc = Math.max(0.01, Math.abs(a)), EPS = 2.2e-16;
+    const q = (s, h) => (f(a + s * h * sc) - fa) / (s * h * sc);
+    // A jump (sign(x) at 0): f(a ± h) doesn't close in on f(a) as h shrinks. No slope there at all.
+    const gap = (s, h) => Math.abs(f(a + s * h * sc) - fa);
+    const jumps = (s) => { const g4 = gap(s, 1e-4), g8 = gap(s, 1e-8); return Number.isFinite(g4) && Number.isFinite(g8) && g8 > 1e-6 * (1 + Math.abs(fa)) && g8 > 0.5 * g4; };
     // Each side from difference quotients at shrinking h, extrapolated (Richardson): one-sided, so a corner shows.
+    // Near the edge of the domain (√x at 0.0005) the first step may fall outside it: smaller steps are tried.
     const side = (s) => {
-      const q = (h) => (f(a + s * h * sc) - fa) / (s * h * sc);
-      const h = 1e-3, d1 = q(h), d2 = q(h / 2), d4 = q(h / 4);
-      const est = (8 * d4 - 6 * d2 + d1) / 3;
-      const far = q(1e-6);
-      if (![d1, d2, d4, far].every(Number.isFinite)) return undefined; // f isn't defined on this side
-      // Getting steeper and steeper (√x and ∛x at 0): a vertical tangent, not a number.
-      if (Math.abs(far) > 10 * Math.abs(d1) && Math.abs(far) > 100 && Math.sign(far) === Math.sign(d1)) return Math.sign(far) * Infinity;
-      return Math.abs(est - far) < 1e-3 * (1 + Math.abs(est)) ? est : NaN;
+      for (const h of [1e-3, 1e-5, 1e-7]) {
+        const d1 = q(s, h), d2 = q(s, h / 2), d4 = q(s, h / 4);
+        if (![d1, d2, d4].every(Number.isFinite)) continue;
+        // Getting steeper and steeper by a steady factor as h shrinks 100 times (√x, ∛x, x^(2/3) at 0): vertical.
+        const qs = [1e-2, 1e-4, 1e-6, 1e-8].map((k) => q(s, k * h * 1e3));
+        if (qs.every(Number.isFinite) && qs.every((v) => Math.sign(v) === Math.sign(qs[0]) && v !== 0) && qs.slice(1).every((v, i) => Math.abs(v) > 3 * Math.abs(qs[i]))) return Math.sign(qs[3]) * Infinity;
+        const est = (8 * d4 - 6 * d2 + d1) / 3;
+        const hf = h * 1e-3, far = q(s, hf);
+        if (!Number.isFinite(far)) return est;
+        // Rounding in f(a + h) − f(a) when f(a) is big (x + 10¹⁰) is allowed for.
+        const tol = 1e-3 * (1 + Math.abs(est)) + (10 * EPS * Math.max(1, Math.abs(fa))) / (hf * sc);
+        if (!(Math.abs(est - far) < tol)) return NaN;
+        // Within the rounding of a whole number: that number (x + 10¹⁰ has slope 1, not 0.99945).
+        const r = Math.round(est), round = (10 * EPS * Math.max(1, Math.abs(fa))) / (h * sc);
+        return Math.abs(est - r) < round ? r : est;
+      }
+      return undefined; // f isn't defined on this side
     };
+    if (jumps(-1) || jumps(1)) return { kind: "none", why: "f jumps there (it isn't continuous), so there's no tangent", fa };
     const L = side(-1), R = side(1);
     const snap = (v) => { const r = Math.round(v); return Math.abs(v - r) < 1e-7 * Math.max(1, Math.abs(v)) ? r : v; };
     const inf = (v) => v === Infinity || v === -Infinity;
@@ -61,7 +78,7 @@
   /** "y = 3x − 2" from slope m through (a, f(a)). */
   function lineText(m, a, fa) {
     const b = fa - m * a, B = exact(Math.abs(b)), M = exact(m);
-    const mx = m === 0 ? "" : M === "1" ? "x" : M === "-1" ? "-x" : /\//.test(M) ? `(${M})x` : /[a-zπ√]$/i.test(M) ? `${M}·x` : `${M}x`;
+    const mx = M === "0" ? "" : M === "1" ? "x" : M === "-1" ? "-x" : /[\/√]/.test(M) ? `(${M})x` : /[a-zπ]$/i.test(M) ? `${M}·x` : `${M}x`;
     if (!mx) return `y = ${exact(b)}`;
     return Math.abs(b) < 1e-10 ? `y = ${mx}` : `y = ${mx} ${b < 0 ? "−" : "+"} ${B}`;
   }
@@ -79,7 +96,9 @@
       const fa = f(a), fb = f(b);
       if (!Number.isFinite(fa) || !Number.isFinite(fb)) out.lines.push(["Average rate of change", `none: f isn't defined at ${!Number.isFinite(fa) ? exact(a) : exact(b)}`]);
       else {
-        const m = (fb - fa) / (b - a);
+        let m = (fb - fa) / (b - a);
+        if (Math.abs(m) < 1e-12 * Math.max(1, Math.abs(fa), Math.abs(fb))) m = 0; // sin from 0 to π: 0, not 4e-17
+        else if (Math.abs(m - Math.round(m)) < 1e-10 * Math.max(1, Math.abs(m))) m = Math.round(m);
         out.lines.push(["Average rate of change", `${exact(m)}: (f(${exact(b)}) − f(${exact(a)}))/(${exact(b)} − ${paren(a)}) = (${exact(fb)} − ${paren(fa)})/${paren(b - a)}`]);
         out.lines.push(["Secant line", lineText(m, a, fa)]);
         out.graph.push(lineGraph(m, a, fa));
@@ -148,7 +167,7 @@
       const tbl = el("table", "rate-table");
       for (const [k, v] of r.lines) { const tr = el("tr"); tr.append(el("th", null, k), el("td", null, v)); tbl.append(tr); }
       out.append(tbl);
-      if (window.NHGraph && r.fa !== null) {
+      if (window.NHGraph && r.fa !== null && Math.abs(r.fa) < 1e15) {
         const lo = Math.min(r.a, r.b ?? r.a), hi = Math.max(r.a, r.b ?? r.a), pad = Math.max(2, (hi - lo) * 0.6);
         const x0 = lo - pad, x1 = hi + pad;
         const ys = Array.from({ length: 41 }, (_, i) => r.f(x0 + ((x1 - x0) * i) / 40)).filter((y) => Number.isFinite(y) && Math.abs(y) < 1e6);
