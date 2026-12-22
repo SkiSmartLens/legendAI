@@ -980,6 +980,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(run("current.model") === "cloud:anthropic/claude-fast" && /Always Claude Fast/.test($("#cm-model").textContent), "picking one keeps it for the chat");
     run("delete current.model; renderChatModel()");
   }
+  // Knowledge keeps earlier questions to read again
+  {
+    w.NHKnowledge.filter("all");
+    await sleep(60);
+    const d = w.document.querySelector(".k-earlier");
+    check(d && /Earlier questions/.test(d.textContent) && /what light do we test the plants under/.test(d.textContent), "Knowledge lists earlier questions");
+    d?.querySelector(".row-item")?.click();
+    await sleep(20);
+    check(/blue light/i.test(w.document.querySelector(".k-answer")?.textContent || ""), "and shows an earlier answer again");
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

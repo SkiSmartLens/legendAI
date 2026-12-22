@@ -142,6 +142,25 @@
       if (!keptAnswer) { keptAnswer = el("div", "k-answer"); keptAnswer.hidden = true; }
       const answerBox = keptAnswer;
       body.appendChild(answerBox);
+      if (asks.length) {
+        const d = el("details", "k-earlier");
+        d.appendChild(el("summary", null, `Earlier questions (${asks.length})`));
+        const rows = el("div", "row-list");
+        for (const x of asks) {
+          const r = el("button", "row-item clickable");
+          r.type = "button";
+          const g = el("div", "grow");
+          g.append(el("div", "ri-title", x.q), el("div", "ri-sub", new Date(x.ts).toLocaleString()));
+          r.appendChild(g);
+          r.onclick = () => { showAnswer(answerBox, x.q, x.a, x.sources || []); answerBox.scrollIntoView?.({ block: "nearest" }); };
+          rows.appendChild(r);
+        }
+        const clr = el("button", "btn-outline small", "Forget these"); clr.type = "button";
+        clr.onclick = () => { asks = []; try { localStorage.removeItem(ASKS); } catch { /* none */ } NHShell.redraw(); };
+        rows.appendChild(clr);
+        d.appendChild(rows);
+        body.appendChild(d);
+      }
       askB.onclick = () => { const v = input.value.trim(); if (!v) { input.focus(); return; } askKnowledge(v, answerBox, askB); };
       const filters = el("div", "k-filters");
       filters.setAttribute("role", "group");
@@ -327,6 +346,52 @@
     return cited.length ? `${answer}\n\nSources:\n${cited.map((n) => `[${n}] ${parts[n - 1].name}`).join("\n")}` : answer;
   }
 
+  /** An answer with its numbered sources (Ask, and an earlier question shown again). */
+  function showAnswer(box, question, answer, sources) {
+    box.hidden = false;
+    box.textContent = "";
+    const card = el("div", "x-card");
+    card.appendChild(el("h3", null, question));
+    const a = el("div", "md");
+    if (typeof setAnswer === "function") setAnswer(a, answer || "(no answer)"); else a.textContent = answer;
+    card.appendChild(a);
+    if (sources.length) {
+      card.appendChild(el("p", "ai-tools-label", "From"));
+      const list = el("div", "row-list");
+      for (const x of sources) {
+        const r = el("button", "row-item x-card clickable k-hit");
+        r.type = "button";
+        const g = el("div", "grow");
+        g.append(el("div", "k-kind", `[${x.n}]`), el("div", "ri-title", x.name), el("div", "ri-sub", x.text || ""));
+        r.appendChild(g);
+        r.onclick = x.open || (() => openRef(x.ref));
+        list.appendChild(r);
+      }
+      card.appendChild(list);
+    }
+    box.appendChild(card);
+  }
+
+  /** Opens where a source came from (a stored reference). */
+  function openRef(ref) {
+    if (!ref) return;
+    if (ref.chat) { if (chats.some((c) => c.id === ref.chat)) { NHShell.go("chat"); openChat(ref.chat); } else setToast("That chat isn't here any more."); }
+    else if (ref.project) NHShell.go("projects", ref.project);
+    else if (ref.memory) { query = ""; filter = "memory"; NHShell.redraw(); }
+    else if (ref.run) NHShell.go("workflows", { kind: "run", id: ref.run });
+    else if (ref.saved) { query = ""; filter = "saved"; NHShell.redraw(); }
+    else if (ref.folder && window.__TAURI__?.core?.invoke) window.__TAURI__.core.invoke("folder_open_file", { path: ref.folder, rel: ref.rel }).catch((e) => setToast(String(e)));
+  }
+
+  // Earlier questions asked on the Knowledge page (newest first, 15 at most), to read again.
+  const ASKS = "nh-knowledge-asks";
+  let asks = [];
+  try { const v = JSON.parse(localStorage.getItem(ASKS) || "[]"); asks = Array.isArray(v) ? v.filter((x) => x && typeof x.q === "string" && typeof x.a === "string") : []; } catch { asks = []; }
+  function remember(x) {
+    asks = [x, ...asks.filter((y) => y.q !== x.q)].slice(0, 15);
+    try { localStorage.setItem(ASKS, JSON.stringify(asks)); } catch { /* full */ }
+  }
+
   async function askKnowledge(question, box, btn, only = null) {
     if (askCtl) { askCtl.abort(); askCtl = null; }
     if (!window.NHProjects?.askOnce || !window.NHRetrieve) return;
@@ -348,28 +413,13 @@
       box.firstChild.textContent = `Reading ${parts.length} passage${parts.length > 1 ? "s" : ""} with ${typeof modelName === "function" ? modelName() : "the model"}…`;
       const answer = await answerFrom(question, parts, ctl.signal, only, route);
       if (ctl.signal.aborted) return;
-      box.textContent = "";
-      const card = el("div", "x-card");
-      card.appendChild(el("h3", null, question));
-      const a = el("div", "md");
-      if (typeof setAnswer === "function") setAnswer(a, answer || "(no answer)"); else a.textContent = answer;
-      card.appendChild(a);
       // Only the passages the answer points to are listed (all of them when it points to none).
       const cited = new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]) - 1).filter((i) => parts[i]));
       const shown = cited.size ? [...cited].sort((x, y) => x - y) : parts.map((_, i) => i);
-      card.appendChild(el("p", "ai-tools-label", "From"));
-      const list = el("div", "row-list");
-      for (const i of shown) {
-        const r = el("button", "row-item x-card clickable k-hit");
-        r.type = "button";
-        const g = el("div", "grow");
-        g.append(el("div", "k-kind", `[${i + 1}]`), el("div", "ri-title", parts[i].name), el("div", "ri-sub", parts[i].text.replace(/\s+/g, " ").slice(0, 160)));
-        r.appendChild(g);
-        r.onclick = parts[i].open;
-        list.appendChild(r);
-      }
-      card.appendChild(list);
-      box.appendChild(card);
+      const sources = shown.map((i) => ({ n: i + 1, name: parts[i].name, text: parts[i].text.replace(/\s+/g, " ").slice(0, 160), ref: parts[i].ref || null, open: parts[i].open }));
+      showAnswer(box, question, answer, sources);
+      // Kept to read again later (Earlier questions), without the passages' full text.
+      if (answer && !only) remember({ q: question, a: answer, sources: sources.map(({ n, name, text, ref }) => ({ n, name, text, ref })), ts: Date.now() });
     } catch (e) {
       if (ctl.signal.aborted) return;
       box.textContent = "";
