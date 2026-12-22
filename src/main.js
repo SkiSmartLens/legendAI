@@ -3012,6 +3012,35 @@ async function saveText(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   return true;
 }
+/** 0.8: a chat as one web page that opens in any browser (Export as a web page): to share or print. */
+function chatAsHtml(c) {
+  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+  const pr = projectOf(c);
+  const out = [];
+  for (const it of c.items) {
+    if (it.kind === "tool") { out.push(`<p class="tool">${esc(it.label)}${it.detail ? `: ${esc(it.detail)}` : ""}</p>`); continue; }
+    if (typeof it.content !== "string") continue;
+    const you = it.role === "user";
+    const pics = it.images?.length ? `<p class="note">(${it.images.length} picture${it.images.length > 1 ? "s" : ""} attached)</p>` : "";
+    const file = it.file ? `<p class="note">Attached: ${esc(it.file)}</p>` : "";
+    const body = you ? `<p>${esc(it.content).replace(/\n/g, "<br>")}</p>` : markdown(it.content);
+    out.push(`<section class="m ${you ? "you" : "ai"}"><p class="who">${you ? "You" : esc(it.model || "New Horizon")}</p>${file}${pics}<div class="b">${body}</div></section>`);
+  }
+  const notes = c.notes ? `<aside><b>Notes for this chat</b><p>${esc(c.notes).replace(/\n/g, "<br>")}</p></aside>` : "";
+  const css = "body{font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1b1f24;background:#fff}h1{font-size:26px;margin:0 0 4px}.sub{color:#667;margin:0 0 24px}"
+    + ".m{margin:0 0 18px}.who{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#667;margin:0 0 4px}.you .b{background:#eef3ff;border-radius:12px;padding:10px 14px}"
+    + "pre{background:#f5f6f8;padding:12px;border-radius:8px;overflow:auto}code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}"
+    + "aside{border-left:3px solid #3b82f6;padding:8px 12px;margin:0 0 20px;background:#f8fafc}.tool,.note{color:#667;font-size:13px}button{display:none}"
+    + "@media(prefers-color-scheme:dark){body{background:#111418;color:#e6e8eb}.you .b{background:#1c2433}pre{background:#1a1d22}aside{background:#161a20}td,th{border-color:#333}}";
+  const when = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(c.title)}</title><style>${css}</style></head><body>`
+    + `<h1>${esc(c.title)}</h1><p class="sub">${pr ? `${esc(pr.name)} · ` : ""}Saved from New Horizon, ${esc(when)}</p>${notes}${out.join("\n")}</body></html>\n`;
+}
+async function exportChatHtml() {
+  if (!current.items.length) return;
+  try { await saveText(fileNameFor(current.title, "html"), chatAsHtml(current)); }
+  catch (e) { alert("Couldn't save the chat: " + e); }
+}
 async function exportChat() {
   if (!current.items.length) return;
   try { await saveText(fileNameFor(current.title, "md"), chatAsMarkdown(current)); }
@@ -3056,6 +3085,7 @@ function closeChatMenu() {
 $("chat-menu-btn").onclick = (e) => { e.stopPropagation(); $("chat-menu").hidden ? openChatMenu() : closeChatMenu(); };
 $("chat-menu").addEventListener("click", (e) => e.stopPropagation());
 $("cm-export").onclick = () => { closeChatMenu(); exportChat(); };
+$("cm-export-html").onclick = () => { closeChatMenu(); exportChatHtml(); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 $("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js

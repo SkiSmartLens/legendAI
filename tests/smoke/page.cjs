@@ -850,6 +850,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(30);
     check(!(await w.NHProjects.dropFiles([new w.File(["x"], "x.txt")])), "on another page it isn't");
   }
+  // A chat as a web page
+  {
+    const c = run("chats.find((x) => x.items.some((it) => it.role === 'assistant'))");
+    run(`chats.find((x) => x.id === ${JSON.stringify(c.id)}).items.push({ role: "user", content: "<script>alert(1)</script> & more" })`);
+    const html = run(`chatAsHtml(chats.find((x) => x.id === ${JSON.stringify(c.id)}))`);
+    check(html.startsWith("<!DOCTYPE html>") && html.includes("<h1>") && !html.includes("<script>alert") && html.includes("&lt;script&gt;"), "a chat exports as a safe web page");
+    run(`chats.find((x) => x.id === ${JSON.stringify(c.id)}).items.pop()`);
+    check(!run("markdown('<script>alert(1)</script> <img src=x onerror=alert(1)>')").match(/<script|<img[^>]*onerror/i), "answers in the web page are escaped too");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
