@@ -478,11 +478,11 @@
 .stats-table { border-collapse: collapse; margin: 10px 0 6px; }
 .stats-table th { text-align: left; font-weight: 600; padding: 3px 14px 3px 0; vertical-align: top; white-space: nowrap; }
 .stats-table td { padding: 3px 0; }
-.stats-box { display: block; width: 100%; max-width: 360px; height: auto; margin: 6px 0; }
+.stats-box { display: block; overflow: visible; width: 100%; max-width: 360px; height: auto; margin: 6px 0; }
 .stats-rect { fill: var(--accent-soft); stroke: currentColor; stroke-width: 1.5; }
 .stats-line, .stats-med { stroke: currentColor; stroke-width: 1.5; }
 .stats-med { stroke-width: 2.5; }
-.stats-out { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.stats-dot { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .stats-tick { font: 11px var(--body); fill: currentColor; opacity: .8; }
 
 /* Solve a triangle (triangle.js) */

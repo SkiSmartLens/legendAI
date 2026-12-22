@@ -7,27 +7,27 @@
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const NS = "http://www.w3.org/2000/svg";
   const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); return e; };
-  /** Up to 4 decimals and 6 significant figures, with no e-notation for everyday sizes. */
-  const fmt = (v) => {
-    if (!Number.isFinite(v)) return "?";
-    if (Math.abs(v) < 1e-12) return "0";
-    const t = Number(v.toPrecision(6));
-    if (Math.abs(t) >= 1e12 || Math.abs(t) < 1e-6) return t.toExponential(4);
-    return String(Number(t.toFixed(4)));
-  };
+  /** A worked-out value (mean, spread) to 7 significant figures; a value from the data (min, median, quartiles)
+   *  as typed, with float noise like 0.19999999999999998 cleaned up. */
+  const fmt = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(7))) : "?");
+  const dat = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(12))) : "?");
 
-  /** "3, 5, 5\n8 9.5" -> [3, 5, 5, 8, 9.5]. A thousands comma (1,200) only counts when there are spaces after
-   *  the other commas, so "1,200, 3,400" reads as two numbers; "1,2,3" is three. */
+  /** "3, 5, 5\n8 9.5" -> [3, 5, 5, 8, 9.5]. Commas: with ", " between values, a comma before three digits
+   *  (1,200) is a thousands comma; values split by spaces or tabs with one comma each (1,200 3,400) are read the
+   *  same way; otherwise every comma separates (100,200,300 is three values). */
   function read(src) {
     const s = String(src || "").replace(/[−–]/g, "-");
-    const spaced = /,\s/.test(s) || /\n/.test(s);
+    if (/;/.test(s) && /\d,\d/.test(s) && !/,\s/.test(s)) throw new Error("Use a full stop for decimals (3.5, not 3,5).");
+    const words = s.trim().split(/\s+/);
+    const thousands = /,\s/.test(s) || (words.length > 1 && words.every((w) => (w.match(/,/g) || []).length <= 1));
     let cleaned = s;
-    if (spaced) for (let i = 0; i < 6; i++) { const next = cleaned.replace(/(\d),(\d{3})(?!\d)/g, "$1$2"); if (next === cleaned) break; cleaned = next; }
+    if (thousands) for (let i = 0; i < 6; i++) { const next = cleaned.replace(/(\d),(\d{3})(?!\d)/g, "$1$2"); if (next === cleaned) break; cleaned = next; }
     const toks = cleaned.split(/[\s,;]+/).filter(Boolean);
     const out = [];
     for (const t of toks) {
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i.test(t)) throw new Error(`New Horizon can't read "${t.slice(0, 20)}" as a number.`);
       const v = Number(t.replace(/%$/, ""));
-      if (!Number.isFinite(v) || !/\d/.test(t)) throw new Error(`New Horizon can't read "${t.slice(0, 20)}" as a number.`);
+      if (!Number.isFinite(v) || Math.abs(v) > 1e150) throw new Error(`"${t.slice(0, 20)}" is too big to work with here.`);
       out.push(v);
     }
     if (!out.length) throw new Error("Type or paste some numbers, like 4, 8, 15, 16, 23, 42.");
@@ -48,14 +48,16 @@
     const counts = new Map();
     for (const v of s) counts.set(v, (counts.get(v) || 0) + 1);
     const top = Math.max(...counts.values());
-    const modes = top > 1 ? [...counts].filter(([, c]) => c === top).map(([v]) => v) : [];
+    // No mode when nothing repeats, or when every value appears equally often (1 1 2 2 3 3).
+    const evenly = counts.size > 1 && counts.size * top === n;
+    const modes = top > 1 && !evenly ? [...counts].filter(([, c]) => c === top).map(([v]) => v) : [];
     const h = Math.floor(n / 2);
     const q1 = n > 1 ? median(s.slice(0, h)) : s[0], q3 = n > 1 ? median(s.slice(n % 2 ? h + 1 : h)) : s[0];
     const iqr = q3 - q1, lowFence = q1 - 1.5 * iqr, highFence = q3 + 1.5 * iqr;
-    const tol = 1e-9 * Math.max(1, Math.abs(lowFence), Math.abs(highFence));
+    const tol = 1e-9 * Math.max(Math.abs(lowFence), Math.abs(highFence), iqr);
     const outliers = s.filter((v) => v < lowFence - tol || v > highFence + tol);
     return {
-      n, sorted: s, sum, mean, median: median(s), modes, modeCount: top, min: s[0], max: s[n - 1], range: s[n - 1] - s[0],
+      n, sorted: s, sum, mean, evenly, median: median(s), modes, modeCount: top, min: s[0], max: s[n - 1], range: s[n - 1] - s[0],
       q1, q3, iqr, lowFence, highFence, outliers,
       sdPop: Math.sqrt(ss / n), sdSample: n > 1 ? Math.sqrt(ss / (n - 1)) : NaN,
     };
@@ -67,21 +69,26 @@
     const inner = d.sorted.filter((v) => !d.outliers.includes(v));
     const lo = d.min, hi = d.max, span = hi - lo || Math.abs(hi) || 1;
     const X = (v) => L + ((v - lo + (hi === lo ? span / 2 : 0)) / span) * (W - L - R);
-    const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "stats-box", role: "img", "aria-label": `Box plot: minimum ${fmt(d.min)}, Q1 ${fmt(d.q1)}, median ${fmt(d.median)}, Q3 ${fmt(d.q3)}, maximum ${fmt(d.max)}` });
+    const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "stats-box", role: "img", "aria-label": `Box plot: minimum ${dat(d.min)}, Q1 ${dat(d.q1)}, median ${dat(d.median)}, Q3 ${dat(d.q3)}, maximum ${dat(d.max)}` });
     const wl = inner[0] ?? d.q1, wh = inner[inner.length - 1] ?? d.q3;
     svg.append(sv("line", { x1: X(wl), x2: X(d.q1), y1: mid, y2: mid, class: "stats-line" }));
     svg.append(sv("line", { x1: X(d.q3), x2: X(wh), y1: mid, y2: mid, class: "stats-line" }));
     for (const v of [wl, wh]) svg.append(sv("line", { x1: X(v), x2: X(v), y1: mid - 8, y2: mid + 8, class: "stats-line" }));
     svg.append(sv("rect", { x: X(d.q1), y: mid - 16, width: Math.max(1, X(d.q3) - X(d.q1)), height: 32, class: "stats-rect" }));
     svg.append(sv("line", { x1: X(d.median), x2: X(d.median), y1: mid - 16, y2: mid + 16, class: "stats-med" }));
-    for (const v of d.outliers) svg.append(sv("circle", { cx: X(v), cy: mid, r: 3.5, class: "stats-out" }));
-    // Axis labels at the five numbers, spread so they don't sit on each other.
-    let last = -Infinity;
-    for (const v of [d.min, d.q1, d.median, d.q3, d.max]) {
-      const x = X(v);
-      if (x - last < 34) continue;
-      last = x;
-      const t = sv("text", { x, y: H - 10, "text-anchor": "middle", class: "stats-tick" }); t.textContent = fmt(v); svg.append(t);
+    for (const v of d.outliers) svg.append(sv("circle", { cx: X(v), cy: mid, r: 3.5, class: "stats-dot" }));
+    // Axis labels at the five numbers: min and max first, then the median and quartiles where they fit
+    // without touching (a label is about 6.2 px a character at 11 px).
+    const placed = [];
+    for (const v of [d.min, d.max, d.median, d.q1, d.q3]) {
+      const s = dat(v), w = s.length * 6.2 + 6, x = X(v);
+      let x0 = x - w / 2, anchor = "middle";
+      if (x0 < 0) { x0 = Math.max(0, x - 4); anchor = "start"; }
+      else if (x0 + w > W) { x0 = Math.min(W, x + 4) - w; anchor = "end"; }
+      if (placed.some(([a, b]) => x0 < b && x0 + w > a)) continue;
+      placed.push([x0, x0 + w]);
+      const tx = anchor === "start" ? x0 : anchor === "end" ? x0 + w : x;
+      const t = sv("text", { x: tx, y: H - 10, "text-anchor": anchor, class: "stats-tick" }); t.textContent = s; svg.append(t);
     }
     return svg;
   }
@@ -125,29 +132,30 @@
       let d;
       try { d = describe(box.value); } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't read it: ${e?.message || e}`)); return; }
       const rows = [
-        ["Count", `${d.n} value${d.n === 1 ? "" : "s"}, adding to ${fmt(d.sum)}`],
+        ["Count", `${d.n} value${d.n === 1 ? "" : "s"}, adding to ${dat(d.sum)}`],
         ["Mean", fmt(d.mean)],
-        ["Median", fmt(d.median)],
-        ["Mode", d.modes.length ? (d.modes.length > 5 ? `${d.modes.length} values tie` : d.modes.map(fmt).join(", ")) + ` (${d.modeCount} times each)` : "none: no value repeats"],
-        ["Five numbers", `min ${fmt(d.min)}, Q1 ${fmt(d.q1)}, median ${fmt(d.median)}, Q3 ${fmt(d.q3)}, max ${fmt(d.max)}`],
-        ["Range", fmt(d.range)],
-        ["IQR", `${fmt(d.iqr)} (Q3 − Q1)`],
+        ["Median", dat(d.median)],
+        ["Mode", d.modes.length ? (d.modes.length > 5 ? `${d.modes.length} values tie` : d.modes.map(dat).join(", ")) + ` (${d.modeCount} times each)` : d.evenly ? "none: every value appears equally often" : "none: no value repeats"],
+        ["Five numbers", `min ${dat(d.min)}, Q1 ${dat(d.q1)}, median ${dat(d.median)}, Q3 ${dat(d.q3)}, max ${dat(d.max)}`],
+        ["Range", dat(d.range)],
+        ["IQR", `${dat(d.iqr)} (Q3 − Q1)`],
         ["Standard deviation", d.n > 1 ? `s = ${fmt(d.sdSample)} for a sample, σ = ${fmt(d.sdPop)} for a whole population` : "needs at least two values"],
-        ["Outliers", d.outliers.length ? `${d.outliers.map(fmt).join(", ")} (outside ${fmt(d.lowFence)} to ${fmt(d.highFence)}, 1.5 × IQR past the quartiles)` : `none (all between ${fmt(d.lowFence)} and ${fmt(d.highFence)})`],
+        ["Outliers", d.outliers.length ? `${d.outliers.map(dat).join(", ")} (outside ${dat(d.lowFence)} to ${dat(d.highFence)}, 1.5 × IQR past the quartiles)` : `none (all between ${dat(d.lowFence)} and ${dat(d.highFence)})`],
       ];
       const tbl = el("table", "stats-table");
       for (const [k, v] of rows) { const tr = el("tr"); tr.append(el("th", null, k), el("td", null, v)); tbl.append(tr); }
       out.append(tbl);
       if (d.n >= 2) out.append(boxPlot(d));
-      if (d.n <= 60) out.append(el("p", "msg-line", `In order: ${d.sorted.map(fmt).join(", ")}`));
+      if (d.n <= 60) out.append(el("p", "msg-line", `In order: ${d.sorted.map(dat).join(", ")}`));
       out.append(el("p", "panel-sub", "Quartiles here are the medians of each half, leaving out the middle value when the count is odd (as a TI-84 does). Some books and spreadsheets use other rules and get slightly different numbers."));
       if (typeof els === "object" && els.prompt) {
         const ask = el("button", "btn-outline small", "Ask what it shows"); ask.type = "button";
         ask.onclick = () => {
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          const data = d.n <= 200 ? d.sorted.map(fmt).join(", ") : `${d.n} values`;
-          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Help me understand this data: ${data}.\n(My computer got mean ${fmt(d.mean)}, median ${fmt(d.median)}, Q1 ${fmt(d.q1)}, Q3 ${fmt(d.q3)}, sample standard deviation ${fmt(d.sdSample)}, outliers: ${d.outliers.length ? d.outliers.map(fmt).join(", ") : "none"}.) What do the centre and spread tell me, and is it skewed?`;
+          const data = d.n <= 200 ? d.sorted.map(dat).join(", ") : `${d.n} values`;
+          const sd = d.n > 1 ? `, sample standard deviation ${fmt(d.sdSample)}` : "";
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Help me understand this data: ${data}.\n(My computer got mean ${fmt(d.mean)}, median ${dat(d.median)}, Q1 ${dat(d.q1)}, Q3 ${dat(d.q3)}${sd}, outliers: ${d.outliers.length ? d.outliers.map(dat).join(", ") : "none"}.) What do the centre and spread tell me, and is it skewed?`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
         };
