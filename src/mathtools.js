@@ -12,6 +12,7 @@
     ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open(), "Functions and graphs"],
     ["NHReg", "Fit a line or curve to data", "Linear, quadratic and exponential fits with r² and predictions", () => window.NHReg.open(), "Statistics and probability"],
     ["NHStats", "Describe data", "Mean, median, quartiles, standard deviation, outliers, box plot", () => window.NHStats.open(), "Statistics and probability"],
+    ["NHPolar", "Polar and parametric graphs", "Roses, limaçons and cardioids; x(t), y(t); points between polar and x, y", () => window.NHPolar.open(), "Functions and graphs"],
     ["NHVec", "Vectors", "Magnitude, direction, dot and cross products, angle between, projection", () => window.NHVec.open(), "Trigonometry"],
     ["NHComplex", "Complex numbers", "Polar form, De Moivre, nth roots, and z + w, zw, z/w", () => window.NHComplex.open(), "Algebra"],
     ["NHMatrix", "Matrices", "Determinant, inverse, row reduction, A + B and AB, with fractions", () => window.NHMatrix.open(), "Algebra"],

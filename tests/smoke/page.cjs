@@ -2018,6 +2018,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Polar and parametric graphs
+    {
+      const P = w.NHPolar, f = (t) => { const e = w.NHMath.parse(t); return (x) => e.f({ t: x }); };
+      check(P.shape(f("2cos(3t)")) === "a rose with 3 petals, each 2 long" && /cardioid/.test(P.shape(f("1+cos(t)"))) && /inner loop/.test(P.shape(f("1+2sin(t)"))) && P.shape(f("t^2")) === null, "polar shapes are named");
+      check(P.convert("2, π/3", "polar") === "(1, 1.732) in x, y" && P.convert("(1, √3)", "rect") === "(2, π/3) in r, θ (θ = 60°)", "points between polar and rectangular: " + P.convert("(1, √3)", "rect"));
+      const pp = P.open({ mode: "polar", r: "3sin(2θ)", lo: "0", hi: "2π" });
+      check(pp && /rose with 4 petals/.test(pp.out.textContent) && pp.out.querySelector(".polar-svg path.polar-curve")?.getAttribute("d").length > 1000 && pp.out.querySelectorAll(".polar-table tr").length === 10, "the polar panel draws and names it: " + pp?.out.textContent.slice(0, 120));
+      pp.setMode("param"); pp.F.x.inp.value = "cos(t)"; pp.F.y.inp.value = "z"; pp.go.click();
+      check(/Use θ \(or t\) only in y/.test(pp.out.textContent), "a stray letter is explained: " + pp.out.textContent);
+      pp.close();
+    }
     // Vectors: magnitude, dot and cross products, angle, projection
     {
       const V = w.NHVec, L = (u, v) => Object.fromEntries(V.study(V.read(u), v ? V.read(v) : null));
@@ -2094,7 +2105,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 16 && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 17 && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));
