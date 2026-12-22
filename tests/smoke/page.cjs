@@ -1422,6 +1422,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check((await w.NHBackup.autoRun(false)) === null, "and not again the same week");
     w.NHShell.go("chat");
   }
+  // Practice partners start a chat with a role
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    const b = [...w.document.querySelectorAll(".practice .chip-action")].find((x) => x.textContent === "Debate");
+    check(!!b && w.document.querySelectorAll(".practice .chip-action").length === 4, "the start screen offers practice partners");
+    b.click();
+    const v = $("#prompt").value;
+    check(/opposite/.test(run("current.notes") || "") && run("current.title") === "Practice: Debate" && v.slice($("#prompt").selectionStart, $("#prompt").selectionEnd) === "[school uniforms should be required]", "a practice chat keeps its role and selects the part to change");
+    $("#prompt").value = "";
+    run("NHChatNotes.set(''); newChat()");
+  }
   // Due dates go to a calendar as an .ics file
   {
     const text = w.NHProjects.ics({ id: "p1", name: "Science, fair" }, [{ id: "t1", text: "Buy LEDs; blue ones, and a timer that is long enough to need folding over the line limit", due: "2026-12-31" }]);

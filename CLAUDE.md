@@ -121,6 +121,8 @@ models. See README.md for features and build steps.
   NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
   csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
+- Practice: practice.js (NHPractice.ROLES: chat notes = the role, a first message with a [part] selected; shown
+  with #ideas).
 - Weekly backups: autobackup.rs (autobackup.json in app data {dir, last, file}; autobackup_pick uses the folder
   picker; autobackup_write checks the text is a backup and the date, writes .tmp then renames, keeps 5 dated files);
   backup.js autoRun (a minute after start, then every 3 h; skipped while chats load) and autoRow in Knowledge.

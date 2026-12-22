@@ -36,3 +36,6 @@
 .canvas-diffview .diff-head { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
 .canvas-diffview ins { text-decoration: none; background: rgba(22, 163, 74, 0.16); border-bottom: 2px solid rgba(22, 163, 74, 0.7); }
 .canvas-diffview del { color: var(--muted); background: rgba(220, 38, 38, 0.1); text-decoration: line-through; text-decoration-color: rgba(220, 38, 38, 0.8); }
+/* 0.8: practice partners under the start screen's ideas */
+.practice { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-top: 14px; }
+.practice-head { color: var(--muted); font-size: 13px; margin-right: 2px; }
