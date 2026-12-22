@@ -496,11 +496,12 @@
       // The saved address first, then the app's usual one (in case its port went back to the default).
       const bases = [c.base];
       if (!env.fixedBase && env.defaultBase && env.defaultBase !== c.base) bases.push(env.defaultBase);
+      let refused = false; // an app answered but not to this key (it was set up again): say so, not "open the app"
       for (const base of bases) {
         let res;
         try { res = await probe(base, c.key); } catch { continue; }
         if (res.unauthorized) {
-          if (base !== c.base) continue;
+          if (base !== c.base) { refused = true; continue; }
           setStatus("Key not accepted", "bad");
           showBanner("New Horizon didn't accept the key", "The key may have changed in the app. " + env.connectHelp, { label: "Enter key", onclick: openSettings });
           return false;
@@ -516,6 +517,11 @@
         return true;
       }
       setStatus("Reconnecting…", "bad");
+      if (refused) {
+        setStatus("Key not accepted", "bad");
+        showBanner("New Horizon didn't accept the key", "The app is open, but it was set up again, so it has a new key. " + env.connectHelp, { label: "Enter key", onclick: openSettings });
+        return false;
+      }
       showBanner("Can't reach New Horizon", "Open the New Horizon app on this computer. This reconnects by itself. " + (env.offlineHelp || ""), { label: "Try again", onclick: checkConnection });
       retryDelay = Math.min(retryDelay ? retryDelay * 2 : 2000, 30000);
       retryTimer = setTimeout(() => { if (!busy) checkConnection(); }, retryDelay);
@@ -736,7 +742,7 @@
       const wantTabs = !wantAct && env.tabs ? useTabs.splice(0) : [];
       const wantPage = !wantAct && !wantTabs.length && !!((opts.usePage || usePage) && env.readPage);
       const item = { role: "user", content: text, ctx, wantPage: wantPage || undefined, act: wantAct || undefined,
-        tabs: wantTabs.length ? wantTabs.map((t) => t.id) : undefined };
+        tabs: wantTabs.length ? wantTabs.map((t) => ({ id: t.id, url: t.url })) : undefined };
       current.items.push(item);
       current.updated = Date.now();
       q.value = ""; grow();
@@ -1037,6 +1043,7 @@
       abort = new AbortController();
       const signal = abort.signal;
       const steps = [];
+      await env.pageTools.pin?.(); // every step in this tab, whatever tab is in front later
       const e = EFFORTS[effort] || EFFORTS.medium;
       const ctx = contextSize();
       const tools = canUseTools();
@@ -1174,6 +1181,7 @@
         }
       }
       abort = null;
+      env.pageTools.unpin?.();
       setBusy(false);
       const empty = !(reply || "").trim();
       chat.items.push({ role: "assistant", content: empty ? NO_ANSWER : reply.trim(), note: (empty || reply === STOPPED) || undefined, model: who, steps: steps.length ? steps : undefined, error: error || undefined, allow: allow || undefined });
@@ -1279,6 +1287,8 @@
       showBanner,
       /** The running model's info from the app (null with an older app). */
       get info() { return info; },
+      /** An answer is being written (right-click jobs wait for it to end). */
+      get busy() { return busy; },
     };
     return (async () => {
       await loadChats();

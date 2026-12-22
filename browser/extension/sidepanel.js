@@ -17,9 +17,17 @@ async function readPage() {
   }
 }
 
+// While "Do something on this page" works, every step goes to the tab it started in (or the one it moved to
+// itself), never to whatever tab is in front: switching tabs while an Allow card waits can't redirect a click.
+let pinned = null;
+async function workTab() {
+  if (pinned == null) return activeTab();
+  try { return await chrome.tabs.get(pinned); } catch { throw new Error("The tab New Horizon was working in was closed."); }
+}
+
 /** Runs a function in the current page, with the same "Allow reading this site" help as readPage. */
 async function inPage(func, args = []) {
-  const tab = await activeTab();
+  const tab = await workTab();
   if (!tab) throw new Error("There's no page open in this window.");
   if (tab.url && RESTRICTED.test(tab.url)) throw new Error("The browser doesn't let extensions use this kind of page. Open a normal web page and try again.");
   try {
@@ -62,11 +70,14 @@ const pageTools = {
   async scroll(direction) { await inPage(nhScroll, [direction]); await sleep(400); },
   async open(url) {
     if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses can be opened.");
-    const tab = await activeTab();
+    const tab = await workTab();
     if (!tab) throw new Error("There's no page open in this window.");
     await chrome.tabs.update(tab.id, { url });
     await settle(tab.id);
   },
+  /** From now until unpin(), steps go to the tab in front now. */
+  async pin() { pinned = (await activeTab())?.id ?? null; },
+  unpin() { pinned = null; },
   /** Asks the browser for access to a site New Horizon is about to open (straight from the Allow click). */
   allowSite(url) {
     const origin = new URL(url).origin;
@@ -92,9 +103,13 @@ const tabs = {
   },
   async read(ids) {
     const out = [];
-    for (const id of ids.slice(0, 8)) {
+    const page = (u) => String(u || "").replace(/#.*$/, "");
+    for (const pick of ids.slice(0, 8)) {
+      // {id, url} since 0.8: a tab that shows another page now than when it was picked isn't read.
+      const id = typeof pick === "object" ? pick.id : pick;
       let t;
       try { t = await chrome.tabs.get(id); } catch { out.push({ error: "A tab you picked was closed." }); continue; }
+      if (typeof pick === "object" && pick.url && page(t.url) !== page(pick.url)) { out.push({ title: t.title, url: t.url, error: "A tab you picked shows another page now. Pick the tabs again." }); continue; }
       if (!readable(t.url)) { out.push({ title: t.title, url: t.url, error: "This kind of page can't be read." }); continue; }
       try {
         const [res] = await chrome.scripting.executeScript({ target: { tabId: id }, func: grabPage });
@@ -124,13 +139,14 @@ pageTools.tabs = {
     if (id == null) return null;
     try { return await chrome.tabs.get(id); } catch { return null; }
   },
-  async switchTo(id) { await chrome.tabs.update(id, { active: true }); },
+  async switchTo(id) { await chrome.tabs.update(id, { active: true }); if (pinned != null) pinned = id; },
   async open(url) {
     if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses can be opened.");
     const tab = await chrome.tabs.create({ url, active: true });
+    if (pinned != null) pinned = tab.id; // the work goes on in the tab it opened
     await settle(tab.id);
   },
-  async close(id) { await chrome.tabs.remove(id); tabOrder = tabOrder.filter((x) => x !== id); },
+  async close(id) { await chrome.tabs.remove(id); tabOrder = tabOrder.filter((x) => x !== id); if (pinned === id) pinned = (await activeTab())?.id ?? null; },
   async group(ids, name) {
     const groupId = await chrome.tabs.group({ tabIds: ids });
     if (chrome.tabGroups?.update) await chrome.tabGroups.update(groupId, { title: name });
@@ -176,7 +192,8 @@ const env = {
   // The secret for browser steps stays when the same key is saved again (only pairing hands it over).
   saveConnection: async (c) => {
     const was = (await chrome.storage.local.get("nh-connection"))["nh-connection"];
-    return chrome.storage.local.set({ "nh-connection": { ...c, tabs: c?.tabs || (was?.key === c?.key ? was?.tabs : "") || "" } });
+    // The tabs secret stays only for the same key at the same address (a new address: connect again for tabs).
+    return chrome.storage.local.set({ "nh-connection": { ...c, tabs: c?.tabs || (was?.key === c?.key && was?.base === c?.base ? was?.tabs : "") || "" } });
   },
 };
 
@@ -185,12 +202,26 @@ const env = {
   chatApi = chat;
 
   // Right-click actions wait in session storage until the panel picks them up.
+  const mine = (await chrome.windows.getCurrent().catch(() => null))?.id;
+  const me = Math.random().toString(36).slice(2);
   async function takeJob() {
     const job = (await chrome.storage.session.get("nh-job"))["nh-job"];
-    if (!job || Date.now() - job.at > 60000) return;
+    if (!job || Date.now() - job.at > 60000 || job.taken) return;
+    if (job.windowId != null && mine != null && job.windowId !== mine) return; // another window's
+    // Claimed once: written, then read back (another panel may be reading it this moment).
+    await chrome.storage.session.set({ "nh-job": { ...job, taken: me } });
+    if ((await chrome.storage.session.get("nh-job"))["nh-job"]?.taken !== me) return;
     await chrome.storage.session.remove("nh-job");
     if (job.kind === "selection" && job.text) chat.addSelection(job);
-    if (job.kind === "summarize") { chat.newChat(); chat.send("Summarize this page in a few short bullet points.", { usePage: true }); }
+    if (job.kind === "summarize") {
+      chat.newChat();
+      // A running answer stops with the new chat: the summary goes out once it has.
+      for (let i = 0; chat.busy && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+      // The page right-clicked, still in front in this window.
+      const front = (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0];
+      if (job.tabId != null && front?.id !== job.tabId) { chat.showBanner?.("Open the page again to summarize it", "The page you right-clicked isn't the one in front now.", null); return; }
+      chat.send("Summarize this page in a few short bullet points.", { usePage: true });
+    }
   }
   chrome.storage.session.onChanged.addListener((c) => { if (c["nh-job"]?.newValue) takeJob(); });
   chrome.storage.local.onChanged.addListener((c) => { if (c["nh-connection"]) chat.checkConnection(); });

@@ -598,7 +598,10 @@ async function coderMany(label, cmd, args, turn, detailOf) {
   }
   const detail = detailOf(pre);
   const card = coderCard(label, detail);
+  // A preview too long to show whole says how much more there is: Allow writes all of it.
+  const more = pre.diff.length > 20000 ? pre.diff.slice(20000).split("\n").length : 0;
   coderShow(card, "", coderDiffPre(pre.diff.slice(0, 20000)));
+  if (more) coderNote(card, `Only the start of the change is shown: ${more} more lines follow, and Allow writes all of it.`, true);
   if (!(await coderAsk(card, "files"))) {
     card.classList.add("denied");
     coderSave(label, detail, pre.diff.slice(0, 4000), true);
@@ -785,8 +788,11 @@ async function coderTool(name, args, turn) {
       return coderMany("New project", "coder_starter", { kind, folder: where || null, title: args.title ? String(args.title) : null }, turn,
         (p) => kind + (where ? ` in ${where}` : "") + (p ? ` (${p.count} files)` : ""));
     }
-    case "run_command":
-      return coderTrim((await coderCommand(String(args.command || ""), "Run command", turn)).text, room);
+    case "run_command": {
+      const out = coderTrim((await coderCommand(String(args.command || ""), "Run command", turn)).text, room);
+      window.NHCoderFix?.afterCommand?.(turn); // a formatter or git may have changed files: earlier changes can be right again
+      return out;
+    }
     case "start_server":
       return coderServer(String(args.command || ""), turn);
     case "stop_server": {

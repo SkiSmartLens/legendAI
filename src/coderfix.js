@@ -77,6 +77,8 @@
     return `Not run: you already sent exactly this change${was.result ? ` (back then: "${short(was.result.split("\n")[0], 160)}")` : ""}. Sending it again won't help. ` +
       "Read the lines you want to change again (read_file with start_line and end_line), then make a different change. If you are stuck, stop and tell the user what is blocking you.";
   }
+  /** A command ran (a formatter, git checkout): files may have changed, so earlier changes can be right again. */
+  function afterCommand(turn) { const g = guard(turn); g.edits.clear(); }
   /** After a change ran: what came of it (shown again if the same change comes back). */
   function remember(name, args, turn, result) {
     const key = editKey(name, args);
@@ -84,6 +86,8 @@
     const path = String(args?.path || args?.file || "the file");
     const text = String(result || "");
     if (/^(Changed|Created) /.test(text)) g.ver.set(path, (g.ver.get(path) || 0) + 1);
+    // Not written (the file changed since the preview, a refusal): the same change may be right next time.
+    if (/^(Not saved|Not changed)/.test(text)) { if (key) g.edits.delete(key); return; }
     if (key && g.edits.has(key)) Object.assign(g.edits.get(key), { result: text, ver: g.ver.get(path) || 0 });
   }
 
@@ -403,5 +407,5 @@ say({nh:"check-started"});
       : `Your reply started repeating the same text over and over ("${u}"), so it was cut off. Don't write it again. Carry on with the next step, using the tools.`;
   }
 
-  window.NHCoderFix = { changed, repeated, remember, looped, stopText, stop: (turn) => turn?.guard?.stop || null, pageError: (turn) => turn?.guard?.pageErr || null, buildPage, runPage, instrumentLoops, localPath, findPage, GUARD };
+  window.NHCoderFix = { changed, repeated, remember, afterCommand, looped, stopText, stop: (turn) => turn?.guard?.stop || null, pageError: (turn) => turn?.guard?.pageErr || null, buildPage, runPage, instrumentLoops, localPath, findPage, GUARD };
 })();

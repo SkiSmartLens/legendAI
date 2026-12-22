@@ -32,6 +32,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const job = info.menuItemId === "nh-ask"
     ? { kind: "selection", text: info.selectionText || "", title: tab?.title || "", url: tab?.url || info.pageUrl || "", at: Date.now() }
     : { kind: "summarize", tabId: tab?.id, at: Date.now() };
+  job.windowId = tab?.windowId; // the side panel of that window takes it, not another window's
   chrome.storage.session.set({ "nh-job": job });
 });
 
@@ -66,12 +67,14 @@ async function checkIn() {
   if (!c?.key) return;
   for (const base of [...new Set([c.base, DEFAULT_BASE])]) {
     try {
-      const r = await fetch(base.replace(/\/v1$/, "/nh/info"), {
-        headers: { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version, "X-NH-Tabs": c.tabs || "" },
-      });
+      // The tabs secret only to the address the connect page gave: a program on the default port that
+      // isn't the app must not get what lets it drive the browser.
+      const headers = { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version };
+      if (base === c.base && c.tabs) headers["X-NH-Tabs"] = c.tabs;
+      const r = await fetch(base.replace(/\/v1$/, "/nh/info"), { headers });
       if (!r.ok) continue;
       const info = await r.json();
-      if (base !== c.base) await chrome.storage.local.set({ "nh-connection": { ...c, base } });
+      if (base !== c.base) await chrome.storage.local.set({ "nh-connection": { ...c, base, tabs: "" } }); // tabs: connect again
       await maybeReload(info.extension);
       return;
     } catch { /* the app isn't running; the side panel keeps trying while it's open */ }
@@ -123,8 +126,10 @@ async function inTab(tab, func, args = []) {
   try {
     const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args });
     return res?.result;
-  } catch {
-    throw new Error("New Horizon can't use this page. Check that New Horizon may read sites (Details on the extension's card, Site access).");
+  } catch (e) {
+    const why = String(e?.message || e || "");
+    if (/permission|cannot access|host/i.test(why)) throw new Error("New Horizon can't use this page. Check that New Horizon may read sites (Details on the extension's card, Site access).");
+    throw new Error(/frame|removed|no tab|closed/i.test(why) ? "The page changed or closed while New Horizon was using it. Try that step again." : `New Horizon couldn't use this page: ${why}`);
   }
 }
 
