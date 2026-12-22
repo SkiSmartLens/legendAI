@@ -1049,6 +1049,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHProjects.dueReminder();
     check($("#toast")?.textContent === "x", "and not again the same day");
   }
+  // Ask about this: words picked in an answer go to the message box as a quote
+  {
+    w.NHShell.go("chat");
+    run(`openChat(${JSON.stringify(run("chats.find((c) => c.items.some((it) => it.role === 'assistant' && (it.content || '').length > 8))?.id || chats[0].id"))})`);
+    await sleep(60);
+    const b = [...w.document.querySelectorAll("#messages .msg.ai .bubble")].pop();
+    const tn = w.document.createTreeWalker(b, 4).nextNode();
+    if (tn && w.getSelection) {
+      const r = w.document.createRange();
+      r.setStart(tn, 0); r.setEnd(tn, Math.min(8, tn.data.length));
+      w.getSelection().removeAllRanges(); w.getSelection().addRange(r);
+      w.NHQuote.show();
+      check(w.document.querySelector(".quote-btn") && !w.document.querySelector(".quote-btn").hidden, "picking words in an answer shows Ask about this");
+      prompt.value = "";
+      w.NHQuote.use();
+      check(/^> /.test(prompt.value) && prompt.value.includes(tn.data.slice(0, 3)), "it puts them in the message box as a quote");
+      prompt.value = "";
+      prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
+    } else check(false, "an answer with text to pick");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
