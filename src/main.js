@@ -1350,6 +1350,7 @@ function fitContext(msgs) {
   while (msgs.length > 2 && msgs[1].role !== "user") { msgs.splice(1, 1); dropped++; }
   if (dropped && current) {
     current.dropped = (current.dropped || 0) + dropped;
+    current.droppedAt = ctx; // for a model that reads this much; one that reads more sees them again
     if (!current.toldDropped) {
       current.toldDropped = true;
       setToast(`This chat is now longer than ${modelName()} can read at once, so it no longer sees the earliest messages.`);
@@ -1427,6 +1428,7 @@ function chatMessages() {
     msgs.push({ role: it.role, content, images: it.images });
   }
   // Older turns already left out of this chat stay out (fitContext), so its start doesn't change every turn.
+  if (current.dropped && current.droppedAt && (engine.context || (engine.tools ? 8192 : 4096)) > current.droppedAt) { current.dropped = 0; current.droppedAt = 0; }
   if (current.dropped) msgs.splice(1, Math.min(current.dropped, Math.max(0, msgs.length - 2)));
   const refLast = !!(ref && !refInSystem), notesLast = !engine.tools && notes.length > 0;
   // 0.8 (projectspage.js recall): earlier chats only take the room the chat leaves, so fitContext never
@@ -1465,7 +1467,8 @@ async function sendChat(text, opts = {}) {
   live = { chat, row };
   const waitText = EFFORTS[effort].think && engine.tools ? "Thinking it through…" : "Thinking…";
   setWaiting(bubble, waitText);
-  await window.NHLinks?.add(question, abort?.signal); // 0.8: linked pages (links.js), once the answer has its chat
+  try { await window.NHLinks?.add(question, abort?.signal); } // 0.8: linked pages (links.js), once the answer has its chat
+  catch (e) { console.error("Linked pages", e); } // the answer goes on without them
   let reply = "";
   let thought = "";
   let thinkBox = null;
@@ -1536,8 +1539,19 @@ async function sendChat(text, opts = {}) {
   } catch (err) {
     if (err.name !== "AbortError") {
       paint.flush();
+      if (reply.trim()) {
+        // Part of the answer came: kept as an answer that was cut, with the reason under it.
+        const why = await explainFailure(err).catch(() => String(err?.message || err));
+        reply = `${reply}\n\n(The answer was cut off: ${String(why).replace(/\s+$/, "")})`;
+        setAnswer(bubble, reply);
+        addRestart(bubble, text);
+        chat.items.push({ ts: Date.now(), role: "assistant", content: reply, thinking: thought || undefined, model: who, route });
+        finishLive(row, bubble);
+        if (typeof saveChats === "function") saveChats();
+        return;
+      }
       bubble.classList.add("error");
-      reply = reply || await explainFailure(err);
+      reply = await explainFailure(err);
       setAnswer(bubble, reply);
       addRestart(bubble, text);
       chat.items.push({ ts: Date.now(), role: "assistant", content: reply, model: who, failed: true, route });
@@ -1721,10 +1735,17 @@ function askApproval(card, name, args) {
   });
 }
 
-async function runToolCall(name, args) {
+async function runToolCall(name, args, offered) {
   const [label, detail] = describeCall(name, args);
   const card = addToolCard(label, detail);
   scrollDown();
+  // A tool that wasn't offered for this answer (switched off, another chat's folder, Chrome off) never runs,
+  // whatever name the model writes.
+  if (offered && !offered.has(name)) {
+    card.classList.add("denied");
+    current.items.push({ ts: Date.now(), kind: "tool", label, detail, result: "Not available in this chat", denied: true });
+    return `The tool "${name}" isn't available in this chat. Use only the tools you were given.`;
+  }
   const plugin = pluginTools.find((x) => x.def.name === name);
   // Built-in plugins that only look things up (calculator, weather...) don't ask; every other plugin does.
   const needsOk = (NEEDS_APPROVAL.has(name) || (plugin && !window.nhPluginSafe?.(plugin.server, plugin.tool))) && !alwaysAllow.has(name);
@@ -1743,19 +1764,30 @@ async function runToolCall(name, args) {
   try {
     // The app runs a plugin's tool only with the person's Allow (permissions.rs): a grant for this
     // exact call, or for the session after "Always allow this session".
-    const grant = plugin && needsOk && invoke ? await invoke("mcp_grant", { server: plugin.server, tool: plugin.tool, args, always: alwaysAllow.has(name) }) : null;
-    if (plugin) result = await invoke("mcp_call", { server: plugin.server, tool: plugin.tool, args, grant });
-    else if (window.nhToolHandlers?.[name]) result = await window.nhToolHandlers[name].run(args);
+    const asked = plugin && (needsOk || alwaysAllow.has(name));
+    const grant = asked && invoke ? await invoke("mcp_grant", { server: plugin.server, tool: plugin.tool, args, always: alwaysAllow.has(name) }) : null;
+    const signal = abort?.signal;
+    // Stop ends the step at once (a slow page or plugin call goes on in the background, and its answer is dropped).
+    const stopped = new Promise((_, no) => {
+      if (signal?.aborted) no(new DOMException("Stopped", "AbortError"));
+      signal?.addEventListener("abort", () => no(new DOMException("Stopped", "AbortError")), { once: true });
+    });
+    stopped.catch(() => {});
+    let work;
+    if (plugin) work = invoke("mcp_call", { server: plugin.server, tool: plugin.tool, args, grant });
+    else if (window.nhToolHandlers?.[name]) work = window.nhToolHandlers[name].run(args);
     else if (name === "run_command" && invoke) {
       const stop = () => invoke("terminal_stop").catch(() => {}); // Stop also stops the command (as in coder.js)
-      const signal = abort?.signal;
       signal?.addEventListener("abort", stop);
-      try { result = await termRun(args.command || "", "ai"); } finally { signal?.removeEventListener("abort", stop); }
+      work = termRun(args.command || "", "ai", signal).finally(() => signal?.removeEventListener("abort", stop));
     }
-    else if (name.startsWith("browser_") && invoke) result = await invoke("chrome_call", { tool: name, args });
-    else if (invoke) result = await invoke("run_tool", { name, args });
-    else result = await window.__testTool(name, args); // browser testing only
+    else if (name.startsWith("browser_") && invoke) work = invoke("chrome_call", { tool: name, args });
+    else if (invoke) work = invoke("run_tool", { name, args });
+    else work = window.__testTool(name, args); // browser testing only
+    Promise.resolve(work).catch(() => {}); // a call left running after Stop
+    result = await Promise.race([work, stopped]);
   } catch (err) {
+    if (err?.name === "AbortError") { card.classList.add("denied"); throw err; }
     result = "Error: " + err;
     failed = true;
   }
@@ -1821,6 +1853,7 @@ function nhCloseTurn(context, why) {
 
 /** Ask the model, run the tools it calls (with approval), repeat until it answers. */
 async function toolLoop(context, defs, maxResult, retryText) {
+  const offered = new Set((defs || []).map((d) => d?.function?.name || d?.name).filter(Boolean));
   const toolChat = current; // the chat this answer belongs to (ask.js checks whether it is kept on this computer)
   let who = modelName();
   const thinking = addBubble("assistant", "", null, { enter: true, model: who });
@@ -1855,7 +1888,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
         let args = {};
         try { args = JSON.parse(call.function.arguments || "{}"); } catch { /* bad JSON from model */ }
         thinkingRow.remove();
-        const result = await runToolCall(call.function.name, args);
+        const result = await runToolCall(call.function.name, args, offered);
         els.messages.appendChild(thinkingRow);
         context.push({ role: "tool", tool_call_id: call.id, content: result.slice(0, maxResult) });
       }
@@ -1988,9 +2021,10 @@ function closeTerm() {
   if ($("doc-panel").hidden) els.app.classList.remove("doc-open");
 }
 /** Run a command in the terminal; `who` is "ai" or "you". Returns the text the AI reads. */
-async function termRun(command, who) {
+async function termRun(command, who, signal) {
   if (term.busy) throw new Error("Another command is still running in the terminal. Wait for it or press Stop.");
   await openTerm();
+  if (signal?.aborted) throw new DOMException("Stopped", "AbortError"); // stopped while the terminal opened
   term.busy = true;
   const id = ++term.id;
   term.current = id;

@@ -1814,6 +1814,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(!parts.some((x) => /locker code/.test(x.text)), "memory facts aren't used while memory is off");
     run(`memory.facts = memory.facts.filter((f) => !/locker code/.test(f)); memory.on = ${on}`);
   }
+  // Only the tools offered can run; a stream's last line without a line end is read
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    const said = await run("runToolCall('read_file', { path: 'secret.txt' }, new Set(['web_search']))");
+    check(/isn't available in this chat/.test(said) && run("current.items.some((it) => it.kind === 'tool' && it.denied)"), "a tool that wasn't offered doesn't run: " + said);
+    const got = [];
+    const res = new w.Response('data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"choices":[{"finish_reason":"length"}]}');
+    await w.NHAsk.read(res, (j) => got.push(j));
+    check(got.length === 2 && got[1].choices[0].finish_reason === "length", "the last stream line is read: " + got.length);
+    run("newChat()");
+  }
   // Weekly backups to a folder
   {
     w.NHShell.go("knowledge");

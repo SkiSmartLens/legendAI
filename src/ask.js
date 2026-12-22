@@ -42,6 +42,7 @@
   }
 
   async function cloud(route, body, signal, opts) {
+    if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
     // A chat kept on this computer never goes out (the chat menu), even when a cloud model was picked for it.
     const chat = opts.chat !== undefined ? opts.chat : typeof current === "object" ? current : null;
     if ((opts.chat !== undefined || opts.project === undefined) && chat?.private) { // a chat named, or the open one when no project is
@@ -131,7 +132,8 @@
     const answer = Math.min(Number(b.max_tokens) || 1024, Math.floor(ctx / 3));
     if (b.max_tokens) b.max_tokens = answer;
     let room = Math.floor((ctx - answer) * 3.2 * 0.9); // characters
-    const size = (m) => (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content || "").length) + JSON.stringify(m.tool_calls || "").length + 20;
+    const partSize = (c) => (c?.type === "image_url" ? 3500 : String(c?.text || "").length + 20); // a picture: about 1,100 tokens
+    const size = (m) => (typeof m.content === "string" ? m.content.length : Array.isArray(m.content) ? m.content.reduce((t, c) => t + partSize(c), 0) : JSON.stringify(m.content || "").length) + JSON.stringify(m.tool_calls || "").length + 20;
     const msgs = Array.isArray(b.messages) ? b.messages : [];
     const out = [];
     let sys = msgs[0]?.role === "system" ? { ...msgs[0] } : null;
@@ -201,6 +203,14 @@
         Promise.resolve().then(() => reader.cancel()).catch(() => {});
         break;
       }
+    }
+    if (!stopped) {
+      const rest = (buffer + decoder.decode()).trim();
+      if (rest.startsWith("data:")) {
+        sse = true;
+        const data = rest.slice(5).trim();
+        if (data && data !== "[DONE]") { try { onData(JSON.parse(data)); } catch { /* cut short */ } }
+      } else if (!sse && raw.length < 2e6) raw += decoder.decode();
     }
     return { sse, raw: sse ? "" : raw, stopped };
   }
