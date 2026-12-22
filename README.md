@@ -174,7 +174,9 @@ Extensions, each a full page.
   on this computer. Very long and one-sentence paragraphs are pointed out; pick one to jump there.
 - **Style** (canvas): wordy phrases with the shorter way ("due to the fact that" → "because"), filler words,
   maybe-passive verbs, sentences over 40 words, a word used again close by, three sentences in a row that start
-  the same way, and contractions in a long essay. Found on this computer, without a model; pick one to select it.
+  the same way, and contractions in a long essay. In an essay that cites sources, a quote with no citation after
+  it and a quote dropped in on its own are pointed out too, and words inside quotes are left alone. Found on
+  this computer, without a model; pick one to select it.
 - **Read aloud** (canvas): hear your writing from the cursor, one sentence at a time, each selected as it's read,
   to catch what reading by eye misses. Select a part to hear only that. Uses the computer's own voice.
 - **Check against a rubric** (canvas): paste the rubric and New Horizon reads your writing against each part,

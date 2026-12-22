@@ -58,7 +58,13 @@
         at += line.length + 1;
       }
     }
-    const skipped = (i) => skip.some(([a, b]) => i >= a && i <= b);
+    // Quoted words are the source's, not the writer's: no style notes inside them. Quotes are checked below.
+    const quotes = [];
+    { const re = /["“]([^"”\n]{12,}?)["”]/g; let m;
+      while ((m = re.exec(t))) { quotes.push({ start: m.index, end: m.index + m[0].length, body: m[1] }); }
+    }
+    const inQuote = (i) => quotes.some((q) => i > q.start && i < q.end - 1);
+    const skipped = (i) => inQuote(i) || skip.some(([a, b]) => i >= a && i <= b);
     const words = (re, kind, tip) => {
       let m;
       while ((m = re.exec(t))) {
@@ -131,6 +137,22 @@
     if ((t.match(/\s+/g) || []).length > 150) {
       words(/(^|[^A-Za-z'’])(?:don|doesn|didn|can|couldn|won|wouldn|shouldn|isn|aren|wasn|weren|it|that|there|they|we|you)['’](?:t|s|re|ll|ve|d)(?=$|[^A-Za-z])/gi, "informal", "A contraction: write it out in a formal essay");
     }
+    // Quotes in an essay that cites its sources: each needs a citation after it, and a quote that is a whole
+    // sentence on its own (a "dropped" quote) needs the writer's own words to bring it in.
+    {
+      const cites = /\([^()\n]{0,60}\d[^()\n]{0,10}\)|\([A-Z][A-Za-z.'’ -]{1,40}\)/;
+      const essay = skip.some(([a]) => /^(?:#{1,6}\s*)?(works cited|works consulted|references|bibliography|sources)/i.test(t.slice(a, a + 40).trim()))
+        || quotes.some((q) => cites.test(t.slice(q.end, q.end + 40)));
+      for (const q of quotes) {
+        if (skipped(q.start)) continue;
+        const words = q.body.trim().split(/\s+/).length;
+        if (essay && words >= 4 && !new RegExp(`^[\\s,.;:!?]*(?:${cites.source})`).test(t.slice(q.end, q.end + 70))) add("cite", q.start, q.end, "No citation after this quote: add one, like (Author page)");
+        // Dropped: the quote starts a sentence and the sentence ends with it (and its citation).
+        const starts = q.start === 0 || /(?:[.!?]["”)]?\s+|\n\s*)$/.test(t.slice(Math.max(0, q.start - 4), q.start));
+        const ends = /^\s*(?:\([^()\n]*\))?\s*[.!?]/.test(t.slice(q.end, q.end + 70)) || (/[.!?]$/.test(q.body) && /^\s*(?:$|\n|[A-Z])/.test(t.slice(q.end, q.end + 3)));
+        if (essay && words >= 4 && starts && ends) add("dropped", q.start, q.end, "A quote on its own: bring it in with your own words (As Fitzgerald writes, …)");
+      }
+    }
     for (let i = out.length - 1; i >= 0; i--) {
       const f = out[i];
       if (f.kind === "filler" && /^(kind|sort)\s+of$/i.test(f.name) && /\b(a|an|the|this|that|what|which|one|any|every|each|some|same|new|different|other|his|her|their|its|our|my|your)\s+$/i.test(t.slice(Math.max(0, f.start - 20), f.start))) out.splice(i, 1);
@@ -142,7 +164,7 @@
     return kept;
   }
 
-  const LABEL = { wordy: "Wordy", filler: "Filler", passive: "Passive", long: "Long sentence", repeat: "Used again", starts: "Same start", informal: "Informal" };
+  const LABEL = { wordy: "Wordy", filler: "Filler", passive: "Passive", long: "Long sentence", repeat: "Used again", starts: "Same start", informal: "Informal", cite: "Citation", dropped: "Dropped quote" };
 
   function open() {
     const t = text.value;

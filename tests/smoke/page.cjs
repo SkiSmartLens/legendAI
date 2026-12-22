@@ -1978,6 +1978,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const ta = $("#canvas-text");
     check(ta.value.slice(ta.selectionStart, ta.selectionEnd) === "was lost", "picking one selects it");
     check(w.NHStyle.check("He is open to it. She was seen by many.").map((f) => f.kind).join() === "passive", "open isn't a participle; seen is");
+    const q = w.NHStyle.check('Gatsby believes in the dream, writing that "the green light was the future that year by year recedes" (Fitzgerald 180). Nick says "so we beat on, boats against the current" as the book ends. "Her voice is full of money" (Fitzgerald 120). He was very \u201Cextremely very really rich man here\u201D (12).').map((f) => f.kind + ":" + f.name.slice(0, 12));
+    const has = (k) => q.some((x) => x.startsWith(k));
+    check(has('cite:"so we beat') && !has('cite:"the green') && has('dropped:"Her voice') && !has("filler:really") && !has("filler:extremely") && has("filler:very"), "quotes: a missing citation and a dropped quote; no style notes inside quotes: " + q.join(" | "));
     run("closeCanvas()");
   }
   // Read aloud in the canvas: sentence by sentence from the cursor, each one selected as it's read
