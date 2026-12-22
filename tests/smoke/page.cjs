@@ -779,6 +779,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(all ? (!st || st.hidden) : (st && !st.hidden && /Get started/.test(st.textContent)), "Get started shows what's left: " + steps.map((x) => `${x.name}:${x.done}`).join("; "));
     check(steps.find((x) => /first question/.test(x.name))?.done, "a question asked is ticked off");
   }
+  // Continue in a new chat: a summary goes with it as the new chat's notes
+  {
+    const old = run("chats.find((c) => c.items.length > 1)");
+    run(`openChat(${JSON.stringify(old.id)})`);
+    await sleep(50);
+    const n0 = run("chats.length");
+    await w.NHChatNotes.continueFresh();
+    await sleep(300);
+    const nc = run("current");
+    check(run("chats.length") === n0 + 1 && nc.id !== old.id && /continued/.test(nc.title) && /Carried over/.test(nc.notes || "") && !nc.items.length, "Continue in a new chat starts one with a summary in its notes: " + JSON.stringify([nc.title, (nc.notes || "").slice(0, 60)]));
+    check(!$(".chat-notes").hidden, "and its notes show at the top");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
