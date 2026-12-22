@@ -139,6 +139,9 @@ models. See README.md for features and build steps.
   runWeb ("Against the web", web_search + askOnce) and "Fix the answer with this note" (NHAdjust.ask), gpu.rs
   gpu_info (Windows PowerShell Win32_VideoController, macOS sysctl brand, Linux /proc/driver/nvidia or
   /sys/class/drm vendor; cached), docs.rs [Page n] markers for multi-page PDFs (is_page_marker: not counted).
+- record.js (NHRecord: own capture like voice.js, cutPiece every PIECE_SECONDS=170 into a serial voice_transcribe
+  queue, .rec-bar), canvas.js canvasGrade (Flesch-Kincaid, English, 100+ words), main.js keepDraft/restoreDraft
+  (localStorage nh-drafts by chat id + "box"; not private chats; restored after loadStored).
 - Practice: practice.js (NHPractice.ROLES: chat notes = the role, a first message with a [part] selected; shown
   with #ideas).
 - Weekly backups: autobackup.rs (autobackup.json in app data {dir, last, file}; autobackup_pick uses the folder

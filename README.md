@@ -143,6 +143,9 @@ Extensions, each a full page.
 - **Learn something new** (Projects or Go anywhere): pick a topic, a number of days and a level, and New Horizon
   plans a lesson a day as a project, each lesson a task on its day with Start lesson. Any task has Work on it.
 - **Coming up** (Projects): the next 7 days of due tasks across projects, ticked off in place.
+- **Record a lecture or meeting** (Go anywhere): up to 3 hours, written down on this computer as it goes (the
+  sound isn't kept); then Make notes, attach it, open it in the canvas or save it as text.
+- **Reading level** beside the canvas's word count, and unsent text in the message box is kept when the app closes.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
