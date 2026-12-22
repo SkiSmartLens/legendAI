@@ -121,7 +121,8 @@ Extensions, each a full page.
 - **Math that looks like math:** formulas in answers ($…$, $$…$$) are drawn as real fractions, roots, matrices
   and boxed answers (KaTeX, offline), and Word files keep them as Word equations you can edit.
 - **Graphs:** an answer can draw the graph of a function (y = x^2 - 3x + 2, sin x, 2|x - 3| + 1 and more) with
-  the values under the pointer; the /graph prompt asks for a graph and its key features.
+  the values under the pointer; the /graph prompt asks for a graph and its key features. Letters like a, h and k
+  (y = a(x - h)^2 + k) become sliders: drag one to see what it does to the graph.
 - **Flashcards that come back:** "Add to my review cards" under flashcards or a quiz, then Review flashcards
   (Go anywhere, Knowledge or the start screen) shows the cards that are due; Again, Hard, Good or Easy decides
   when each comes back (1, 3, 7, 16, 35, then 90 days).

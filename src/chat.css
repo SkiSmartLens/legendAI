@@ -96,3 +96,10 @@ body.nh-func .func-graph .g-study { display: none; }
 .rubric-quote { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-style: italic; color: inherit; opacity: 0.8; cursor: pointer; text-decoration: underline dotted; }
 .rubric-quote.missing { text-decoration: line-through; cursor: default; }
 .rubric-fix { margin: 0; font-size: 13.5px; }
+
+/* Graph sliders (graph.js) */
+.nh-graph .g-sliders { display: flex; flex-wrap: wrap; gap: 6px 14px; width: 100%; margin-bottom: 4px; }
+.nh-graph .g-slider { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.nh-graph .g-slider span { font-style: italic; font-weight: 600; }
+.nh-graph .g-slider input { width: 130px; }
+.nh-graph .g-slider output { min-width: 3.5em; font-variant-numeric: tabular-nums; color: var(--muted, inherit); }

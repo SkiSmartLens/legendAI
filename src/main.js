@@ -6,7 +6,8 @@ const CHAT_SYSTEM =
   "When asked to make, draw or build something visual (a picture, animal, logo, chart, game or web page), " +
   "answer with one complete, self-contained ```svg or ```html code block (inline CSS and JavaScript, no outside files), not just an explanation. " +
   // graph.js draws a ```graph block in the answer.
-  "To show the graph of a math function, add a ```graph block with one equation per line, like y = x^2 - 3x + 2.";
+  "To show the graph of a math function, add a ```graph block with one equation per line, like y = x^2 - 3x + 2. " +
+  "Letters other than x become sliders the reader can drag (y = a(x - h)^2 + k, with lines like a = 2 or a from -5 to 5).";
 const WORK_SYSTEM = (folder) =>
   "You are New Horizon, an assistant working on the user's computer inside the folder \"" + folder + "\". " +
   "Use the tools to look at files before answering questions about them. Paths are relative to that folder. " +

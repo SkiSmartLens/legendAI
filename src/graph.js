@@ -28,15 +28,59 @@
     return s;
   }
 
-  /** "y = …", "f(x) = …", or a bare expression in x -> { label, fn } or null. */
-  function parseEquation(line) {
+  /** "y = …", "f(x) = …", or a bare expression in x -> { label, fn } or null. With letters like a, b, c
+   *  (y = a(x - h)^2 + k), only after "y =" or "f(x) =": those become sliders, at `vals` or 1. */
+  function parseEquation(line, vals) {
     let s = tidy(line);
     let label = "";
     const m = /^\s*([a-zA-Z]\w{0,3}\s*\(\s*x\s*\)|y)\s*=\s*(.+)$/.exec(s);
     if (m) { label = m[1].replace(/\s+/g, ""); s = m[2]; }
     else if (/=/.test(s)) return null; // x = 3, x^2 + y^2 = 1: not a function of x
-    const fn = compile(s);
-    return fn ? { label: label || "y", text: s.trim(), fn } : null;
+    let fn = compile(s), names = [];
+    if (!fn && label) {
+      const found = letters(s, null);
+      if (found && found.names.length && found.names.length <= 4) {
+        const v = {};
+        for (const n of found.names) v[n] = Number.isFinite(vals?.[n]) ? vals[n] : 1;
+        const put = letters(s, v);
+        fn = put && compile(put.text);
+        if (fn) names = found.names;
+      }
+    }
+    return fn ? { label: label || "y", text: s.trim(), fn, names } : null;
+  }
+
+  /** The slider letters in an expression ("a(x - h)^2 + k" -> a, h, k): one letter on its own or before x
+   *  ("ax"), not a function or a constant. With `vals`, the text with each letter put in as its value.
+   *  null if a run of letters can't be read that way ("vertex"). */
+  function letters(src, vals) {
+    const names = [];
+    let out = "", last = 0, m;
+    const re = /[a-zA-Z]+/g;
+    const known = Object.keys(FN).concat(Object.keys(CONST));
+    while ((m = re.exec(src))) {
+      out += src.slice(last, m.index);
+      last = re.lastIndex;
+      const run = m[0];
+      let r = run, piece = "";
+      while (r) {
+        const name = known.filter((n) => r.toLowerCase().startsWith(n)).sort((a, b) => b.length - a.length)[0];
+        if (name) { piece += r.slice(0, name.length); r = r.slice(name.length); continue; }
+        const c = r[0];
+        r = r.slice(1);
+        if (c === "x" || c === "X") { piece += "x"; continue; }
+        // A slider letter stands alone or right before x (ax, bx): a longer word is no equation.
+        if (c === "y" || c === "Y" || !(run.length === 1 || (run.length === 2 && /x/i.test(run[1])))) return null;
+        if (!names.includes(c)) names.push(c);
+        if (!vals) { piece += c; continue; }
+        // Brackets only where the number needs them: a minus, or a digit next to it (2a, a2).
+        const v = vals[c], next = src[re.lastIndex - r.length] || "";
+        const prev = (out + piece).slice(-1);
+        piece += v < 0 || /[\d.]/.test(prev) || (!r && /[\d.]/.test(next)) ? `(${v})` : String(v);
+      }
+      out += piece;
+    }
+    return { text: out + src.slice(last), names };
   }
 
   /** A tiny Pratt parser: returns (x) => number, or null if the text isn't an expression in x. */
@@ -149,12 +193,23 @@
   }
 
   /** The block's text -> { eqs, points, xr, yr, skipped }. */
-  function read(body) {
+  function read(body, over) {
     const eqs = [], points = [], skipped = [];
     let xr = null, yr = null;
-    for (const raw of String(body).split(/\n|;/)) {
-      const line = raw.replace(/#.*$|\/\/.*$/, "").trim();
-      if (!line) continue;
+    const params = {}; // slider letter -> { v, lo, hi }
+    const lines = String(body).split(/\n|;/).map((raw) => raw.replace(/#.*$|\/\/.*$/, "").trim()).filter(Boolean);
+    const rest = [];
+    for (const line of lines) {
+      const set = /^([a-wzA-WZ])\s*=\s*(-?\d+(?:\.\d+)?)$/.exec(line);
+      const span = /^([a-wzA-WZ])\s*(?:from|:|in|range)\s*\[?\s*(-?\d+(?:\.\d+)?)\s*(?:to|\.\.|,|…)\s*(-?\d+(?:\.\d+)?)\s*\]?$/i.exec(line);
+      if (set && set[1] !== "e") { (params[set[1]] ||= {}).v = Number(set[2]); continue; }
+      if (span && span[1] !== "e" && Number(span[3]) > Number(span[2])) { Object.assign(params[span[1]] ||= {}, { lo: Number(span[2]), hi: Number(span[3]) }); continue; }
+      rest.push(line);
+    }
+    const vals = {};
+    for (const [k, p] of Object.entries(params)) if (Number.isFinite(p.v)) vals[k] = p.v;
+    Object.assign(vals, over || {});
+    for (const line of rest) {
       const range = /^(x|y)\s*(?:from|:|in|range|=)?\s*\[?\s*([^=]+?)\s*(?:to|\.\.|,|…)\s*([^=]+?)\s*\]?$/i.exec(line);
       const bound = (t) => { const f = compile(tidy(t)); const v = f ? f(NaN) : NaN; return v; }; // NaN in: a bound with x in it is no bound
       if (range && Number.isFinite(bound(range[2])) && Number.isFinite(bound(range[3]))) {
@@ -167,11 +222,24 @@
         for (const p of pt[1].matchAll(/\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/g)) if (points.length < 20) points.push([Number(p[1]), Number(p[2])]);
         continue;
       }
-      const eq = eqs.length < 6 ? parseEquation(line) : null;
+      const eq = eqs.length < 6 ? parseEquation(line, vals) : null;
       if (eq) eqs.push(eq); else skipped.push(line);
     }
-    return { eqs, points, xr, yr, skipped };
+    // The sliders: every letter an equation uses, at its value (or 1), over its range (or around it).
+    const sliders = [];
+    for (const e of eqs) for (const n of e.names || []) {
+      if (sliders.some((s) => s.name === n)) continue;
+      const p = params[n] || {};
+      const v = Number.isFinite(vals[n]) ? vals[n] : 1;
+      let lo = Number.isFinite(p.lo) ? p.lo : Math.min(-10, -2 * Math.abs(v)), hi = Number.isFinite(p.hi) ? p.hi : Math.max(10, 2 * Math.abs(v));
+      if (v < lo) lo = v; if (v > hi) hi = v;
+      sliders.push({ name: n, v, lo, hi });
+    }
+    return { eqs, points, xr, yr, skipped, sliders };
   }
+
+  /** An equation's text with the sliders' values put in (what Study and the values under the pointer use). */
+  const withValues = (e, vals) => (e.names?.length ? letters(e.text, vals)?.text || e.text : e.text);
 
   const nice = (span) => { // grid step: 1, 2 or 5 times a power of ten, about 8 lines across
     const raw = span / 8, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
@@ -290,11 +358,41 @@
   function block(body) {
     const g = read(body);
     if (!g.eqs.length && !g.points.length) return null;
+    const vals = Object.fromEntries(g.sliders.map((s) => [s.name, s.v]));
     // "Study" opens Study a function on it (funcstudy.js; shown only where that is loaded).
-    const key = g.eqs.map((e, n) => `<span class="g-key"><i style="background:${COLORS[n % COLORS.length]}"></i>${esc(e.label)} = ${esc(e.text)}<button type="button" class="g-study" data-eq="${esc(e.text)}" title="Domain, zeros, asymptotes and turning points">Study</button></span>`).join("");
+    const key = g.eqs.map((e, n) => `<span class="g-key"><i style="background:${COLORS[n % COLORS.length]}"></i>${esc(e.label)} = ${esc(e.text)}<button type="button" class="g-study" data-n="${n}" data-eq="${esc(withValues(e, vals))}" title="Domain, zeros, asymptotes and turning points">Study</button></span>`).join("");
     const skipped = g.skipped.length ? `<span class="g-skipped">Not drawn: ${esc(g.skipped.slice(0, 3).join("; "))}</span>` : "";
-    return `<figure class="nh-graph" data-eqs="${esc(JSON.stringify(g.eqs.map((e) => e.text)))}">${svg(g)}<figcaption>${key}<span class="g-read" aria-live="off"></span>${skipped}</figcaption></figure>`;
+    // Sliders: drag a, h, k to see what each one does to the graph (the axes stay put).
+    const sliders = g.sliders.map((s) => {
+      const step = nice(s.hi - s.lo) / 20;
+      return `<label class="g-slider"><span>${esc(s.name)}</span><input type="range" data-p="${esc(s.name)}" min="${s.lo}" max="${s.hi}" step="${Number(step.toPrecision(2))}" value="${s.v}" aria-label="${esc(s.name)}"><output>${num(s.v)}</output></label>`;
+    }).join("");
+    const src = g.sliders.length ? ` data-src="${esc(body)}"` : "";
+    return `<figure class="nh-graph"${src} data-eqs="${esc(JSON.stringify(g.eqs.map((e) => withValues(e, vals))))}">${svg(g)}<figcaption>${sliders ? `<span class="g-sliders">${sliders}</span>` : ""}${key}<span class="g-read" aria-live="off"></span>${skipped}</figcaption></figure>`;
   }
+
+  // A slider moved: draw the graph again with its value, on the same axes.
+  document.addEventListener("input", (ev) => {
+    const inp = ev.target;
+    if (!inp?.matches?.(".g-slider input")) return;
+    const fig = inp.closest(".nh-graph");
+    const old = fig?.querySelector(".nh-graph-svg");
+    if (!old) return;
+    const vals = {};
+    for (const i of fig.querySelectorAll(".g-slider input")) {
+      vals[i.dataset.p] = Number(i.value);
+      const o = i.parentElement.querySelector("output");
+      if (o) o.textContent = num(Number(i.value));
+    }
+    const g = read(fig.dataset.src || "", vals);
+    g.xr = [+old.dataset.x0, +old.dataset.x1];
+    g.yr = [+old.dataset.y0, +old.dataset.y1];
+    const t = document.createElement("template");
+    t.innerHTML = svg(g);
+    old.replaceWith(t.content.firstChild);
+    fig.setAttribute("data-eqs", JSON.stringify(g.eqs.map((e) => withValues(e, vals))));
+    fig.querySelectorAll(".g-study").forEach((b) => { const e = g.eqs[+b.dataset.n]; if (e) b.dataset.eq = withValues(e, vals); });
+  });
 
   // The values under the pointer: one listener for every graph on the page.
   const fnCache = new Map();
@@ -342,5 +440,5 @@
     if (r) r.textContent = parts.length > 1 ? parts[0] + ": " + parts.slice(1).join(", ") : parts[0];
   }, { passive: true });
 
-  window.NHGraph = { block, read, compile, parseEquation };
+  window.NHGraph = { block, read, compile, parseEquation, letters };
 })();
