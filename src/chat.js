@@ -86,7 +86,7 @@
         } else if (name === "mathbb") {
           const a = readArg(s, i);
           i = a.end;
-          out += BB[a.arg.trim()] || esc(a.arg);
+          out += (Object.hasOwn(BB, a.arg.trim()) && BB[a.arg.trim()]) || esc(a.arg);
         } else if (TEXTLIKE.has(name)) {
           const a = readArg(s, i);
           i = a.end;
@@ -100,7 +100,7 @@
           i = a.end;
         } else if (DROP.has(name)) {
           /* sizing words: nothing to show */
-        } else if (name in SYM) out += esc(SYM[name]);
+        } else if (Object.hasOwn(SYM, name)) out += esc(SYM[name]); // not "constructor" from Object
         else out += esc(name);
       } else if (c === "^" || c === "_") {
         const a = readArg(s, i + 1);
@@ -155,7 +155,7 @@
   const mathInline = (m) => texHtml(m, false) || `<span class="math">${mathHtml(m)}</span>`;
 
   // ---------------- inline Markdown ----------------
-  const SAFE_URL = /^(https?:\/\/[^\s<>"'`]+)$/i;
+  const SAFE_URL = /^(https?:\/\/[^\s<>"'`\u0000]+)$/i; // \u0000 marks held code or math: never part of an address
   function linkHtml(text, url, textIsHtml) {
     const clean = url;
     if (!SAFE_URL.test(clean)) return null;
@@ -163,8 +163,16 @@
     try { host = new URL(clean).host; } catch { return null; }
     const label = textIsHtml ? text : esc(text);
     // Show the real address when the words say something else, so a link can't pretend to go elsewhere.
-    const plainLabel = label.replace(/<[^>]+>/g, "").toLowerCase();
-    const shown = plainLabel.includes(host.toLowerCase().replace(/^www\./, "")) ? "" : ` <span class="link-host">(${esc(host)})</span>`;
+    // The words count as the address only when, read as an address, they have that host (or one under it):
+    // "support.apple.com" over le.com still shows "(le.com)".
+    const plainLabel = label.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim().toLowerCase();
+    const bare = (h) => h.toLowerCase().replace(/^www\./, "");
+    let labelHost = "";
+    if (/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(plainLabel)) {
+      try { labelHost = bare(new URL(/^https?:\/\//i.test(plainLabel) ? plainLabel : `https://${plainLabel}`).host); } catch { labelHost = ""; }
+    }
+    const same = labelHost && (labelHost === bare(host) || labelHost.endsWith("." + bare(host)));
+    const shown = same ? "" : ` <span class="link-host">(${esc(host)})</span>`;
     return `<a class="md-link" href="${esc(clean)}" target="_blank" rel="noopener noreferrer" title="${esc(clean)}">${label}</a>${shown}`;
   }
 
@@ -181,11 +189,11 @@
     t = t.replace(/(^|[^\\$\w])\$(?![\s$])([^$\n]*?[\\^_{][^$\n]*?)\$(?![\w$])/g, (all, pre, m) =>
       /\s$/.test(m) ? all : pre + hold(mathInline(m)));
     // Links: [words](https://…) and bare https:// addresses.
-    t = t.replace(/\[([^\]\n]+)\]\(\s*<?([^()\s<>]+(?:\([^()\s]*\)[^()\s<>]*)?)>?(?:\s+"[^"]*")?\s*\)/g, (all, text, url) => {
+    t = t.replace(/\[([^\]\n]+)\]\(\s*<?([^()\s<>\u0000]+(?:\([^()\s\u0000]*\)[^()\s<>\u0000]*)?)>?(?:\s+"[^"]*")?\s*\)/g, (all, text, url) => {
       const h = linkHtml(fmt(text), url, true);
       return h ? hold(h) : all;
     });
-    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]])/g, (all, pre, url) => {
+    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<>"'`\u0000]+[^\s<>"'`.,;:!?)\]\u0000])/g, (all, pre, url) => {
       const h = linkHtml(url, url, false);
       return h ? pre + hold(h) : all;
     });
@@ -280,7 +288,7 @@
       }
       if (!line.trim()) { flush(); if (lists.length) blankInList = true; continue; }
       // Display math: $$ … $$ or \[ … \] (one line or several).
-      if ((m = /^\s*(\$\$|\\\[)(.*)$/.exec(line))) {
+      if ((m = /^\s*(\$\$|\\\[)(.*)$/.exec(line)) && (/^\s*$|[\\^_{}]/.test(m[2]) || lines.slice(i).join("\n").indexOf(m[1] === "$$" ? "$$" : "\\]", line.indexOf(m[1]) + 2) >= 0)) {
         const endTok = m[1] === "$$" ? "$$" : "\\]";
         let body = m[2], j = i;
         let at = body.indexOf(endTok);
@@ -295,7 +303,7 @@
         i = j;
         continue;
       }
-      if ((m = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+      if ((m = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line))) { // a closing ### only after a space: "C#" stays
         flush(); closeLists();
         const h = Math.min(m[1].length + 2, 6);
         out.push(`<h${h}>${inline(m[2])}</h${h}>`);

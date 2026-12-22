@@ -138,9 +138,10 @@
     // The old chat's own notes are kept whole; the summary is shortened to fit beside them.
     const own = c.notes ? `\n\nThat chat's notes:\n${c.notes}` : "";
     const head = `Carried over from the chat "${c.title}":\n`;
-    const room = Math.max(200, MAX - own.length - head.length);
+    const room = MAX - own.length - head.length;
     let s = sum.trim();
-    if (s.length > room) s = s.slice(0, room - 1).replace(/\s+\S*$/, "") + "…";
+    if (room < 40) s = "(no room for the summary beside the notes)";
+    else if (s.length > room) s = s.slice(0, room - 1).replace(/\s+\S*$/, "") + "…";
     const notes = head + s + own;
     const n = { id: Date.now().toString(36), title: `${c.title} (continued)`.slice(0, 60), mode: c.mode || "chat", items: [], context: [], project: c.project || undefined, private: c.private || undefined, notes: notes.slice(0, MAX), ts: Date.now() };
     chats.unshift(n);

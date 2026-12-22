@@ -143,7 +143,7 @@ window.NHImagine = {
 
 // ---------------- noticing a picture request ----------------
 const IMG_GENERIC = "picture|image|pic|photo|photograph|drawing|painting|illustration|sketch|portrait|wallpaper|artwork|poster|logo|icon|render";
-const IMG_NOT_A_SUBJECT = /^(out|up|on|from|in|conclusions?|attention|lots|a (plan|comparison|parallel|distinction|line|conclusion|blank)|the (line|conclusion|curtains))\b/i;
+const IMG_NOT_A_SUBJECT = /^(out|up|on|from|in|conclusions?|attention|lots|a (plan|comparison|parallel|distinction|line|conclusion|blank)|the (line|conclusion|curtains)|(?:an? |the |my )?(?:graphs?|plots?|charts?|tables?|number lines?|parabolas?|functions?|equations?|slope|axes|diagram of|venn diagram|histogram|box plot|scatter ?plot|free[- ]body diagram|unit circle))\b|^(?:y|f\s*\(\s*x\s*\))\s*=/i;
 
 /**
  * The picture description in a message that asks for a picture, or null.

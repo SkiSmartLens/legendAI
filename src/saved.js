@@ -31,8 +31,8 @@
       if (!readOk) return false; // the saved list couldn't be read: not written over
       try { await kv.set("saved", list.slice(0, MAX)); return true; } catch { return false; }
     }
-    let text = JSON.stringify(list.slice(0, MAX));
-    while (text.length > LOCAL_MAX && list.length > 1) { list.pop(); text = JSON.stringify(list); }
+    const text = JSON.stringify(list.slice(0, MAX));
+    if (text.length > LOCAL_MAX) return false; // full: older saved answers are not removed to make room
     try { localStorage.setItem(KEY, text); return true; } catch { return false; }
   }
 
@@ -48,7 +48,10 @@
     const item = { id, text, question: String(entry.question || "").slice(0, 500), title: String(entry.title || "Saved answer").slice(0, 120), chat: entry.chat || undefined, project: entry.project || undefined, private: entry.private || undefined, ts };
     list.unshift(item);
     if (keep) list.sort((a, b) => b.ts - a.ts);
+    const before = list.length > MAX ? list.slice(MAX) : [];
     if (list.length > MAX) list.length = MAX;
+    // A restored old answer past the most kept didn't make it in: say so rather than "saved".
+    if (!list.includes(item)) { list.push(...before.filter((x) => x !== item)); list.length = Math.min(list.length, MAX); return "failed"; }
     if (await store()) return "saved";
     list = list.filter((x) => x !== item);
     return "failed";

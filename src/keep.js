@@ -118,8 +118,11 @@
     const sending = get(SENDING_KEY);
     if (sending !== null) {
       put(SENDING_KEY, null);
-      if (!box.value.trim() && !get(DRAFT_KEY)) {
-        box.value = sending;
+      if (!box.value.trim()) {
+        // A draft typed while it was answering comes back after the question, so neither is lost.
+        const draft = get(DRAFT_KEY);
+        box.value = draft && draft.trim() !== sending.trim() ? `${sending}\n\n${draft}` : sending;
+        if (draft) put(DRAFT_KEY, null);
         box.dispatchEvent(new Event("input"));
         if (typeof setToast === "function") setToast("New Horizon closed before your last question was answered, so it is back in the message box.", 8000);
       }

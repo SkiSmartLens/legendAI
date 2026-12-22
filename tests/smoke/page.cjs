@@ -964,6 +964,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const md = (t) => run(`NHChat.markdown(${JSON.stringify(t)})`);
       const a = md("So $\\frac{1}{2} + x^2$ is it, and $5 and $10 stay money.");
       check(/<math[^>]*><semantics><mrow><mfrac>/.test(a) && /\$5 and \$10/.test(a), "inline math is drawn as a formula, money stays text: " + a.slice(0, 120));
+      // Review fixes: an address never takes in math, the real host shows, "$$ tier" stays text, C# keeps its #
+      const l1 = md("See https://x.com/$a_1$ now");
+      check(!/href="[^"]*</.test(l1), "an address stops before math: " + l1.slice(0, 160));
+      const l2 = md("[support.apple.com](https://le.com)");
+      check(/\(le\.com\)/.test(l2), "a link whose words name another site shows where it goes");
+      check(!/\(apple\.com\)/.test(md("[apple.com](https://www.apple.com)")), "and not when the words are its address");
+      const l3 = md("$$ tier restaurants are pricey\n\nSecond paragraph **bold**");
+      check(!/math-block/.test(l3) && /<strong>bold<\/strong>/.test(l3), "a $$ that never closes and holds no TeX is text: " + l3.slice(0, 120));
+      check(/Learn C#/.test(md("# Learn C#")), "C# keeps its # in a heading");
       const b = md("$$\nx &= 1 \\\\\ny &= 2\n$$");
       check(/<math[^>]*display="block"/.test(b) && /<mtable/.test(b) && /math-drawn/.test(b), "display math with rows is lined up");
       const c = md("$$\\boxed{x = 5}$$");
