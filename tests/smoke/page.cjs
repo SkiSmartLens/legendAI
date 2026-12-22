@@ -1968,6 +1968,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     d.next.click();
     check(d.out.textContent === "" && d.box.value === "", "New problem starts fresh");
     d.close();
+    // Polynomials: exact division and rational zeros
+    {
+      const P = w.NHPoly;
+      const d = (a, b) => { const r = P.divide(P.parse(a).p, P.parse(b).p); return P.show(r.q) + " R " + P.show(r.r); };
+      check(d("2x^3 - 3x^2 - 11x + 6", "x - 3") === "2x^2 + 3x - 2 R 0" && d("3x^3 + 2x - 5", "x^2 - x + 1") === "3x + 3 R 2x - 8" && d("x^3+2x^2-5", "2x-1") === "(1/2)x^2 + (5/4)x + 5/8 R -35/8", "polynomials divide exactly");
+      const f = (a) => P.factored(P.parse(a).p).text;
+      check(f("2x^3 - 3x^2 - 11x + 6") === "(x + 2)(2x - 1)(x - 3)" && f("x^3 - 3x^2 + 3x - 1") === "(x - 1)^3" && f("6x^2 - x - 2") === "(2x + 1)(3x - 2)" && f("1/2x^2 - 1/2") === "(1/2)(x + 1)(x - 1)", "rational zeros factor it");
+      const ui = P.open("x^3 - x^2 - 3x + 3", "x - 1");
+      ui.divB.click();
+      check(/Quotient: x\^2 - 3/.test(ui.out.textContent) && ui.out.querySelector(".poly-synth .poly-rem")?.textContent === "0" && /f\(1\) = 0/.test(ui.out.textContent), "Divide shows synthetic division and the Remainder Theorem");
+      ui.zB.click();
+      check(/Factored: \(x - 1\)\(x\^2 - 3\)/.test(ui.out.textContent) && /±√3/.test(ui.out.textContent), "and the zeros of the quadratic left: " + ui.out.textContent.slice(0, 160));
+      ui.close();
+    }
     // Solve an inequality: sign chart and interval notation
     {
       const S = (t) => { try { return w.NHIneq.solve(t).answer; } catch (e) { return "ERR " + e.message; } };

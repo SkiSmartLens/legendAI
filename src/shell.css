@@ -413,3 +413,17 @@
 .ineq-chart tr > th:first-child { text-align: left; color: var(--muted); font-weight: 500; }
 .ineq-chart .point { background: var(--surface-2); font-size: 12px; }
 .ineq-chart .yes { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+/* Polynomials (polynomial.js) */
+.poly-panel .text-in { width: 100%; box-sizing: border-box; margin-bottom: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.poly-line { margin: 8px 0 2px; }
+.poly-check { margin: 4px 0; color: var(--soft); }
+.poly-sub { margin: 10px 0 4px; font-weight: 600; font-size: 13px; }
+.poly-synth-wrap { overflow-x: auto; }
+.poly-synth { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.poly-synth td, .poly-synth th { padding: 3px 12px; text-align: right; }
+.poly-synth tr:nth-child(3) td, .poly-synth tr:nth-child(3) th { border-top: 1.5px solid var(--ink); }
+.poly-synth .poly-c { border-right: 1.5px solid var(--ink); }
+.poly-synth tr th:first-child { border-right: 1.5px solid var(--ink); }
+.poly-synth .poly-rem { outline: 1.5px solid var(--accent-text); outline-offset: -2px; font-weight: 600; }
+.poly-steps { margin: 4px 0; padding-left: 22px; font-size: 13px; }

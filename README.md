@@ -168,6 +168,8 @@ Extensions, each a full page.
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
   like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
+- **Polynomials** (Go anywhere): divide one by another (synthetic division and the Remainder Theorem for x - c,
+  long division otherwise), and find the rational zeros with the Rational Zero Theorem, then factor. Exact fractions.
 - **Solve an inequality** (Go anywhere): like (x - 1)(x + 2)/(x - 3) >= 0. Moves everything to one side, finds
   where it's zero or undefined, tests the sign in each piece and gives the answer in interval notation with the
   sign chart. On this computer, without a model; Ask how to solve it takes it to the chat.
