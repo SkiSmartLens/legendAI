@@ -175,6 +175,9 @@ Extensions, each a full page.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
 - **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
+- **Complex numbers** (Go anywhere): z as 3 + 4i or 2 cis 30° for its modulus (exact, like 5√2), argument in
+  degrees and radians (π/4), polar form, conjugate, a power by De Moivre and all nth roots; with w, also z + w, z − w,
+  zw and z/w.
 - **Matrices** (Go anywhere): type matrix A (and B if you like), one row per line, for the determinant, inverse,
   transpose, row-reduced form and rank, and A + B, A − B and AB, exactly with fractions.
 - **Probability** (Go anywhere): n choose r and permutations as exact whole numbers; the binomial distribution

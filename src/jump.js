@@ -28,6 +28,7 @@
     if (window.NHSeq) add("Action", "Sequences: find the pattern", () => NHSeq.open(), "Arithmetic, geometric or quadratic, with the nth term and sums", 2);
     if (window.NHPoly) add("Action", "Polynomials: divide, zeros, factor", () => NHPoly.open(), "Long and synthetic division, rational zeros, exact on this computer", 2);
     if (window.NHIneq) add("Action", "Solve an equation or inequality", () => NHIneq.open(), "Inequalities with a sign chart and interval notation, on this computer", 2);
+    if (window.NHComplex) add("Action", "Complex numbers", () => NHComplex.open(), "Polar form, powers by De Moivre and nth roots", 2);
     if (window.NHMatrix) add("Action", "Matrices", () => NHMatrix.open(), "Determinant, inverse, RREF and products, exactly", 2);
     if (window.NHProb) add("Action", "Probability", () => NHProb.open(), "n choose r, binomial and normal distributions, z-scores", 2);
     if (window.NHStats) add("Action", "Describe data", () => NHStats.open(), "Mean, median, quartiles, standard deviation and a box plot", 2);

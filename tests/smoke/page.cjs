@@ -2018,6 +2018,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Complex numbers: polar form, De Moivre, roots
+    {
+      const C = w.NHComplex;
+      check(C.polar(C.read("1 - i")) === "√2 cis -45°" && C.angle(-45).rad === "-π/4" && C.rect(C.power(C.read("1+i"), 8)) === "16" && C.roots(C.read("8"), 3).map(C.rect).join(", ") === "2, -1 + 1.73205i, -1 − 1.73205i", "polar form, a power and cube roots");
+      check(C.rect(C.read("2 cis 90")) === "2i" && C.rect(C.div(C.read("3+4i"), C.read("1-i"))) === "-0.5 + 3.5i", "polar input and division");
+      const cp = C.open("3+4i");
+      check(cp && /Modulus \|z\|: 5/.test(cp.out.textContent) && /53\.1301°/.test(cp.out.textContent) && cp.out.querySelectorAll(".cx-list li").length === 3, "the complex panel: " + cp?.out.textContent.slice(0, 200));
+      cp.z.value = "3 + x"; cp.go.click();
+      check(/can't read z/.test(cp.out.textContent), "a bad number is explained");
+      cp.close();
+    }
     // Matrices: exact determinant, inverse, row reduction and products
     {
       const M = w.NHMatrix, txt = (X) => X.map((r) => r.map(M.str).join(" ")).join("; ");
@@ -2071,7 +2082,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 14 && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 15 && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));
