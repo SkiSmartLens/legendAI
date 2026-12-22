@@ -169,6 +169,28 @@ models. See README.md for features and build steps.
 - Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app
   and walks every new feature (CI: checks.yml page job). No real provider was called: keys aren't available here.
 
+### Deep reviews before 0.8.0 (Dec 22-23): rules the fixes rely on
+- Pages are read only from public addresses: websearch.rs `public_ip` + `public_agent` (the resolver checks every
+  address a name gives, on every redirect); builtin read_web_page and chrome.rs `public_address` use the same.
+- Nothing is written over a list that couldn't be read: workflows (`readFailed`), trash.js and saved.js (`read`/
+  `readOk`), memory.js (merge after adopt). store.js retries a failed write and stays dirty until it lands.
+- Weekly backups only from a complete, undamaged start (chatStore/projectStore "file", not NH_STORE_DAMAGED, not
+  app-wide Local only); autobackup.rs writes under STATE, syncs and reads back before pruning.
+- db.rs moves the database aside only for real damage (`is_damage`), and an empty start never replaces its .bak.
+- Tools: runToolCall runs only tools offered for that answer; Stop races every tool step. Plugins: Always allow ends
+  on switch off/remove/settings change (page `forgetAllowed`, Rust `permissions::forget`); a plugin gets only
+  `plugin/<server>/…` keys; registry keys are secret unless marked otherwise.
+- Coder: check_command follows links before `..` (`follow_like_shell`), checks tools' output options
+  (`option_targets`), stops judging relative paths after an unfollowable cd, blocks piping into a shell; writes need
+  the preview's `before_mark`; non-UTF-8 files are refused.
+- Extension: /nh/tabs/* need the pairing secret (api.rs Settings.tabs, header X-NH-Tabs); the API key alone isn't
+  enough. Chrome gets its port from DevToolsActivePort (port 0).
+- Voice: one microphone start at a time (`starting`, startGen); recordings cut by samples, kept in localStorage
+  "nh-recording" until thrown away; voice.rs writes long audio in 180 s parts.
+- Engine: one download per model id; no delete while downloading or starting (ENGINE_START); idle unload re-checks
+  under WAKE; the Qwen 4 adapter is hash-checked.
+- CI also runs `cargo check --lib` with speech (listen) on Linux; the tests leave that feature out.
+
 ## 0.7.1: groundwork from the audit (branch nh-071)
 - One way to ask a model: src/ask.js `NHAsk.post/read` (SSE parsing, stop, raw JSON fallback) used by main.js
   sendChat and toolLoop, assist.js nhAsk, coder.js, sampling.js. Per-model template facts come from the catalog
