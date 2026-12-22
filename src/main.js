@@ -2021,6 +2021,7 @@ async function send(text, opts = {}) {
   render();
   updateSend();
   if (asked === current) window.NHA11y?.answered();
+  if (!failed) window.NHAttend?.done(); // 0.8: the taskbar or Dock asks for attention when this isn't in front
   else els.messages.removeAttribute("aria-busy"); // the answer went into a chat that isn't open: don't read this one out
   if (failed) setToast("Something went wrong: " + (failed.message || failed), 6000);
   const next = afterStop;

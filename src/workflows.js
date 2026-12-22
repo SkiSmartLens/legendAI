@@ -600,6 +600,7 @@
       const p = projects.find((x) => x.id === run.project);
       if (p) { window.NHProjects?.log(p, `Workflow "${run.name}" ${run.state === "done" ? "finished" : run.state}`); saveProjects(); }
       redrawRun();
+      if (run.state === "done" || run.state === "failed") window.NHAttend?.done();
     }
   }
 

@@ -1154,6 +1154,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHKnowledge.filter("all");
     w.NHShell.go("chat");
   }
+  // Let me know when it's done: the title gets a dot and the window asks for attention when it's not in front
+  {
+    const asked = [];
+    w.__TAURI__.window = { UserAttentionType: { Informational: 2 }, getCurrentWindow: () => ({ requestUserAttention: async (k) => asked.push(k), setTitle: async (t) => asked.push(t) }) };
+    const had = w.document.hasFocus;
+    w.document.hasFocus = () => false;
+    w.NHAttend.done();
+    check(w.document.title.startsWith("● ") && asked.includes(2), "a finished answer asks for attention when the window isn't in front: " + w.document.title);
+    w.document.hasFocus = had;
+    w.dispatchEvent(new w.Event("focus"));
+    check(w.document.title === "New Horizon", "the dot goes when the window is in front again: " + w.document.title);
+    check(!!w.document.getElementById("set-attend"), "Settings has the switch");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
