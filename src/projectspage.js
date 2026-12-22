@@ -769,6 +769,23 @@
     return out.sort((a, b) => a.words.n - b.words.n);
   }
 
+  // 0.8: once a day, a word when tasks are due today or late (the start screen shows them too).
+  function dueReminder() {
+    const day = new Date().toDateString();
+    let told = null;
+    try { told = localStorage.getItem("nh-due-told"); } catch { /* none */ }
+    if (told === day) return;
+    const due = dueSoon(0);
+    if (!due.length) return;
+    try { localStorage.setItem("nh-due-told", day); } catch { /* full */ }
+    const late = due.filter((x) => x.words.late).length;
+    const first = due[0];
+    const more = due.length > 1 ? ` and ${due.length - 1} more` : "";
+    if (typeof setToast === "function") setToast(`${late ? `${late} late, ` : ""}${first.words.text.toLowerCase()}: ${first.task.text} (${first.project.name})${more}. See them in Projects.`, 10000);
+  }
+  setTimeout(dueReminder, 12000); // after the start (projects are read by then)
+  setInterval(dueReminder, 30 * 60000); // and on the next day, for an app left open
+
   /** For an answer's More menu in a project's chat: keep a line of it in the project's memory (edited first). */
   function answerItems(bubble) {
     const c = typeof current === "object" ? current : null;
@@ -789,5 +806,5 @@
     return [{ name: "Remember in project", sub: `Keep a line of it in ${p.name}'s memory`, run }];
   }
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems };
+  window.NHProjects = { dueReminder, suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems };
 })();

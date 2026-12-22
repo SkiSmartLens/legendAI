@@ -1038,6 +1038,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Once a day, a word about tasks due today or late
+  {
+    run("localStorage.removeItem('nh-due-told')");
+    const has = w.NHProjects.dueSoon(0).length;
+    w.NHProjects.dueReminder();
+    if (has) check(/See them in Projects/.test($("#toast")?.textContent || ""), "tasks due today are mentioned once a day");
+    const t1 = $("#toast")?.textContent;
+    run("setToast('x')");
+    w.NHProjects.dueReminder();
+    check($("#toast")?.textContent === "x", "and not again the same day");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
