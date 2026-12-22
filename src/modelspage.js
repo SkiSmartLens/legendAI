@@ -415,6 +415,7 @@
       list.appendChild(l);
     }
     pane.appendChild(list);
+    tryIt(pane);
     rules(pane, n);
     pane.appendChild(el("h2", "section-title", "Before an expensive question"));
     const l = el("label", "field");
@@ -448,6 +449,31 @@
     box.onchange = () => NHRoute.setFallback(box.checked);
     fb.append(box, el("span", null, "If a cloud model can't be reached, let the model on this computer answer instead"));
     pane.appendChild(fb);
+  }
+
+  /** "Try a question": which model would answer it now, and why, without sending anything. */
+  function tryIt(pane) {
+    const f = el("form", "btn-row route-try");
+    f.style.marginTop = "12px";
+    const q = el("input", "text-in"); q.type = "text"; q.placeholder = "Try a question, e.g. Fix this Python error…"; q.style.flex = "1";
+    q.setAttribute("aria-label", "A question to try routing with");
+    const pics = el("label", "check-row"); const pc = el("input"); pc.type = "checkbox"; pics.append(pc, el("span", null, "with a picture"));
+    const b = el("button", "btn-outline small", "Which model?"); b.type = "submit";
+    const out = el("p", "msg-line");
+    out.setAttribute("aria-live", "polite");
+    f.append(q, pics, b);
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      const text = q.value.trim();
+      if (!text) { q.focus(); return; }
+      const d = NHRoute.decide({ text, images: pc.checked ? 1 : 0, history: 0, project: null, chat: null });
+      const m = d.key ? NHRoute.byKey(d.key) : null;
+      const who = m ? `${m.name} (${m.providerName})` : "the model on this computer";
+      const why = (d.why || "").replace(/^[^:]*:\s*/, "");
+      out.textContent = `${who} would answer it${why ? ` (${why})` : ""}. Nothing was sent.`;
+      out.className = "msg-line ok";
+    };
+    pane.append(f, out);
   }
 
   /** Your rules: a kind of question and the model it goes to (router.js). */

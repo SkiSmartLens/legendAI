@@ -1069,6 +1069,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
     } else check(false, "an answer with text to pick");
   }
+  // Routing: try a question without sending it
+  {
+    w.NHRoute.setMode("auto");
+    w.NHShell.go("models", "routing");
+    await sleep(60);
+    const f = w.document.querySelector(".route-try");
+    f.querySelector("input[type=text]").value = "Please debug this algorithm step by step and explain the complexity of the following code in detail: " + "x".repeat(200);
+    f.dispatchEvent(new w.Event("submit", { cancelable: true }));
+    const said = f.nextElementSibling.textContent;
+    check(/Claude Best/.test(said) && /Nothing was sent/.test(said), "trying a question says which model would answer: " + said);
+    w.NHRoute.setMode("manual");
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
