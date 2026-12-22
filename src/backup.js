@@ -1,6 +1,6 @@
 // New Horizon 0.8: one file with everything you made in New Horizon, to keep safe or move to another computer.
 // It holds your chats, projects (with their files and memory), what New Horizon remembers about you, your
-// workflows and your saved prompts. It never holds keys or passwords (those stay in this computer's password
+// workflows, saved prompts and saved answers. It never holds keys or passwords (those stay in this computer's password
 // store), so cloud providers are added again on the new computer. Restoring adds what isn't here yet and
 // changes nothing that is. Knowledge → "Back up everything" and "Restore from a backup".
 (() => {
@@ -18,13 +18,14 @@
       memory: typeof memory === "object" ? { on: memory.on, facts: memory.facts.slice() } : null,
       workflows: (window.NHWorkflows?.flows || []).map((w) => JSON.parse(JSON.stringify(w))),
       prompts: (window.NHPrompts?.all() || []).filter((p) => p.own).map(({ name, text }) => ({ name, text })),
+      saved: (window.NHSaved?.list || []).map((x) => ({ ...x })), // saved answers (saved.js)
     };
   }
 
   /** Adds what the backup has and this computer hasn't. Returns what was added, for the message. */
   async function restore(d) {
     if (!d || d.newHorizonBackup !== VERSION) throw new Error("That file isn't a New Horizon backup.");
-    const got = { chats: 0, projects: 0, facts: 0, workflows: 0, prompts: 0, skipped: 0 };
+    const got = { chats: 0, projects: 0, facts: 0, workflows: 0, prompts: 0, saved: 0, skipped: 0 };
     if (Array.isArray(d.projects) && typeof projects !== "undefined") {
       for (const p of d.projects) {
         if (!p || typeof p.id !== "string" || typeof p.name !== "string") continue;
@@ -57,13 +58,17 @@
       const have = new Set(NHPrompts.all().filter((p) => p.own).map((p) => p.name));
       for (const p of d.prompts) if (p && typeof p.name === "string" && typeof p.text === "string" && !have.has(NHPrompts.clean(p.name)) && NHPrompts.add(p.name, p.text)) got.prompts++;
     }
+    if (Array.isArray(d.saved) && window.NHSaved) {
+      // Oldest first, so the newest stays on top; add() leaves out what's saved already.
+      for (const x of [...d.saved].reverse()) if (x && typeof x.text === "string" && NHSaved.add(x)) got.saved++;
+    }
     return got;
   }
 
   function say(got) {
     const bits = [];
     const n = (k, one, many) => { if (got[k]) bits.push(`${got[k]} ${got[k] === 1 ? one : many}`); };
-    n("chats", "chat", "chats"); n("projects", "project", "projects"); n("facts", "memory item", "memory items"); n("workflows", "workflow", "workflows"); n("prompts", "prompt", "prompts");
+    n("chats", "chat", "chats"); n("projects", "project", "projects"); n("facts", "memory item", "memory items"); n("workflows", "workflow", "workflows"); n("prompts", "prompt", "prompts"); n("saved", "saved answer", "saved answers");
     const added = bits.length ? `Added ${bits.join(", ")}.` : "Nothing new to add: it's all here already.";
     if (!got.skipped) return added;
     return got.skipped === 1 ? `${added} 1 thing already here was left as it is.` : `${added} ${got.skipped} things already here were left as they are.`;
