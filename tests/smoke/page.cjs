@@ -1372,6 +1372,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(calls.heard === 3 && t?.name === "Transcript: lecture.m4a" && /\[0:00\] piece 1 said/.test(t.text) && /\[5:40\] piece 3 said/.test(t.text), "a recording is written down in pieces: " + JSON.stringify(t?.text?.slice(0, 160)));
     delete w.AudioContext;
   }
+  // Things to do with an attached file
+  {
+    run("newChat()");
+    run("attachments = [{ name: 'notes.txt', text: 'Plants need light.' }]; renderAttachments(); updateSend();");
+    const acts = [...w.document.querySelectorAll(".attach-actions .chip-action")].map((b) => b.textContent);
+    check(acts.join("|") === "Summarize|Make notes|Quiz me|Main points as slides", "attached files offer things to do: " + acts.join("|"));
+    $("#prompt").value = "my own question";
+    $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
+    check(w.document.querySelector(".attach-actions").hidden, "they hide while you type");
+    $("#prompt").value = "";
+    $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
+    run("clearAttachment()");
+  }
   // Due dates go to a calendar as an .ics file
   {
     const text = w.NHProjects.ics({ id: "p1", name: "Science, fair" }, [{ id: "t1", text: "Buy LEDs; blue ones, and a timer that is long enough to need folding over the line limit", due: "2026-12-31" }]);

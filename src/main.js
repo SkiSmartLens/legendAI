@@ -2854,6 +2854,34 @@ function renderAttachments(note) {
     p.textContent = note;
     box.appendChild(p);
   }
+  // 0.8: one-click things to do with what's attached, while the message box is empty.
+  if (attachments.length && !els.prompt.value.trim() && mode !== "work") {
+    const row = document.createElement("div");
+    row.className = "attach-actions";
+    const one = attachments.length === 1;
+    const it = one ? "it" : "them";
+    for (const [label, ask] of [
+      ["Summarize", `Summarize ${one ? "this" : "these"} in a few bullet points, keeping every number, date and name.`],
+      ["Make notes", `Make clear study notes from ${one ? "this" : "these"}: the main points in order, then the key terms with one-line meanings.`],
+      ["Quiz me", `Quiz me on ${one ? "this" : "these"} with 5 questions, one at a time, and tell me after each answer what I got right or wrong.`],
+      ["Main points as slides", `Make a slide deck from ${one ? "this" : "these"}. Start each slide with a ## title, then 3 to 5 short bullet points.`],
+    ]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip-action";
+      b.textContent = label;
+      b.title = ask;
+      b.onclick = () => {
+        els.prompt.value = ask;
+        els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+        if (!els.send.disabled) els.form.requestSubmit(); else els.prompt.focus();
+      };
+      row.appendChild(b);
+    }
+    row.setAttribute("aria-label", `Things to do with ${it}`);
+    row.setAttribute("role", "group");
+    box.appendChild(row);
+  }
   window.NHVision?.chips(box); // attached pictures (vision.js)
 }
 async function addAttachments(fileList) {
@@ -3578,6 +3606,8 @@ els.form.addEventListener("submit", async (e) => {
   send(text);
 });
 els.prompt.addEventListener("input", () => {
+  const acts = els.attachment.querySelector(".attach-actions"); // 0.8: only while the box is empty
+  if (acts) acts.hidden = !!els.prompt.value.trim();
   if (els.prompt.value.trim()) wakeEngine();
   els.prompt.style.height = "auto";
   els.prompt.style.height = Math.min(els.prompt.scrollHeight, 200) + "px";
