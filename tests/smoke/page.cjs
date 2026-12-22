@@ -2018,6 +2018,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Vectors: magnitude, dot and cross products, angle, projection
+    {
+      const V = w.NHVec, L = (u, v) => Object.fromEntries(V.study(V.read(u), v ? V.read(v) : null));
+      const a = L("3, 4", "4, -3"), b = L("1, 2, 3", "4, 5, 6");
+      check(a["|u|"] === "5" && a["u · v (dot product)"] === "0" && /^90° \(perpendicular/.test(a["Angle between them"]) && a["Direction of v"].startsWith("323.13°"), "2D vectors: " + JSON.stringify(a));
+      check(b["|u|"] === "√14" && b["u × v (cross product)"].startsWith("⟨-3, 6, -3⟩, length 3√6") && JSON.stringify(V.read("i - 2j + k")) === "[1,-2,1]", "3D vectors and i, j, k");
+      const vp = V.open("3i + 4j", "2, 0");
+      check(vp && /Projection of u onto v⟨3, 0⟩/.test(vp.out.textContent) && vp.out.querySelector(".vec-svg line.vec-u"), "the vectors panel: " + vp?.out.textContent.slice(0, 200));
+      vp.v.value = "1, 2, 3"; vp.go.click();
+      check(/u has 2 parts and v has 3/.test(vp.out.textContent), "2D and 3D mixed is explained");
+      vp.close();
+    }
     // Complex numbers: polar form, De Moivre, roots
     {
       const C = w.NHComplex;
@@ -2082,7 +2094,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 15 && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 16 && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));

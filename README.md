@@ -175,6 +175,9 @@ Extensions, each a full page.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
 - **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
+- **Vectors** (Go anywhere): u and v as ⟨3, 4⟩, 3i + 4j, 1, 2, 3 or 5 ∠ 30° for magnitude (exact, like √14),
+  direction, unit vector, u + v, u − v, the dot product, the angle between, projection, the cross product, and a
+  drawing in 2D.
 - **Complex numbers** (Go anywhere): z as 3 + 4i or 2 cis 30° for its modulus (exact, like 5√2), argument in
   degrees and radians (π/4), polar form, conjugate, a power by De Moivre and all nth roots; with w, also z + w, z − w,
   zw and z/w.

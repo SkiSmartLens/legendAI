@@ -492,6 +492,22 @@
 .mathtools-group { display: grid; gap: 6px; }
 .mathtools-item[hidden], .mathtools-group[hidden] { display: none; }
 
+/* Vectors (vectors.js) */
+.vec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.vec-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.vec-field .text-in { width: 100%; box-sizing: border-box; }
+.vec-table { border-collapse: collapse; margin: 8px 0; }
+.vec-table th { text-align: left; font-weight: 600; padding: 3px 14px 3px 0; vertical-align: top; white-space: nowrap; }
+.vec-table td { padding: 3px 0; }
+.vec-svg { display: block; width: 100%; max-width: 280px; height: auto; overflow: visible; }
+.vec-axis { stroke: var(--faint); stroke-width: 1; }
+.vec-u, .vec-v { stroke-width: 2.2; }
+.vec-u { stroke: var(--brand); }
+.vec-v { stroke: currentColor; }
+.vec-u-head { fill: var(--brand); }
+.vec-v-head { fill: currentColor; }
+.vec-label { font: 600 12px var(--body); fill: currentColor; }
+
 /* Complex numbers (complex.js) */
 .cx-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .cx-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
