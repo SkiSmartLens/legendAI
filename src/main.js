@@ -3120,10 +3120,11 @@ $("cm-model").onclick = (ev) => {
   if (!NHRoute.localOnly(c.project, c)) for (const m of NHRoute.cloudModels(true)) items.push({ name: m.name, sub: `${m.providerName}${c.model === m.key ? " · Now" : ""}`, run: set(m.key, `This chat now always uses ${m.name}.`) });
   NHShell.popMenu($("chat-menu-btn"), items.slice(0, 20), "Model for this chat");
 };
+window.NHRoute?.onChange(() => renderChatModel()); // the providers were read or changed: the name is known now
 function renderChatModel() {
   const k = current?.model;
   const m = k && k !== "local" ? window.NHRoute?.byKey(k) : null;
-  $("cm-model").querySelector(".mi-sub").textContent = k === "local" ? "Always the model on this computer" : m ? `Always ${m.name}` : "Let routing pick, or keep one model here";
+  $("cm-model").querySelector(".mi-sub").textContent = k === "local" ? "Always the model on this computer" : m ? `Always ${m.name}` : k ? "Its model isn't set up now: routing picks" : "Let routing pick, or keep one model here";
 }
 // 0.8: a chat kept on this computer: no cloud model answers it, whatever is picked (router.js, ask.js).
 $("cm-private").onclick = () => {

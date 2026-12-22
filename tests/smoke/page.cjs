@@ -951,14 +951,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const lastBubble = [...w.document.querySelectorAll("#messages .msg.ai .bubble")].pop();
     const item = w.NHSaved.answerItems(lastBubble)[0];
     check(item?.name === "Save to Knowledge", "answers can be saved to Knowledge");
-    item.run();
+    await item.run();
     check(w.NHSaved.list.length === 1 && w.NHSaved.list[0].text.length > 0, "the answer is saved with its chat");
-    item.run();
+    await item.run();
     check(w.NHSaved.list.length === 1, "saving it twice keeps one");
     w.NHKnowledge.filter("saved");
     await sleep(60);
     check(w.document.querySelector(".saved-answer") && /Saved answers/.test(w.document.body.textContent), "Knowledge → Saved lists it");
-    w.NHSaved.remove(w.NHSaved.list[0].id);
+    // Its chat made private later: a cloud model no longer reads the saved answer.
+    const sid = w.NHSaved.list[0].chat;
+    run(`chats.find((c) => c.id === ${JSON.stringify(sid)}).private = true`);
+    const cloudParts = await w.NHKnowledge.gather(w.NHSaved.list[0].text.slice(0, 40), 4000, null, { provider: "anthropic", model: "claude-best", providerName: "Anthropic" });
+    check(!cloudParts.some((x) => x.ref?.saved), "a saved answer whose chat became private stays out of cloud answers");
+    run(`delete chats.find((c) => c.id === ${JSON.stringify(sid)}).private`);
+    await w.NHSaved.remove(w.NHSaved.list[0].id);
     w.NHShell.go("chat");
     await sleep(30);
   }

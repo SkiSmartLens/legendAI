@@ -60,7 +60,11 @@
     }
     if (Array.isArray(d.saved) && window.NHSaved) {
       // Oldest first, so the newest stays on top; add() leaves out what's saved already.
-      for (const x of [...d.saved].reverse()) if (x && typeof x.text === "string" && NHSaved.add(x)) got.saved++;
+      for (const x of d.saved) {
+        if (!x || typeof x.text !== "string") continue;
+        const r = await NHSaved.add(x, true); // its own date kept
+        if (r === "saved") got.saved++; else if (r === "already") got.skipped++;
+      }
     }
     return got;
   }

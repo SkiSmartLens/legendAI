@@ -1,26 +1,48 @@
 // 0.8: saved answers. "Save to Knowledge" in an answer's More menu keeps the whole answer (with the question it
 // answered and its chat) under Knowledge → Saved, where it can be read, opened in its chat, or removed. Saved
-// answers are searched by Knowledge and can answer Ask (knowledge.js). Kept on this computer in localStorage
-// ("nh-saved", newest first, up to 300); an answer from a private chat is marked so a cloud model never reads it.
+// answers are searched by Knowledge and can answer Ask (knowledge.js). Kept on this computer: in the app's
+// database (kv "saved"), in the browser version in localStorage ("nh-saved", up to about 1.5 MB). Newest first,
+// up to 300. Whether a cloud model may read one is decided from its chat as it is now (knowledge.js).
 (() => {
   "use strict";
   const KEY = "nh-saved";
   const MAX = 300;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const LOCAL_MAX = 1_500_000; // characters, in the browser version (localStorage also keeps its chats)
+  const clean = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x.text === "string" && typeof x.id === "string") : []);
   let list = [];
-  try { const v = JSON.parse(localStorage.getItem(KEY) || "[]"); list = Array.isArray(v) ? v.filter((x) => x && typeof x.text === "string") : []; } catch { list = []; }
-  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX))); } catch { if (typeof setToast === "function") setToast("There's no room left to save answers. Remove some under Knowledge → Saved.", 6000); } };
-
-  function add(entry) {
-    const text = String(entry.text || "").trim();
-    if (!text) return false;
-    if (list.some((x) => x.text === text && x.chat === entry.chat)) return false; // already saved
-    list.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), text: text.slice(0, 40000), question: String(entry.question || "").slice(0, 500), title: String(entry.title || "Saved answer").slice(0, 120), chat: entry.chat || undefined, project: entry.project || undefined, private: entry.private || undefined, ts: Date.now() });
-    if (list.length > MAX) list.length = MAX;
-    store();
-    return true;
+  const kv = window.NHStore?.kv;
+  if (!kv) { try { list = clean(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch { list = []; } }
+  else {
+    kv.adopt("saved", KEY).then((v) => {
+      const have = new Set(list.map((x) => x.id)); // saved before the database answered
+      list = [...list, ...clean(v).filter((x) => !have.has(x.id))].slice(0, MAX);
+    }).catch((e) => console.error("Saved answers couldn't be read", e));
   }
-  function remove(id) { list = list.filter((x) => x.id !== id); store(); }
+  /** Writes the list; false when it couldn't be kept. */
+  async function store() {
+    if (kv) { try { await kv.set("saved", list.slice(0, MAX)); return true; } catch { return false; } }
+    let text = JSON.stringify(list.slice(0, MAX));
+    while (text.length > LOCAL_MAX && list.length > 1) { list.pop(); text = JSON.stringify(list); }
+    try { localStorage.setItem(KEY, text); return true; } catch { return false; }
+  }
+
+  /** "saved", "already" (it's there) or "failed" (no room). `keep`: the entry's own id and date (a restore). */
+  async function add(entry, keep = false) {
+    const text = String(entry.text || "").trim().slice(0, 40000);
+    if (!text) return "failed";
+    if (list.some((x) => x.text === text && x.chat === entry.chat)) return "already";
+    const id = keep && typeof entry.id === "string" && !list.some((x) => x.id === entry.id) ? entry.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const ts = keep && Number.isFinite(entry.ts) && entry.ts > 0 ? entry.ts : Date.now();
+    const item = { id, text, question: String(entry.question || "").slice(0, 500), title: String(entry.title || "Saved answer").slice(0, 120), chat: entry.chat || undefined, project: entry.project || undefined, private: entry.private || undefined, ts };
+    list.unshift(item);
+    if (keep) list.sort((a, b) => b.ts - a.ts);
+    if (list.length > MAX) list.length = MAX;
+    if (await store()) return "saved";
+    list = list.filter((x) => x !== item);
+    return "failed";
+  }
+  async function remove(id) { list = list.filter((x) => x.id !== id); await store(); }
 
   /** For an answer's More menu. */
   function answerItems(bubble) {
@@ -29,7 +51,7 @@
     return [{
       name: "Save to Knowledge",
       sub: "Keep the whole answer under Knowledge → Saved",
-      run: () => {
+      run: async () => {
         if (bubble.closest(".msg")?.classList.contains("live") || bubble.classList.contains("error")) { setToast("Save a finished answer: this one is still being written, or it failed.", 5000); return; }
         const text = (bubble.dataset.raw || bubble.textContent || "").trim();
         // The question it answered: the user message before this answer's row.
@@ -37,8 +59,8 @@
         const rows = [...document.querySelectorAll("#messages .msg")];
         const at = rows.indexOf(bubble.closest(".msg"));
         for (let i = at - 1; i >= 0 && !q; i--) if (rows[i].classList.contains("user")) q = (rows[i].querySelector(".bubble")?.textContent || "").trim();
-        const ok = add({ text, question: q, title: c.title, chat: c.id, project: c.project, private: c.private });
-        setToast(ok ? "Saved. Find it under Knowledge → Saved." : "That answer is saved already.", 5000);
+        const got = await add({ text, question: q, title: c.title, chat: c.id, project: c.project, private: c.private });
+        setToast(got === "saved" ? "Saved. Find it under Knowledge → Saved." : got === "already" ? "That answer is saved already." : "There's no room left to save answers. Remove some under Knowledge → Saved.", 6000);
       },
     }];
   }
@@ -65,7 +87,7 @@
       const cp = el("button", "btn-outline small", "Copy"); cp.type = "button";
       cp.onclick = async () => setToast((await copyText(x.text)) ? "Copied." : "Couldn't copy.");
       const rm = el("button", "btn-outline small", "Remove"); rm.type = "button";
-      rm.onclick = () => { remove(x.id); NHShell.redraw(); };
+      rm.onclick = async () => { await remove(x.id); NHShell.redraw(); };
       bar.append(cp, rm);
       d.appendChild(bar);
       rows.appendChild(d);

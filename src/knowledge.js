@@ -250,11 +250,15 @@
     }
     // Saved answers (saved.js): from a private chat or a project the cloud model may not read, only here.
     for (const x of window.NHSaved?.list || []) {
-      if (only && x.project !== only) continue;
+      // Its chat as it is now decides (it may have been made private or moved since the answer was saved).
+      const lc = x.chat ? chats.find((c) => c.id === x.chat) : null;
+      const priv = lc ? !!lc.private : !!x.private;
+      const proj = lc ? lc.project : x.project;
+      if (only && proj !== only) continue;
       if (x.chat && skip && x.chat === skip) continue;
-      const xp = x.project ? projects.find((y) => y.id === x.project) : null;
-      if (cloud && (x.private || (xp && !only && !projOk(xp)))) continue;
-      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, text: x.text.slice(0, 6000), ref: x.chat ? { chat: x.chat } : { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
+      const xp = proj ? projects.find((y) => y.id === proj) : null;
+      if (cloud && (priv || (xp && !only && !projOk(xp)))) continue;
+      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, text: x.text.slice(0, 6000), ref: { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
     }
     // Workflow results (the last step's, of finished runs): what a research run found last week.
     for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
@@ -413,11 +417,12 @@
       const to = move.value === "-" ? undefined : move.value;
       for (const c of chats) if (picked.has(c.id)) c.project = to;
       const name = to ? projects.find((p) => p.id === to)?.name : null;
+      if (picked.has(current?.id) && typeof routeChanged === "function") routeChanged();
       done(`Moved ${picked.size} chat${picked.size > 1 ? "s" : ""}${name ? ` to ${name}` : " out of their projects"}.`);
     };
     keep.onclick = () => {
       for (const c of chats) if (picked.has(c.id)) c.private = true;
-      if (typeof routeChanged === "function" && picked.has(current?.id)) routeChanged();
+      if (picked.has(current?.id)) { if (typeof routeChanged === "function") routeChanged(); if (typeof renderPrivate === "function") renderPrivate(); }
       done(`${picked.size} chat${picked.size > 1 ? "s" : ""} now stay on this computer.`);
     };
     del.onclick = () => {
@@ -495,6 +500,7 @@
       const sources = shown.map((i) => ({ n: i + 1, name: parts[i].name, text: parts[i].text.replace(/\s+/g, " ").slice(0, 160), ref: parts[i].ref || null, open: parts[i].open }));
       showAnswer(box, question, answer, sources);
       // Kept to read again later (Earlier questions), without the passages' full text.
+      if (answer && !only) setTimeout(() => { if (window.NHShell?.shown === "knowledge") NHShell.redraw(); }, 0); // Earlier questions
       if (answer && !only) remember({ q: question, a: answer, sources: sources.map(({ n, name, text, ref }) => ({ n, name, text, ref })), ts: Date.now() });
     } catch (e) {
       if (ctl.signal.aborted) return;

@@ -28,7 +28,7 @@ const FILE: &str = "newhorizon.db";
 /// The lists kept as rows (the third one the page saves, "settings", stays a file: store.rs).
 pub const LISTS: &[&str] = &["chats", "projects", "workflows", "runs"];
 /// What the page may keep in `kv`.
-const KV_KEYS: &[&str] = &["memory", "folder-chats", "project-folders", "router"];
+const KV_KEYS: &[&str] = &["memory", "folder-chats", "project-folders", "router", "saved"];
 const BACKUP_EVERY: Duration = Duration::from_secs(6 * 3600);
 const SCHEMA: i64 = 1;
 

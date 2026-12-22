@@ -169,6 +169,8 @@
       if (!c.items?.length || c.private) continue;
       const p = c.project ? projects.find((x) => x.id === c.project) : null;
       if (p?.localOnly && p.id !== run.project) continue;
+      // Another project that asks before its files go to a cloud model isn't listed (the steps may use one).
+      if (p && p.id !== run.project && ((p.files || []).length || (p.memory || []).some((m) => m.status !== "proposed") || (typeof fdLoad === "function" && typeof FOLDER_PROJECTS_KEY !== "undefined" && fdLoad(FOLDER_PROJECTS_KEY)[p.id]))) continue;
       if (run.project && c.project !== run.project) continue;
       const q = c.items.find((it) => it.role === "user" && typeof it.content === "string")?.content.replace(/\s+/g, " ").trim().slice(0, 160) || "";
       lines.push(`- ${c.title}${p ? ` (${p.name})` : ""}, ${new Date(when(c)).toLocaleDateString(undefined, { weekday: "short" })}: ${q}`);
