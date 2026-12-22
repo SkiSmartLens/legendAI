@@ -1922,6 +1922,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check($("#canvas-text").selectionStart === essay.indexOf("The green light"), "picking one puts the cursor at its start");
     run("closeCanvas()");
   }
+  // Style in the canvas: wordy phrases, filler, passive verbs, repeats, found without a model
+  {
+    const essay = "Due to the fact that the war was lost by the army, the town was really quiet. The town changed slowly. The town rebuilt. The town grew. We liked the garden.";
+    run(`openCanvas({ text: ${JSON.stringify(essay)}, code: false })`);
+    check(!$("#canvas-style").hidden, "the canvas offers a style check for writing");
+    $("#canvas-style").click();
+    const names = [...w.document.querySelectorAll(".pop-menu .mi-name")].map((x) => x.textContent);
+    const subs = [...w.document.querySelectorAll(".pop-menu .mi-sub")].map((x) => x.textContent);
+    const all = names.join(" | ");
+    check(/Wordy: Due to the fact that/.test(all) && /because/.test(subs[0]) && /Passive: was lost/.test(all) && /Filler: really/.test(all) && /Same start: The/.test(all) && !/garden/.test(all), "it lists wordy, passive, filler and same-start: " + all);
+    const i = names.findIndex((n) => /Passive/.test(n));
+    w.document.querySelectorAll(".pop-menu .menu-item")[i].click();
+    const ta = $("#canvas-text");
+    check(ta.value.slice(ta.selectionStart, ta.selectionEnd) === "was lost", "picking one selects it");
+    check(w.NHStyle.check("He is open to it. She was seen by many.").map((f) => f.kind).join() === "passive", "open isn't a participle; seen is");
+    run("closeCanvas()");
+  }
   // Read aloud in the canvas: sentence by sentence from the cursor, each one selected as it's read
   {
     const spoken = [];

@@ -1,0 +1,169 @@
+"use strict";
+// 0.8: Style (canvas): an offline look at English writing, worked out here without a model. It points out
+// wordy phrases (with the shorter way), filler words, maybe-passive verbs, very long sentences, a word used
+// again close by, and sentences in a row that start the same way. Picking one selects it in the canvas, so it
+// can be changed by hand or with Change. No lookbehind (older Mac web views don't have it).
+(() => {
+  const text = document.getElementById("canvas-text");
+  const btn = document.getElementById("canvas-style");
+  if (!text || !btn) return;
+
+  // [phrase, shorter] : matched as whole words, any case.
+  const WORDY = [
+    ["in order to", "to"], ["due to the fact that", "because"], ["owing to the fact that", "because"],
+    ["in spite of the fact that", "although"], ["despite the fact that", "although"], ["at this point in time", "now"],
+    ["at the present time", "now"], ["in today's society", "today"], ["in this day and age", "today"],
+    ["for the purpose of", "to, or for"], ["has the ability to", "can"], ["have the ability to", "can"],
+    ["is able to", "can"], ["are able to", "can"], ["in the event that", "if"], ["prior to", "before"],
+    ["subsequent to", "after"], ["with regard to", "about"], ["with regards to", "about"], ["in regard to", "about"],
+    ["in relation to", "about"], ["each and every", "each"], ["first and foremost", "first"],
+    ["it is important to note that", "(cut it)"], ["it should be noted that", "(cut it)"], ["needless to say", "(cut it)"],
+    ["the reason why is because", "because"], ["the reason is because", "the reason is that"],
+    ["a large number of", "many"], ["a majority of", "most"], ["the majority of", "most"], ["a lot of", "many, or much"],
+    ["in close proximity to", "near"], ["on a daily basis", "daily"], ["until such time as", "until"],
+    ["whether or not", "whether"], ["in the process of", "(cut it)"], ["as a matter of fact", "in fact"],
+    ["at all times", "always"], ["in my opinion", "(cut it: it's your essay)"], ["i think that", "(cut it, or state it)"],
+    ["all throughout", "throughout"], ["end result", "result"], ["past history", "history"], ["free gift", "gift"],
+    ["completely finished", "finished"], ["basic fundamentals", "fundamentals"], ["future plans", "plans"],
+    ["close proximity", "near"], ["make a decision", "decide"], ["come to the conclusion", "conclude"],
+    ["give consideration to", "consider"], ["take into consideration", "consider"], ["conduct an investigation", "investigate"],
+  ];
+  const FILLER = ["very", "really", "just", "basically", "actually", "literally", "quite", "totally", "extremely", "definitely", "somewhat", "rather", "stuff", "things", "thing", "kind of", "sort of"];
+  // Past participles that don't end in -ed/-en.
+  const IRREGULAR = "made said told found thought brought bought caught taught sought held kept left lost meant met paid put read run sent set shut sold spent built felt fed fought hung heard hit hurt known led lit sung slung spun stuck struck stung swung won wound bound ground understood stood sat shot spread split upset done gone seen sung begun drunk swum rung sunk shrunk thrown grown blown drawn flown worn torn born borne sworn shown sewn sown mown".split(" ");
+  const NOT_PARTICIPLE = new Set("open even often seven eleven heaven garden kitchen children women men chicken golden wooden listen happen hidden sudden ten then when been need indeed seed speed feed bed red shed wed bleed breed creed greed weed proud ahead instead".split(" ").concat(
+    // Read as describing words after "is" more often than as passive verbs.
+    "interested excited worried tired bored married supposed used located based related concerned involved pleased surprised scared confused amazed determined prepared qualified satisfied tired".split(" ")));
+  // Common words left out of "used again close by".
+  const COMMON = new Set("about above after again against because been before being below between both could does doing down during each from further have having here hers herself himself into itself just more most myself once only other ours ourselves over same should some such than that their theirs them themselves then there these they this those through under until very were what when where which while whom why will with would your yours yourself yourselves also many much like make made said even well still into upon onto every another people because there these things thing".split(" "));
+
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const WORD = "[A-Za-z\\u00C0-\\u024F'’]";
+
+  /** The findings in English writing: [{kind, start, end, name, tip}], in text order. */
+  function check(t) {
+    const out = [];
+    const add = (kind, start, end, tip) => out.push({ kind, start, end, name: t.slice(start, end), tip });
+    // Lines that aren't prose (headings, code, quotes and lists of sources) are left alone.
+    const skip = [];
+    { let at = 0; let fence = false;
+      for (const line of t.split("\n")) {
+        const s = line.trim();
+        if (/^```/.test(s)) fence = !fence;
+        if (fence || /^```/.test(s) || /^#{1,6}\s/.test(s) || /^>/.test(s) || /^(works cited|references|bibliography)\b/i.test(s)) skip.push([at, at + line.length]);
+        at += line.length + 1;
+      }
+    }
+    const skipped = (i) => skip.some(([a, b]) => i >= a && i <= b);
+    const words = (re, kind, tip) => {
+      let m;
+      while ((m = re.exec(t))) {
+        const lead = m[1] ? m[1].length : 0;
+        const start = m.index + lead;
+        const end = m.index + m[0].length;
+        if (!skipped(start)) add(kind, start, end, typeof tip === "function" ? tip(m) : tip);
+        if (re.lastIndex === m.index) re.lastIndex++;
+      }
+    };
+    for (const [p, short] of WORDY) {
+      const re = new RegExp(`(^|[^A-Za-z'’])${esc(p).replace(/'/g, "['’]").replace(/ /g, "\\s+")}(?=$|[^A-Za-z'’])`, "gi");
+      words(re, "wordy", short.startsWith("(") ? short.slice(1, -1).replace(/^cut it/, "Cut it") : `Shorter: “${short}”`);
+    }
+    for (const f of FILLER) {
+      const re = new RegExp(`(^|[^A-Za-z'’])${esc(f).replace(/ /g, "\\s+")}(?=$|[^A-Za-z'’])`, "gi");
+      words(re, "filler", f === "stuff" || f === "things" || f === "thing" ? "Vague: name what you mean" : "Often adds nothing: try it without");
+    }
+    // Maybe passive: a form of "be", an optional -ly word, then a past participle (and often "by ...").
+    {
+      const be = "(?:am|is|are|was|were|be|been|being|isn['’]t|aren['’]t|wasn['’]t|weren['’]t)";
+      const re = new RegExp(`(^|[^A-Za-z'’])${be}\\s+(?:[A-Za-z]+ly\\s+)?(${WORD}+)(?=$|[^A-Za-z'’])`, "gi");
+      let m;
+      while ((m = re.exec(t))) {
+        const w = m[2].toLowerCase();
+        const part = (/[a-z]{2,}(?:ed|en)$/.test(w) && !NOT_PARTICIPLE.has(w)) || IRREGULAR.includes(w);
+        const start = m.index + m[1].length;
+        if (part && !skipped(start)) {
+          const by = /^\s+by\s/i.test(t.slice(m.index + m[0].length, m.index + m[0].length + 5));
+          add("passive", start, m.index + m[0].length, by ? "Passive: say who does it first (“…by X” → “X …”)" : "Maybe passive: who does it? Say so if it matters");
+        }
+        if (re.lastIndex === m.index) re.lastIndex++;
+      }
+    }
+    // Sentences: very long ones, and three or more in a row that start with the same word.
+    {
+      const re = /[^.!?\n]+(?:[.!?]+["'”’)\]]*|$)/g;
+      let m, firsts = [];
+      while ((m = re.exec(t))) {
+        if (!m[0].trim()) { if (re.lastIndex === m.index) re.lastIndex++; continue; }
+        const start = m.index + (m[0].length - m[0].trimStart().length);
+        const body = m[0].trim();
+        if (skipped(start) || !/[A-Za-z]/.test(body)) { firsts = []; continue; }
+        const n = (body.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
+        if (n > 40) add("long", start, start + body.length, `A ${n}-word sentence: maybe split it`);
+        const first = (body.match(/^[\p{L}'’]+/u) || [""])[0].toLowerCase();
+        if (first && firsts.length && firsts[firsts.length - 1].w === first) firsts.push({ w: first, start, end: start + first.length });
+        else firsts = first ? [{ w: first, start, end: start + first.length }] : [];
+        if (firsts.length === 3 && first !== "i") add("starts", firsts[2].start, firsts[2].end, `Three sentences in a row start with “${body.match(/^[\p{L}'’]+/u)[0]}”`);
+      }
+    }
+    // A longer word used again within about 15 words (not counting common ones).
+    {
+      const re = /[\p{L}][\p{L}'’-]*/gu;
+      const seen = new Map(); // word -> word number last seen
+      let m, k = 0;
+      while ((m = re.exec(t))) {
+        k++;
+        const w = m[0].toLowerCase().replace(/['’]s$/, "");
+        if (w.length < 5 || COMMON.has(w) || skipped(m.index)) continue;
+        const stem = w.replace(/(?:ing|ed|es|s)$/, "");
+        const last = seen.get(stem);
+        if (last != null && k - last <= 15) add("repeat", m.index, m.index + m[0].length, `“${m[0]}” again, ${k - last} words after the last one`);
+        seen.set(stem, k);
+      }
+    }
+    // Contractions read as informal in an essay (only noted once there's a lot of writing).
+    if ((t.match(/\s+/g) || []).length > 150) {
+      words(/(^|[^A-Za-z'’])(?:don|doesn|didn|can|couldn|won|wouldn|shouldn|isn|aren|wasn|weren|it|that|there|they|we|you)['’](?:t|s|re|ll|ve|d)(?=$|[^A-Za-z])/gi, "informal", "A contraction: write it out in a formal essay");
+    }
+    out.sort((a, b) => a.start - b.start || b.end - a.end);
+    // Where two findings overlap, the first (and longer) one is kept.
+    const kept = [];
+    for (const f of out) if (!kept.length || f.start >= kept[kept.length - 1].end || f.kind !== kept[kept.length - 1].kind) kept.push(f);
+    return kept;
+  }
+
+  const LABEL = { wordy: "Wordy", filler: "Filler", passive: "Passive", long: "Long sentence", repeat: "Used again", starts: "Same start", informal: "Informal" };
+
+  function open() {
+    const t = text.value;
+    if (!/[A-Za-z]{2,}/.test(t)) { if (typeof canvasNote === "function") canvasNote("There's no English writing to look at yet."); return; }
+    const found = check(t);
+    if (!found.length) { if (typeof canvasNote === "function") canvasNote("Style: nothing to point out. Wordy phrases, filler words, passive verbs, long sentences and repeats were looked for."); return; }
+    const counts = {};
+    for (const f of found) counts[f.kind] = (counts[f.kind] || 0) + 1;
+    const summary = Object.entries(counts).map(([k, n]) => `${n} ${LABEL[k].toLowerCase()}`).join(", ");
+    const items = found.slice(0, 80).map((f) => {
+      const shown = f.name.replace(/\s+/g, " ");
+      return { name: `${LABEL[f.kind]}: ${shown.length > 70 ? shown.slice(0, 69).replace(/\s+\S*$/, "") + "…" : shown}`, sub: f.tip, run: () => go(f) };
+    });
+    NHShell.popMenu(btn, items, `Style: ${summary}`);
+    if (typeof canvasNote === "function") canvasNote(`Style: ${summary}${found.length > 80 ? " (the first 80 are listed)" : ""}. These are suggestions, not rules.`);
+  }
+  function go(f) {
+    // The text may have changed since the list was made: find the same words again, nearest first.
+    let start = f.start;
+    if (text.value.slice(f.start, f.end) !== f.name) {
+      const near = text.value.indexOf(f.name, Math.max(0, f.start - 200));
+      if (near < 0) { if (typeof canvasNote === "function") canvasNote("That part has changed since the list was made."); return; }
+      start = near;
+    }
+    text.focus();
+    text.setSelectionRange(start, start + f.name.length);
+    const line = text.value.slice(0, start).split("\n").length;
+    const lines = text.value.split("\n").length || 1;
+    text.scrollTop = Math.max(0, (text.scrollHeight * (line - 1)) / lines - 40);
+  }
+
+  btn.onclick = open;
+  window.NHStyle = { check, open };
+})();

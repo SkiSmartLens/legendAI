@@ -115,6 +115,8 @@ function canvasButtons() {
   if (cite) { cite.hidden = !canvas || !!canvas.code || !window.NHCite; cite.disabled = !!canvas?.busy; } // 0.8: citations (cite.js)
   const outl = $("canvas-outline"); // 0.8: the writing's outline (outline.js)
   if (outl) outl.hidden = !canvas || !!canvas.code || !window.NHOutline;
+  const style = $("canvas-style"); // 0.8: wordy phrases, passive verbs and the like (stylecheck.js)
+  if (style) style.hidden = !canvas || !!canvas.code || !window.NHStyle;
   const read = $("canvas-read"); // 0.8: proofread by ear (proofread.js)
   if (read) { read.hidden = !canvas || !!canvas.code || !window.NHProof?.available(); read.disabled = !!canvas?.busy; if (canvas?.busy) window.NHProof?.stop(); }
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;

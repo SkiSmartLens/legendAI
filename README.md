@@ -163,6 +163,9 @@ Extensions, each a full page.
   work in it, the checker's finding goes with it, so even a small model doesn't miss the wrong step.
 - **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out
   on this computer. Very long and one-sentence paragraphs are pointed out; pick one to jump there.
+- **Style** (canvas): wordy phrases with the shorter way ("due to the fact that" → "because"), filler words,
+  maybe-passive verbs, sentences over 40 words, a word used again close by, three sentences in a row that start
+  the same way, and contractions in a long essay. Found on this computer, without a model; pick one to select it.
 - **Read aloud** (canvas): hear your writing from the cursor, one sentence at a time, each selected as it's read,
   to catch what reading by eye misses. Select a part to hear only that. Uses the computer's own voice.
 - **Check against a rubric** (canvas): paste the rubric and New Horizon reads your writing against each part,
