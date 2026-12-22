@@ -375,13 +375,13 @@
       const inp = document.createElement("input");
       inp.type = "file";
       inp.multiple = true;
-      inp.accept = ".txt,.md,.csv,.json,.html,.htm,.xml,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.mp3,.m4a,.wav,.ogg,.flac,.aac,.log,.yml,.yaml";
+      inp.accept = ".txt,.md,.csv,.json,.html,.htm,.xml,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.mp3,.m4a,.wav,.ogg,.oga,.opus,.webm,.flac,.aac,.log,.yml,.yaml";
       inp.onchange = () => resolve([...inp.files]);
       window.addEventListener("focus", () => setTimeout(() => { if (!inp.files?.length) resolve([]); }, 800), { once: true });
       inp.click();
     });
   }
-  async function filesStep(step, run, i) {
+  async function filesStep(step, run, i, signal) {
     // The files whose arrival started the run (a workflow that watches a folder); picked when run by hand.
     if (step.source === "new" && run.newFiles?.length) {
       run.steps[i].files = run.newFiles.map((f) => ({ name: f.name, text: f.text }));
@@ -405,7 +405,7 @@
     }
     const list = await pickFiles();
     if (!list.length) throw new Error("No files were picked.");
-    const { files, note } = await readTextFiles(list.slice(0, 20), 400000);
+    const { files, note } = await readTextFiles(list.slice(0, 20), 400000, signal);
     if (!files.length) throw new Error(note || "Those files couldn't be read.");
     run.steps[i].files = files.map((f) => ({ name: f.name, text: f.text }));
     return files.map((f) => `=== ${f.name} ===\n${f.text}`).join("\n\n");
@@ -622,7 +622,7 @@
             if (!q) throw new Error("Write the question for this step.");
             s.output = await NHKnowledge.answerText(q, abort.signal, run.project || null);
           }
-          else if (def.type === "files") s.output = await filesStep(def, run, i);
+          else if (def.type === "files") s.output = await filesStep(def, run, i, abort.signal);
           else if (def.type === "text") s.output = fill(def.text || "", run, i);
           else if (def.type === "tool") s.output = await toolStep(def, run, i, abort.signal, card);
           else if (def.type === "approve") {

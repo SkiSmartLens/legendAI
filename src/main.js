@@ -2792,14 +2792,15 @@ function looksBinary(text) {
   return sample.length > 0 && odd / sample.length > 0.02;
 }
 /** Read files as text, skipping pictures and other non-text files. Returns [{name, text}] and a note. */
-async function readTextFiles(fileList, room) {
+async function readTextFiles(fileList, room, signal) {
   const out = [];
   const skipped = [];
   const docNotes = [];
   let cut = false;
   for (const f of fileList) {
     if (window.NHTranscribe?.isAudio(f)) { // 0.8: a recording, written down offline (transcribe.js)
-      const d = await NHTranscribe.read(f, room, (t) => setToast(t || "Done.", t ? 120000 : 1500));
+      if (room <= 0) { cut = true; break; }
+      const d = await NHTranscribe.read(f, room, (t) => setToast(t || "Done.", t ? 120000 : 1500), signal);
       if (d.note) docNotes.push(d.note);
       if (d.cut) cut = true;
       if (d.file) { room -= d.file.text.length; out.push(d.file); }
@@ -2855,9 +2856,10 @@ function renderAttachments(note) {
     box.appendChild(p);
   }
   // 0.8: one-click things to do with what's attached, while the message box is empty.
-  if (attachments.length && !els.prompt.value.trim() && mode !== "work") {
+  if (attachments.length && mode !== "work") {
     const row = document.createElement("div");
     row.className = "attach-actions";
+    row.hidden = !!els.prompt.value.trim();
     const one = attachments.length === 1;
     const it = one ? "it" : "them";
     for (const [label, ask] of [
@@ -2889,8 +2891,17 @@ async function addAttachments(fileList) {
   if (window.NHVision) fileList = await NHVision.take(fileList); // pictures are handled by vision.js
   const list = [...fileList].slice(0, Math.max(0, MAX_FILES - attachments.length));
   const extra = fileList.length - list.length;
+  const chat = current; // reading can take minutes (a recording): the files belong to the chat they were added in
   const { files, note } = await readTextFiles(list, roomLeft());
-  attachments.push(...files);
+  if (current !== chat) { setToast(`${files.map((f) => f.name).join(", ") || "The files"} finished reading after you left that chat, so ${files.length === 1 ? "it wasn't" : "they weren't"} attached. Attach again there.`, 9000); return; }
+  // Others may have been added meanwhile: keep within the room left now.
+  let room = roomLeft();
+  for (const f of files) {
+    if (room <= 0) break;
+    if (f.text.length > room) f.text = f.text.slice(0, room);
+    room -= f.text.length;
+    attachments.push(f);
+  }
   renderAttachments([note, extra > 0 ? `You can attach up to ${MAX_FILES} files to one message.` : ""].filter(Boolean).join(" "));
   updateSend();
 }

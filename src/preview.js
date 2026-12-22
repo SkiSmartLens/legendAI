@@ -403,7 +403,9 @@ function pvShowTab() {
   pvEl.tPrev.setAttribute("aria-pressed", String(prev));
   pvEl.tCode.classList.toggle("on", !prev);
   pvEl.tCode.setAttribute("aria-pressed", String(!prev));
+  if (window.NHDiff && !document.getElementById("canvas-diffview")?.hidden) NHDiff.setOpen(false); // 0.8: What changed closes
   cv.text.hidden = prev || image;
+  window.nhCanvasDiff?.();
   $("canvas-form").hidden = image;
   cv.undo.hidden = image;
   $("canvas-copy").hidden = image;

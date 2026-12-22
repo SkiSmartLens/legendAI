@@ -40,15 +40,17 @@
     return out;
   }
   /** Words with the spaces after them kept, so the text reads as it was. */
-  const words = (t) => t.match(/\S+\s*|\s+/g) || [];
-  const lines = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];
+  // Spaces are tokens of their own, so a word followed by new text still matches itself.
+  const words = (t) => t.match(/\s+|\S+/g) || [];
+  const lines = (t) => t.match(/\n|[^\n]+/g) || [];
 
   function changes(before, after) {
     let byLine = false;
     let d = diff(words(before), words(after));
     if (!d) { byLine = true; d = diff(lines(before), lines(after)); }
     if (!d) return { d: null, added: 0, removed: 0, byLine };
-    const added = d.filter((x) => x.op === "+").length, removed = d.filter((x) => x.op === "-").length;
+    const real = (x) => /\S/.test(x.t); // spaces aren't counted as words or lines
+    const added = d.filter((x) => x.op === "+" && real(x)).length, removed = d.filter((x) => x.op === "-" && real(x)).length;
     return { d, added, removed, byLine };
   }
 
@@ -72,9 +74,10 @@
     }
     view.append(head, body);
   }
+  const previewShown = () => document.getElementById("canvas-tab-preview")?.getAttribute("aria-pressed") === "true";
   function setOpen(on) {
     view.hidden = !on;
-    text.hidden = on;
+    text.hidden = on || previewShown(); // back to the Text tab's text, not over the preview
     btn.setAttribute("aria-pressed", String(on));
     btn.textContent = on ? "Edit" : "What changed";
     if (on) show();
@@ -82,9 +85,10 @@
   btn.onclick = () => setOpen(view.hidden);
   /** canvas.js: show the button once there is a version before (and close the view when the text changes). */
   window.nhCanvasDiff = () => {
-    const has = typeof canvas === "object" && canvas && !canvas.code && canvas.history?.length > 0;
+    const has = typeof canvas === "object" && canvas && !canvas.code && canvas.history?.length > 0 && !previewShown();
     btn.hidden = !has;
-    if (!has && !view.hidden) setOpen(false);
+    // Closed while a change is being written (it streams into the text) and when there is nothing to compare.
+    if ((!has || canvas?.busy) && !view.hidden) setOpen(false);
     else if (!view.hidden) show();
   };
   window.NHDiff = { diff, changes, setOpen };

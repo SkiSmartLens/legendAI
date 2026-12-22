@@ -243,7 +243,7 @@
   // ---------------- the Projects section ----------------
   let shownId = null; // the project whose page is open (files dropped there are added to it)
 
-  /** Tasks with due dates as an iCalendar file: all-day events, each with a reminder the morning before. */
+  /** Tasks with due dates as an iCalendar file: all-day events, each with a reminder at 6 PM the evening before. */
   function ics(p, tasks) {
     // RFC 5545: escape \ ; , and line breaks; fold lines over 75 octets.
     const esc = (t) => String(t).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
@@ -266,7 +266,7 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(t.due)) continue;
       lines.push("BEGIN:VEVENT", `UID:${t.id || Math.random().toString(36).slice(2)}-${p.id}@newhorizon.local`, `DTSTAMP:${now}`,
         `DTSTART;VALUE=DATE:${day(t.due)}`, `DTEND;VALUE=DATE:${next(t.due)}`, `SUMMARY:${esc(t.text)}`, `DESCRIPTION:${esc(`Due: ${p.name} (New Horizon project)`)}`,
-        "TRANSP:TRANSPARENT", "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.text)}`, "TRIGGER:-PT15H", "END:VALARM", "END:VEVENT");
+        "TRANSP:TRANSPARENT", "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.text)}`, "TRIGGER:-PT6H", "END:VALARM", "END:VEVENT");
     }
     lines.push("END:VCALENDAR");
     return lines.map(fold).join("\r\n") + "\r\n";
@@ -636,7 +636,7 @@
       fl.appendChild(r);
     }
     const fin = el("input"); fin.type = "file"; fin.multiple = true; fin.hidden = true;
-    fin.accept = ".txt,.md,.markdown,.csv,.json,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.sql,.yml,.yaml,.xml,.toml,.ini,.log,.tex,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.mp3,.m4a,.wav,.ogg,.flac,.aac";
+    fin.accept = ".txt,.md,.markdown,.csv,.json,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.sql,.yml,.yaml,.xml,.toml,.ini,.log,.tex,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.mp3,.m4a,.wav,.ogg,.oga,.opus,.webm,.flac,.aac";
     const fb = el("button", "btn-outline small", "Add files"); fb.type = "button";
     const fmsg = el("p", "msg-line");
     fb.onclick = () => fin.click();

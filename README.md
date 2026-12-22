@@ -114,7 +114,7 @@ Extensions, each a full page.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
-  Outlook or Apple Calendar, each with a reminder the evening before.
+  Outlook or Apple Calendar, each with a reminder at 6 PM the evening before.
 - **Recordings become text:** attach a lecture, meeting or voice memo (.mp3, .m4a, .wav and more) and the offline
   speech model writes it down with times (English; the speech model is the one the microphone uses).
 - **Excel and PowerPoint files can be read:** attach a .xlsx or .pptx (or add one to a project, a workflow or a

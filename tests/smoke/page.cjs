@@ -1370,6 +1370,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const r = await run("readTextFiles")([file], 100000);
     const t = r.files[0];
     check(calls.heard === 3 && t?.name === "Transcript: lecture.m4a" && /\[0:00\] piece 1 said/.test(t.text) && /\[5:40\] piece 3 said/.test(t.text), "a recording is written down in pieces: " + JSON.stringify(t?.text?.slice(0, 160)));
+    // no room left: nothing is written down
+    calls.heard = 0;
+    const r2 = await run("readTextFiles")([file], 0);
+    check(calls.heard === 0 && !r2.files.length, "with no room left, a recording isn't written down");
     delete w.AudioContext;
   }
   // Things to do with an attached file
@@ -1390,6 +1394,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const c = w.NHDiff.changes("The plant grows fast in blue light.", "The plant grows quickly in blue light, I think.");
     const ops = c.d.filter((x) => x.op !== "=").map((x) => x.op + x.t.trim()).join(" ");
     check(c.added === 4 && c.removed === 2 && /-fast \+quickly/.test(ops), "word changes are found: " + ops);
+    const c2 = w.NHDiff.changes("The plant grows fast.", "The plant grows fast. It is green.");
+    check(c2.added === 3 && c2.removed === 0, "text added after the last word leaves that word alone: " + c2.added + "/" + c2.removed);
     run("openCanvas({ text: 'The plant grows fast.', code: false })");
     run("canvas.history.push('The plant grows fast.'); document.getElementById('canvas-text').value = 'The plant grows quickly.'; canvasButtons();");
     check(!$("#canvas-diff").hidden, "the canvas offers What changed after an edit");
