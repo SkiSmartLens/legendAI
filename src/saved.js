@@ -93,6 +93,17 @@
       rows.appendChild(d);
     }
     out.appendChild(rows);
+    // 0.8: every saved answer in one Word document (docx.js), in the app
+    if (window.NHDocx && window.__TAURI__?.core?.invoke && !window.NH_WEB) {
+      const all = el("button", "btn-outline small", "Save all as a Word document"); all.type = "button";
+      all.onclick = () => {
+        const d = NHDocx.doc("Saved answers").heading("Saved answers", 0);
+        for (const x of list) d.heading(x.question ? x.question.slice(0, 200) : x.title, 2).note(`${x.title} · ${new Date(x.ts).toLocaleDateString()}`).markdown(x.text);
+        NHDocx.save("Saved answers.docx", d);
+      };
+      const row = el("div", "btn-row"); row.appendChild(all);
+      out.appendChild(row);
+    }
   }
 
   window.NHSaved = { add, remove, answerItems, manage, get list() { return list; } };
