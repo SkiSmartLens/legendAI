@@ -1,5 +1,7 @@
 // 0.8: Word documents. An answer (its More menu) or a whole chat (the chat menu) is saved as a .docx file that
 // opens in Word, Google Docs, Pages and LibreOffice, keeping headings, lists, tables, bold, italics, links and code.
+// Math ($…$, \(…\), $$…$$, \[…\]) becomes real Word equations: KaTeX reads the LaTeX into MathML and toOmml()
+// turns that into Word's own math (OMML), so the equations can be edited in Word.
 // The page turns the Markdown into WordprocessingML parts; the app packs them into the file (docs.rs office_zip,
 // which takes only the parts a Word file has) and asks where to save it. In the app only.
 (() => {
@@ -11,6 +13,77 @@
   const wellFormed = (s) => (typeof s.toWellFormed === "function" ? s.toWellFormed() : s.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (m) => (m.length === 2 ? m : "\uFFFD")));
   const esc = (s) => wellFormed(String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ""); // characters XML can't hold
+
+  // ---------- math: LaTeX -> MathML (KaTeX) -> Word's math (OMML) ----------
+  const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+  const ACCENTS = new Set(["^", "ˆ", "~", "˜", "¯", "‾", "→", "⃗", "˙", "¨", "ˇ", "´", "`"]);
+  /** One MathML element (from KaTeX) -> OMML markup. Unknown elements keep their children. */
+  function omml(el) {
+    if (!el || el.nodeType !== 1) return "";
+    const tag = el.localName, kids = [...el.children];
+    const all = () => kids.map(omml).join("");
+    const arg = (k) => omml(kids[k]);
+    const r = (text, plain) => {
+      const t = String(text || "");
+      return t ? `<m:r>${plain ? '<m:rPr><m:sty m:val="p"/></m:rPr>' : ""}<m:t xml:space="preserve">${esc(t)}</m:t></m:r>` : "";
+    };
+    switch (tag) {
+      case "mi": return r(el.textContent, el.textContent.length > 1 || el.getAttribute("mathvariant") === "normal");
+      case "mn": case "mo": case "mtext": case "ms": return r(el.textContent, true);
+      case "mspace": return "";
+      case "mphantom": return "";
+      case "annotation": case "annotation-xml": return "";
+      case "mfrac": return `<m:f>${el.getAttribute("linethickness") === "0px" || el.getAttribute("linethickness") === "0" ? '<m:fPr><m:type m:val="noBar"/></m:fPr>' : ""}<m:num>${arg(0)}</m:num><m:den>${arg(1)}</m:den></m:f>`;
+      case "msup": return `<m:sSup><m:e>${arg(0)}</m:e><m:sup>${arg(1)}</m:sup></m:sSup>`;
+      case "msub": return `<m:sSub><m:e>${arg(0)}</m:e><m:sub>${arg(1)}</m:sub></m:sSub>`;
+      case "msubsup": return `<m:sSubSup><m:e>${arg(0)}</m:e><m:sub>${arg(1)}</m:sub><m:sup>${arg(2)}</m:sup></m:sSubSup>`;
+      case "msqrt": return `<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${all()}</m:e></m:rad>`;
+      case "mroot": return `<m:rad><m:deg>${arg(1)}</m:deg><m:e>${arg(0)}</m:e></m:rad>`;
+      case "mover": {
+        const top = kids[1]?.textContent || "";
+        if (el.getAttribute("accent") === "true" || ACCENTS.has(top)) return `<m:acc><m:accPr><m:chr m:val="${esc(top.slice(0, 1))}"/></m:accPr><m:e>${arg(0)}</m:e></m:acc>`;
+        return `<m:limUpp><m:e>${arg(0)}</m:e><m:lim>${arg(1)}</m:lim></m:limUpp>`;
+      }
+      case "munder": return `<m:limLow><m:e>${arg(0)}</m:e><m:lim>${arg(1)}</m:lim></m:limLow>`;
+      case "munderover": return `<m:limUpp><m:e><m:limLow><m:e>${arg(0)}</m:e><m:lim>${arg(1)}</m:lim></m:limLow></m:e><m:lim>${arg(2)}</m:lim></m:limUpp>`;
+      case "menclose": return `<m:borderBox><m:e>${all()}</m:e></m:borderBox>`;
+      case "mtable": {
+        const rows = kids.filter((k) => k.localName === "mtr" || k.localName === "mlabeledtr");
+        const cols = Math.max(1, ...rows.map((tr) => tr.children.length));
+        // Lined-up equations (aligned, gathered, cases-like rows of right/left pairs): one line per row.
+        if (/^(right left)( right left)*$|^center$/.test(el.getAttribute("columnalign") || "") || (cols === 1 && !el.closest("mrow > mo[fence] ~ *"))) {
+          return `<m:eqArr>${rows.map((tr) => `<m:e>${[...tr.children].map(omml).join("")}</m:e>`).join("")}</m:eqArr>`;
+        }
+        return `<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="${cols}"/><m:mcJc m:val="center"/></m:mcPr></m:mc></m:mcs></m:mPr>`
+          + rows.map((tr) => `<m:mr>${Array.from({ length: cols }, (_, c) => `<m:e>${omml(tr.children[c])}</m:e>`).join("")}</m:mr>`).join("") + "</m:m>";
+      }
+      default: return all(); // math, semantics, mrow, mstyle, mpadded, mtd, merror…
+    }
+  }
+  const mathCache = new Map();
+  /** LaTeX -> an <m:oMath> element's markup, or null when it can't be read (then the text stays as written). */
+  function texToOmml(tex, display) {
+    const k = window.katex;
+    tex = String(tex || "").trim();
+    if (!k || !tex || tex.length > 6000 || typeof DOMParser === "undefined") return null;
+    const key = (display ? "D" : "I") + tex;
+    if (mathCache.has(key)) return mathCache.get(key);
+    let out = null;
+    const tries = [tex];
+    if (display && /\\\\|&/.test(tex) && !/\\begin\s*\{/.test(tex)) tries.unshift(`\\begin{${/&/.test(tex) ? "aligned" : "gathered"}}${tex}\\end{${/&/.test(tex) ? "aligned" : "gathered"}}`);
+    for (const t of tries) {
+      try {
+        const html = k.renderToString(t, { output: "mathml", displayMode: display, throwOnError: true, strict: "ignore", trust: false, maxSize: 20, maxExpand: 300 });
+        const math = new DOMParser().parseFromString(html, "text/html").querySelector("math");
+        const sem = math?.querySelector("semantics") || math;
+        const inner = sem ? [...sem.children].filter((c) => c.localName !== "annotation").map(omml).join("") : "";
+        if (inner) { out = `<m:oMath>${inner}</m:oMath>`; break; }
+      } catch { /* the next try, then plain text */ }
+    }
+    if (mathCache.size > 300) mathCache.clear();
+    mathCache.set(key, out);
+    return out;
+  }
 
   /** Builds one document: add Markdown or plain text, then parts() gives the files of the .docx. */
   function doc(title) {
@@ -28,18 +101,24 @@
       const parts = String(text).split("\n");
       return parts.map((t, k) => `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ""}${k ? "<w:br/>" : ""}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`).join("");
     }
-    const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(\*[^*\s][^*\n]*?\*)/g;
+    // Groups: 1 code, 2 \(…\), 3 $…$ (only with TeX in it, so "$5 and $10" stays money), 4-5 bold, 6 strike, 7-8 link, 9 italic.
+    const INLINE = /(`[^`\n]+`)|(\\\(.+?\\\))|(\$\$[^$\n]+?\$\$|\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$(?![\w$]))|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(\*[^*\s][^*\n]*?\*)/g;
     function inline(text, f = {}) {
       let out = "", at = 0;
       for (const m of String(text).matchAll(INLINE)) {
         out += run(text.slice(at, m.index), f);
         const t = m[0];
         if (m[1]) out += run(t.slice(1, -1), { ...f, code: true });
-        else if (m[2] || m[3]) out += inline(t.slice(2, -2), { ...f, bold: true });
-        else if (m[4]) out += inline(t.slice(2, -2), { ...f, strike: true });
-        else if (m[5]) {
+        else if (m[2] || m[3]) {
+          const before = m.index ? text[m.index - 1] : "";
+          const tex = m[2] || t.startsWith("$$") ? t.slice(2, -2) : t.slice(1, -1);
+          const math = m[3] && /[\w$\\]/.test(before) ? null : texToOmml(tex, false);
+          out += math || run(t, f);
+        } else if (m[4] || m[5]) out += inline(t.slice(2, -2), { ...f, bold: true });
+        else if (m[6]) out += inline(t.slice(2, -2), { ...f, strike: true });
+        else if (m[7]) {
           const label = t.slice(1, t.indexOf("]("));
-          const url = m[6];
+          const url = m[8];
           let k = links.indexOf(url);
           if (k < 0) { links.push(url); k = links.length - 1; }
           out += `<w:hyperlink r:id="rId${100 + k}">${run(label, { ...f, link: true })}</w:hyperlink>`;
@@ -82,6 +161,23 @@
           i++;
           para("", '<w:spacing w:after="0" w:line="120" w:lineRule="exact"/>'); // a little room after the code
           continue;
+        }
+        // Display math: $$ … $$ or \[ … \], on one line or several.
+        const dm = /^\s*(\$\$|\\\[)(.*)$/.exec(line);
+        if (dm) {
+          const endTok = dm[1] === "$$" ? "$$" : "\\]";
+          let tex = dm[2], j = i, at = tex.indexOf(endTok);
+          while (at < 0 && j + 1 < lines.length) { j++; tex += "\n" + lines[j]; at = tex.indexOf(endTok); }
+          if (at >= 0) {
+            const rest = tex.slice(at + endTok.length).trim();
+            const math = texToOmml(tex.slice(0, at), true);
+            flush(); numId = 0;
+            if (math) para(`<m:oMathPara>${math}</m:oMathPara>`);
+            else para(run(tex.slice(0, at).trim(), { code: true }));
+            if (rest) buf.push(rest);
+            i = j + 1;
+            continue;
+          }
         }
         if (!line.trim()) {
           flush(); i++;
@@ -146,7 +242,7 @@
           + `<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${lvl(0, "bullet", "\u2022")}${lvl(1, "bullet", "\u25E6")}${lvl(2, "bullet", "\u25AA")}</w:abstractNum>`
           + `<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lvl(0, "decimal", "%1.")}${lvl(1, "lowerLetter", "%2.")}${lvl(2, "lowerRoman", "%3.")}</w:abstractNum>`
           + `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${numbering.join("")}</w:numbering>`;
-        const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="${RNS}"><w:body>${body.join("") || "<w:p/>"}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+        const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="${RNS}" xmlns:m="${M}"><w:body>${body.join("") || "<w:p/>"}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
         return [["[Content_Types].xml", ct], ["_rels/.rels", rels], ["word/document.xml", docXml], ["word/styles.xml", styles], ["word/numbering.xml", numberingXml], ["word/_rels/document.xml.rels", drels], ["docProps/core.xml", core]];
       },
     };

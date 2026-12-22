@@ -167,6 +167,7 @@
     t = t.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, _f, code) => hold(`<code>${esc(code.replace(/^ (.*) $/, "$1"))}</code>`));
     // Math: \( … \), and $ … $ only when it holds TeX (so "$5 and $10" stays money).
     t = t.replace(/\\\((.+?)\\\)/g, (_, m) => hold(mathInline(m)));
+    t = t.replace(/(^|[^\\$\w])\$\$([^$\n]+?)\$\$/g, (_, pre, m) => pre + hold(mathInline(m))); // $$ … $$ inside a line
     t = t.replace(/(^|[^\\$\w])\$(?![\s$])([^$\n]*?[\\^_{][^$\n]*?)\$(?![\w$])/g, (all, pre, m) =>
       /\s$/.test(m) ? all : pre + hold(mathInline(m)));
     // Links: [words](https://…) and bare https:// addresses.

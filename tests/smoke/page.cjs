@@ -1376,6 +1376,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bad = parts.filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
     check(parts.length === 7 && !bad.length, "a Word document's parts are well-formed XML: " + (bad.join(", ") || "all"));
     fs.writeFileSync("/tmp/nh-docx-parts.json", JSON.stringify(parts));
+    // Math becomes Word equations; money and broken formulas stay text
+    {
+      const mp = w.NHDocx.doc("Math").markdown("Roots of $x^2 - 3x + 2 = 0$ cost $5 and $10.\n\n$$\nx &= \\frac{1}{2} \\\\\ny &= \\sqrt{3}\n$$\n\nA $$\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}$$ and $\\frac{a}{$.").parts();
+      const dx = mp.find(([n]) => n === "word/document.xml")[1];
+      const ok = !new w.DOMParser().parseFromString(dx, "application/xml").getElementsByTagName("parsererror").length;
+      check(ok && (dx.match(/<m:oMath>/g) || []).length === 3 && /<m:oMathPara><m:oMath><m:eqArr>/.test(dx) && /<m:f><m:num>/.test(dx) && /<m:m><m:mPr>/.test(dx) && /\$5 and \$10/.test(dx) && /\$\\frac\{a\}\{\$/.test(dx), "math in Word files becomes equations: " + (dx.match(/<m:oMath>/g) || []).length);
+      fs.writeFileSync("/tmp/nh-docx-math-parts.json", JSON.stringify(mp));
+    }
     $("#cm-export-docx").click();
     await sleep(50);
     {
