@@ -1287,6 +1287,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(!$("#cm-cost")?.hidden && /Cloud answers in this chat: \d+/.test($("#cm-cost")?.textContent || ""), "the chat menu shows the chat's cloud cost: " + ($("#cm-cost")?.textContent || "none"));
     run("closeChatMenu()");
   }
+  // Each chat keeps its own unsent message
+  {
+    const two = run("chats.filter((c) => c.items.length).slice(0, 2).map((c) => c.id)");
+    run(`openChat(${JSON.stringify(two[0])})`);
+    $("#prompt").value = "half-written for the first chat";
+    run(`openChat(${JSON.stringify(two[1])})`);
+    check($("#prompt").value === "", "another chat starts with an empty message box");
+    $("#prompt").value = "for the second";
+    run(`openChat(${JSON.stringify(two[0])})`);
+    check($("#prompt").value === "half-written for the first chat", "going back brings its unsent message back");
+    run("newChat()");
+    check($("#prompt").value === "", "a new chat starts empty");
+    $("#prompt").value = "typed in a new chat";
+    run(`openChat(${JSON.stringify(two[1])})`);
+    check($("#prompt").value === "typed in a new chat", "text typed in an empty new chat goes along");
+    $("#prompt").value = "";
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

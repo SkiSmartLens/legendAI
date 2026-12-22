@@ -488,13 +488,32 @@ function whenIdle(fn) {
 function newChat() {
   if (!live && whenIdle(newChat)) return; // a plain answer keeps going into its own chat
   if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat"); // 0.8: back to the Chat section
+  const left = current;
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
+  if (left) swapDraft(left, current);
   closeDrawer();
   render();
   playHero();
 }
 /** Another chat can be opened while a plain answer is written (it keeps going into its own chat); other
  * kinds of answers (tools, Study, Search, Coder) write into the open chat, so they must be stopped first. */
+// 0.8: each chat keeps its own unsent message while you move between chats (until the app closes), so text
+// half-written in one chat isn't sent in another. Leaving a chat with no messages yet takes the text along.
+const drafts = new Map(); // chat -> unsent text
+function swapDraft(from, to) {
+  if (!els.prompt || from === to) return;
+  const typed = els.prompt.value;
+  if (!from?.items?.length) { // a new, empty chat: the text goes along
+    if (!typed.trim() && drafts.has(to)) { els.prompt.value = drafts.get(to); drafts.delete(to); els.prompt.dispatchEvent(new Event("input", { bubbles: true })); }
+    return;
+  }
+  if (typed.trim()) drafts.set(from, typed); else drafts.delete(from);
+  const next = drafts.get(to) || "";
+  drafts.delete(to);
+  if (next === typed) return;
+  els.prompt.value = next;
+  els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+}
 function canLeaveChat() {
   if (!busy || live) return true;
   setToast("Stop the answer first (Esc), then switch chats.");
@@ -505,6 +524,7 @@ function openChat(id) {
   const c = chats.find((x) => x.id === id);
   if (!c || (c !== current && !canLeaveChat())) return;
   if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat"); // 0.8: back to the Chat section
+  swapDraft(current, c);
   current = c;
   current.context = current.context || [];
   if (activeProject && c.project !== activeProject) activeProject = null;
