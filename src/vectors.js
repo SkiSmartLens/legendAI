@@ -27,7 +27,12 @@
 
   /** "3, 4", "⟨3, -4⟩", "(1 2 3)", "3i + 4j", "5 ∠ 30°" (2D, degrees) -> [x, y] or [x, y, z]. */
   function read(src, name = "u") {
-    let s = String(src || "").replace(/[−–]/g, "-").trim();
+    const c = readRaw(src, name);
+    if (c && c.some((x) => !Number.isFinite(x) || Math.abs(x) > 1e150)) throw new Error(`${name} has a number too big to work with here.`);
+    return c;
+  }
+  function readRaw(src, name) {
+    let s = String(src || "").replace(/[−–]/g, "-").trim().replace(/^[⟨<([{]\s*|\s*[⟩>)\]}]$/g, "");
     if (!s) return null;
     const N = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?";
     let m = new RegExp(`^(${N})\\s*(?:∠|<|at|cis)\\s*\\(?\\s*(${N})\\s*(?:°|º|deg|degrees)?\\s*\\)?$`, "i").exec(s);
@@ -35,32 +40,38 @@
     // ai + bj (+ ck)
     if (/[ijk]/i.test(s) && !/[a-hl-z]/i.test(s.replace(/[ijk]/gi, ""))) {
       const c = { i: 0, j: 0, k: 0 };
-      const t = s.replace(/\s+/g, "").toLowerCase();
+      if (/\d\s+[\d.]/.test(s)) throw new Error(`${name} = "${s.slice(0, 30)}" has a space inside a number.`);
+      const t = s.replace(/\s+/g, "").replace(/,/g, "+").replace(/\+([+-])/g, "$1").toLowerCase();
       const re = new RegExp(`([+-]?(?:\\d+\\.?\\d*|\\.\\d+)?)\\*?([ijk])`, "g");
       let used = 0, mm;
       while ((mm = re.exec(t))) { const coef = mm[1] === "" || mm[1] === "+" ? 1 : mm[1] === "-" ? -1 : Number(mm[1]); c[mm[2]] += coef; used += mm[0].length; }
       if (used !== t.length) throw new Error(`New Horizon can't read ${name} = "${s.slice(0, 30)}": write it like 3i + 4j, or ⟨3, 4⟩.`);
       return /k/.test(t) ? [c.i, c.j, c.k] : [c.i, c.j];
     }
-    s = s.replace(/^[⟨<([{]\s*|\s*[⟩>)\]}]$/g, "");
     const parts = s.split(/[\s,;]+/).filter(Boolean);
-    if (parts.length < 2 || parts.length > 3 || !parts.every((p) => new RegExp(`^${N}$`).test(p))) throw new Error(`New Horizon can't read ${name} = "${String(src).trim().slice(0, 30)}": write it like ⟨3, 4⟩, 1, 2, 3, or 5 ∠ 30°.`);
-    const c = parts.map(Number);
-    if (c.some((x) => !Number.isFinite(x) || Math.abs(x) > 1e150)) throw new Error(`${name} has a number too big to work with here.`);
-    return c;
+    if (parts.length < 2 || parts.length > 3 || !parts.every((p) => new RegExp(`^${N}$`, "i").test(p))) throw new Error(`New Horizon can't read ${name} = "${String(src).trim().slice(0, 30)}": write it like ⟨3, 4⟩, 1, 2, 3, or 5 ∠ 30°.`);
+    return parts.map(Number);
   }
-  const dirDeg = (a) => { let d = Math.atan2(a[1] + 0, a[0]) / RAD; if (d < 0) d += 360; return clean(d) === 360 ? 0 : d; };
+  const dirDeg = (a) => { let d = Math.atan2(a[1] + 0, a[0]) / RAD; if (d < 0) d += 360; return n6(d) === "360" ? 0 : d; };
+  const isZero = (a) => clean(mag(a)) === 0;
+  const gcd = (x, y) => (y ? gcd(y, x % y) : Math.abs(x));
 
   /** Everything about u (and v): { u, v, ... } with text for the panel. */
   function study(u, v) {
     const lines = [];
     const one = (a, nm) => {
-      lines.push([`|${nm}|`, magText(a)]);
-      if (mag(a) > 0) {
+      lines.push([`|${nm}|`, isZero(a) ? "0 (the zero vector)" : magText(a)]);
+      if (!isZero(a)) {
         if (a.length === 2) lines.push([`Direction of ${nm}`, `${n6(dirDeg(a))}° from the positive x-axis`]);
         const m = mag(a);
         const exact = whole(a) && surd(dot(a, a));
-        lines.push([`Unit vector of ${nm}`, exact && /√/.test(exact) ? `${vec(a)} / ${exact}` : vec(a.map((x) => x / m))]);
+        let unit = vec(a.map((x) => x / m));
+        if (exact && /√/.test(exact)) {
+          // ⟨2, 4⟩ / 2√5 is ⟨1, 2⟩ / √5: the components and the root's whole part share a factor.
+          const [, k, r] = /^(\d*)√(\d+)$/.exec(exact), kk = Number(k || 1), g = a.reduce((q, x) => gcd(q, Math.round(x)), kk);
+          unit = `${vec(a.map((x) => Math.round(x) / g))} / ${kk / g === 1 ? "" : kk / g}√${r}`;
+        }
+        lines.push([`Unit vector of ${nm}`, unit]);
       }
     };
     one(u, "u");
@@ -70,10 +81,14 @@
       lines.push(["u + v", vec(u.map((x, i) => x + v[i]))], ["u − v", vec(u.map((x, i) => x - v[i]))]);
       const d = dot(u, v), mu = mag(u), mv = mag(v);
       lines.push(["u · v (dot product)", n6(d)]);
-      if (mu > 0 && mv > 0) {
-        const cos = Math.max(-1, Math.min(1, d / (mu * mv))), ang = Math.acos(cos) / RAD;
-        const perp = Math.abs(d) <= 1e-12 * mu * mv, par = Math.abs(Math.abs(cos) - 1) < 1e-12;
-        lines.push(["Angle between them", `${n6(ang)}°${perp ? " (perpendicular: the dot product is 0)" : par ? (cos > 0 ? " (parallel, same direction)" : " (parallel, opposite directions)") : ""}`]);
+      const w0 = u.length === 3 ? u : [...u, 0], z0 = v.length === 3 ? v : [...v, 0];
+      const crossLen = Math.hypot(w0[1] * z0[2] - w0[2] * z0[1], w0[2] * z0[0] - w0[0] * z0[2], w0[0] * z0[1] - w0[1] * z0[0]);
+      if (isZero(u) || isZero(v)) lines.push(["Angle between them", "none: the zero vector has no direction, so there's no angle or projection"]);
+      else {
+        // atan2 of |u × v| and u · v stays exact near 0° and 180°, where acos loses digits.
+        const cos = Math.max(-1, Math.min(1, d / (mu * mv))), ang = Math.atan2(crossLen, d) / RAD;
+        const perp = Math.abs(d) <= 1e-12 * mu * mv, par = crossLen <= 1e-12 * mu * mv;
+        lines.push(["Angle between them", `${par ? (cos > 0 ? "0" : "180") : n6(ang)}°${perp ? " (perpendicular: the dot product is 0)" : par ? (cos > 0 ? " (parallel, same direction)" : " (parallel, opposite directions)") : ""}`]);
         const k = d / (mv * mv);
         lines.push(["Projection of u onto v", `${vec(v.map((x) => x * k))} (scalar projection ${n6(d / mv)})`]);
       }
@@ -94,7 +109,7 @@
     for (const id of ["vec-a", "vec-b"]) { const mk = sv("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }); mk.append(sv("path", { d: "M0 0 L10 5 L0 10 z", class: id === "vec-a" ? "vec-u-head" : "vec-v-head" })); defs.append(mk); }
     svg.append(defs, sv("line", { x1: 0, x2: W, y1: Y(0), y2: Y(0), class: "vec-axis" }), sv("line", { x1: X(0), x2: X(0), y1: 0, y2: H, class: "vec-axis" }));
     const arrow = (a, cls, mk, label) => {
-      if (mag(a) === 0) return;
+      if (isZero(a)) return;
       svg.append(sv("line", { x1: X(0), y1: Y(0), x2: X(a[0]), y2: Y(a[1]), class: cls, "marker-end": `url(#${mk})` }));
       const t = sv("text", { x: X(a[0]) + (a[0] >= 0 ? 6 : -6), y: Y(a[1]) + (a[1] >= 0 ? -6 : 14), "text-anchor": a[0] >= 0 ? "start" : "end", class: "vec-label" }); t.textContent = label; svg.append(t);
     };
