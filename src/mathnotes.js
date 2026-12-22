@@ -76,6 +76,34 @@
         return wrap(q, `${r.answer}${r.words ? ` (${r.words})` : ""}`);
       } catch { return ""; }
     },
+    // Average rate of change: "average rate of change of f(x) = x^2 - 3x from x = 1 to x = 4"
+    (t) => {
+      if (!window.NHRoc) return "";
+      const m = /average rate of change of\s+(?:f\s*\(\s*x\s*\)\s*=\s*|y\s*=\s*)?(.+?)\s+(?:from|on|over|between)\s+(?:x\s*=\s*)?(-?[\d./]+)\s+(?:to|and)\s+(?:x\s*=\s*)?(-?[\d./]+)(?![\d./])/i.exec(t);
+      if (!m || /\b(?!(?:sin|cos|tan|log|ln|sqrt|abs|exp|pi)\b)[a-z]{2,}\b/i.test(m[1])) return "";
+      try {
+        const r = NHRoc.study(m[1], m[2], m[3]);
+        if (r.avg === undefined) return "";
+        const line = r.lines.find(([k]) => k === "Average rate of change");
+        return wrap(`the average rate of change of ${m[1].trim()} from x = ${m[2]} to x = ${m[3]}`, line[1]);
+      } catch { return ""; }
+    },
+    // Compound interest with every number given: "$1,000 at 5% compounded monthly for 10 years"
+    (t, raw) => {
+      // Read from the text as typed: money signs are kept (the tidied text drops $ for TeX).
+      t = raw.replace(/[−–]/g, "-");
+      if (!window.NHGrowth || !/compound/i.test(t) || /how (long|many years)|find the (rate|time|principal)|what (rate|interest rate)|double|triple|grow to|reach/i.test(t)) return "";
+      const P = /\$\s?([\d,]+(?:\.\d+)?)/.exec(t), R = /(\d+(?:\.\d+)?)\s?%/.exec(t), Y = /(\d+(?:\.\d+)?)\s+years?/i.exec(t);
+      const how = /compounded\s+(annually|yearly|semi-?annually|quarterly|monthly|weekly|daily|continuously)/i.exec(t);
+      if (!P || !R || !Y || !how || (t.match(/\$\s?[\d,]+/g) || []).length > 1 || (t.match(/\d+(?:\.\d+)?\s?%/g) || []).length > 1) return "";
+      const n = { annually: 1, yearly: 1, semiannually: 2, "semi-annually": 2, quarterly: 4, monthly: 12, weekly: 52, daily: 365 }[how[1].toLowerCase()];
+      try {
+        const p = Number(P[1].replace(/,/g, "")), r = Number(R[1]) / 100, y = Number(Y[1]);
+        const res = n ? NHGrowth.solve("compound", { P: p, r, n, t: y, A: null }) : NHGrowth.solve("continuous", { P: p, r, t: y, A: null });
+        const A = res.value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return wrap(`$${P[1]} at ${R[1]}% compounded ${how[1].toLowerCase()} for ${Y[1]} years`, `the balance is $${A} (${n ? `A = P(1 + r/n)^(nt) with n = ${n}` : "A = Pe^(rt)"}; if the day count differs, like 360 days, the answer changes slightly)`);
+      } catch { return ""; }
+    },
     // Statistics of a list: "the mean and standard deviation of 4, 8, 15, 16, 23, 42"
     (t) => {
       if (!window.NHStats || !/\b(mean|average|median|mode|standard deviation|variance|quartiles?|iqr|five[- ]number|outliers?)\b/i.test(t)) return "";
@@ -101,7 +129,7 @@
   function noteFor(text) {
     const t = tidy(String(text || ""));
     if (!t || t.length > 1500 || CODE_LIKE.test(t)) return "";
-    for (const d of DETECT) { const n = d(t); if (n) return n; }
+    for (const d of DETECT) { const n = d(t, String(text)); if (n) return n; }
     return "";
   }
 
