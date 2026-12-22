@@ -288,3 +288,6 @@
 .k-earlier { margin: 10px 0 4px; }
 .k-earlier summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .k-earlier .row-list { margin-top: 6px; }
+.k-bulk { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 6px 0; margin: 8px 0; }
+.k-chat-row { cursor: pointer; }
+.k-chat-row input[type="checkbox"] { width: 18px; height: 18px; flex: none; }

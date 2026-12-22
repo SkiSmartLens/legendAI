@@ -383,6 +383,82 @@
     else if (ref.folder && window.__TAURI__?.core?.invoke) window.__TAURI__.core.invoke("folder_open_file", { path: ref.folder, rel: ref.rel }).catch((e) => setToast(String(e)));
   }
 
+  /** Knowledge → Chats: every chat, newest use first, with boxes to move, keep here or delete several at once. */
+  let chatRoom = 100;
+  function manageChats(out) {
+    const when = (c) => (typeof chatTime === "function" ? chatTime(c) : 0);
+    const list = chats.filter((c) => c.items?.length).sort((a, b) => when(b) - when(a));
+    if (!list.length) return;
+    const picked = new Set();
+    const bar = el("div", "btn-row k-bulk");
+    const count = el("span", "msg-line", "None picked");
+    const move = el("select", "text-in"); move.setAttribute("aria-label", "Move the picked chats to a project");
+    const o0 = el("option", null, "Move to…"); o0.value = ""; move.appendChild(o0);
+    const none = el("option", null, "No project"); none.value = "-"; move.appendChild(none);
+    for (const p of projects.filter((x) => !x.archived)) { const o = el("option", null, p.name); o.value = p.id; move.appendChild(o); }
+    const keep = el("button", "btn-outline small", "Keep on this computer"); keep.type = "button";
+    keep.title = "No cloud model answers these chats, whatever is picked";
+    const del = el("button", "btn-outline small danger", "Delete"); del.type = "button";
+    const all = el("button", "btn-outline small", "Pick all shown"); all.type = "button";
+    bar.append(all, count, move, keep, del);
+    const boxes = [];
+    const sync = () => {
+      count.textContent = picked.size ? `${picked.size} picked` : "None picked";
+      for (const x of [move, keep, del]) x.disabled = !picked.size;
+      all.textContent = boxes.length && boxes.every((b) => b.checked) ? "Pick none" : "Pick all shown";
+    };
+    const done = (words) => { saveChats(); renderList(); setToast(words, 5000); NHShell.redraw(); };
+    move.onchange = () => {
+      if (!move.value) return;
+      const to = move.value === "-" ? undefined : move.value;
+      for (const c of chats) if (picked.has(c.id)) c.project = to;
+      const name = to ? projects.find((p) => p.id === to)?.name : null;
+      done(`Moved ${picked.size} chat${picked.size > 1 ? "s" : ""}${name ? ` to ${name}` : " out of their projects"}.`);
+    };
+    keep.onclick = () => {
+      for (const c of chats) if (picked.has(c.id)) c.private = true;
+      if (typeof routeChanged === "function" && picked.has(current?.id)) routeChanged();
+      done(`${picked.size} chat${picked.size > 1 ? "s" : ""} now stay on this computer.`);
+    };
+    del.onclick = () => {
+      if (!confirm(`Delete ${picked.size} chat${picked.size > 1 ? "s" : ""}? This can't be undone.`)) return;
+      const gone = chats.filter((c) => picked.has(c.id));
+      chats = chats.filter((c) => !picked.has(c.id));
+      for (const c of gone) window.NHChatCache?.drop(c);
+      const n = gone.length;
+      if (gone.includes(current) && typeof newChat === "function") { saveChats(); newChat(); NHShell.go("knowledge"); }
+      done(`Deleted ${n} chat${n > 1 ? "s" : ""}.`);
+    };
+    all.onclick = () => {
+      const on = !boxes.every((b) => b.checked);
+      for (const b of boxes) { b.checked = on; b.onchange(); }
+    };
+    out.appendChild(bar);
+    const rows = el("div", "row-list");
+    for (const c of list.slice(0, chatRoom)) {
+      const r = el("label", "row-item k-chat-row");
+      const cb = el("input"); cb.type = "checkbox";
+      cb.setAttribute("aria-label", `Pick ${c.title}`);
+      cb.onchange = () => { if (cb.checked) picked.add(c.id); else picked.delete(c.id); sync(); };
+      boxes.push(cb);
+      const g = el("div", "grow");
+      const p = c.project ? projects.find((x) => x.id === c.project) : null;
+      const t = when(c);
+      g.append(el("div", "ri-title", `${c.private ? "🔒 " : ""}${c.title}`), el("div", "ri-sub", [p?.name, `${c.items.length} messages`, t ? new Date(t).toLocaleDateString() : ""].filter(Boolean).join(" · ")));
+      const open = el("button", "btn-outline small", "Open"); open.type = "button";
+      open.onclick = (e) => { e.preventDefault(); NHShell.go("chat"); openChat(c.id); };
+      r.append(cb, g, open);
+      rows.appendChild(r);
+    }
+    out.appendChild(rows);
+    if (list.length > chatRoom) {
+      const more = el("button", "btn-outline small", `Show more (${list.length - chatRoom} more)`); more.type = "button";
+      more.onclick = () => { chatRoom += 200; NHShell.redraw(); };
+      out.appendChild(more);
+    }
+    sync();
+  }
+
   // Earlier questions asked on the Knowledge page (newest first, 15 at most), to read again.
   const ASKS = "nh-knowledge-asks";
   let asks = [];
@@ -624,7 +700,8 @@
       }
     }
     if (filter === "chats") {
-      out.appendChild(el("p", "empty-note", `Type to search all ${chats.length} chats, every word of them.`));
+      out.appendChild(el("p", "empty-note", `Type to search all ${chats.length} chats, every word of them. Or pick some below to move or delete together.`));
+      manageChats(out);
     }
   }
 })();

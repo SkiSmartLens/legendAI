@@ -992,6 +992,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Knowledge → Chats: several chats moved at once
+  {
+    const pid = run("projects[0].id");
+    run("chats.push({ id: 'bulk1', title: 'Bulk one', mode: 'chat', items: [{ role: 'user', content: 'a' }], context: [] }, { id: 'bulk2', title: 'Bulk two', mode: 'chat', items: [{ role: 'user', content: 'b' }], context: [] })");
+    w.NHKnowledge.filter("chats");
+    await sleep(60);
+    const rows = [...w.document.querySelectorAll(".k-chat-row")];
+    for (const r of rows) if (/Bulk (one|two)/.test(r.textContent)) { const cb = r.querySelector("input"); cb.checked = true; cb.onchange(); }
+    check(/2 picked/.test(w.document.querySelector(".k-bulk")?.textContent || ""), "chats can be picked together");
+    const sel = w.document.querySelector('.k-bulk select');
+    sel.value = pid;
+    sel.onchange();
+    await sleep(30);
+    check(run("chats.filter((c) => /^bulk/.test(c.id)).every((c) => c.project === " + JSON.stringify(pid) + ")"), "and moved to a project at once");
+    run("chats = chats.filter((c) => !/^bulk/.test(c.id)); renderList()");
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
