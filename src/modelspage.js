@@ -153,7 +153,26 @@
     box.appendChild(el("h2", "section-title", "Your providers"));
     const list = el("div", "card-grid");
     if (!ov.providers.length) list.appendChild(el("p", "empty-note", "No cloud provider yet. Add one below."));
-    for (const p of ov.providers) list.appendChild(providerCard(p));
+    const cards = ov.providers.map(providerCard);
+    for (const c of cards) list.appendChild(c);
+    // Every switched-on provider at once, one after the other (each asks its first model a word).
+    const testable = cards.filter((c) => c._test);
+    if (testable.length > 1) {
+      const row = el("div", "btn-row");
+      const all = el("button", "btn-outline small", "Test all"); all.type = "button";
+      all.title = "Asks the first model of each switched-on provider for a word (a tiny request each)";
+      const said = el("span", "msg-line");
+      all.onclick = async () => {
+        all.disabled = true;
+        let ok = 0;
+        for (const [n, c] of testable.entries()) { said.textContent = `Testing ${n + 1} of ${testable.length}…`; if (await c._test()) ok++; }
+        said.textContent = ok === testable.length ? `All ${ok} answered.` : `${ok} of ${testable.length} answered. The others say why on their card.`;
+        said.className = "msg-line " + (ok === testable.length ? "ok" : "bad");
+        all.disabled = false;
+      };
+      row.append(all, said);
+      box.appendChild(row);
+    }
     box.appendChild(list);
 
     if (picking) box.appendChild(pickModels(ov));
@@ -203,13 +222,17 @@
     });
     if (p.models.length) btn("Edit models", () => { editingId = p.id; picking = null; NHShell.redraw(); });
     if (p.models.length) {
-      const test = btn("Test", async () => {
+      const run = async () => {
         test.disabled = true;
         say(msg, `Asking ${p.models[0].name || p.models[0].id}…`);
-        try { say(msg, await T.invoke("provider_test", { id: p.id, model: p.models[0].id }), "ok"); }
+        let ok = false;
+        try { say(msg, await T.invoke("provider_test", { id: p.id, model: p.models[0].id }), "ok"); ok = true; }
         catch (e) { say(msg, String(e), "bad"); }
         test.disabled = false;
-      });
+        return ok;
+      };
+      const test = btn("Test", run);
+      if (p.enabled) c._test = run; // Test all (above the cards)
     }
     btn(p.enabled ? "Switch off" : "Switch on", () => saveProvider({ ...strip(p), enabled: !p.enabled }, null, msg));
     btn("Settings", () => { adding = { preset: { id: p.preset || "custom", name: p.name, base_url: p.base_url, kind: p.kind, needs_key: p.needs_key }, edit: p }; NHShell.redraw(); });
