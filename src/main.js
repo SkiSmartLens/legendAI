@@ -2798,6 +2798,13 @@ async function readTextFiles(fileList, room) {
   const docNotes = [];
   let cut = false;
   for (const f of fileList) {
+    if (window.NHTranscribe?.isAudio(f)) { // 0.8: a recording, written down offline (transcribe.js)
+      const d = await NHTranscribe.read(f, room, (t) => setToast(t || "Done.", t ? 120000 : 1500));
+      if (d.note) docNotes.push(d.note);
+      if (d.cut) cut = true;
+      if (d.file) { room -= d.file.text.length; out.push(d.file); }
+      continue;
+    }
     if (window.NHDocs?.isDoc(f)) { // PDF and Word files: read by the app (src/files.js)
       const d = await window.NHDocs.read(f, room);
       if (d.note) docNotes.push(d.note);
@@ -2815,7 +2822,7 @@ async function readTextFiles(fileList, room) {
     out.push({ name: f.name, text });
   }
   const notes = docNotes;
-  if (skipped.length) notes.push(`Only text, code, PDF and Word files can be attached, so I left out ${skipped.join(", ")}.`);
+  if (skipped.length) notes.push(`Only text, code, PDF, Word, Excel, PowerPoint and audio files can be attached, so I left out ${skipped.join(", ")}.`);
   if (cut) notes.push("The files were long, so only the first part is attached.");
   return { files: out, note: notes.join(" ") };
 }

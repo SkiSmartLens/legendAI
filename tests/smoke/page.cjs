@@ -99,6 +99,8 @@ const invoke = async (cmd, args = {}) => {
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
     case "folder_new_files": return calls.newFiles ? calls.newFiles.splice(0) : [];
     case "save_office_file": calls.office = args; return true;
+    case "voice_info": return { available: true, installed: true, downloading: false, size: 148000000 };
+    case "voice_transcribe": calls.heard = (calls.heard || 0) + 1; return `piece ${calls.heard} said`;
     case "web_page": calls.pages = (calls.pages || 0) + 1; return "Blue whales are the largest animals ever known. They can be thirty metres long and weigh as much as two hundred tonnes.";
     case "folder_search": return [{ rel: "notes/sea.md", line: 3, kind: "text", text: "The blue whale is the largest animal.", score: 1 }];
     default: return null;
@@ -1358,6 +1360,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(30);
     const doc = calls.office?.parts.find(([n]) => n === "word/document.xml")?.[1] || "";
     check(/worksheet\.docx$/.test(calls.office?.name || "") && /Answer key/.test(doc) && /B: Leaves take it up/.test(doc), "a quiz prints as a worksheet with an answer key: " + calls.office?.name);
+  }
+  // A recording becomes a transcript, in pieces of under 3 minutes
+  {
+    const secs = 400;
+    w.AudioContext = class { async decodeAudioData() { const d = new Float32Array(16000 * secs); return { numberOfChannels: 1, length: d.length, sampleRate: 16000, duration: secs, getChannelData: () => d }; } close() {} };
+    const file = { name: "lecture.m4a", type: "audio/mp4", size: 5e6, arrayBuffer: async () => new ArrayBuffer(8) };
+    calls.heard = 0;
+    const r = await run("readTextFiles")([file], 100000);
+    const t = r.files[0];
+    check(calls.heard === 3 && t?.name === "Transcript: lecture.m4a" && /\[0:00\] piece 1 said/.test(t.text) && /\[5:40\] piece 3 said/.test(t.text), "a recording is written down in pieces: " + JSON.stringify(t?.text?.slice(0, 160)));
+    delete w.AudioContext;
   }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));

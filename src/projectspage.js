@@ -598,7 +598,7 @@
       fl.appendChild(r);
     }
     const fin = el("input"); fin.type = "file"; fin.multiple = true; fin.hidden = true;
-    fin.accept = ".txt,.md,.markdown,.csv,.json,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.sql,.yml,.yaml,.xml,.toml,.ini,.log,.tex,.pdf,.docx,.odt,.rtf,.xlsx,.pptx";
+    fin.accept = ".txt,.md,.markdown,.csv,.json,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.rb,.php,.sql,.yml,.yaml,.xml,.toml,.ini,.log,.tex,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.mp3,.m4a,.wav,.ogg,.flac,.aac";
     const fb = el("button", "btn-outline small", "Add files"); fb.type = "button";
     const fmsg = el("p", "msg-line");
     fb.onclick = () => fin.click();
