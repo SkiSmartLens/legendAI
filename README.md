@@ -180,6 +180,9 @@ Extensions, each a full page.
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
 - **Binomial theorem** (Go anywhere): (2x − 3)⁵, (x/2 + 1)³ or (a² − 2b)³ expanded exactly, with the row of
   Pascal's triangle and each term's C(n, k).
+- **Sums (Σ)** (Go anywhere): add up an expression in k from a start to an end, exactly as a fraction when the
+  terms are simple ones, or to ∞: geometric series exactly, the divergence test, and other series read from their
+  partial sums (1/k² settles near 1.644934; 1/k keeps growing).
 - **Growth and decay** (Go anywhere): compound interest, continuous growth (Pe^(rt)), half-life and doubling time;
   fill in all but one box and it works out that one (often the time, with logarithms), with the steps and a table.
 - **Rate of change** (Go anywhere): f(x) and x = a (and b) for the average rate of change and secant line, the

@@ -2026,6 +2026,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/: 4:/.test(N("What is the average rate of change of f(x) = x^2 - 3x from x = 2 to x = 5?")) && /\$1,647\.01/.test(N("How much is $1,000 worth at 5% compounded monthly for 10 years?")) && /\$1,648\.72/.test(N("$1000 invested at 5% compounded continuously for 10 years")) && N("How long until $1,000 at 5% compounded monthly doubles?") === "" && N("How much should be invested today at 6% compounded quarterly to have $5,000 in 8 years?") === "" && N("A $20,000 car depreciates 15% compounded annually for 5 years") === "" && N("$2 million at 4% compounded quarterly for 10 years") === "" && N("average rate of change of f(x) = sin(x) from x = 0 to x = 2π") === "" && N("Is the average rate of change of f(x) = x^2 from x = 1 to x = 3 bigger than from x = 3 to x = 5?") === "", "average rates and compound interest: " + N("How much is $1,000 worth at 5% compounded monthly for 10 years?").slice(0, 120));
       check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
     }
+    // Sums in sigma notation
+    {
+      const S = (e, a, b) => w.NHSigma.sum(e, a, b);
+      check(S("k^2", "1", "10").exact === "385" && S("1/k", "1", "10").exact === "7381/2520" && S("3(1/2)^k", "1", "inf").exact === "3" && S("2^k", "1", "∞").kind === "diverges", "finite sums exactly, geometric series");
+      check(Math.abs(S("1/k^2", "1", "inf").value - Math.PI ** 2 / 6) < 1e-7 && S("1/k", "1", "inf").kind === "diverges" && S("k", "1", "inf").kind === "diverges" && S("1/(k(k+1))", "1", "inf").exact === "1", "series read from partial sums");
+      const sp = w.NHSigma.open({ e: "(1/2)^n", a: "0", b: "∞" });
+      check(sp && /: 2$/m.test(sp.out.querySelector(".sig-answer").textContent) && /geometric/.test(sp.out.textContent), "the sums panel: " + sp?.out.textContent.slice(0, 150));
+      sp.b.value = "x"; sp.go.click();
+      check(/whole number or ∞/.test(sp.out.textContent), "a bad end is explained");
+      sp.close();
+    }
     // Growth and decay: solve for the missing one
     {
       const G = w.NHGrowth;
@@ -2161,7 +2172,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 21 && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 22 && names.includes("Sums (Σ)") && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));
