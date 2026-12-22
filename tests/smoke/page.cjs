@@ -1312,6 +1312,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     down.click();
     check(it.rating === undefined && JSON.stringify({ won: 0, lost: 0, ...JSON.parse(before), up: 0, down: 0 }) === JSON.stringify({ won: 0, lost: 0, ...JSON.parse(before), up: w.NHRoute.state.picks[key].up || 0, down: w.NHRoute.state.picks[key].down || 0 }), "a second press takes it back");
   }
+  // A project can turn plugins off for its chats
+  {
+    run(`pluginList = [{ server: "weather", running: true }]; toolPrefs.plugins.weather = true;`);
+    const pid = run("projects[0].id");
+    run(`projects[0].pluginsOff = undefined; current.project = ${JSON.stringify(pid)}`);
+    check(run(`pluginOn("weather")`) === true, "a plugin on in the Tools menu is on in a project");
+    w.NHShell.go("projects", pid);
+    await sleep(30);
+    const lab = [...w.document.querySelectorAll(".page-body .check-row")].find((l) => l.textContent.trim() === "weather");
+    check(!!lab, "the project page lists the plugins");
+    if (lab) { const b = lab.querySelector("input"); b.checked = false; b.dispatchEvent(new w.Event("change")); }
+    check(run(`pluginOn("weather")`) === false && JSON.stringify(run("projects[0].pluginsOff")) === '["weather"]', "unticked, it's off in the project's chats");
+    run(`current.project = undefined`);
+    check(run(`pluginOn("weather")`) === true, "and still on elsewhere");
+    run(`projects[0].pluginsOff = undefined; pluginList = []; delete toolPrefs.plugins.weather;`);
+    w.NHShell.go("chat");
+  }
   // Change this answer: a follow-up as if typed, the draft kept
   {
     await sleep(300);

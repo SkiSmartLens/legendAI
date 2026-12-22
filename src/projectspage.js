@@ -521,6 +521,30 @@
       body.appendChild(ml);
     }
 
+    // 0.8: plugins this project's chats may use (of those on in the Tools menu)
+    const servers = typeof pluginServers === "function" ? pluginServers() : [];
+    if (servers.length) {
+      const pl = el("div", "field");
+      pl.style.marginTop = "10px";
+      pl.append(el("span", null, "Plugins in this project"));
+      for (const sv of servers) {
+        const lab = el("label", "check-row");
+        const box = el("input"); box.type = "checkbox"; box.checked = !(p.pluginsOff || []).includes(sv);
+        box.onchange = () => {
+          const off = new Set(p.pluginsOff || []);
+          if (box.checked) off.delete(sv); else off.add(sv);
+          p.pluginsOff = off.size ? [...off] : undefined;
+          log(p, `Plugin ${sv}: ${box.checked ? "allowed" : "off"} in this project`);
+          persist();
+          if (typeof updateToolsButton === "function") updateToolsButton();
+        };
+        lab.append(box, " ", sv);
+        pl.append(lab);
+      }
+      pl.append(el("span", "hint-text", "Unticked plugins are off in this project's chats, even when the Tools menu has them on. Ticked ones follow the Tools menu."));
+      body.appendChild(pl);
+    }
+
     // Instructions
     body.appendChild(el("h2", "section-title", "Instructions"));
     const ins = el("textarea", "text-in");

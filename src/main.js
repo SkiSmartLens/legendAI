@@ -1586,18 +1586,24 @@ function toolDefs() {
   for (const p of pluginTools) defs.push({ type: "function", function: p.def });
   return defs;
 }
+/** 0.8: a plugin is on for this chat: switched on in the Tools menu, and not turned off for the chat's project. */
+function pluginOn(sv) {
+  if (!toolPrefs.plugins[sv]) return false;
+  const p = current?.project && typeof projects !== "undefined" ? projects.find((x) => x.id === current.project) : null;
+  return !(p?.pluginsOff || []).includes(sv);
+}
 /** The tools a normal chat may use: what's switched on in the Tools menu. */
 function chatToolDefs() {
   if (!invoke || !engine.tools) return [];
   const defs = [];
   if (toolPrefs.terminal) defs.push({ type: "function", function: TERMINAL_TOOL });
   if (toolPrefs.chrome && chromeName !== null) for (const t of CHROME_TOOLS) defs.push({ type: "function", function: t });
-  for (const p of pluginTools) if (toolPrefs.plugins[p.server]) defs.push({ type: "function", function: p.def });
+  for (const p of pluginTools) if (pluginOn(p.server)) defs.push({ type: "function", function: p.def });
   for (const t of window.nhExtraTools?.() || []) defs.push({ type: "function", function: t }); // search.js
   return defs;
 }
 function toolsOnCount() {
-  return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome && chromeName !== null ? 1 : 0) + pluginServers().filter((s) => toolPrefs.plugins[s]).length + (window.nhExtraTools?.().length || 0);
+  return (toolPrefs.terminal ? 1 : 0) + (toolPrefs.chrome && chromeName !== null ? 1 : 0) + pluginServers().filter((s) => pluginOn(s)).length + (window.nhExtraTools?.().length || 0);
 }
 
 /** What an approval card shows is exactly what will run: characters that don't show on screen (zero-width,
@@ -1868,7 +1874,8 @@ function renderToolsMenu() {
     const sub = pluginFailed[sv] ? `Couldn't start: ${pluginFailed[sv]}`
       : pluginList.find((p) => p.server === sv)?.running ? `${n} tool${n === 1 ? "" : "s"}. Asks you before each use.`
       : "Starts when you switch it on. Asks you before each use.";
-    row(`Plugin: ${sv}`, sub, !!toolPrefs.plugins[sv], (v) => { toolPrefs.plugins[sv] = v; switchPlugin(sv, v); }, !can);
+    const offHere = toolPrefs.plugins[sv] && !pluginOn(sv); // 0.8: off in this chat's project
+    row(`Plugin: ${sv}`, offHere ? `Off in this project (its page can change that). ${sub}` : sub, !!toolPrefs.plugins[sv], (v) => { toolPrefs.plugins[sv] = v; switchPlugin(sv, v); }, !can);
   }
   if (!servers.length) {
     const p = document.createElement("p");
