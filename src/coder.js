@@ -199,7 +199,7 @@ function coderRenderBar() {
   badge.hidden = !coder.on;
   hint.innerHTML = "";
   const own = models.find((m) => m.id === "coder");
-  hint.hidden = !coder.on || !own || engine.model === "coder";
+  hint.hidden = !coder.on || !own || engine.model === "coder" || !!engine.cloud;
   if (hint.hidden) return;
   const b = document.createElement("button");
   b.type = "button";
@@ -311,6 +311,8 @@ function coderCompact(ctx) {
   });
 }
 const coderCompacted = new WeakMap(); // conversation -> its length at the last compaction
+/** The messages that start a turn: the request (false) and its plan (true). coderFit keeps them. */
+const coderTaskMsgs = new WeakMap();
 /** Make the conversation fit: shorten old results and written files first, then drop the oldest steps. */
 function coderFit(ctx) {
   const room = nhContext() - coderMax() - 300;
@@ -339,17 +341,18 @@ function coderFit(ctx) {
       }
     }
   }
-  // Still too big: drop the oldest steps, but keep the latest request and what follows it.
-  const lastUser = ctx.map((m) => m.role).lastIndexOf("user");
-  let stop = lastUser;
-  while (total() > room && stop > 1) {
-    ctx.splice(1, 1);
-    while (ctx[1]?.role === "tool") ctx.splice(1, 1);
-    stop = ctx.map((m) => m.role).lastIndexOf("user");
-  }
-  while (total() > room && ctx.length > 4) {
-    ctx.splice(stop + 1, 1);
-    while (ctx[stop + 1]?.role === "tool") ctx.splice(stop + 1, 1);
+  // Still too big: drop earlier turns first, then this turn's oldest steps. The request that started
+  // this turn and its plan stay, so the model never loses what it's doing (and a user message follows
+  // the system message).
+  let taskAt = -1;
+  for (let i = ctx.length - 1; i > 0; i--) if (coderTaskMsgs.has(ctx[i]) && ctx[i].role === "user" && !coderTaskMsgs.get(ctx[i])) { taskAt = i; break; }
+  if (taskAt < 0) taskAt = ctx.map((m) => m.role).lastIndexOf("user");
+  while (total() > room && taskAt > 1) { ctx.splice(1, 1); taskAt--; }
+  let i = taskAt + 1;
+  while (total() > room && ctx.length - i > 4) {
+    if (coderTaskMsgs.has(ctx[i])) { i++; continue; }
+    ctx.splice(i, 1);
+    while (ctx[i]?.role === "tool") ctx.splice(i, 1); // a step's results go with it
   }
   return ctx;
 }
@@ -430,6 +433,7 @@ function coderUndoButton(card, id, what, it) {
       coderUndone(card);
       if (it) it.undone = true;
       coder.undone.push(what);
+      coder.undos = (coder.undos || 0) + 1; // the same change can be right again (coderfix.js)
     } catch (e) {
       b.disabled = false;
       setToastSafe(String(e));
@@ -599,9 +603,14 @@ async function coderMany(label, cmd, args, turn, detailOf) {
   const detail = detailOf(pre);
   const card = coderCard(label, detail);
   // A preview too long to show whole says how much more there is: Allow writes all of it.
-  const more = pre.diff.length > 20000 ? pre.diff.slice(20000).split("\n").length : 0;
-  coderShow(card, "", coderDiffPre(pre.diff.slice(0, 20000)));
-  if (more) coderNote(card, `Only the start of the change is shown: ${more} more lines follow, and Allow writes all of it.`, true);
+  const shown = pre.diff.slice(0, 20000);
+  const unseen = (pre.files || []).filter((f) => !shown.includes(f.rel)).length;
+  coderShow(card, "", coderDiffPre(shown));
+  if (pre.diff.length > 20000 || unseen) {
+    const n = (pre.files || []).length;
+    coderNote(card, `Only the start of the change is shown. Allow writes all of it: ${n} file${n === 1 ? "" : "s"}, +${pre.added} −${pre.removed} lines` +
+      (unseen ? `, including ${unseen} file${unseen === 1 ? "" : "s"} not shown here.` : "."), true);
+  }
   if (!(await coderAsk(card, "files"))) {
     card.classList.add("denied");
     coderSave(label, detail, pre.diff.slice(0, 4000), true);
@@ -617,6 +626,7 @@ async function coderMany(label, cmd, args, turn, detailOf) {
   if (done.undo) coderUndoButton(card, done.undo, pre.files.map((f) => f.rel).join(", "), it);
   const rels = done.files.map((f) => f.rel);
   for (const r of rels) turn.changed.add(r);
+  window.NHCoderFix?.touched?.(turn, rels);
   turn.changedSinceRun = true;
   let out = done.note.trim() + (label === "Rename" ? `\nRenamed in: ${rels.join(", ")}` : "");
   if (done.checks?.length) {
@@ -866,6 +876,7 @@ async function coderRequest(context, turn) {
   const body = { messages: context, tools: coderDefs(), ...coderOptions(), stream: true };
   if (turn.noThink) { // it went round in circles while thinking: this step without thinking
     body.chat_template_kwargs = { ...(body.chat_template_kwargs || {}), enable_thinking: false };
+    delete body.chat_template_kwargs.reasoning_effort; // the template throws on an effort without thinking
     Object.assign(body, window.NHSampling?.request(engine.model, false) || {}); // and its non-thinking settings
     turn.noThink = false;
   }
@@ -1040,8 +1051,11 @@ async function coderPlan(context, text) {
   if (!plan) { card.remove(); return true; }
   pre.textContent = plan;
   coderSave("Plan", "", plan);
-  context.push({ role: "assistant", content: "Plan:\n" + plan });
-  context.push({ role: "user", content: "Go ahead: carry out the plan with the tools. Find the code (search_code, find_symbol) and read it before you change it." });
+  const said = { role: "assistant", content: "Plan:\n" + plan };
+  const go = { role: "user", content: "Go ahead: carry out the plan with the tools. Find the code (search_code, find_symbol) and read it before you change it." };
+  coderTaskMsgs.set(said, true);
+  coderTaskMsgs.set(go, true);
+  context.push(said, go);
   return true;
 }
 
@@ -1112,12 +1126,15 @@ async function coderSend(text) {
     const empty = ov.files === 0 ? "\nThe folder is empty: if a starter fits the request, begin with create_starter." : "";
     current.context.push({ role: "system", content: CODER_SYSTEM(folder) + (notes.length ? "\n\n" + notes.join("\n\n") : "") + "\n\n# The project\n" + ov.text + empty });
   }
-  current.context.push({ role: "user", content: text + coderUndoneNote() });
+  const ask = { role: "user", content: text + coderUndoneNote() };
+  coderTaskMsgs.set(ask, false);
+  current.context.push(ask);
   if (!(await coderPlan(current.context, text))) return;
   if ((await coderLoop(current.context, turn)) === null) return;
   await coderSelfCheck(turn);
   // The page still showed an error the last time it was opened (coderfix.js): say so plainly.
-  const pageErr = window.NHCoderFix?.pageError(turn);
+  let pageErr = window.NHCoderFix?.pageError(turn);
+  if (pageErr && !abort?.signal.aborted && window.NHCoderFix.recheck) pageErr = await window.NHCoderFix.recheck(turn);
   if (pageErr && !abort?.signal.aborted && !window.NHCoderFix.stop(turn)) {
     coderVerdict(`The page still shows an error when it opens: ${pageErr.text}` + (pageErr.file ? ` (${pageErr.file}${pageErr.line ? ", line " + pageErr.line : ""})` : "") + ".", true);
   }

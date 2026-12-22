@@ -60,10 +60,12 @@
   /** Before a change runs: the same change again is not run again (it would do nothing, or do it twice). */
   function repeated(name, args, turn) {
     const g = guard(turn);
-    if (coder?.undone?.length) g.edits.clear(); // after an Undo the same change can be right again
+    // After an Undo the same change can be right again (counted, since the undo list is emptied early).
+    const undos = coder?.undos || 0;
+    if (coder?.undone?.length || g.undos !== undos) { g.edits.clear(); g.undos = undos; }
     const key = editKey(name, args);
     if (!key) return null;
-    const path = String(args?.path || args?.file || "the file");
+    const path = normPath(args?.path || args?.file || "the file");
     const ver = g.ver.get(path) || 0; // changes written to this file in this turn
     const was = g.edits.get(key);
     // New, or the file was changed since (then the same change can be right again, like undoing a step).
@@ -79,11 +81,15 @@
   }
   /** A command ran (a formatter, git checkout): files may have changed, so earlier changes can be right again. */
   function afterCommand(turn) { const g = guard(turn); g.edits.clear(); }
+  /** Files changed another way (a rename across files, a starter): earlier changes to them can be right again. */
+  function touched(turn, rels) { const g = guard(turn); for (const r of rels || []) { const p = normPath(r); g.ver.set(p, (g.ver.get(p) || 0) + 1); } }
+  /** The same file however it was named (./a.js, a.js, a\\b.js). */
+  function normPath(p) { return String(p).replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/{2,}/g, "/"); }
   /** After a change ran: what came of it (shown again if the same change comes back). */
   function remember(name, args, turn, result) {
     const key = editKey(name, args);
     const g = guard(turn);
-    const path = String(args?.path || args?.file || "the file");
+    const path = normPath(args?.path || args?.file || "the file");
     const text = String(result || "");
     if (/^(Changed|Created) /.test(text)) g.ver.set(path, (g.ver.get(path) || 0) + 1);
     // Not written (the file changed since the preview, a refusal): the same change may be right next time.
@@ -131,10 +137,12 @@
         if (found.length) {
           flagged = true;
           let worst = null, worstN = 0;
+          const counted = new Set(); // the same made-up member on several lines is one mistake
           for (const f of found) {
             const key = `api:${f.kind}.${f.member}`;
             g.bad.set(f.code, key);
-            const written = created || added.has(f.code);
+            const written = (created || added.has(f.code)) && !counted.has(key);
+            if (written) counted.add(key);
             const n = written ? strike(turn, key, `${f.object}.${f.member}`, `${rel}, line ${f.line}: ${short(f.code, 100)}`, fixOf(f), f.code)
               : g.strikes.get(key)?.n || 1;
             const i = again.indexOf(key);
@@ -287,7 +295,7 @@ say({nh:"check-started"});
     if (/<script\b[^>]*\btype\s*=\s*["']?module/i.test(html)) return { skip: "modules" };
     const srcs = [], loops = { file: "", list: [null] };
     let size = html.length, skip = null;
-    const parts = [];
+    const parts = [], deferred = [];
     let last = 0;
     const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>|<link\b([^>]*)>/gi;
     let m;
@@ -323,12 +331,19 @@ say({nh:"check-started"});
       size += code.length;
       loops.file = file;
       srcs.push({ file, orig: code, code: instrumentLoops(code, loops) });
-      parts.push(`<script>__nhLoad(${srcs.length - 1})</script>`);
+      // A deferred script runs once the page is read, in order; async ones run when ready (here: at the end too).
+      if (src && /\b(defer|async)\b/i.test(attrs)) deferred.push(`<script>__nhLoad(${srcs.length - 1})</script>`);
+      else parts.push(`<script>__nhLoad(${srcs.length - 1})</script>`);
     }
     if (skip) return { skip };
     if (size > PAGE_MAX) return { skip: "too big" };
     if (!srcs.length) return { skip: "no scripts" };
-    parts.push(html.slice(last));
+    let rest = html.slice(last);
+    if (deferred.length) {
+      const b = rest.search(/<\/body\s*>/i);
+      rest = b >= 0 ? rest.slice(0, b) + deferred.join("") + rest.slice(b) : rest + deferred.join("");
+    }
+    parts.push(rest);
     const head = `<meta charset="utf-8"><script>var __nhLoops=${JSON.stringify(loops.list)};var __nhSrc=${JSON.stringify(srcs).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};</script><script>${GUARD}</script>`;
     let doc = parts.join("");
     if (!/^\s*<!doctype/i.test(doc)) doc = "<!doctype html>\n" + doc;
@@ -378,10 +393,24 @@ say({nh:"check-started"});
     if (!first) return { page, ran: true };
     const err = { text: first.text.replace(/^Uncaught /, ""), file: first.at?.file || "", line: first.at?.line || 0 };
     if (err.file && err.line) {
-      const src = built.files.find((s) => s.file === err.file);
+      // A page with several inline scripts: the one whose lines hold the error (each is padded to its place).
+      const src = built.files.filter((s) => s.file === err.file).reverse()
+        .find((s) => s.orig.split("\n").length >= err.line && s.orig.split("\n")[err.line - 1]?.trim());
       err.code = (src?.orig.split("\n")[err.line - 1] || "").trim();
     }
     return { page, ran: true, error: err };
+  }
+
+  /** Before the turn ends: open the page that showed an error again, since a rename, a command or an
+   *  Undo may have fixed it without a page check. Returns the error that is still there, or null. */
+  async function recheck(turn) {
+    const g = guard(turn);
+    if (!g.pageErr || !g.page) return g.pageErr;
+    try {
+      const r = await checkPage(g.page, turn);
+      if (r?.ran) g.pageErr = r.error || null;
+    } catch { /* a check that can't run leaves the error as it was */ }
+    return g.pageErr;
   }
 
   // ---------------- stopping ----------------
@@ -407,5 +436,5 @@ say({nh:"check-started"});
       : `Your reply started repeating the same text over and over ("${u}"), so it was cut off. Don't write it again. Carry on with the next step, using the tools.`;
   }
 
-  window.NHCoderFix = { changed, repeated, remember, afterCommand, looped, stopText, stop: (turn) => turn?.guard?.stop || null, pageError: (turn) => turn?.guard?.pageErr || null, buildPage, runPage, instrumentLoops, localPath, findPage, GUARD };
+  window.NHCoderFix = { changed, repeated, remember, afterCommand, touched, recheck, looped, stopText, stop: (turn) => turn?.guard?.stop || null, pageError: (turn) => turn?.guard?.pageErr || null, buildPage, runPage, instrumentLoops, localPath, findPage, GUARD };
 })();

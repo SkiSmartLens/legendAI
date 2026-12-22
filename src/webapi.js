@@ -487,12 +487,12 @@
       const was = types.get(name);
       types.set(name, was && was !== k ? "?" : k);
     };
-    let has2d = !!opts.canvas2d, hasGl = false, hasAudio = false, nodeish = false;
+    let has2d = !!opts.canvas2d, own2d = false, hasGl = false, hasAudio = false, nodeish = false;
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
       if (t.t === "id" && t.v === "getContext" && toks[i + 2]?.t === "str") {
         const s = toks[i + 2].v.toLowerCase();
-        if (s === "2d") has2d = true; else if (/webgl/.test(s)) hasGl = true;
+        if (s === "2d") has2d = own2d = true; else if (/webgl/.test(s)) hasGl = true;
       }
       if (t.t === "id" && /^(webkit)?(Offline)?AudioContext$/.test(t.v)) hasAudio = true;
       if (t.t === "id" && (t.v === "require" || t.v === "exports") && toks[i - 1]?.v !== ".") nodeish = true;
@@ -528,7 +528,7 @@
       if (k === "?" || k === "other") return null;
       if (k && k !== "call") return k;
       // The usual names, or a name ending in Ctx/Context whose value isn't some other call (React's createContext)
-      if (has2d && (/^(ctx|context|c2d|ctx2d|g2d|gfx|canvasCtx|canvasContext)$/.test(name) || (k !== "call" && /.(Ctx|Context)$/.test(name))) && !/audio|sound|sfx|music/i.test(name)) return "canvas";
+      if (has2d && (/^(ctx|context|c2d|ctx2d|g2d|gfx|canvasCtx|canvasContext)$/.test(name) || (own2d && k !== "call" && /.(Ctx|Context)$/.test(name))) && !/audio|sound|sfx|music/i.test(name)) return "canvas";
       if (hasAudio && /^(audioCtx|audioContext|actx|audioCtxRef|soundCtx|sfxCtx|ac)$/.test(name)) return "audio";
       if (hasGl && /^(gl|gl2|webgl)$/.test(name)) return "gl";
       return null;
