@@ -24,7 +24,7 @@
     const list = el("div", "row-list");
     for (const [b, s] of [
       ["Sections on the left", "Chat, Projects, Knowledge, Workflows, Models and Extensions, each a full page."],
-      ["Cloud models, only if you want them", "Add your own OpenAI, Anthropic, Gemini, OpenRouter or Ollama key in Models. Until you do, nothing leaves this computer. Each answer says where it ran."],
+      ["Cloud models, only if you want them", "Add your own OpenAI, Anthropic, Gemini, Groq, OpenRouter or Ollama key in Models, or paste several keys at once and New Horizon sorts them out. Until you do, nothing leaves this computer. Each answer says where it ran."],
       ["Projects that remember", "A project keeps its chats, files, tasks with due dates and a memory of decisions that you approve. A single chat can have notes of its own too."],
       ["Routing your way", "Pick how a model is chosen for each question, or make rules: code to one model, writing kept on this computer."],
       ["Workflows", "Saved steps you can run again, on a schedule, or when new files land in a folder: research with sources, documents to a spreadsheet, plan-then-code."],

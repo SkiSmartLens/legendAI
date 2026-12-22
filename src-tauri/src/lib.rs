@@ -1457,6 +1457,7 @@ pub fn run() {
             providers::providers_remove,
             providers::providers_local_only,
             providers::provider_models,
+            providers::provider_try_key,
             providers::provider_test,
             providers::providers_detect,
             providers::providers_budget,

@@ -1274,8 +1274,41 @@ pub async fn provider_models(app: AppHandle, id: String) -> Result<Vec<CloudMode
     if load(&dir).local_only && !is_here(&p) {
         return Err("Local only is on in Models → Providers, so New Horizon doesn't contact cloud providers.".into());
     }
+    list_models(&p, key).await
+}
+
+/// 0.8: tries a key for one of the presets without saving anything: the provider's model list when the key
+/// works (asking for that list needs a good key), its refusal when it doesn't. For "Paste your keys", so a
+/// bad key never replaces a saved one.
+#[tauri::command]
+pub async fn provider_try_key(app: AppHandle, preset: String, key: String) -> Result<Vec<CloudModel>, String> {
+    let dir = data_dir(&app)?;
+    let (id, kind, name, url, needs, _) = PRESETS.iter().find(|x| x.0 == preset && !x.3.is_empty()).copied().ok_or("New Horizon doesn't know that provider.")?;
+    let key = key.trim().to_string();
+    if !needs || key.is_empty() || key.len() > 400 || key.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return Err("That doesn't look like a key (it's empty, has spaces or is very long).".into());
+    }
+    let p = Provider { id: id.into(), kind, name: name.into(), base_url: url.into(), models: vec![], enabled: true, monthly_limit: None, preset: Some(id.into()), key_for: Some(url.into()), key_tail: None };
+    if load(&dir).local_only {
+        return Err("Local only is on in Models → Providers, so New Horizon doesn't contact cloud providers.".into());
+    }
+    list_models(&p, Some(key)).await
+}
+
+async fn list_models(p: &Provider, key: Option<String>) -> Result<Vec<CloudModel>, String> {
     let c = client()?;
-    let base = trim_base(&p);
+    let base = trim_base(p);
+    // OpenRouter lists its models to anyone, so its key is checked on its own first.
+    if p.preset.as_deref() == Some("openrouter") {
+        if let Some(k) = &key {
+            let res = c.get(format!("{base}/key")).bearer_auth(k).timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+            let status = res.status().as_u16();
+            if status == 401 || status == 403 {
+                let text = res.text().await.unwrap_or_default();
+                return Err(plain_error(&p.name, status, &text));
+            }
+        }
+    }
     let req = match p.kind {
         Kind::Anthropic => {
             let mut r = c.get(format!("{base}/v1/models?limit=100")).header("anthropic-version", "2023-06-01");

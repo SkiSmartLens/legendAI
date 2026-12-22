@@ -38,7 +38,7 @@ w.fetch = async () => new Response("{}", { status: 404 });
 // ---------- the fake app ----------
 const providers = {
   local_only: false, where_kept: "system",
-  presets: [{ id: "openai", kind: "openai", name: "OpenAI", base_url: "https://api.openai.com/v1", needs_key: true, key_help: "https://platform.openai.com/api-keys" }, { id: "custom", kind: "compatible", name: "Other", base_url: "", needs_key: true, key_help: "" }],
+  presets: [{ id: "openai", kind: "openai", name: "OpenAI", base_url: "https://api.openai.com/v1", needs_key: true, key_help: "https://platform.openai.com/api-keys" }, { id: "groq", kind: "compatible", name: "Groq", base_url: "https://api.groq.com/openai/v1", needs_key: true, key_help: "https://console.groq.com/keys" }, { id: "custom", kind: "compatible", name: "Other", base_url: "", needs_key: true, key_help: "" }],
   providers: [{ id: "anthropic", kind: "anthropic", name: "Anthropic", base_url: "https://api.anthropic.com", enabled: true, needs_key: true, has_key: true, key_tail: "abcd", spent_month: 0.12, monthly_limit: 10, preset: "anthropic",
     models: [{ id: "claude-best", name: "Claude Best", tier: "best", tools: true, vision: true, context: 200000, price_in: 3, price_out: 15 }, { id: "claude-fast", name: "Claude Fast", tier: "fast", tools: true, vision: true, context: 200000, price_in: 0.8, price_out: 4 }] }],
 };
@@ -77,6 +77,7 @@ const invoke = async (cmd, args = {}) => {
     case "providers_local_only": providers.local_only = args.on; return JSON.parse(JSON.stringify(providers));
     case "provider_models": return [{ id: "gpt-x", name: "gpt-x", tier: "best", tools: true, vision: true }, { id: "gpt-mini", name: "gpt-mini", tier: "fast", tools: true }];
     case "providers_detect": return providers.providers.some((p) => p.base_url === "http://127.0.0.1:11434/v1") ? [] : [{ preset: "ollama", name: "Ollama (this computer)", base_url: "http://127.0.0.1:11434/v1", models: ["llama3.2:3b", "qwen3:8b"] }];
+    case "provider_try_key": if (/bad/.test(args.key)) throw "Groq refused the key (401)."; return [{ id: "llama-big", name: "llama-big", tier: "best", tools: true }, { id: "llama-fast", name: "llama-fast", tier: "fast" }];
     case "provider_test": return "Anthropic answered in 0.4 s: \"OK\"";
     case "usage_get": return { days: 30, month_cost: 1.23, by_model: [{ provider: "anthropic", provider_name: "Anthropic", model: "claude-best", requests: 3, input: 100, output: 200, cost: 0.01, unpriced: 0, estimated: 0 }], recent: [{ ts: 1766000000, provider_name: "Anthropic", model: "claude-best", input: 10, output: 20, cost: 0.001, purpose: "chat", estimated: false }], by_day: [{ day: new Date().toISOString().slice(0, 10), requests: 3, cost: 0.01, tokens: 300 }], by_project: [{ project: "", requests: 2, cost: 0.004, tokens: 200 }, { project: "gone", requests: 1, cost: 0.006, tokens: 100 }] };
     case "providers_budget": providers.monthly_budget = args.dollars || null; providers.spent_month = 1.23; return JSON.parse(JSON.stringify(providers));
@@ -177,6 +178,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const save2 = [...w.document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Save");
     save2?.click();
     await sleep(300);
+  }
+  // Paste your keys: tried first, then saved with a few models; an unknown key is named by its tail
+  {
+    w.NHShell.go("models", "providers");
+    await sleep(300);
+    const ta = $(".key-paste");
+    check(ta, "Paste your keys box shows");
+    if (ta) {
+      ta.value = "GROQ_API_KEY=gsk_good1234567890abcdefXYZW\nrandomkey1234567890abcdQRST";
+      [...w.document.querySelectorAll(".key-paste-card button")].find((b) => b.textContent === "Add these keys")?.click();
+      await sleep(500);
+      check(calls.some(([c, a]) => c === "provider_try_key" && a.preset === "groq") && calls.some(([c, a]) => c === "providers_save" && a.provider.preset === "groq" && a.key === "gsk_good1234567890abcdefXYZW" && a.provider.models.length === 2), "a pasted Groq key is tried, then saved with its models");
+      const said = $(".key-paste-out")?.textContent || "";
+      check(/Groq ••••XYZW: works/.test(said) && /••••QRST: New Horizon couldn't tell/.test(said) && !/gsk_good/.test($(".page-body").textContent), "the result names each key by its last four only: " + said.slice(0, 200));
+      const ta2 = $(".key-paste");
+      ta2.value = "gsk_bad01234567890abcdefgh";
+      const before = calls.filter(([c]) => c === "providers_save").length;
+      [...w.document.querySelectorAll(".key-paste-card button")].find((b) => b.textContent === "Add these keys")?.click();
+      await sleep(400);
+      check(calls.filter(([c]) => c === "providers_save").length === before && /not saved\. Groq refused/.test($(".key-paste-out")?.textContent || ""), "a refused key isn't saved");
+    }
   }
   // Model menu shows cloud models
   w.NHShell.go("chat");
@@ -2027,6 +2049,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/very likely an identity/.test(N("Verify the identity sin(x)^2 + cos(x)^2 = 1")) && /NOT an identity/.test(N("Is sin(2x) = 2sin(x) an identity?")) && /an ellipse/.test(N("What kind of conic is 4x^2 + 9y^2 = 36?")) && /det = -2/.test(N("Find the determinant of [[1, 2], [3, 4]]")) && /inverse = \[-2 1; 3\/2 -1\/2\]/.test(N("What is the inverse of [[1,2],[3,4]]?")), "identities, conics and matrices: " + N("What kind of conic is 4x^2 + 9y^2 = 36?").slice(0, 150));
       check(N("Can you check 3x + 2 = 14?") === "" && N("Verify that e^(i*pi) + 1 = 0") === "" && /only where both sides are defined/.test(N("Is ln(x^2) = 2ln(x) an identity?")) && /Radius: 5\/2/.test(N("Find the center and radius of the circle x^2 + y^2 = 6.25")) && /a circle/.test(N("Find the foci for problem 4. x^2 + y^2 = 16")) && /a circle/.test(N("Classify x^2 + y^2 = 9")) && N("Write y = 2(x - 1)^2 + 3 in standard form") === "" && N("Find the determinant of each: [[1,2],[3,4]], [[5,6],[7,8]]") === "" && N("How do I sort these players by rank? [[1, 90], [2, 85]]") === "", "math notes review cases: " + ["Can you check 3x + 2 = 14?", "Verify that e^(i*pi) + 1 = 0", "Classify x^2 + y^2 = 9", "Write y = 2(x - 1)^2 + 3 in standard form", "Find the determinant of each: [[1,2],[3,4]], [[5,6],[7,8]]", "How do I sort these players by rank? [[1, 90], [2, 85]]", "Find the center and radius of the circle x^2 + y^2 = 6.25"].map((q) => N(q).slice(0, 160)).join(" | "));
       check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
+    }
+    // Paste your keys
+    {
+      const k = w.NHKeys.detect("GROQ_API_KEY=gsk_abcdefghij1234567890KLMN\nexport OPENAI_API_KEY=sk-or-v1-0123456789abcdef0123456789abcdef\nsk-ant-api03-abcDEF123456789xyzw, AIzaSyA1234567890abcdefghijklmnopqrstu\nMISTRAL_API_KEY=Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56\nDEEPSEEK_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234\nrandomkey1234567890abcdef\n# a note 1234567890abcdefgh");
+      const got = k.found.map((f) => f.preset).join(",");
+      check(got === "groq,openrouter,anthropic,gemini,mistral,deepseek" && k.unknown.length === 1 && k.unknown[0] === "cdef", "pasted keys are told apart: " + got + " / " + k.unknown.join(","));
     }
     // Logarithms
     {

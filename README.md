@@ -32,6 +32,9 @@ Extensions, each a full page.
   Groq, Mistral, DeepSeek, Together, any OpenAI-compatible service, and Ollama or LM Studio on this computer.
   Keys go to the computer's password store and only to that provider. Choose which of its models to show, set
   their prices, test them, and set a monthly limit. Nothing changes until a provider is added.
+- **Paste your keys** (Models → Cloud providers): several API keys at once, or a .env file's lines. Each key is
+  recognized by how it starts (gsk_ Groq, sk-ant- Anthropic, sk-or- OpenRouter …) or by its name, tried with its
+  service, and saved only if it works. For one key that reaches many services' models, add OpenRouter.
 - **Routing** (model menu, or Models → Routing): Manual, Local first, Best quality, Budget or Automatic (rules:
   privacy, then pictures, length and tools, then how hard the question looks). Each answer says where it ran,
   why, and what it cost, with a Change button. Questions over a set price are shown first.

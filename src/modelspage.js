@@ -13,6 +13,7 @@
   let adding = null;   // {preset} while the add form is open
   let editingId = null;  // provider whose models are being edited
   let picking = null;    // {id, list, chosen:Set}: choosing models from the provider's list
+  let pasteSaid = null;  // what happened to the keys pasted last, shown in the Paste your keys card
 
   const money = (v) => (v == null ? "–" : v < 0.01 && v > 0 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
   const num = (n) => Number(n || 0).toLocaleString();
@@ -204,6 +205,8 @@
     if (picking) box.appendChild(pickModels(ov));
     else if (editingId) { const p = ov.providers.find((x) => x.id === editingId); if (p) box.appendChild(editModels(p)); }
 
+    box.appendChild(pasteKeys(ov));
+
     box.appendChild(el("h2", "section-title", "Add a provider"));
     if (!adding) {
       const grid = el("div", "card-grid");
@@ -273,6 +276,71 @@
   /** The provider as the app stores it (without the page's extra fields). */
   function strip(p) {
     return { id: p.id, kind: p.kind, name: p.name, base_url: p.base_url, models: p.models, enabled: p.enabled, monthly_limit: p.monthly_limit ?? null, preset: p.preset ?? null, key_for: p.key_for ?? null, key_tail: p.key_tail ?? null };
+  }
+
+  /** 0.8: several keys at once (or a .env file's lines), each tried with its provider before it's saved. */
+  function pasteKeys(ov) {
+    const c = el("div", "x-card key-paste-card");
+    c.append(el("h3", null, "Paste your keys"), el("p", "m-sub", "Paste one or more API keys at once, or the lines of a .env file. New Horizon tells them apart by how each starts (gsk_ is Groq, sk-ant- is Anthropic, sk-or- is OpenRouter …) or by the name in front (MISTRAL_API_KEY=…), tries each with its service, and saves only the ones that work, in your computer's password store."));
+    const ta = el("textarea", "key-paste");
+    ta.rows = 3; ta.spellcheck = false; ta.autocomplete = "off";
+    ta.setAttribute("autocapitalize", "off");
+    ta.setAttribute("aria-label", "API keys to add, one or more");
+    ta.placeholder = "gsk_…\nsk-ant-…\nOPENROUTER_API_KEY=sk-or-…";
+    const go = el("button", "btn-primary small", "Add these keys"); go.type = "button";
+    const msg = el("p", "msg-line");
+    msg.setAttribute("aria-live", "polite");
+    const row = el("div", "btn-row"); row.append(go);
+    const out = el("ul", "key-paste-out");
+    if (pasteSaid) for (const [text, kind] of pasteSaid) out.append(el("li", kind ? "msg-line " + kind : "msg-line", text));
+    c.append(ta, row, msg, out);
+    // One key for many models: OpenRouter is one account and one key for many services' models. Keys from
+    // different services can't be merged into one, because each service checks its own.
+    const one = el("p", "m-sub");
+    one.append("Want one key for many models? An OpenRouter key reaches models from OpenAI, Anthropic, Google, Meta, Mistral and others through one account (OpenRouter adds a small fee). Keys from different services can't be joined into one, because each service checks its own key. ");
+    const orp = ov.presets.find((x) => x.id === "openrouter");
+    if (orp && !ov.providers.some((x) => x.preset === "openrouter")) {
+      const b = el("button", "btn-outline small", "Add OpenRouter"); b.type = "button";
+      b.onclick = () => { adding = { preset: orp }; NHShell.redraw(); setTimeout(() => document.querySelector(".x-card form, form.x-card")?.scrollIntoView?.({ block: "center" }), 0); };
+      one.append(b);
+    }
+    c.append(one);
+    go.onclick = async () => {
+      const { found, unknown } = NHKeys.detect(ta.value);
+      ta.value = "";
+      if (!found.length && !unknown.length) { say(msg, "No key found in that. Paste the key itself, like gsk_…", "bad"); return; }
+      go.disabled = true; ta.disabled = true;
+      const lines = [];
+      const names = Object.fromEntries(ov.presets.map((x) => [x.id, x.name]));
+      const done = new Set();
+      for (const f of found) {
+        const name = names[f.preset] || f.preset;
+        if (done.has(f.preset)) { lines.push([`${name} ••••${f.tail}: not used, since another ${name} key came first.`, ""]); continue; }
+        done.add(f.preset);
+        say(msg, `Trying the ${name} key…`);
+        let models;
+        try { models = await T.invoke("provider_try_key", { preset: f.preset, key: f.key }); } catch (e) { lines.push([`${name} ••••${f.tail}: not saved. ${e}`, "bad"]); continue; }
+        try {
+          const had = (NHRoute.overview?.providers || []).find((x) => x.preset === f.preset);
+          let p;
+          if (had) p = strip(had);
+          else {
+            const pr = ov.presets.find((x) => x.id === f.preset);
+            const chosen = [];
+            for (const tier of ["best", "balanced", "fast"]) { const m = models.find((x) => x.tier === tier && !chosen.includes(x)); if (m) chosen.push(m); }
+            if (!chosen.length) chosen.push(...models.slice(0, 3));
+            p = { id: "", kind: pr.kind, name: pr.name, base_url: pr.base_url, models: chosen, enabled: true, monthly_limit: null, preset: pr.id, key_for: null, key_tail: null };
+          }
+          NHRoute._set(await T.invoke("providers_save", { provider: p, key: f.key, forgetKey: false }));
+          lines.push([had ? `${name} ••••${f.tail}: works, and replaced the saved key${had.key_tail ? ` (••••${had.key_tail})` : ""}.` : `${name} ••••${f.tail}: works. Added with ${p.models.length} model${p.models.length === 1 ? "" : "s"}${p.models.length ? `: ${p.models.map((m) => m.name || m.id).join(", ")}` : ""}. Choose more on its card.`, "ok"]);
+        } catch (e) { lines.push([`${name} ••••${f.tail}: it works, but couldn't be saved. ${e}`, "bad"]); }
+      }
+      for (const t of unknown) lines.push([`••••${t}: New Horizon couldn't tell which service this key is for. Add it with its provider below, or paste it with its name in front, like MISTRAL_API_KEY=…`, "bad"]);
+      pasteSaid = lines;
+      try { await NHRoute.refresh(); } catch { /* the page shows what it has */ }
+      NHShell.redraw();
+    };
+    return c;
   }
 
   async function saveProvider(p, key, msg, forgetKey) {
