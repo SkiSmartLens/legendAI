@@ -131,7 +131,7 @@
       return { q: `A geometric sequence starts ${seq}, … What is the sum of the first ${n} terms?`, answers: [sum], shown: String(sum), how: `Sₙ = a₁(1 - rⁿ)/(1 - r) with a₁ = ${a1} and r = ${r}.`, single: true };
     } },
     limit: { name: "Limits", make() {
-      // A hole: (x² − a²)/(x − a) or (x² + bx + c)/(x − r) with r a root, at x → r.
+      // A hole: (x - r)(x - s2)/(x - r), multiplied out on top, as x → r.
       const r = nz(-6, 6), s2 = nz(-7, 7);
       const b = -(r + s2), c = r * s2; // (x − r)(x − s2)
       return { q: `What is the limit of (x^2${plusTerm(b, "x")}${lin(c)})/(x${lin(-r)}) as x → ${r}?`, answers: [r - s2], shown: String(r - s2), how: `Factor the top as (x${lin(-r)})(x${lin(-s2)}), cancel x${lin(-r)}, then put ${r} in for x.`, single: true };
@@ -140,12 +140,12 @@
       const n = ri(4, 7), k = ri(1, n - 1), a = pick([1, 2, 3]), b = nz(-3, 3);
       let C = 1; for (let i = 1; i <= k; i++) C = (C * (n - k + i)) / i;
       const v = C * a ** (n - k) * b ** k;
-      return { q: `In the expansion of (${coef(a, "x")}${lin(b)})^${n}, what is the coefficient of ${n - k === 1 ? "x" : `x^${n - k}`}?`, answers: [v], shown: String(v), how: `The term with ${n - k === 1 ? "x" : `x^${n - k}`} is C(${n}, ${k})·(${coef(a, "x")})^${n - k}·(${b})^${k}: C(${n}, ${k}) = ${C}.`, single: true };
+      return { q: `In the expansion of (${coef(a, "x")}${lin(b)})^${n}, what is the coefficient of ${n - k === 1 ? "x" : `x^${n - k}`}?`, answers: [v], shown: String(v), how: `The term with ${n - k === 1 ? "x" : `x^${n - k}`} is C(${n}, ${k})·${a === 1 ? "x" : `(${a}x)`}${n - k === 1 ? "" : `^${n - k}`}·(${b})${k === 1 ? "" : `^${k}`}: C(${n}, ${k}) = ${C}.`, single: true };
     } },
     avgrate: { name: "Average rate of change", make() {
       const a = nz(-3, 3), b = ri(-5, 5), c = ri(-6, 6), x1 = ri(-4, 2), x2 = x1 + ri(1, 4);
       const f = (x) => a * x * x + b * x + c, m = (f(x2) - f(x1)) / (x2 - x1);
-      return { q: `f(x) = ${coef(a, "x^2")}${plusTerm(b, "x")}${lin(c)}. What is the average rate of change from x = ${x1} to x = ${x2}?`, answers: [m], shown: frac(f(x2) - f(x1), x2 - x1), how: `(f(${x2}) − f(${x1}))/(${x2} − ${x1}) = (${f(x2)} − ${f(x1) < 0 ? `(${f(x1)})` : f(x1)})/${x2 - x1}.`, single: true };
+      return { q: `f(x) = ${coef(a, "x^2")}${plusTerm(b, "x")}${lin(c)}. What is the average rate of change from x = ${x1} to x = ${x2}?`, answers: [m], shown: frac(f(x2) - f(x1), x2 - x1), how: `(f(${x2}) - f(${x1}))/(${x2} - ${x1 < 0 ? `(${x1})` : x1}) = (${f(x2)} - ${f(x1) < 0 ? `(${f(x1)})` : f(x1)})/${x2 - x1}.`, single: true };
     } },
   };
 
@@ -154,7 +154,7 @@
     const s = String(text || "").trim().toLowerCase();
     if (!s) return null;
     if (/^(none|no solution|no asymptote|there (is|are) none|dne|∅|no|undefined|undef)\.?$/.test(s)) return { values: [], none: true };
-    const parts = s.replace(/°|\bdeg(?:rees?)?\b|\brad(?:ians?)?\b/g, "").replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b[a-z][_\d₀-₉]*\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+    const parts = s.replace(/°|\bdeg(?:rees?)?\b|\brad(?:ians?)?\b/g, "").replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b(?:lim|limit|[a-z][_\d₀-₉]*)\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
     const values = [];
     for (const p of parts) {
       try {
