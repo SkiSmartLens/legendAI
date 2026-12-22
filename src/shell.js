@@ -252,6 +252,9 @@
       ["Workflows", "Run saved steps: research, documents, code", "workflows", () => go("workflows")],
       ["Ask my knowledge", "Answers from your chats, files and memory, with sources", "knowledge", () => { if (window.NHKChat) NHKChat.arm(); else go("knowledge"); }],
     ];
+    // 0.8: studying. Math tools work without a model; Quiz me makes questions from what you give it.
+    if (window.NHMathTools) tools.push(["Math tools", "Graphs, equations, polynomials, worked out offline", "chat", () => window.NHMathTools.open()]);
+    if (typeof studyArm === "function") tools.push(["Quiz me", "Questions from your notes, a file or a topic", "chat", () => studyArm("quiz")]);
     const lab = document.createElement("p");
     lab.className = "ai-tools-label";
     lab.textContent = "Your AI tools";
@@ -261,6 +264,8 @@
       b.className = "ai-tool";
       b.innerHTML = `${svg(icon === "models" ? "chat" : icon)}<b></b><span></span>`;
       if (name === "Coding") b.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><b></b><span></span>`;
+      if (name === "Math tools") b.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M4 20V4M7 16c2-6 4-9 6-9s3 3 4 3 2-1 3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><b></b><span></span>`;
+      if (name === "Quiz me") b.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6M12 17h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><b></b><span></span>`;
       if (name === "Research") b.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><b></b><span></span>`;
       b.querySelector("b").textContent = name;
       b.querySelector("span").textContent = sub;

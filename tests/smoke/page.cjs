@@ -129,7 +129,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check($(".sections"), "sections in the sidebar");
   check([...w.document.querySelectorAll(".section-btn")].length === 6, "six sections");
   check($(".where-badge"), "badge at the top");
-  check($(".ai-tools"), "AI tools row");
+  check($(".ai-tools") && [...w.document.querySelectorAll(".ai-tool b")].map((b) => b.textContent).join() === "Research,Coding,Workflows,Ask my knowledge,Math tools,Quiz me", "AI tools row, with Math tools and Quiz me: " + [...w.document.querySelectorAll(".ai-tool b")].map((b) => b.textContent).join());
   check(/Good (morning|afternoon|evening)/.test($("#empty-title").textContent), "greeting: " + $("#empty-title").textContent);
   // Sections
   for (const id of ["projects", "knowledge", "workflows", "models", "extensions"]) {

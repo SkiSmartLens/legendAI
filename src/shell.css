@@ -95,7 +95,7 @@
 
 /* ---------- start screen: your AI tools ---------- */
 .ai-tools-label { margin: 18px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.ai-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.ai-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 @media (max-width: 860px) { .ai-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ai-tool { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; padding: 12px 14px;
   border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); transition: border-color .15s, transform .12s; }
