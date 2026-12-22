@@ -116,6 +116,7 @@
     last = { name, text };
     const n = r.lines.join(" ").split(/\s+/).length;
     showBar(`Written down: ${n.toLocaleString()} words from ${stamp(secs)}.`, [
+      ["Make notes", () => { if (attach()) { els.prompt.value = "Make clear notes from this recording: the main ideas in order, the key terms with short definitions, and 5 questions to check myself."; els.prompt.dispatchEvent(new Event("input")); els.prompt.focus(); } }],
       ["Attach to my message", () => attach()],
       ["Open in the canvas", () => { if (typeof openCanvas === "function") { if (typeof NHShell === "object") NHShell.go("chat"); openCanvas({ text, code: false }); } }],
       ["Save as text", () => saveText(typeof fileNameFor === "function" ? fileNameFor(`${name} transcript`, "txt") : "Transcript.txt", text).catch((e) => setToast(String(e?.message || e), 6000))],
@@ -123,16 +124,18 @@
     ]);
   }
   let last = null;
+  /** Attaches the transcript to the next message; false when it couldn't. */
   function attach() {
-    if (!last) return;
-    if (typeof mode !== "undefined" && mode === "work") { setToast("Switch to Chat to attach the transcript.", 5000); return; }
-    if (attachments.length >= MAX_FILES) { setToast(`A message can have up to ${MAX_FILES} files: remove one first.`, 6000); return; }
+    if (!last) return false;
+    if (typeof mode !== "undefined" && mode === "work") { setToast("Switch to Chat to attach the transcript.", 5000); return false; }
+    if (attachments.length >= MAX_FILES) { setToast(`A message can have up to ${MAX_FILES} files: remove one first.`, 6000); return false; }
     const room = roomLeft();
-    if (room <= 0) { setToast("There's no room left in this message: send it first, or remove an attachment.", 6000); return; }
+    if (room <= 0) { setToast("There's no room left in this message: send it first, or remove an attachment.", 6000); return false; }
     attachments.push({ name: `Transcript: ${last.name}`, text: last.text.slice(0, room) });
     renderAttachments(last.text.length > room ? "The transcript is long, so only the first part is attached. Open it in the canvas or save it to keep all of it." : "");
     updateSend();
     els.prompt.focus();
+    return true;
   }
 
   window.NHRecord = { start, stop, cancel, get recording() { return !!rec; }, set pieceSeconds(v) { PIECE_SECONDS = v; } };
