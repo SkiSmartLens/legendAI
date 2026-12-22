@@ -103,6 +103,13 @@ models. See README.md for features and build steps.
   chats; private chats, other Local only projects and other projects that ask first are left out), Weekly review.
 - Projects: once-a-day toast for tasks due today or late (localStorage `nh-due-told`).
 - Models: Routing "Try a question" (decide for the open chat, nothing sent), Cloud providers "Test all".
+- Recently deleted (trash.js; db list "trash"; app only): deleteChat, Knowledge bulk delete and deleteProject
+  put entries {id, deletedAt, chat} or {id "p:<id>", project, chatIds}; 30 days, 1000 entries; Put back.
+- Cloud before the model here starts: main.js cloudCanAnswer (NHRoute.decide preview with the chat's length),
+  router localOk needs baseUrl, send() throws a plain error when the route is local and baseUrl is null, ask.js
+  offline() needs baseUrl; firstrun.js useModel(id, {first}) waits for an answer and keeps the cloud pick.
+- Chat menu "Name it from the chat" (#cm-title; askOnce on the first 12 items; local when the chat or its project
+  keeps to this computer).
 - Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool
   call index capped (MAX_TOOL_CALLS); input estimated from the request when a provider sends no counts.
 - Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app

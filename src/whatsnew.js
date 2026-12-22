@@ -30,7 +30,7 @@
       ["Workflows", "Saved steps you can run again, on a schedule, or when new files land in a folder: research with sources, documents to a spreadsheet, plan-then-code."],
       ["Ask your knowledge", "In Knowledge, or on a project's page: one answer from your chats, memory and files, with where each part came from."],
       ["Find anything with Ctrl K", "Chats, projects, workflows, models and actions by a few letters. Type / in the message box for saved prompts."],
-      ["Back up everything", "Chats, projects, memory, workflows and prompts in one file (never keys), from Knowledge."],
+      ["Back up everything", "Chats, projects, memory, workflows and prompts in one file (never keys), from Knowledge. A deleted chat or project waits 30 days in Recently deleted."],
     ]) {
       const r = el("div", "row-item");
       const g = el("div", "grow");

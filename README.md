@@ -99,6 +99,11 @@ Extensions, each a full page.
   and a Weekly review template.
 - **Routing:** try a question to see which model would answer it (nothing is sent). **Test all** checks every
   cloud provider at once. A daily word when project tasks are due.
+- **Recently deleted:** a deleted chat or project waits 30 days under Knowledge → Recently deleted, where it can be
+  put back (a project with the chats that were in it) or deleted for good. In the app, not the browser version.
+- **Name it from the chat** (chat menu) gives a chat a short name from what it's about.
+- **A cloud model while the first model downloads:** a new install offers to add a cloud key, and routing (or a
+  cloud model picked in the menu) answers until the model on this computer has started.
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
