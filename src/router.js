@@ -100,7 +100,8 @@
   const liked = (m) => { const p = state.picks?.[m.key]; return p ? (p.won || 0) - (p.lost || 0) : 0; };
   const price = (m) => (m.price_in == null || m.price_out == null ? null : m.price_in + 3 * m.price_out);
   const local = () => (typeof engine === "object" && engine ? (engine.local || engine) : {});
-  const localOk = () => { const l = local(); return !!(l.model && !l.error); };
+  // 0.8: not ready while the model here is still downloading or starting (main.js has no address for it yet).
+  const localOk = () => { const l = local(); return !!(l.model && !l.error) && (typeof baseUrl === "undefined" || !!baseUrl); };
 
   /** Rough tokens of a question and the chat so far. */
   function sizeOf(q) {

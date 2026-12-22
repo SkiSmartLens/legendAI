@@ -1106,6 +1106,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     localReply = was;
     check(run("current.title") === "Plants Under Blue Light", "a chat can be named from what it's about: " + run("current.title"));
   }
+  // While the model here is still starting, a cloud model can answer (routing picks one)
+  {
+    const mode = w.NHRoute.state.mode;
+    run("newChat()");
+    await sleep(40);
+    run("baseUrl = null");
+    w.NHRoute.setMode("manual");
+    w.NHRoute.choose?.(null);
+    $("#prompt").value = "hello";
+    run("updateSend()");
+    check($("#send").disabled, "with no cloud model chosen, Send waits for the model here");
+    w.NHRoute.setMode("auto");
+    run("updateSend()");
+    check(!$("#send").disabled, "with routing on, Send works while the model here starts");
+    const before = calls.local || 0;
+    $("#send").click();
+    await sleep(400);
+    check((calls.local || 0) === before && run("current.items.some((it) => it.role === 'assistant')"), "the answer came from a cloud model");
+    run("baseUrl = 'http://127.0.0.1:4321'");
+    w.NHRoute.setMode(mode);
+    $("#prompt").value = "";
+    run("updateSend()");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

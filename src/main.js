@@ -1937,16 +1937,29 @@ $("term-close").onclick = closeTerm;
 const HINT = "New Horizon can make mistakes. Check important information.";
 /** Why a typed message can't go yet, in plain words ("" when it can, or nothing is typed).
  *  Shown under the box and on the Send button, so Send is never dimmed without a reason. */
+/**
+ * 0.8: a cloud model can take the next question though the model on this computer isn't running yet (the first
+ * download, a restart): one is picked, the chat keeps one, or routing has cloud models to choose from.
+ */
+function cloudCanAnswer() {
+  if (!window.NHRoute || WEB || !invoke || typeof current !== "object" || !current) return false;
+  if (engine.cloud) return true;
+  try {
+    const t = NHRoute.decide({ text: els.prompt.value || "", images: window.NHVision?.count() || 0, history: 0, project: current.project, chat: current, tools: mode === "work" });
+    return !!t?.key;
+  } catch { return false; }
+}
 function sendBlocker() {
   if (busy || !(els.prompt.value.trim() || window.nhCanSendEmpty?.())) return "";
-  if (!baseUrl) return engine.error ? "Send is off because the AI isn't running." : `Send turns on when ${modelName()} has finished starting. Big models take a minute.`;
+  if (!baseUrl && !cloudCanAnswer() && !WEB && window.NHRoute?.cloudModels().length && !NHRoute.localOnly(current?.project, current)) return `${modelName()} is still starting. To ask now, pick one of your cloud models in the model menu below.`;
+  if (!baseUrl && !cloudCanAnswer()) return engine.error ? "Send is off because the AI isn't running." : `Send turns on when ${modelName()} has finished starting. Big models take a minute.`;
   if (window.NHVision?.blocks()) return `${modelName()} can't read pictures. Remove the picture, or pick a model that can.`;
   if (mode === "work" && !folder) return "Choose a folder to work in. Pressing Send asks for one first.";
   return "";
 }
 function updateSend() {
   // No folder yet in Workspace mode keeps Send on: pressing it asks for the folder, then sends.
-  els.send.disabled = busy || !baseUrl || !(els.prompt.value.trim() || window.nhCanSendEmpty?.()) || !!window.NHVision?.blocks();
+  els.send.disabled = busy || (!baseUrl && !cloudCanAnswer()) || !(els.prompt.value.trim() || window.nhCanSendEmpty?.()) || !!window.NHVision?.blocks();
   const why = sendBlocker();
   if (els.hint && els.hint.textContent !== (why || HINT)) { els.hint.textContent = why || HINT; els.hint.classList.toggle("why", !!why); } // a live region: say each change once
   els.send.title = why || "Send (Enter)";
