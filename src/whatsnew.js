@@ -31,7 +31,7 @@
       ["Ask your knowledge", "In Knowledge, or on a project's page: one answer from your chats, memory and files, with where each part came from."],
       ["Find anything with Ctrl K", "Chats, projects, workflows, models and actions by a few letters. Type / in the message box for saved prompts."],
       ["Back up everything", "Chats, projects, memory, workflows and prompts in one file (never keys), from Knowledge. A deleted chat or project waits 30 days in Recently deleted."],
-      ["For school", "Math written properly, graphs and charts in answers, review cards that come back when you're about to forget, lecture recordings written down offline, citations in MLA, APA or Chicago, a check of your essay against the rubric, and homework hints that don't give the answer away."],
+      ["For school", "Math written properly, graphs and charts in answers, review cards that come back when you're about to forget, lecture recordings written down offline, citations in MLA, APA or Chicago, a check of your essay against the rubric, a checker that finds the first wrong step in your math, and homework hints that don't give the answer away."],
       ["The browser extension", "If you use it, connect it once more: in Use in browser, press Open the connect page again. It now has a key of its own for working in your tabs."],
     ]) {
       const r = el("div", "row-item");

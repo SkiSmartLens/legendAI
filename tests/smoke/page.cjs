@@ -1885,6 +1885,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run("closeCanvas?.(); current.project = null");
     run("projects = projects.filter((x) => x.id !== 'pcite')");
   }
+  // Check my math steps: the first wrong step, then a hint asked for in the message box
+  {
+    const m = w.NHMath.open("2(x + 3) = 10\n2x + 3 = 10\nx = 3.5");
+    m.go.click();
+    const marks = [...w.document.querySelectorAll(".math-line")].map((li) => li.className.replace("math-line ", "")).join(" ");
+    check(marks === "start wrong ok", "the math check marks each step: " + marks);
+    const ask = [...w.document.querySelectorAll(".math-panel button")].find((b) => /Ask why/.test(b.textContent));
+    check(!!ask && /Step 2 is where it goes wrong/.test(w.document.querySelector(".math-panel .msg-line").textContent), "and names the first wrong step");
+    ask.click();
+    check(!w.document.querySelector(".math-panel") && /Step 2 doesn't follow/.test($("#prompt").value) && /don't give me the final answer/.test($("#prompt").value), "Ask why puts a hint request in the message box");
+    $("#prompt").value = ""; $("#prompt").dispatchEvent(new w.Event("input"));
+  }
   // Weekly backups to a folder
   {
     w.NHShell.go("knowledge");

@@ -152,6 +152,10 @@ Extensions, each a full page.
   author, title, site and date from each page and writes MLA 9, APA 7 or Chicago entries you can fix by hand. Copy
   the list, save it as a Word document with hanging indents, or press **Cite** in the canvas to put "(Doe)" or
   "(Doe, 2024)" at the cursor and the Works Cited list at the end. Sources outside a project stay on this computer.
+- **Check my math steps** (Go anywhere): write your work one step a line and New Horizon checks, on this
+  computer and without a model, that each line means the same as the one before. Expressions are compared at
+  numbers, and equations by their solutions, so a lost answer (dividing by x) or an added one (squaring both
+  sides) is named. Ask why sends the step to the model for a hint, not the answer.
 - **Check against a rubric** (canvas): paste the rubric and New Horizon reads your writing against each part,
   with a score in the rubric's terms, the words that show it (press to find them in the text) and one change to
   ask for. The rubric is kept with the project. It's New Horizon's reading, not a teacher's grade.

@@ -338,3 +338,15 @@
 .cite-edit .btn-row { grid-column: 1 / -1; }
 .cite-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .cite-field .text-in { width: 100%; }
+
+/* 0.8: Check my math steps (mathcheck.js) */
+.math-panel { max-width: 720px; }
+.math-box { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
+.math-out { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.math-line { display: grid; grid-template-columns: 1.4em 1fr; column-gap: 8px; align-items: baseline; }
+.math-mark { font-weight: 700; text-align: center; color: var(--muted); }
+.math-line.ok .math-mark { color: #16a34a; }
+.math-line.wrong .math-mark { color: #dc2626; }
+.math-line.wrong .math-text { background: rgba(220, 38, 38, 0.1); border-radius: 4px; }
+.math-note { grid-column: 2; font-size: 13px; color: var(--muted); }
+.math-line.wrong .math-note { color: inherit; }
