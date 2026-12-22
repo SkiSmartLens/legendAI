@@ -752,11 +752,13 @@ mod tests {
         // An engine that sends its head and then nothing: the stop must end the wait.
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
+        let (head_tx, head_rx) = mpsc::channel();
         std::thread::spawn(move || {
             let (mut s, _) = l.accept().unwrap();
             let mut buf = [0u8; 4096];
             let _ = s.read(&mut buf);
             let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+            let _ = head_tx.send(());
             // As llama-server does (it checks while it waits for words): when the app hangs up, close too.
             // On Windows that is what ends the app's read; Linux and macOS end it at the stop already.
             let _ = s.set_read_timeout(Some(Duration::from_secs(20)));
@@ -773,9 +775,11 @@ mod tests {
             });
             tx.send(events).unwrap();
         });
+        // Stop once the request is really under way (a busy Windows runner can take a while to get there).
+        head_rx.recv_timeout(Duration::from_secs(15)).expect("the engine got the request");
         std::thread::sleep(Duration::from_millis(300));
         cancel(4242);
-        let events = rx.recv_timeout(Duration::from_secs(15)).expect("the stop ended the request"); // a busy Windows runner can be slow
+        let events = rx.recv_timeout(Duration::from_secs(30)).expect("the stop ended the request"); // a busy Windows runner can be slow
         assert_eq!(events[0]["status"], 200);
         // A stop that comes before its request: the request doesn't start.
         cancel(4343);
