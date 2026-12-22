@@ -15,13 +15,13 @@
     [/^csk-/, "cerebras"],
     [/^fw_/, "fireworks"],
     [/^tgp_/, "together"],
-    [/^sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}$/, "openai"],
+    [/^sk-(?:proj|svcacct)-[A-Za-z0-9_-]{20,}$/, "openai"],
     // A plain sk- key could be OpenAI's, DeepSeek's or several others': only its name can say which.
     [/^sk-[A-Za-z0-9_-]{20,}$/, null],
   ];
   // The name in front of a key in a .env file. Only names of API keys count (…_API_KEY, …_KEY, …_TOKEN), so a
   // client secret, an organization id or a maps key under the same company's name is never sent anywhere.
-  const KEY_NAME = /(?:^|_)(?:API_?KEY|KEY|TOKEN)$/;
+  const KEY_NAME = /(?:^|_)(?:API_?KEY|KEY|TOKEN)(?:_[A-Z0-9]{1,12})?$/;
   const NOT_A_KEY = /SECRET|CLIENT|ORG|PROJECT|WORKSPACE|SESSION|MAPS|ADMIN|WEBHOOK/;
   const NAMES = [
     [/ANTHROPIC|CLAUDE/, "anthropic"],
@@ -63,11 +63,17 @@
         let preset = null, by = null;
         // A telling start wins over the name (OPENAI_API_KEY=sk-or-… is an OpenRouter key used through
         // OpenAI's format); the name wins over a plain sk- start, which several services share.
+        // Under a name that isn't an API key's (a client secret, an org id, a maps or admin key): never tried.
+        if (name && NOT_A_KEY.test(name)) continue;
         const p = PREFIX.find(([re]) => re.test(key));
+        const n = name && KEY_NAME.test(name) ? NAMES.find(([re]) => re.test(name)) : null;
         if (p && p[1]) { preset = p[1]; by = "start"; }
-        else if (name && KEY_NAME.test(name) && !NOT_A_KEY.test(name)) { const n = NAMES.find(([re]) => re.test(name)); if (n) { preset = n[1]; by = "name"; } }
-        // Under a name that isn't an API key's (a client secret, an org id): not a key to try at all.
-        if (!preset && name && (!KEY_NAME.test(name) || NOT_A_KEY.test(name))) continue;
+        else if (n) {
+          // A plain sk- key with 32 hexadecimal characters is DeepSeek's shape, also under OpenAI's name
+          // (people use OpenAI's tools with DeepSeek); OpenAI's own keys never look like that.
+          preset = p && /^sk-[0-9a-f]{32}$/.test(key) && n[1] === "openai" ? "deepseek" : n[1];
+          by = "name";
+        }
         const tail = key.slice(-4);
         if (preset) found.push({ preset, key, tail, by });
         else unknown.push(tail);

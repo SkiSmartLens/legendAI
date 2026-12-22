@@ -2052,9 +2052,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }
     // Paste your keys
     {
-      const k = w.NHKeys.detect("GROQ_API_KEY=gsk_abcdefghij1234567890KLMN  # personal\nexport OPENAI_API_KEY=sk-or-v1-0123456789abcdef0123456789abcdef\nsk-ant-api03-abcDEF123456789xyzw, AIzaSyA1234567890abcdefghijklmnopqrstu\nMISTRAL_API_KEY=Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56\nDEEPSEEK_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234\nDEEPSEEK_API_KEY=sk-0123456789abcdef0123456789abcd99\nGOOGLE_CLIENT_SECRET=GOCSPX-abc123def456ghi789jk\nOPENAI_ORG_ID=org-AbCdEf1234567890xyz\nsk-0123456789abcdef0123456789abcdef\nrandomkey1234567890abcdef\n# a note 1234567890abcdefgh");
+      const k = w.NHKeys.detect("GROQ_API_KEY=gsk_abcdefghij1234567890KLMN  # personal\nexport OPENAI_API_KEY=sk-or-v1-0123456789abcdef0123456789abcdef\nsk-ant-api03-abcDEF123456789xyzw, AIzaSyA1234567890abcdefghijklmnopqrstu\nMISTRAL_API_KEY=Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56\nDEEPSEEK_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx1234\nOPENAI_API_KEY=sk-0123456789abcdef0123456789abcd99\nGOOGLE_MAPS_API_KEY=AIzaSyB1234567890abcdefghijklmnopqrstu\nMISTRAL_API_KEY_WORK=Zz12Cd34Ef56Gh78Ij90Kl12Mn34Op56\nGOOGLE_CLIENT_SECRET=GOCSPX-abc123def456ghi789jk\nOPENAI_ORG_ID=org-AbCdEf1234567890xyz\nsk-0123456789abcdef0123456789abcdef\nrandomkey1234567890abcdef\n# a note 1234567890abcdefgh");
       const got = k.found.map((f) => f.preset).join(",");
-      check(got === "groq,openrouter,anthropic,gemini,mistral,openai,deepseek" && k.unknown.join(",") === "cdef,cdef", "pasted keys are told apart: " + got + " / " + k.unknown.join(","));
+      check(got === "groq,openrouter,anthropic,gemini,mistral,openai,deepseek,mistral" && k.unknown.join(",") === "cdef,cdef", "pasted keys are told apart: " + got + " / " + k.unknown.join(","));
     }
     // Logarithms
     {

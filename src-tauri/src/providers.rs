@@ -1310,19 +1310,19 @@ async fn list_models(p: &Provider, key: Option<String>, check_key: bool) -> Resu
         // No model list: a one-word request checks the key (a tiny cost), only when trying a key.
         if check_key {
             let k = key.as_deref().unwrap_or_default();
-            let body = json!({ "model": "sonar", "messages": [{ "role": "user", "content": "Hi" }], "max_tokens": 1 });
+            let body = json!({ "model": PERPLEXITY_MODELS[0], "messages": [{ "role": "user", "content": "Hi" }], "max_tokens": 1 });
             let res = c.post(format!("{base}/chat/completions")).bearer_auth(k).header("content-type", "application/json").body(body.to_string()).timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
             let status = res.status().as_u16();
-            if !(200..300).contains(&status) {
+            // Only a refusal says the key is bad; no credit or a busy server isn't the key's fault.
+            if status == 401 || status == 403 {
                 let text = res.text().await.unwrap_or_default();
                 return Err(plain_error(&p.name, status, &text));
             }
         }
         return Ok(PERPLEXITY_MODELS.iter().map(|id| guess(p.kind, id)).collect());
     }
-    // OpenRouter lists its models to anyone, so its key is checked on its own first.
-    if check_key && p.preset.as_deref() == Some("openrouter") {
-        let k = key.as_deref().unwrap_or_default();
+    // OpenRouter lists its models to anyone, so its key is checked on its own first (a free request).
+    if let (Some(k), Some("openrouter")) = (key.as_deref(), p.preset.as_deref()) {
         let res = c.get(format!("{base}/key")).bearer_auth(k).timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
         let status = res.status().as_u16();
         if !(200..300).contains(&status) {

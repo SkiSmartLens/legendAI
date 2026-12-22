@@ -296,7 +296,7 @@
       const li = el("li", kind ? "msg-line " + kind : "msg-line", text);
       if (act) {
         const b = el("button", "btn-outline small", act.label); b.type = "button";
-        b.onclick = async () => { b.disabled = true; await act.run(); };
+        b.onclick = async () => { b.disabled = true; await act.run(li); };
         li.append(" ", b);
       }
       out.append(li);
@@ -323,11 +323,10 @@
       const done = new Set();
       for (const f of found) {
         const name = names[f.preset] || f.preset;
-        if (done.has(f.preset)) { lines.push([`${name} ••••${f.tail}: not used, since a ${name} key earlier in what you pasted already works.`, ""]); continue; }
+        if (done.has(f.preset)) { lines.push([`${name} ••••${f.tail}: not used, since a ${name} key earlier in what you pasted was saved.`, ""]); continue; }
         say(msg, `Trying the ${name} key…`);
         let models;
         try { models = await T.invoke("provider_try_key", { preset: f.preset, key: f.key }); } catch (e) { lines.push([`${name} ••••${f.tail}: not saved. ${e}`, "bad"]); continue; }
-        done.add(f.preset);
         try {
           const pr0 = ov.presets.find((x) => x.id === f.preset);
           const same = (a, b) => String(a || "").replace(/\/+$/, "") === String(b || "").replace(/\/+$/, "");
@@ -335,17 +334,27 @@
           const had = (NHRoute.overview?.providers || []).find((x) => x.preset === f.preset && same(x.base_url, pr0?.base_url));
           // A different key already saved there is replaced only when the person says so.
           if (had?.has_key) {
-            const key = f.key, id = had.id;
-            lines.push([`${name} ••••${f.tail}: works, but a ${name} key${had.key_tail ? ` (••••${had.key_tail})` : ""} is already saved.`, "", { label: "Replace it", run: async () => {
+            if (had.key_tail && had.key_tail === f.tail) { lines.push([`${name} ••••${f.tail}: works, and is the key already saved.`, "ok"]); done.add(f.preset); continue; }
+            let key = f.key;
+            const id = had.id, entry = [`${name} ••••${f.tail}: works, but a ${name} key${had.key_tail ? ` (••••${had.key_tail})` : ""} is already saved.`, ""];
+            entry[2] = { label: "Replace it", run: async (li) => {
               const now = (NHRoute.overview?.providers || []).find((x) => x.id === id);
-              if (!now) return;
-              try {
-                NHRoute._set(await T.invoke("providers_save", { provider: strip(now), key, forgetKey: false }));
-                pasteSaid = [[`${name} ••••${f.tail}: saved in place of the old key.`, "ok"]];
-              } catch (e) { pasteSaid = [[`${name} ••••${f.tail}: couldn't be saved. ${e}`, "bad"]]; }
+              const k = key;
+              key = null; // used once, then not kept
+              entry.length = 2;
+              // Only where it was tried: a provider moved to another address since then doesn't get it.
+              if (!now || !k || !same(now.base_url, pr0?.base_url)) entry[0] = `${name} ••••${f.tail}: not saved, since ${name} was removed or moved to another address. Paste the key again.`, entry[1] = "bad";
+              else {
+                try {
+                  NHRoute._set(await T.invoke("providers_save", { provider: strip(now), key: k, forgetKey: false }));
+                  entry[0] = `${name} ••••${f.tail}: saved in place of the old key.`; entry[1] = "ok";
+                } catch (e) { entry[0] = `${name} ••••${f.tail}: couldn't be saved. ${e}`; entry[1] = "bad"; }
+              }
+              if (!li.isConnected) return;
               try { await NHRoute.refresh(); } catch { /* the page shows what it has */ }
               NHShell.redraw();
-            } }]);
+            } };
+            lines.push(entry);
             continue;
           }
           let p;
@@ -358,6 +367,7 @@
             p = { id: "", kind: pr.kind, name: pr.name, base_url: pr.base_url, models: chosen, enabled: true, monthly_limit: null, preset: pr.id, key_for: null, key_tail: null };
           }
           NHRoute._set(await T.invoke("providers_save", { provider: p, key: f.key, forgetKey: false }));
+          done.add(f.preset);
           lines.push([had ? `${name} ••••${f.tail}: works, and is saved.` : `${name} ••••${f.tail}: works. Added with ${p.models.length} model${p.models.length === 1 ? "" : "s"}${p.models.length ? `: ${p.models.map((m) => m.name || m.id).join(", ")}` : ""}. Choose more on its card.`, "ok"]);
         } catch (e) { lines.push([`${name} ••••${f.tail}: it works, but couldn't be saved. ${e}`, "bad"]); }
       }
