@@ -104,6 +104,9 @@ Extensions, each a full page.
 - **Name it from the chat** (chat menu) gives a chat a short name from what it's about.
 - **Check this answer** (an answer's More menu): another model looks for mistakes, and its note stays folded
   under the answer.
+- **Links are read:** with web search on, a question with a link brings the page's text (up to 2 public pages).
+  A workflow can read a page too (Read a web page step; Watch a page sums it up only when it changed), and a
+  project can keep a web page as a reference file and read it again later.
 - **Let me know when it's done:** when an answer or a workflow finishes while you're in another window, the
   taskbar button or Dock icon asks for attention (Settings → General can turn it off).
 - **A cloud model while the first model downloads:** a new install offers to add a cloud key, and routing (or a

@@ -111,6 +111,10 @@ models. See README.md for features and build steps.
 - Check this answer (check.js; item.check {by, text, ts}; makeRow draws it; picker = models that may read the
   chat, the one that wrote it last). Let me know when it's done (attend.js; NHAttend.done after send() and a
   workflow run; window requestUserAttention + setTitle, capabilities allow them; localStorage nh-attend).
+- Web pages: websearch.rs `web_page` (web search must be on; safe_url: public https only). links.js reads up to 2
+  links of a question into item.files ({name "Page: …", url, text}) after sendChat's live row exists; workflows
+  `page` step (pageStep; `onlyChanged` ends the run early when run.pageSeen matches wf.pageSeen, saved only on
+  done; Watch a page template); project files with `url` (Read again).
 - Chat menu "Name it from the chat" (#cm-title; askOnce on the first 12 items; local when the chat or its project
   keeps to this computer).
 - Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool
