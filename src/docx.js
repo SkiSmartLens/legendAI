@@ -7,7 +7,9 @@
   const call = window.__TAURI__?.core?.invoke;
   const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const RNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+  // Half of an emoji (a lone surrogate) can't go into XML or across to the app: it becomes the replacement mark.
+  const wellFormed = (s) => (typeof s.toWellFormed === "function" ? s.toWellFormed() : s.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (m) => (m.length === 2 ? m : "\uFFFD")));
+  const esc = (s) => wellFormed(String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ""); // characters XML can't hold
 
   /** Builds one document: add Markdown or plain text, then parts() gives the files of the .docx. */
@@ -124,6 +126,7 @@
       markdown(md) { markdown(md); return api; },
       text(t) { for (const p of String(t || "").replace(/\r\n?/g, "\n").split(/\n{2,}/)) para(run(p)); return api; },
       note(t) { para(run(t, { italic: true }), style("Subtle")); return api; },
+      pageBreak() { body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return api; },
       parts() {
         const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
         const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;

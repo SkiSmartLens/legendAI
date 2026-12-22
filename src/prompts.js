@@ -13,7 +13,7 @@
     { name: "translate", text: "Translate this into English, keeping the tone:\n\n" },
     { name: "plan", text: "Make a step-by-step plan for this, with what to do first and what could go wrong: " },
     { name: "pros-cons", text: "List the pros and cons of this, then say which way you'd lean and why: " },
-    { name: "slides", text: "Make a slide deck about this. Start each slide with a ## title, then 3 to 5 short bullet points (no full paragraphs). Then pick More, Save as slides under the answer: " },
+    { name: "slides", text: "Make a slide deck about this. Start each slide with a ## title, then 3 to 5 short bullet points (no full paragraphs): ", tip: "When the answer is ready, pick More under it, then Save as slides." },
     { name: "study", text: "Quiz me on this topic with 5 questions, one at a time, and tell me after each answer what I got right or wrong: " },
   ];
   let mine = (() => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v.filter((p) => p && p.name && typeof p.text === "string") : []; } catch { return []; } })();
@@ -111,6 +111,7 @@
     const words = p.text.replace(/\{\{\s*today\s*\}\}/gi, now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }))
       .replace(/\{\{\s*time\s*\}\}/gi, now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
     promptBox.value = words;
+    if (p.tip && typeof setToast === "function") setToast(p.tip, 8000);
     promptBox.dispatchEvent(new Event("input", { bubbles: true }));
     promptBox.focus();
     // A [part in brackets] is selected, so typing replaces it; otherwise the cursor goes to the end.

@@ -233,7 +233,139 @@ fn read_docx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
     Ok((text, None))
 }
 
-/// 0.8: an Excel file's sheets as text: each sheet under its name, one row a line, cells split by tabs.
+/// 0.8: a package's relationships file (`_rels/x.xml.rels`): Id -> target path inside the file, resolved
+/// against `base` (the folder of the part the file belongs to). External targets are left out.
+fn rels(bytes: &[u8], rels_path: &str, base: &str) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut out = std::collections::HashMap::new();
+    let Some(xml) = zip_file(bytes, rels_path)? else { return Ok(out) };
+    let mut r = Reader::from_str(&xml);
+    loop {
+        match r.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == "Relationship" => {
+                let attr = |k: &str| e.attributes().flatten().find(|a| a.key.local_name().as_ref() == k).map(|a| unescape(&a.value));
+                if attr("TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External")) {
+                    continue;
+                }
+                if let (Some(id), Some(t)) = (attr("Id"), attr("Target")) {
+                    out.insert(id, resolve(base, &t));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+/// "ppt" + "slides/slide1.xml" -> "ppt/slides/slide1.xml"; "ppt/slides" + "../notesSlides/n1.xml" ->
+/// "ppt/notesSlides/n1.xml"; "/xl/x.xml" (from the top) -> "xl/x.xml".
+fn resolve(base: &str, target: &str) -> String {
+    let mut parts: Vec<&str> = if target.starts_with('/') { Vec::new() } else { base.split('/').filter(|p| !p.is_empty()).collect() };
+    for seg in target.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+/// The ordered `r:id`s of the elements named `tag` in a part (sheets in a workbook, slides in a deck).
+fn ids_in(xml: &str, tag: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut r = Reader::from_str(xml);
+    loop {
+        match r.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == tag => {
+                let mut id = String::new();
+                let mut name = String::new();
+                for a in e.attributes().flatten() {
+                    let k = a.key.as_ref().to_string();
+                    if k == "r:id" || (a.key.local_name().as_ref() == "id" && k.contains(':')) {
+                        id = unescape(&a.value);
+                    } else if a.key.local_name().as_ref() == "name" {
+                        name = unescape(&a.value);
+                    }
+                }
+                if !id.is_empty() {
+                    out.push((id, name));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
+}
+/// Days since 1970-01-01 -> (year, month, day) (H. Hinnant's civil_from_days).
+fn civil(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+/// An Excel date serial (1900 system) as 2026-12-31, with the time when it has one.
+fn excel_date(v: f64) -> Option<String> {
+    if !(1.0..2_958_466.0).contains(&v) {
+        return None;
+    }
+    let mut days = v.floor() as i64;
+    if days < 61 {
+        days += 1; // Excel counts a 29 February 1900 that never was: serials before it are a day behind
+    }
+    let (y, m, d) = civil(days - 25_569); // 25569 = 1970-01-01
+    let secs = ((v - v.floor()) * 86_400.0).round() as i64;
+    Some(if secs > 0 && secs < 86_400 { format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", secs / 3600, secs % 3600 / 60) } else { format!("{y:04}-{m:02}-{d:02}") })
+}
+/// Which cell styles (indexes into cellXfs) show dates: the built-in date formats, or a format of its own
+/// with d, m or y outside quotes and brackets.
+fn date_styles(bytes: &[u8]) -> Result<Vec<bool>, String> {
+    let Some(xml) = zip_file(bytes, "xl/styles.xml")? else { return Ok(Vec::new()) };
+    let mut custom: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    let mut r = Reader::from_str(&xml);
+    let mut in_xfs = false;
+    let looks_date = |code: &str| {
+        let (mut q, mut br, mut date) = (false, false, false);
+        for c in code.chars() {
+            match c {
+                '"' => q = !q,
+                '[' if !q => br = true,
+                ']' if !q => br = false,
+                'd' | 'D' | 'm' | 'M' | 'y' | 'Y' if !q && !br => date = true,
+                _ => {}
+            }
+        }
+        date
+    };
+    loop {
+        match r.read_event() {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == "numFmt" => {
+                let id = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "numFmtId").and_then(|a| a.value.parse::<u32>().ok());
+                let code = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "formatCode").map(|a| unescape(&a.value)).unwrap_or_default();
+                if let Some(id) = id {
+                    custom.insert(id, looks_date(&code));
+                }
+            }
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "cellXfs" => in_xfs = true,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "cellXfs" => in_xfs = false,
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) if in_xfs && e.local_name().as_ref() == "xf" => {
+                let id = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "numFmtId").and_then(|a| a.value.parse::<u32>().ok()).unwrap_or(0);
+                out.push(matches!(id, 14..=22 | 45..=47) || custom.get(&id).copied().unwrap_or(false));
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// 0.8: an Excel file's sheets as text: each sheet under its name, in the workbook's order, one row a line,
+/// cells split by tabs. Dates read as dates and TRUE/FALSE as words; chart sheets are left out.
 fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
     let wb = zip_file(bytes, "xl/workbook.xml")?.ok_or("This doesn't look like an Excel file.")?;
     // The shared strings: <si> holds one string, maybe in several <t> runs.
@@ -264,39 +396,34 @@ fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
             if shared.len() > 1_000_000 { break; }
         }
     }
-    // Sheet names in workbook order; their files are sheet1.xml, sheet2.xml ... in nearly every file.
-    let mut names: Vec<String> = Vec::new();
-    {
-        let mut r = Reader::from_str(&wb);
-        loop {
-            match r.read_event() {
-                Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == "sheet" => {
-                    let n = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "name").map(|a| unescape(&a.value)).unwrap_or_default();
-                    names.push(n);
-                }
-                Ok(Event::Eof) | Err(_) => break,
-                _ => {}
-            }
-        }
+    let dates = date_styles(bytes)?;
+    // Sheets in the workbook's order, each found through its relationship (not its file number).
+    let links = rels(bytes, "xl/_rels/workbook.xml.rels", "xl")?;
+    let listed = ids_in(&wb, "sheet");
+    let mut sheets: Vec<(String, String)> = listed.iter().filter_map(|(id, name)| links.get(id).map(|t| (name.clone(), t.clone()))).collect();
+    if sheets.is_empty() && links.is_empty() {
+        // No relationships file: the usual file names, with the names the workbook lists.
+        sheets = (1..=50).map(|k| (listed.get(k - 1).map(|x| x.1.clone()).unwrap_or_default(), format!("xl/worksheets/sheet{k}.xml"))).collect();
     }
     let mut out = String::new();
-    for (k, name) in names.iter().enumerate().take(50) {
-        let Some(xml) = zip_file(bytes, &format!("xl/worksheets/sheet{}.xml", k + 1))? else { continue };
+    for (k, (name, path)) in sheets.iter().enumerate().take(50) {
+        if !path.starts_with("xl/worksheets/") { continue; } // a chart sheet or a dialog sheet: no cells
+        let Some(xml) = zip_file(bytes, path)? else { continue };
         out.push_str(&format!("Sheet: {}\n", if name.is_empty() { format!("Sheet {}", k + 1) } else { name.clone() }));
         let mut r = Reader::from_str(&xml);
         let (mut row, mut cell, mut kind) = (Vec::<String>::new(), String::new(), String::new());
-        let (mut in_v, mut in_t, mut col) = (false, false, 0usize);
+        let (mut in_v, mut in_t, mut col, mut style) = (false, false, 0usize, 0usize);
         let mut rows = 0usize;
         loop {
             match r.read_event() {
                 Ok(Event::Start(e)) => match e.local_name().as_ref() {
                     "row" => { row.clear(); }
                     "c" => {
-                        kind = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "t").map(|a| a.value.to_string()).unwrap_or_default();
+                        let attr = |k: &str| e.attributes().flatten().find(|a| a.key.local_name().as_ref() == k).map(|a| a.value.to_string());
+                        kind = attr("t").unwrap_or_default();
+                        style = attr("s").and_then(|v| v.parse().ok()).unwrap_or(0);
                         // The cell's column from its reference (C7 -> 2), so empty cells keep their place.
-                        col = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "r").map(|a| {
-                            a.value.bytes().take_while(|b| b.is_ascii_alphabetic()).fold(0usize, |n, b| n * 26 + (b.to_ascii_uppercase() - b'A' + 1) as usize).saturating_sub(1)
-                        }).unwrap_or(row.len());
+                        col = attr("r").map(|v| v.bytes().take_while(|b| b.is_ascii_alphabetic()).fold(0usize, |n, b| n * 26 + (b.to_ascii_uppercase() - b'A' + 1) as usize).saturating_sub(1)).unwrap_or(row.len());
                         cell.clear();
                     }
                     "v" => in_v = true,
@@ -307,7 +434,13 @@ fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
                     "v" => in_v = false,
                     "t" => in_t = false,
                     "c" => {
-                        let v = if kind == "s" { cell.trim().parse::<usize>().ok().and_then(|i| shared.get(i).cloned()).unwrap_or_default() } else { cell.clone() };
+                        let raw = cell.trim();
+                        let v = match kind.as_str() {
+                            "s" => raw.parse::<usize>().ok().and_then(|i| shared.get(i).cloned()).unwrap_or_default(),
+                            "b" => if raw == "1" { "TRUE".into() } else if raw == "0" { "FALSE".into() } else { raw.to_string() },
+                            "" | "n" if dates.get(style).copied().unwrap_or(false) => raw.parse::<f64>().ok().and_then(excel_date).unwrap_or_else(|| raw.to_string()),
+                            _ => cell.clone(),
+                        };
                         if col < 1000 {
                             while row.len() < col { row.push(String::new()); }
                             row.push(v.replace(['\t', '\n', '\r'], " "));
@@ -332,20 +465,31 @@ fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
     Ok((out, None))
 }
 
-/// 0.8: a PowerPoint deck's text, slide by slide.
+/// 0.8: a PowerPoint deck's text, slide by slide in the deck's order, with each slide's own speaker notes.
 fn read_pptx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
-    zip_file(bytes, "ppt/presentation.xml")?.ok_or("This doesn't look like a PowerPoint file.")?;
+    let pres = zip_file(bytes, "ppt/presentation.xml")?.ok_or("This doesn't look like a PowerPoint file.")?;
+    let links = rels(bytes, "ppt/_rels/presentation.xml.rels", "ppt")?;
+    let mut slides: Vec<String> = ids_in(&pres, "sldId").into_iter().filter_map(|(id, _)| links.get(&id).cloned()).collect();
+    if slides.is_empty() {
+        // No slide list: every slideN.xml there is, by number (gaps allowed).
+        slides = (1..=500).map(|k| format!("ppt/slides/slide{k}.xml")).collect();
+    }
     let mut out = String::new();
     let mut n = 0u32;
-    for k in 1..=500 {
-        let Some(xml) = zip_file(bytes, &format!("ppt/slides/slide{k}.xml"))? else { break };
-        n = k;
+    for path in slides.iter().take(500) {
+        let Some(xml) = zip_file(bytes, path)? else { continue };
+        n += 1;
         let text = xml_text(&xml, &["t"], &["p"], &[], &["br"], None);
-        out.push_str(&format!("Slide {k}:\n{}\n\n", text.trim()));
-        if let Some(notes) = zip_file(bytes, &format!("ppt/notesSlides/notesSlide{k}.xml"))? {
-            let t = xml_text(&notes, &["t"], &["p"], &[], &["br"], None);
-            let t = t.trim();
-            if !t.is_empty() && !t.chars().all(|c| c.is_ascii_digit()) { out.push_str(&format!("Notes: {t}\n\n")); }
+        out.push_str(&format!("Slide {n}:\n{}\n\n", text.trim()));
+        // The slide's notes, through its own relationships.
+        let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+        let own = rels(bytes, &format!("{dir}/_rels/{file}.rels"), dir)?;
+        if let Some(np) = own.values().find(|t| t.contains("/notesSlides/")) {
+            if let Some(notes) = zip_file(bytes, np)? {
+                let t = xml_text(&notes, &["t"], &["p"], &[], &["br"], None);
+                let t = t.trim();
+                if !t.is_empty() && !t.chars().all(|c| c.is_ascii_digit()) { out.push_str(&format!("Notes: {t}\n\n")); }
+            }
         }
         if out.len() > MAX_TEXT { break; }
     }
@@ -559,6 +703,36 @@ mod tests {
             let got = read(p, &std::fs::read(p).unwrap());
             println!("== {p}: {:?}", got.as_ref().map(|d| (&d.text, d.pages)));
         }
+    }
+
+    #[test]
+    fn excel_follows_relationships_dates_and_booleans() {
+        let wb = r#"<workbook xmlns:r="r"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Chart" sheetId="2" r:id="rId2"/><sheet name="Summary" sheetId="3" r:id="rId3"/></sheets></workbook>"#;
+        let rl = r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="chartsheets/sheet1.xml"/><Relationship Id="rId3" Target="/xl/worksheets/sheet2.xml"/></Relationships>"#;
+        let st = r#"<styleSheet><numFmts><numFmt numFmtId="164" formatCode="[Red]&quot;Due &quot;yyyy-mm-dd"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs></styleSheet>"#;
+        let s1 = r#"<worksheet><sheetData><row><c r="A1" s="1"><v>46022</v></c><c r="B1" t="b"><v>1</v></c><c r="C1" s="2"><v>46023.5</v></c><c r="D1"><v>46022</v></c></row></sheetData></worksheet>"#;
+        let s2 = r#"<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>Total</t></is></c></row></sheetData></worksheet>"#;
+        let x = make_zip(&[("xl/workbook.xml", wb), ("xl/_rels/workbook.xml.rels", rl), ("xl/styles.xml", st), ("xl/worksheets/sheet1.xml", s1), ("xl/worksheets/sheet2.xml", s2), ("xl/chartsheets/sheet1.xml", "<chartsheet/>")]);
+        let got = read("t.xlsx", &x).unwrap().text;
+        assert!(got.contains("Sheet: Data\n2025-12-31\tTRUE\t2026-01-01 12:00\t46022"), "{got}");
+        assert!(got.contains("Sheet: Summary\nTotal"), "{got}");
+        assert!(!got.contains("Chart"), "{got}");
+    }
+
+    #[test]
+    fn powerpoint_order_gaps_and_notes() {
+        let pres = r#"<p:presentation xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId9"/><p:sldId id="257" r:id="rId8"/></p:sldIdLst></p:presentation>"#;
+        let rl = r#"<Relationships><Relationship Id="rId8" Target="slides/slide3.xml"/><Relationship Id="rId9" Target="slides/slide7.xml"/></Relationships>"#;
+        let s7 = r#"<p:sld><a:p><a:r><a:t>First shown</a:t></a:r></a:p></p:sld>"#;
+        let s3 = r#"<p:sld><a:p><a:r><a:t>Second shown</a:t></a:r></a:p></p:sld>"#;
+        let r3 = r#"<Relationships><Relationship Id="rId2" Target="../notesSlides/notesSlide1.xml"/></Relationships>"#;
+        let n1 = r#"<p:notes><a:p><a:r><a:t>Say this slowly</a:t></a:r></a:p></p:notes>"#;
+        let p = make_zip(&[("ppt/presentation.xml", pres), ("ppt/_rels/presentation.xml.rels", rl), ("ppt/slides/slide7.xml", s7), ("ppt/slides/slide3.xml", s3), ("ppt/slides/_rels/slide3.xml.rels", r3), ("ppt/notesSlides/notesSlide1.xml", n1)]);
+        let got = read("d.pptx", &p).unwrap();
+        assert_eq!(got.pages, Some(2));
+        assert!(got.text.starts_with("Slide 1:\nFirst shown\n\nSlide 2:\nSecond shown\n\nNotes: Say this slowly"), "{}", got.text);
+        assert_eq!(resolve("ppt/slides", "../notesSlides/n.xml"), "ppt/notesSlides/n.xml");
+        assert_eq!(excel_date(1.0).as_deref(), Some("1900-01-01"));
     }
 
     #[test]

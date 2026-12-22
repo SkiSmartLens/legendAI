@@ -5,7 +5,9 @@
 (() => {
   "use strict";
   const call = window.__TAURI__?.core?.invoke;
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+  // Half of an emoji (a lone surrogate) can't go into XML or across to the app: it becomes the replacement mark.
+  const wellFormed = (s) => (typeof s.toWellFormed === "function" ? s.toWellFormed() : s.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (m) => (m.length === 2 ? m : "\uFFFD")));
+  const esc = (s) => wellFormed(String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "");
   const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
   const W = 12192000, H = 6858000; // 16:9
@@ -23,7 +25,7 @@
       if (fence) { if (cur && line.trim()) cur.points.push({ text: line.trim(), level: 1, code: true }); continue; }
       const h = line.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
       if (h && h[1].length <= 2) { cur = { title: plain(h[2]), points: [] }; out.push(cur); continue; }
-      if (!line.trim() || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line) || /^\s*\|?\s*:?-{2,}/.test(line)) continue;
+      if (!line.trim() || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line) || (/\|/.test(line) && /^[\s|:-]+$/.test(line))) continue;
       if (!cur) { cur = { title: title || "Overview", points: [] }; out.push(cur); }
       if (h) { cur.points.push({ text: plain(h[2]), level: 0, bold: true }); continue; }
       const li = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
@@ -32,13 +34,20 @@
       if (row) { cur.points.push({ text: row[1].split("|").map((c) => plain(c)).filter(Boolean).join("  ·  "), level: 0 }); continue; }
       cur.points.push({ text: plain(line.replace(/^\s*>\s?/, "")), level: 0 });
     }
+    // A heading with nothing under it (often the deck's own title, "# Photosynthesis") makes no slide; the first
+    // one names the deck.
+    const full = out.filter((s) => s.points.length);
+    const deckTitle = out.length && !out[0].points.length ? out[0].title : "";
     // A slide with too many points goes on over the next slides.
     const fit = [];
-    for (const s of out) {
+    for (const s of full.length ? full : out) {
       if (s.points.length <= 8) { fit.push(s); continue; }
       for (let k = 0; k < s.points.length; k += 8) fit.push({ title: k ? `${s.title} (continued)` : s.title, points: s.points.slice(k, k + 8) });
     }
-    return fit.slice(0, MAX_SLIDES - 1);
+    const kept = fit.slice(0, MAX_SLIDES - 1);
+    kept.deckTitle = deckTitle;
+    kept.left = fit.length - kept.length; // slides past the most a deck holds here
+    return kept;
   }
 
   const sp = (id, name, x, y, cx, cy, body) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720"><a:normAutofit/></a:bodyPr><a:lstStyle/>${body}</p:txBody></p:sp>`;
@@ -54,7 +63,7 @@
     const body = s.points.length ? s.points.map((p) => {
       const indent = 342900 + p.level * 457200;
       const bullet = p.bold || p.code ? '<a:buNone/>' : `<a:buFont typeface="Arial"/><a:buChar char="${p.level ? "–" : "•"}"/>`;
-      return `<a:p><a:pPr marL="${indent}" indent="${p.bold || p.code ? 0 : -342900}"><a:spcBef><a:spcPts val="600"/></a:spcBef>${bullet}</a:pPr><a:r><a:rPr lang="en-US" sz="${p.code ? 1600 : p.level ? size - 400 : size}"${p.bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${p.bold ? "1E40AF" : "1F2A44"}"/></a:solidFill>${p.code ? '<a:latin typeface="Consolas"/>' : ""}</a:rPr><a:t>${esc(p.text.slice(0, 400))}</a:t></a:r></a:p>`;
+      return `<a:p><a:pPr marL="${indent}" indent="${p.bold || p.code ? 0 : -342900}"><a:spcBef><a:spcPts val="600"/></a:spcBef>${bullet}</a:pPr><a:r><a:rPr lang="en-US" sz="${p.code ? 1600 : p.level ? size - 400 : size}"${p.bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${p.bold ? "1E40AF" : "1F2A44"}"/></a:solidFill>${p.code ? '<a:latin typeface="Consolas"/>' : ""}</a:rPr><a:t>${esc(Array.from(p.text).slice(0, 400).join(""))}</a:t></a:r></a:p>`;
     }).join("") : "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>";
     return slideXml(sp(2, "Title", 609600, 381000, W - 1219200, 990600, runP(s.title, { size: 3200, bold: true, color: "0F1B3D" }))
       + '<p:sp><p:nvSpPr><p:cNvPr id="4" name="Accent"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="701040" y="1325880"/><a:ext cx="914400" cy="54864"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="2563EB"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>'
@@ -83,14 +92,14 @@
       ["ppt/slideMasters/slideMaster1.xml", master], ["ppt/slideMasters/_rels/slideMaster1.xml.rels", masterRels],
       ["ppt/slideLayouts/slideLayout1.xml", layout], ["ppt/slideLayouts/_rels/slideLayout1.xml.rels", layoutRels], ["ppt/theme/theme1.xml", theme]);
     all.forEach((x, i) => parts.push([`ppt/slides/slide${i + 1}.xml`, x], [`ppt/slides/_rels/slide${i + 1}.xml.rels`, slideRels]));
-    return { parts: () => parts, count: all.length };
+    return { parts: () => parts, count: slides.length, left: slides.left || 0 };
   }
 
   async function save(name, d) {
     if (!call || window.NH_WEB) { setToast("Slides can be saved in the New Horizon app."); return false; }
     try {
       const ok = await call("save_office_file", { name, parts: d.parts() });
-      if (ok) setToast(`Saved ${d.count} slides.`, 3000);
+      if (ok) setToast(`Saved ${d.count} slide${d.count === 1 ? "" : "s"} and a title slide.${d.left ? ` ${d.left} more didn't fit (${MAX_SLIDES - 1} at most).` : ""}`, d.left ? 8000 : 3000);
       return ok;
     } catch (e) { setToast(String(e?.message || e), 7000); return false; }
   }
@@ -103,8 +112,8 @@
       run: () => {
         if (bubble.closest(".msg")?.classList.contains("live")) { setToast("Save a finished answer: this one is still being written."); return; }
         const c = typeof current === "object" ? current : null;
-        const title = c?.title || "Slides";
-        const slides = slidesFrom(bubble.dataset.raw || bubble.textContent || "", title);
+        const slides = slidesFrom(bubble.dataset.raw || bubble.textContent || "", c?.title || "Slides");
+        const title = slides.deckTitle || c?.title || "Slides";
         if (!slides.length) { setToast("There's nothing in this answer to put on slides."); return; }
         save(typeof fileNameFor === "function" ? fileNameFor(title, "pptx") : "Slides.pptx", deck(title, slides));
       },

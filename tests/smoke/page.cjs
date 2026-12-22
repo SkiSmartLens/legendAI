@@ -1336,7 +1336,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(sl.length === 3 && sl[0].title === "Plants" && sl[1].title === "Why plants need light" && sl[1].points.length === 5 && sl[2].points[1].text.includes("Blue"), "an answer becomes slides: " + JSON.stringify(sl.map((s) => [s.title, s.points.length])));
       const dk = w.NHPptx.deck("Plants & light", sl);
       const badP = dk.parts().filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
-      check(dk.count === 4 && !badP.length, "a deck's parts are well-formed XML: " + (badP.join(", ") || "all"));
+      const sl2 = w.NHPptx.slidesFrom("# Photosynthesis\n\n## What it is\n\n- --force stays\n- Sugar \ud83c\udf31", "Chat");
+      check(sl2.length === 1 && sl2.deckTitle === "Photosynthesis" && sl2[0].points[0].text === "--force stays", "a title heading names the deck, with no empty slide: " + JSON.stringify(sl2));
+      check(dk.count === 3 && !badP.length, "a deck's parts are well-formed XML: " + (badP.join(", ") || "all"));
       fs.writeFileSync("/tmp/nh-pptx-parts.json", JSON.stringify(dk.parts()));
       check(w.NHDocx.csvRows("name,total\n\"Smith, J\",12\nLee,3").length === 3, "CSV text becomes rows");
     }

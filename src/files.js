@@ -38,7 +38,7 @@
     if (!text) return { note: `${name} has no text in it.` };
     const cut = text.length > room;
     if (cut) text = text.slice(0, room);
-    const info = d.pages ? `Read ${plural(d.pages, "page", "pages")}` : `Read ${plural(d.words, "word", "words")}`;
+    const info = d.pages ? (d.kind === "pptx" ? `Read ${plural(d.pages, "slide", "slides")}` : `Read ${plural(d.pages, "page", "pages")}`) : `Read ${plural(d.words, "word", "words")}`;
     return { file: { name, text, info }, cut };
   }
 

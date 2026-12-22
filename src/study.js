@@ -335,9 +335,10 @@ function studyKeep(s) {
         x.choices.forEach((c, j) => md.push(`- ${"ABCDEF"[j]}) ${c}`));
         md.push("");
       });
-      md.push("## Answer key", "");
-      s.items.forEach((x, i) => md.push(`${i + 1}. ${"ABCDEF"[x.answer]}${x.why ? `: ${x.why}` : ""}`));
-      NHDocx.save(fileNameFor(`${title} worksheet`, "docx"), NHDocx.doc(`${title} worksheet`).markdown(md.join("\n")));
+      const key = ["## Answer key", ""];
+      s.items.forEach((x, i) => key.push(`${i + 1}. ${"ABCDEF"[x.answer]}${x.why ? `: ${x.why}` : ""}`));
+      // The answer key on a page of its own, so a printed worksheet doesn't show it.
+      NHDocx.save(fileNameFor(`${title} worksheet`, "docx"), NHDocx.doc(`${title} worksheet`).markdown(md.join("\n")).pageBreak().markdown(key.join("\n")));
     }));
   }
   return row;
