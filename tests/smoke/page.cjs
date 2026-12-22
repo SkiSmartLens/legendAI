@@ -2025,6 +2025,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(N("Solve: 3x + 5 = 20 and 2x - 7 = 9") === "" && N("solve x^2 - 4 = 0 for x > 0") === "" && N("Expand (1 + x)^1.5 as a series") === "" && N("X takes values 1, 2, 3, 4 with probabilities 0.1, 0.2, 0.3, 0.4. Find the mean") === "" && N("lim n→∞ cos(2πn)") === "" && N("solve x^3 = 2") === "" && /mean 18/.test(N("the mean of 4, 8, 15, 16, 23 and 42")) && /Solve x\^2|x\^2 - 4x - 5 > 0/.test(N("Let x be real. Solve x^2 - 4x - 5 > 0")), "no note when the problem can't be read with confidence");
       check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
     }
+    // Rate of change: average, instantaneous, tangent
+    {
+      const R = (f, a, b) => Object.fromEntries(w.NHRoc.study(f, a, b).lines);
+      const q = R("x^2 - 3x", "2", "5");
+      check(/^4:/.test(q["Average rate of change"]) && q["Secant line"] === "y = 4x − 10" && /^1 /.test(q["Instantaneous rate at x = 2"]) && q["Tangent line"] === "y = x − 4", "average and instantaneous rates: " + JSON.stringify(q));
+      check(/corner/.test(R("abs(x)", "0")["Instantaneous rate at x = 0"]) && /vertical/.test(R("cbrt(x)", "0")["Instantaneous rate at x = 0"]) && /cusp/.test(R("x^(2/3)", "0")["Instantaneous rate at x = 0"]) && R("sqrt(x)", "4", "9")["Secant line"] === "y = (1/5)x + 6/5", "corners, vertical tangents, cusps and fraction slopes");
+      const rp = w.NHRoc.open("sin(x)", "0", "");
+      check(rp && /Tangent liney = x/.test(rp.out.textContent) && rp.out.querySelector(".rate-graph .nh-graph"), "the rate panel: " + rp?.out.textContent.slice(0, 150));
+      rp.close();
+    }
     // Binomial theorem
     {
       const B = (t) => w.NHBinom.expand(t).text;
@@ -2137,7 +2147,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 19 && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 20 && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));

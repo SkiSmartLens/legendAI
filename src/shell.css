@@ -498,6 +498,15 @@
 .binom-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 .binom-table th, .binom-table td { padding: 2px 14px 2px 0; text-align: left; }
 
+/* Rate of change (rate.js) */
+.rate-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.rate-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.rate-field .text-in { width: 100%; box-sizing: border-box; }
+.rate-table { border-collapse: collapse; margin: 8px 0; }
+.rate-table th { text-align: left; font-weight: 600; padding: 3px 14px 3px 0; vertical-align: top; }
+.rate-table td { padding: 3px 0; }
+.rate-graph .nh-graph { margin: 8px 0 0; }
+
 /* Limits (limits.js) */
 .lim-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .lim-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }

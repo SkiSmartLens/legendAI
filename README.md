@@ -180,6 +180,9 @@ Extensions, each a full page.
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
 - **Binomial theorem** (Go anywhere): (2x − 3)⁵, (x/2 + 1)³ or (a² − 2b)³ expanded exactly, with the row of
   Pascal's triangle and each term's C(n, k).
+- **Rate of change** (Go anywhere): f(x) and x = a (and b) for the average rate of change and secant line, the
+  instantaneous rate (the tangent's slope, from the difference quotient) and the tangent line, corners, cusps and
+  vertical tangents pointed out, and a graph of all three.
 - **Limits** (Go anywhere): the limit of f(x) as x goes to a number (both sides, left or right) or to ±∞, read
   from values ever closer, with the table of values, exact answers like 1/2 or e, ±∞ or "does not exist", and
   whether f is continuous there. A careful numerical estimate, not an algebraic proof.
