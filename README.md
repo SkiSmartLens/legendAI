@@ -175,6 +175,9 @@ Extensions, each a full page.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
 - **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
+- **Probability** (Go anywhere): n choose r and permutations as exact whole numbers; the binomial distribution
+  (exactly, at most, at least k, with the mean and spread); the normal distribution (the chance between two values,
+  z-scores, and the value at a percentile).
 - **Describe data** (Go anywhere): paste a list of numbers for the mean, median, mode, range, quartiles and IQR,
   both standard deviations (sample and population), outliers by the 1.5 × IQR rule, and a box plot.
 - **Solve a triangle** (Go anywhere): any three of the sides and angles, with at least one side, and New Horizon

@@ -485,6 +485,15 @@
 .stats-dot { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .stats-tick { font: 11px var(--body); fill: currentColor; opacity: .8; }
 
+/* Probability (probability.js) */
+.prob-tabs { display: flex; gap: 6px; margin: 6px 0 8px; }
+.prob-tab { border: 1px solid var(--border); background: none; color: inherit; border-radius: 999px; padding: 4px 12px; font: 600 13px var(--body); cursor: pointer; }
+.prob-tab.on { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+.prob-fields { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 8px; }
+.prob-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.prob-field .text-in { width: 100%; box-sizing: border-box; }
+.prob-line { margin: 6px 0; overflow-wrap: anywhere; }
+
 /* Solve a triangle (triangle.js) */
 .tri-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 8px; }
 .tri-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }

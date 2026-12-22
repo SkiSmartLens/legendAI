@@ -2018,6 +2018,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Probability: counting, binomial, normal
+    {
+      const P = w.NHProb;
+      check(String(P.counting(52, 5).nCr) === "2598960" && Math.abs(P.binomial(10, 0.5, 5).exact - 0.24609375) < 1e-12 && Math.abs(P.normal(100, 15, 85, 115).p - 0.6827) < 1e-4 && Math.abs(P.invPhi(0.975) - 1.96) < 1e-3, "counting, binomial and normal values");
+      const pp = P.open("binom");
+      pp.boxes.n.value = "10"; pp.boxes.p.value = "50%"; pp.boxes.k.value = "5"; pp.go.click();
+      check(/P\(X = 5\): 0\.2461/.test(pp.out.textContent) && /P\(X ≤ 5\): 0\.623/.test(pp.out.textContent), "the binomial tab: " + pp.out.textContent);
+      pp.show("normal"); pp.boxes.mu.value = "100"; pp.boxes.sd.value = "15"; pp.boxes.pct.value = "90"; pp.go.click();
+      check(/90th percentile: 119\.22/.test(pp.out.textContent) && !/P\(/.test(pp.out.textContent), "the value at a percentile: " + pp.out.textContent);
+      pp.show("count"); pp.boxes.n.value = "5"; pp.boxes.r.value = "x"; pp.go.click();
+      check(/whole number/.test(pp.out.textContent), "a bad count is explained");
+      pp.close();
+    }
     // Describe data: centre, spread, quartiles, outliers
     {
       const d = w.NHStats.describe("4, 8, 15, 16, 23, 42"), e = w.NHStats.describe("1 2 3 4 5 6 7 100");
@@ -2045,7 +2058,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 12 && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 13 && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.list.querySelectorAll("button")[5].click();
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();
