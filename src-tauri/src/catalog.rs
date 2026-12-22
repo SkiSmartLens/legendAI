@@ -286,7 +286,7 @@ pub fn from_registry(item: &Value) -> Option<Value> {
                 if !regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap().is_match(name) {
                     return None;
                 }
-                Some(json!({ "env": name, "label": v["description"].as_str().unwrap_or(name).chars().take(120).collect::<String>(), "optional": !v["isRequired"].as_bool().unwrap_or(false), "secret": v["isSecret"].as_bool().unwrap_or(false) }))
+                Some(json!({ "env": name, "label": v["description"].as_str().unwrap_or(name).chars().take(120).collect::<String>(), "optional": !v["isRequired"].as_bool().unwrap_or(false), "secret": v["isSecret"].as_bool().unwrap_or(true) }))
             })
             .collect()
     };

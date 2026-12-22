@@ -154,7 +154,10 @@ impl Server {
         let mut args: Vec<String> = cfg.args.iter().map(|a| expand(a)).collect();
         let mut env: HashMap<String, String> = cfg.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
         // Keys are in the password store; the settings only name them (secrets.rs, 0.7.1).
+        let named = env.clone();
         crate::secrets::resolve_env(&mut env)?;
+        // The keys just taken from the password store (kept out of any error message below).
+        let secret_values: Vec<String> = env.iter().filter(|(k, v)| named.get(*k) != Some(*v)).map(|(_, v)| v.clone()).collect();
         // npx, node and uvx: the app's own copies, fetched the first time (runtimes.rs).
         let managed = match (base, crate::runtimes::needed_by(&cfg.command)) {
             (Some(b), Some(kind)) if crate::runtimes::build(kind).is_some() => {
@@ -182,7 +185,10 @@ impl Server {
             None if cfg!(windows) => {
                 // npx and similar are .cmd scripts on Windows.
                 let mut c = Command::new("cmd");
-                c.arg("/C").arg(&cfg.command).args(&args);
+                c.arg("/C").arg(cmd_safe(&cfg.command));
+                for a in &args {
+                    c.arg(cmd_safe(a));
+                }
                 c
             }
             None => {
@@ -261,7 +267,11 @@ impl Server {
             Err(e) => {
                 std::thread::sleep(Duration::from_millis(300)); // let its last words arrive
                 let tail: Vec<String> = conn.errors.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|l| !l.trim().is_empty()).cloned().collect();
-                let tail = tail.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join(" / ");
+                let mut tail = tail.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join(" / ");
+                // A plugin may print the key it was given ("bad token ghp_…"): never shown.
+                for v in secret_values.iter().filter(|v| v.len() >= 6) {
+                    tail = tail.replace(v.as_str(), "[key]");
+                }
                 return Err(if tail.is_empty() { e } else { format!("{e} The plugin said: {tail}") });
             }
         };
@@ -338,8 +348,35 @@ impl Conn {
     }
 }
 
+/// An argument passed through `cmd /C`: cmd's own operators (& | < > ^) are escaped with ^ so a folder
+/// name like "A&B" stays one argument and never runs as a second command. Quotes are kept as they are.
+fn cmd_safe(a: &str) -> String {
+    // An argument with a space or tab is put in double quotes when the command line is made, and inside
+    // quotes cmd takes & and | as they are (a ^ there would stay in the name).
+    if a.is_empty() || a.contains(' ') || a.contains('\t') {
+        return a.to_string();
+    }
+    let mut out = String::with_capacity(a.len());
+    for ch in a.chars() {
+        if matches!(ch, '&' | '|' | '<' | '>' | '^') {
+            out.push('^');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 impl Drop for Conn {
     fn drop(&mut self) {
+        // Closing its input first lets a plugin (and, through cmd or a launcher, the program it started)
+        // end on its own; a short wait, then it is ended.
+        drop(self.child.stdin.take());
+        for _ in 0..10 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait(); // no zombie process left behind
     }
@@ -418,6 +455,9 @@ pub async fn mcp_start(app: tauri::AppHandle, state: tauri::State<'_, crate::App
     let map = state.mcp.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let errors = ensure(&map, &cfg, servers.as_deref());
+        // Starting can take minutes (a first download): what was removed or switched off meanwhile stops.
+        let cfg = read_config(&app).unwrap_or(cfg);
+        prune(&mut map.lock().unwrap_or_else(|e| e.into_inner()), &cfg);
         report(&map, &cfg, &errors)
     })
     .await
@@ -463,7 +503,21 @@ pub async fn mcp_call(app: tauri::AppHandle, state: tauri::State<'_, crate::AppS
     let cfg = read_config(&app)?;
     crate::permissions::check(&cfg, &server, &tool, &args, grant.as_deref())?;
     let map = state.mcp.clone();
-    tauri::async_runtime::spawn_blocking(move || call(&map, &cfg, &server, &tool, args)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let only = [server.clone()];
+        if let Some(e) = ensure(&map, &cfg, Some(&only[..])).remove(&server) {
+            return Err(format!("Plugin `{server}` couldn't start: {e}"));
+        }
+        // Removed, switched off or changed while it started: stopped, and its tool isn't called.
+        let now = read_config(&app)?;
+        prune(&mut map.lock().unwrap_or_else(|e| e.into_inner()), &now);
+        if now.servers.get(&server) != cfg.servers.get(&server) {
+            return Err(format!("Plugin `{server}` was changed or switched off just now. Try again."));
+        }
+        call(&map, &now, &server, &tool, args)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Starts `server` if needed and calls its tool. The list is locked only to find the plugin, not
@@ -488,6 +542,13 @@ pub fn call(map: &Servers, cfg: &Config, server: &str, tool: &str, args: Value) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cmd_operators_stay_inside_one_argument() {
+        assert_eq!(cmd_safe(r"C:\Users\A&B\Notes"), r"C:\Users\A^&B\Notes");
+        assert_eq!(cmd_safe("a|b<c>d^e"), "a^|b^<c^>d^^e");
+        assert_eq!(cmd_safe("with space & more"), "with space & more"); // quoted on the command line
+    }
 
     #[test]
     fn plugins_switch_off_and_on() {

@@ -428,8 +428,15 @@ async function plSyncText() {
   try { const cfg = await invoke("mcp_get_config"); els.mcpText.value = cfg.text; } catch { /* ignore */ }
 }
 
+/** "Always allow this session" for a plugin ends when it is switched off, removed or changed (the app forgets
+ *  its grants then too), so a plugin added later under the same name asks again. */
+function forgetAllowed(server) {
+  for (const n of [...alwaysAllow]) if (n.startsWith(`${server}__`)) alwaysAllow.delete(n);
+}
+
 async function plSwitch(server, on) {
   try { await invoke("mcp_set_enabled", { server, enabled: on }); } catch (e) { els.mcpMsg.textContent = String(e); return; }
+  if (!on) forgetAllowed(server);
   if (on) { toolPrefs.plugins[server] = true; saveToolPrefs(); delete pluginFailed[server]; }
   await plSyncText();
   await startPlugins(on ? [server] : undefined);
@@ -439,6 +446,7 @@ async function plSwitch(server, on) {
 async function plRemove(y) {
   if (!confirm(`Remove ${y.name}?`)) return;
   try { await invoke("plugin_remove", { server: y.server }); } catch (e) { els.mcpMsg.textContent = String(e); return; }
+  forgetAllowed(y.server);
   delete toolPrefs.plugins[y.server];
   saveToolPrefs();
   delete pluginFailed[y.server];
@@ -485,7 +493,7 @@ window.nhPluginSafe = (server, tool) => {
 /** For the AI: which plugins it has right now, and what to say when the person wants one it lacks. */
 window.nhPluginNote = () => {
   if (!invoke || !engine.tools) return "";
-  const on = pluginList.filter((p) => mode === "work" || toolPrefs.plugins[p.server]).map((p) => window.nhPluginNames[p.server] || p.server);
+  const on = pluginList.filter((p) => mode === "work" || (typeof pluginOn === "function" ? pluginOn(p.server) : toolPrefs.plugins[p.server])).map((p) => window.nhPluginNames[p.server] || p.server);
   const maker = on.includes("Plugin Maker");
   let t = on.length ? `Plugins switched on (their tools are yours to use): ${on.join(", ")}. If asked which plugins you have, list these.` : "No plugins are switched on right now.";
   t += " If the person wants something no plugin of yours does, tell them they can add more in one click on the Plugins page (Plugins in the sidebar), where they can also search thousands more online";

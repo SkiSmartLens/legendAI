@@ -1020,7 +1020,17 @@ fn mcp_save_config(app: AppHandle, text: String) -> Result<(), String> {
     serde_json::from_str::<mcp::Config>(&text).map_err(|e| format!("That isn't valid settings JSON: {e}"))?;
     // A key pasted into the file goes to the password store; the file keeps a marker (secrets.rs).
     let (text, _) = secrets::sweep(&text, &[])?;
-    store::write_file(&config_file(&app, "mcp.json")?, text.as_bytes(), false).map_err(|e| e.to_string())
+    let path = config_file(&app, "mcp.json")?;
+    let old: mcp::Config = store::read_file(&path).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let new: mcp::Config = serde_json::from_str(&text).unwrap_or_default();
+    store::write_file(&path, text.as_bytes(), false).map_err(|e| e.to_string())?;
+    // A plugin changed or removed here is another program now (or gone): "Always allow" for it ends.
+    for (name, was) in &old.servers {
+        if new.servers.get(name) != Some(was) {
+            permissions::forget(name);
+        }
+    }
+    Ok(())
 }
 
 // mcp_start, mcp_stop, mcp_status and mcp_call are in mcp.rs (plugins start when first switched on or used).

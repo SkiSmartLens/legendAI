@@ -490,6 +490,9 @@
     if (!T?.invoke) throw new Error("Plugins work in the New Horizon app.");
     const server = step.server, tool = step.tool;
     if (!server || !tool) throw new Error("Choose the plugin and tool for this step.");
+    // A plugin turned off for the run's project (its page) doesn't run in its workflows either.
+    const proj = run.project ? projects.find((p) => p.id === run.project) : null;
+    if ((proj?.pluginsOff || []).includes(server)) throw new Error(`${window.nhPluginNames?.[server] || server} is turned off for the project ${proj.name}. Turn it on on the project's page, or pick another project for this workflow.`);
     let args;
     try { args = JSON.parse(fill(step.args || "{}", run, i)); } catch { throw new Error("The tool's arguments aren't valid JSON after filling in the results. Check the step."); }
     if (!pluginTools.some((x) => x.server === server && x.tool === tool) && typeof startPlugins === "function") await startPlugins([server]);

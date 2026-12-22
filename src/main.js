@@ -2635,7 +2635,7 @@ async function startPlugins(names) {
 /** Before a message: start the plugins it may use (Workspace mode: all; chats: those switched on in Tools). */
 async function ensurePlugins() {
   if (!invoke || !engine.tools) return;
-  const want = pluginList.filter((p) => !p.running && !pluginFailed[p.server] && (mode === "work" || toolPrefs.plugins[p.server])).map((p) => p.server);
+  const want = pluginList.filter((p) => !p.running && !pluginFailed[p.server] && (mode === "work" || pluginOn(p.server))).map((p) => p.server);
   if (!want.length) return;
   setToast(want.length === 1 ? `Starting the plugin ${want[0]}…` : "Starting plugins…", 4000);
   // A slow first start (npx downloading) doesn't hold the message up for long: it keeps going and is ready next time.
@@ -2653,6 +2653,7 @@ els.mcpSave.onclick = async () => {
   els.mcpMsg.textContent = "Starting plugins…";
   try {
     await invoke("mcp_save_config", { text: els.mcpText.value });
+    alwaysAllow.clear(); // the settings changed: plugins may be other programs now, so each asks again
     for (const k of Object.keys(pluginFailed)) delete pluginFailed[k]; // the settings changed: try again
     await startPlugins();
     els.mcpMsg.textContent = "Saved. Plugins work in Workspace mode, and in chats when you turn them on in the Tools menu.";
