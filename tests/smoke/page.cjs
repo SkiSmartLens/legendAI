@@ -1900,6 +1900,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sentM = run("newChat(); current.items.push({ role: 'user', content: 'Is this right?\\n2(x + 3) = 10\\n2x + 3 = 10', ts: 1 }); const m = chatMessages(); current.items = []; JSON.stringify(m[m.length - 1].content)");
     check(/step checker on this computer/.test(sentM) && /2x \+ 3 = 10/.test(sentM), "a math question carries the checker's finding: " + sentM.slice(0, 160));
   }
+  // Read aloud in the canvas: sentence by sentence from the cursor, each one selected as it's read
+  {
+    const spoken = [];
+    w.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+    w.speechSynthesis = { getVoices: () => [{ name: "Test", lang: "en-US", voiceURI: "t" }], cancel() {}, speak(u) { spoken.push(u.text); setTimeout(() => { u.onstart?.(); setTimeout(() => u.onend?.(), 5); }, 1); } };
+    run("openCanvas({ text: 'First one here. Second one, with a list: a, b.\\nThird line', code: false })");
+    check(!$("#canvas-read").hidden, "the canvas offers Read aloud where there's a voice");
+    const ta3 = $("#canvas-text");
+    ta3.focus(); ta3.setSelectionRange(20, 20);
+    let seen = "";
+    const orig = ta3.setSelectionRange.bind(ta3);
+    ta3.setSelectionRange = (a, b) => { seen += "[" + ta3.value.slice(a, b) + "]"; orig(a, b); };
+    $("#canvas-read").click();
+    await sleep(60);
+    check(spoken.join("|") === "Second one, with a list: a, b.|Third line" && seen === "[Second one, with a list: a, b.][Third line]", "it reads from the sentence with the cursor, selecting each: " + spoken.join("|") + " " + seen);
+    check($("#canvas-read").textContent === "Read aloud", "and stops at the end");
+    delete ta3.setSelectionRange;
+    run("closeCanvas()");
+    delete w.speechSynthesis; delete w.SpeechSynthesisUtterance;
+  }
   // Focus sessions: a timer in the sidebar, the end written in the project, the task marked done from there
   {
     run("projects.push({ id: 'pf', name: 'Essay', files: [], memory: [], tasks: [{ id: 't1', text: 'Outline the essay', done: false }], activity: [] })");

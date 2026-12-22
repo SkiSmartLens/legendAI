@@ -113,6 +113,8 @@ function canvasButtons() {
   if (word) word.hidden = !canvas || !!canvas.code || !window.NHDocx || !invoke || WEB; // 0.8: text, not code
   const cite = $("canvas-cite");
   if (cite) { cite.hidden = !canvas || !!canvas.code || !window.NHCite; cite.disabled = !!canvas?.busy; } // 0.8: citations (cite.js)
+  const read = $("canvas-read"); // 0.8: proofread by ear (proofread.js)
+  if (read) { read.hidden = !canvas || !!canvas.code || !window.NHProof?.available(); read.disabled = !!canvas?.busy; if (canvas?.busy) window.NHProof?.stop(); }
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
   cv.go.disabled = !!canvas?.busy;
   cv.ask.disabled = !!canvas?.busy;
