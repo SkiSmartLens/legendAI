@@ -484,9 +484,13 @@ function saveChats() {
 /** Leaving the chat while an answer is being written: stop the answer (it keeps what it wrote, in its
  *  own chat), then do `fn`. Returns true when it waits for that. */
 let afterStop = null;
+let idleQueue = []; // what was picked while an answer was stopping, in order
 function whenIdle(fn) {
   if (!busy) return false;
-  afterStop = fn;
+  // The same thing twice runs once, and of two model picks the later one wins.
+  idleQueue = idleQueue.filter((f) => f !== fn && !(f.nhModel && fn.nhModel));
+  idleQueue.push(fn);
+  afterStop = () => { const q = idleQueue; idleQueue = []; for (const f of q) f(); };
   abort?.abort();
   return true;
 }
@@ -2407,11 +2411,13 @@ function renderMenu() {
     b.querySelector(".mi-text").appendChild(memoryLine(m));
     window.NHRecommend?.badge(b.querySelector(".mi-name"), m.id);
     b.querySelector(".mi-tag").textContent = tag;
+    if (isDownloading(m.id) && activeDownload === m.id) b.querySelector(".mi-tag").dataset.dlTag = m.id;
     // The model in use stays reachable with the keyboard (and is read out as ticked), but does nothing.
     if (current) b.setAttribute("aria-disabled", "true");
     b.onclick = () => {
       closeMenu();
       if (isDownloading(m.id)) { openModels(); return; }
+      if (m.cpu_note) { openModels(`${m.name} ${m.cpu_note}, so it can't run here. New Horizon Mini and Lite run on this computer.`); return; }
       if (!m.installed) { queueDownloads([m.id]); return; }
       if (engine.cloud && engine.local?.model === m.id) { window.NHRoute?.localPicked(); return; } // back to this computer, same model
       if (!current) useModel(m.id);
@@ -2497,13 +2503,14 @@ function setEffort(id) {
   els.effortName.textContent = EFFORTS[id].label + (style !== "normal" ? " · " + STYLES[style].label : "");
 }
 
-/** Remember how much memory each model really used on this computer (the highest seen). */
+/** Remember how much memory each model really used on this computer (the latest reading: a one-off peak,
+ *  with the picture reader or Faster answers loaded too, doesn't stay as its figure). */
 async function measureMemory() {
   if (!invoke || !baseUrl) return;
   try {
     const r = await invoke("engine_memory");
     if (!r.model || !r.bytes) return;
-    if (!measured[r.model] || r.bytes > measured[r.model]) {
+    if (!measured[r.model] || Math.abs(r.bytes - measured[r.model]) > 0.03 * measured[r.model]) {
       measured[r.model] = r.bytes;
       try { localStorage.setItem(MEM_KEY, JSON.stringify(measured)); } catch {}
       if (!els.modelMenu.hidden) renderMenu();
@@ -2535,7 +2542,8 @@ function renderModels() {
   els.modelList.innerHTML = "";
   for (const m of models) {
     const card = document.createElement("div");
-    const active = engine.model === m.id;
+    const loadedHere = !!engine.cloud && engine.local?.model === m.id; // loaded here while a cloud model answers
+    const active = engine.model === m.id || loadedHere;
     card.className = "model-card" + (active ? " active" : "");
     const info = document.createElement("div");
     info.innerHTML = `<p class="m-name"></p><p class="m-sub"></p>`;
@@ -2562,9 +2570,11 @@ function renderModels() {
       bar.className = "bar";
       bar.innerHTML = "<div></div>";
       bar.firstChild.style.width = Math.round((d.received / d.total) * 100) + "%";
+      bar.firstChild.dataset.dlBar = m.id;
       info.appendChild(bar);
       const p = document.createElement("p");
       p.className = "m-sub";
+      p.dataset.dlText = m.id;
       p.textContent = d.stage === "checking" ? `Checking the download… ${Math.round((d.received / d.total) * 100)}%` : `${fmtGB(d.received)} of ${fmtGB(d.total)}`;
       info.appendChild(p);
     } else if (queue.includes(m.id)) {
@@ -2590,6 +2600,7 @@ function renderModels() {
     if (queue.includes(m.id)) btn("Cancel", "btn-outline small", () => { queue.splice(queue.indexOf(m.id), 1); refreshModelViews(); });
     if (!m.installed && m.partial && !isDownloading(m.id) && window.NHSetup) btn("Discard", "btn-outline small", () => window.NHSetup.discard(m));
     if (m.installed && !active) btn("Use this model", "btn-primary small", () => useModel(m.id));
+    if (loadedHere) btn("Use this model", "btn-primary small", () => { window.NHRoute?.localPicked(); refreshModelViews(); }); // already running: no restart
     if (m.installed && !active && m.downloadable) btn("Remove", "btn-outline small", () => removeModel(m.id));
     // Added from Hugging Face (hfmodels.js): it can also come off the list once its file is gone.
     if (m.custom && !m.installed && !isDownloading(m.id)) btn("Take off the list", "btn-outline small", () => window.nhForgetModel?.(m));
@@ -2618,8 +2629,14 @@ function queueDownloads(ids) {
   runQueue();
 }
 
+let queueRunning = false; // one download line at a time (a click while the last one was being tidied up started a second)
+let pausePending = null; // Pause pressed before the download had begun on the computer's side
 async function runQueue() {
-  if (activeDownload) return;
+  if (activeDownload || queueRunning) return;
+  queueRunning = true;
+  try { await runQueueNow(); } finally { queueRunning = false; }
+}
+async function runQueueNow() {
   while (queue.length) {
     activeDownload = queue.shift();
     const m = models.find((x) => x.id === activeDownload);
@@ -2634,20 +2651,24 @@ async function runQueue() {
       else window.NHSetup?.stopped(activeDownload, String(err));
     }
     activeDownload = null;
-    await loadModels();
+    pausePending = null;
+    // A failed read of the list doesn't stop the line: the next models still download.
+    try { await loadModels(); } catch (err) { console.error(err); }
     refreshModelViews();
   }
 }
 
 function pauseDownloads() {
-  if (activeDownload) invoke("cancel_download", { id: activeDownload });
+  if (!activeDownload) return;
+  pausePending = activeDownload; // sent again with the first progress, in case it came before the download began
+  invoke("cancel_download", { id: activeDownload });
 }
 
 async function useModel(id, opts = {}) {
   // 0.8: the first model, ready after its download (firstrun.js): nothing runs here yet, so a cloud answer
   // being written is left to finish, and a cloud model picked meanwhile stays picked.
   if (opts.first) { while (busy) await new Promise((r) => setTimeout(r, 300)); }
-  else if (whenIdle(() => useModel(id))) return; // switching now would stop the engine mid-answer
+  else if (whenIdle(Object.assign(() => useModel(id), { nhModel: true }))) return; // switching now would stop the engine mid-answer
   els.modelsPanel.hidden = true;
   closeMenu();
   if (busy) { abort?.abort(); for (let i = 0; busy && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); } // finish the answer first
@@ -2658,9 +2679,14 @@ async function useModel(id, opts = {}) {
     // The engine may already have stopped: read where things stand, so Send doesn't go to a stopped engine.
     baseUrl = null;
     await refreshEngine().catch(() => {});
+    if (engine.port || engine.asleep || engine.cloud) {
+      // The switch failed before the model in use was stopped (a missing file, a processor it can't run on):
+      // that one keeps answering.
+      followEngine();
+      setToast(`Couldn't switch: ${err}`, 9000);
+    } else setStatus("error", String(err));
     updateSend();
     refreshModelViews();
-    setStatus("error", String(err));
     return;
   }
   if (!opts.first) window.NHRoute?.localPicked(true); // 0.8: a model on this computer picked by hand answers from now on
@@ -2679,7 +2705,21 @@ async function removeModel(id) {
 
 if (listen) {
   listen("download-progress", (e) => {
-    downloads[e.payload.id] = e.payload;
+    const id = e.payload.id;
+    const before = downloads[id];
+    downloads[id] = e.payload;
+    if (pausePending === id) { pausePending = null; invoke("cancel_download", { id }); }
+    // The same stage as before: change the numbers in place. Redrawing the lists twice a second dropped
+    // clicks on Pause and moved keyboard focus in the open menu.
+    if (before && before.stage === e.payload.stage && activeDownload === id) {
+      const d = e.payload, pct = Math.round((d.received / d.total) * 100);
+      const key = window.CSS?.escape ? CSS.escape(id) : String(id).replace(/["\\]/g, "\\$&");
+      for (const bar of document.querySelectorAll(`[data-dl-bar="${key}"]`)) bar.style.width = pct + "%";
+      for (const t of document.querySelectorAll(`[data-dl-text="${key}"]`)) t.textContent = d.stage === "checking" ? `Checking the download… ${pct}%` : `${fmtGB(d.received)} of ${fmtGB(d.total)}`;
+      for (const t of document.querySelectorAll(`[data-dl-tag="${key}"]`)) t.textContent = `${pct}%`;
+      renderDownloadBox();
+      return;
+    }
     refreshModelViews();
   });
 }
@@ -3105,7 +3145,7 @@ async function addAttachments(fileList) {
   let cutNow = false;
   const left = [];
   for (const f of files) {
-    if (room <= 0) { left.push(f.name); continue; }
+    if (room <= 0 || attachments.length >= MAX_FILES) { left.push(f.name); continue; }
     if (f.text.length > room) { f.text = f.text.slice(0, room); cutNow = true; }
     room -= f.text.length;
     attachments.push(f);
