@@ -1129,6 +1129,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     $("#prompt").value = "";
     run("updateSend()");
   }
+  // Recently deleted: a deleted chat can be put back
+  {
+    const c = run("chats.find((c) => c.items.length > 1)");
+    const id = c.id, title = c.title, n = run("chats.length");
+    run(`deleteChat(${JSON.stringify(id)})`);
+    check(run("chats.length") === n - 1 && w.NHTrash.list[0]?.id === id, "a deleted chat goes to Recently deleted");
+    w.NHShell.go("knowledge");
+    w.NHKnowledge.filter("deleted");
+    await sleep(60);
+    check((w.document.querySelector(".trash-row")?.textContent || "").includes(title.slice(0, 20)), "Recently deleted lists it");
+    w.document.querySelector(".trash-row .btn-outline").click();
+    await sleep(60);
+    check(run(`chats.some((x) => x.id === ${JSON.stringify(id)})`) && !w.NHTrash.list.some((x) => x.id === id), "Put back returns it to the chats");
+    w.NHKnowledge.filter("all");
+    w.NHShell.go("chat");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

@@ -165,7 +165,7 @@
       const filters = el("div", "k-filters");
       filters.setAttribute("role", "group");
       filters.setAttribute("aria-label", "Show");
-      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["saved", "Saved"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"]]) {
+      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["saved", "Saved"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"], ...(window.NHTrash ? [["deleted", "Recently deleted"]] : [])]) {
         const b = el("button", "k-filter" + (filter === id ? " on" : ""), name);
         b.type = "button";
         b.setAttribute("aria-pressed", String(filter === id));
@@ -426,9 +426,11 @@
       done(`${picked.size} chat${picked.size > 1 ? "s" : ""} now stay on this computer.`);
     };
     del.onclick = () => {
-      if (!confirm(`Delete ${picked.size} chat${picked.size > 1 ? "s" : ""}? This can't be undone.`)) return;
+      const bin = !!window.NHTrash;
+      if (!confirm(`Delete ${picked.size} chat${picked.size > 1 ? "s" : ""}? ${bin ? `You can put ${picked.size > 1 ? "them" : "it"} back from Recently deleted for ${NHTrash.DAYS} days.` : "This can't be undone."}`)) return;
       const gone = chats.filter((c) => picked.has(c.id));
       chats = chats.filter((c) => !picked.has(c.id));
+      window.NHTrash?.put(gone);
       for (const c of gone) window.NHChatCache?.drop(c);
       const n = gone.length;
       if (gone.includes(current) && typeof newChat === "function") { saveChats(); newChat(); NHShell.go("knowledge"); }
@@ -602,6 +604,7 @@
   function overview(out) {
     if (filter === "prompts") { window.NHPrompts?.manage(out); return; }
     if (filter === "saved") { window.NHSaved?.manage(out); return; }
+    if (filter === "deleted") { window.NHTrash?.manage(out); return; }
     // About you: personal memory
     if (filter === "all" || filter === "memory") {
       out.appendChild(el("h2", "section-title", "About you"));

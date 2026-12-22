@@ -507,9 +507,11 @@ function closeDrawer() { els.app.classList.remove("drawer"); }
 
 function deleteChat(id) {
   const c = chats.find((x) => x.id === id);
-  if (!c || !confirm(`Delete "${c.title}"?`)) return;
+  const bin = !!window.NHTrash;
+  if (!c || !confirm(bin ? `Delete "${c.title}"? You can put it back from Knowledge → Recently deleted for ${NHTrash.DAYS} days.` : `Delete "${c.title}"?`)) return;
   chats = chats.filter((x) => x.id !== id);
   window.NHChatCache?.drop(c);
+  window.NHTrash?.put([c]);
   saveChats();
   if (current.id === id) newChat(); else renderList(); // the open chat stays as it is
 }

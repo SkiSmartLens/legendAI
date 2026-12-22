@@ -285,6 +285,8 @@
 .saved-answer { padding: 10px 14px; }
 .saved-answer summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
 .saved-answer .md { margin: 10px 0; }
+.trash-row { padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.trash-row .btn-row { margin: 0; }
 .k-earlier { margin: 10px 0 4px; }
 .k-earlier summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .k-earlier .row-list { margin-top: 6px; }
