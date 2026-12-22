@@ -76,9 +76,28 @@ function canvasCount() {
   if (!canvas) { el.textContent = ""; return; }
   const t = cv.text.value;
   if (canvas.code) { const n = t ? t.split("\n").length : 0; el.textContent = `${n} line${n === 1 ? "" : "s"}`; return; }
-  const words = (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
+  const list = t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || [];
+  const words = list.length;
   const mins = Math.max(1, Math.round(words / 230));
-  el.textContent = words ? `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${mins} min read` : "";
+  const grade = canvasGrade(t, list);
+  el.textContent = words ? `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${mins} min read${grade ? ` · ${grade}` : ""}` : "";
+  el.title = grade ? "Reading level by the Flesch-Kincaid grade: the school year that can read it easily. Shorter sentences and shorter words bring it down." : "";
+}
+/** 0.8: the Flesch-Kincaid reading level of English writing ("Grade 8 reading level"), from 100 words up. */
+function canvasGrade(t, list) {
+  if (list.length < 100) return "";
+  const latin = list.filter((w) => /^[a-z'’-]+$/i.test(w));
+  if (latin.length < list.length * 0.8) return ""; // the formula is for English
+  const sentences = Math.max(1, (t.match(/[.!?]+(\s|$)/g) || []).length);
+  const syll = (w) => {
+    const x = w.toLowerCase().replace(/[^a-z]/g, "").replace(/e$/, "");
+    const groups = x.match(/[aeiouy]+/g);
+    return Math.max(1, groups ? groups.length : 1);
+  };
+  const s = latin.reduce((n, w) => n + syll(w), 0);
+  const g = Math.round(0.39 * (latin.length / sentences) + 11.8 * (s / latin.length) - 15.59);
+  if (!Number.isFinite(g)) return "";
+  return g <= 4 ? "very easy to read" : g >= 16 ? "college reading level" : `grade ${g} reading level`;
 }
 cv.text.addEventListener("input", () => {
   canvasCount();
