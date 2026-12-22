@@ -962,6 +962,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // One model for a chat
+  {
+    const c = { model: "cloud:anthropic/claude-fast" };
+    const d = w.NHRoute.decide({ text: "please debug this long algorithm " + "x".repeat(300), chat: c });
+    check(d.key === "cloud:anthropic/claude-fast" && /This chat uses/.test(d.why), "a chat's own model answers it: " + d.why);
+    const p2 = w.NHRoute.decide({ text: "hi", chat: { model: "cloud:anthropic/claude-best", private: true } });
+    check(p2.key === null, "a private chat still stays here");
+    w.NHShell.go("chat");
+    await sleep(30);
+    $("#cm-model").click();
+    await sleep(30);
+    const pick = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((b) => /Claude Fast/.test(b.textContent));
+    check(!!pick, "the chat menu lists models for this chat");
+    pick?.click();
+    await sleep(30);
+    check(run("current.model") === "cloud:anthropic/claude-fast" && /Always Claude Fast/.test($("#cm-model").textContent), "picking one keeps it for the chat");
+    run("delete current.model; renderChatModel()");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

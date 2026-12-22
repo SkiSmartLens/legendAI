@@ -123,6 +123,12 @@
   function decide(q) {
     const all = cloudModels();
     const private_ = localOnly(q.project, q.chat);
+    // 0.8: a chat can keep one model (its menu, "Model for this chat"): it wins over its project's and the app's.
+    if (q.chat?.model && !private_) {
+      if (q.chat.model === "local") return { key: null, why: "This chat uses the model on this computer", forced: true };
+      const cm = byKey(q.chat.model);
+      if (cm && (!q.images || cm.vision)) return { key: cm.key, why: `This chat uses ${cm.name}`, forced: true };
+    }
     // A project can name its own model (its page, Privacy and model): it wins over the app's choice.
     const proj = typeof projects !== "undefined" ? projects.find((x) => x.id === q.project) : null;
     if (proj?.model && !private_) {

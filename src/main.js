@@ -388,6 +388,7 @@ function cleanChats(v) {
     ...c, title: typeof c.title === "string" ? c.title : "Chat",
     items: Array.isArray(c.items) ? c.items.filter((it) => it && typeof it === "object") : [],
     notes: typeof c.notes === "string" && c.notes ? c.notes : undefined,
+    model: typeof c.model === "string" && c.model ? c.model : undefined,
     ts: Number.isFinite(c.ts) && c.ts > 0 ? c.ts : undefined,
   }));
 }
@@ -428,6 +429,7 @@ let toldStorageFull = false;
 const slimChat = (c, light) => ({
   id: c.id, title: c.title, mode: c.mode, pinned: c.pinned || undefined, project: c.project || undefined, private: c.private || undefined,
   notes: c.notes || undefined, // 0.8: the chat's own notes (chatnotes.js)
+  model: c.model || undefined, // 0.8: the model this chat keeps (router.js decide)
   ts: c.ts || undefined, // 0.8: when it was last used (the chat list's groups)
   summary: c.summary || undefined, // 0.8: the summary of a long chat's start (projectspage.js NHWorking) is kept
   // When storage is full, older chats keep their words but drop the text of attached files.
@@ -590,6 +592,7 @@ function render() {
   if (rows[0]) for (let node = rows[0].nextElementSibling; node;) { const next = node.nextElementSibling; if (!want.has(node)) els.messages.insertBefore(node, rows[0]); node = next; }
   renderProjectBits();
   renderPrivate();
+  renderChatModel();
   // A chat kept on this computer, or one that isn't, was opened: the answering model may change (router.js).
   if (!!current?.private !== shownPrivate && !busy) { shownPrivate = !!current?.private; if (window.NHRoute && invoke && !WEB) routeChanged(); }
   window.nhAfterRender?.(); // 0.8: the summary of a long chat's start (projectspage.js)
@@ -3105,6 +3108,23 @@ $("cm-export-html").onclick = () => { closeChatMenu(); exportChatHtml(); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 $("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js
+// 0.8: one model for this chat (router.js decide), or routing as usual.
+$("cm-model").onclick = (ev) => {
+  ev.stopPropagation();
+  closeChatMenu();
+  if (!window.NHRoute || !window.NHShell?.popMenu) return;
+  const c = current;
+  const set = (key, words) => () => { if (key) c.model = key; else delete c.model; saveChats(); renderChatModel(); setToast(words, 5000); if (!busy) routeChanged(); };
+  const items = [{ name: "Let routing pick", sub: c.model ? "" : "Now", run: set(null, "This chat follows routing again.") }];
+  items.push({ name: "The model on this computer", sub: c.model === "local" ? "Now" : "", run: set("local", "This chat now always uses the model on this computer.") });
+  if (!NHRoute.localOnly(c.project, c)) for (const m of NHRoute.cloudModels(true)) items.push({ name: m.name, sub: `${m.providerName}${c.model === m.key ? " · Now" : ""}`, run: set(m.key, `This chat now always uses ${m.name}.`) });
+  NHShell.popMenu($("chat-menu-btn"), items.slice(0, 20), "Model for this chat");
+};
+function renderChatModel() {
+  const k = current?.model;
+  const m = k && k !== "local" ? window.NHRoute?.byKey(k) : null;
+  $("cm-model").querySelector(".mi-sub").textContent = k === "local" ? "Always the model on this computer" : m ? `Always ${m.name}` : "Let routing pick, or keep one model here";
+}
 // 0.8: a chat kept on this computer: no cloud model answers it, whatever is picked (router.js, ask.js).
 $("cm-private").onclick = () => {
   closeChatMenu();
