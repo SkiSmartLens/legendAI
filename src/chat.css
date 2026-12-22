@@ -21,6 +21,21 @@
 .msg.ai .bubble .math-boxed { border: 1.5px solid var(--brand); border-radius: 5px; padding: 2px 5px; }
 .msg.ai .bubble .math-struck { text-decoration: line-through; }
 .msg.ai .bubble .katex annotation { display: none; }
+.msg.ai .bubble .nh-graph { margin: 6px 0 12px; max-width: 620px; }
+.nh-graph-svg { display: block; border-radius: 10px; background: var(--surface-2); }
+.nh-graph-svg .g-bg { fill: none; }
+.nh-graph-svg .g-grid { stroke: var(--line); stroke-opacity: 1; stroke-width: 1; }
+.nh-graph-svg .g-axis { stroke: var(--faint); stroke-width: 1.4; }
+.nh-graph-svg .g-tick { fill: var(--faint); font-size: 11px; }
+.nh-graph-svg .g-line { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.nh-graph-svg .g-point { fill: var(--ink); }
+.nh-graph-svg .g-label { fill: var(--ink); font-size: 11.5px; }
+.nh-graph-svg .g-hover-line { stroke: var(--faint); stroke-dasharray: 3 3; }
+.nh-graph figcaption { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--faint); margin-top: 4px; }
+.nh-graph .g-key { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.nh-graph .g-key i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+.nh-graph .g-read { margin-left: auto; font-variant-numeric: tabular-nums; }
+.nh-graph .g-skipped { flex-basis: 100%; }
 .msg.ai .bubble .math-box { border: 1.5px solid var(--brand); border-radius: 6px; padding: 0 6px; font-weight: 600; }
 .msg.ai .bubble pre.code-block.wrap code { white-space: pre-wrap; word-break: break-word; }
 .code-tools .code-wrap[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }

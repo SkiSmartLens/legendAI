@@ -219,6 +219,10 @@
 
   function codeBlock(lang, body) {
     const l = String(lang || "").toLowerCase().replace(/[^\w+#.-]/g, "").slice(0, 20);
+    if ((l === "graph" || l === "plot") && window.NHGraph) { // graph.js: a drawn graph of the equations
+      const g = window.NHGraph.block(body);
+      if (g) return g;
+    }
     return `<pre class="code-block" data-lang="${l}"><code>${esc(body.replace(/\n$/, ""))}</code></pre>`;
   }
 

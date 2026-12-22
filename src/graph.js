@@ -1,0 +1,323 @@
+// New Horizon 0.8: graphs of math functions in answers.
+// An answer that holds a ```graph block (one equation per line, like "y = x^2 - 3x + 2") shows a drawn
+// graph instead of the code: axes, grid, each function in its own colour, points, and the values under the
+// pointer. The equations are read by a small parser of our own (numbers, x, + - * / ^, brackets, the usual
+// functions); nothing in them is run as code. chat.js calls NHGraph.block() for such code blocks.
+(() => {
+  const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const FN = {
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan,
+    arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+    sec: (v) => 1 / Math.cos(v), csc: (v) => 1 / Math.sin(v), cot: (v) => 1 / Math.tan(v),
+    sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, ln: Math.log, log: Math.log10, log10: Math.log10, log2: Math.log2,
+    exp: Math.exp, floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+  };
+  const CONST = { pi: Math.PI, e: Math.E, π: Math.PI };
+
+  /** Light clean-up of what models write: LaTeX bits, ×, ², unicode minus, "y =" and "f(x) =". */
+  function tidy(src) {
+    let s = String(src).trim()
+      .replace(/^\$+|\$+$/g, "")
+      .replace(/\\left|\\right|\\cdot|\\times/g, (m) => (m === "\\cdot" || m === "\\times" ? "*" : ""))
+      .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "(($1)/($2))")
+      .replace(/\\sqrt\s*\{([^{}]*)\}/g, "sqrt($1)")
+      .replace(/\\(pi|sin|cos|tan|ln|log|exp|sqrt|arcsin|arccos|arctan|sec|csc|cot)/g, "$1")
+      .replace(/[{}]/g, (b) => (b === "{" ? "(" : ")"))
+      .replace(/[×·]/g, "*").replace(/÷/g, "/").replace(/[−–]/g, "-")
+      .replace(/²/g, "^2").replace(/³/g, "^3").replace(/\*\*/g, "^");
+    return s;
+  }
+
+  /** "y = …", "f(x) = …", or a bare expression in x -> { label, fn } or null. */
+  function parseEquation(line) {
+    let s = tidy(line);
+    let label = "";
+    const m = /^\s*([a-zA-Z]\w{0,3}\s*\(\s*x\s*\)|y)\s*=\s*(.+)$/.exec(s);
+    if (m) { label = m[1].replace(/\s+/g, ""); s = m[2]; }
+    else if (/=/.test(s)) return null; // x = 3, x^2 + y^2 = 1: not a function of x
+    const fn = compile(s);
+    return fn ? { label: label || "y", text: s.trim(), fn } : null;
+  }
+
+  /** A tiny Pratt parser: returns (x) => number, or null if the text isn't an expression in x. */
+  function compile(src) {
+    const toks = [];
+    const re = /\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-zA-Zπ]+|[-+*/^(),|!])/y;
+    let at = 0;
+    while (at < src.length) {
+      re.lastIndex = at;
+      const m = re.exec(src);
+      if (!m) { if (/^\s*$/.test(src.slice(at))) break; return null; }
+      toks.push(m[1]);
+      at = re.lastIndex;
+    }
+    if (!toks.length || toks.length > 400) return null;
+    // Split letter runs: "2x", "xsin" -> known names and single letters ("sinx" -> sin x).
+    const words = [];
+    for (const t of toks) {
+      if (!/^[a-zA-Zπ]+$/.test(t)) { words.push(t); continue; }
+      let r = t;
+      while (r) {
+        const name = Object.keys(FN).concat(Object.keys(CONST)).filter((n) => r.toLowerCase().startsWith(n)).sort((a, b) => b.length - a.length)[0];
+        if (name) { words.push(name); r = r.slice(name.length); }
+        else if (r[0] === "x" || r[0] === "X") { words.push("x"); r = r.slice(1); }
+        else return null; // an unknown letter (y, t, a…): not something we can draw
+      }
+    }
+    // Implicit multiplication: 2x, 3(x+1), x(x-1), (x+1)(x-1), 2sin(x), x pi.
+    const t2 = [];
+    const ends = (w) => w && (/^[\d.]/.test(w) || w === "x" || w === ")" || w in CONST || w === "!");
+    const starts = (w) => w && (/^[\d.]/.test(w) || w === "x" || w === "(" || w in CONST || w in FN);
+    for (const w of words) {
+      const powerOfFn = t2[t2.length - 2] === "^" && t2[t2.length - 3] in FN; // sin^2(x): no * before the bracket
+      if (ends(t2[t2.length - 1]) && starts(w) && !powerOfFn) t2.push("*");
+      t2.push(w);
+    }
+    let i = 0;
+    const peek = () => t2[i];
+    const PREC = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 };
+    function primary() {
+      const w = t2[i++];
+      if (w === undefined) throw 0;
+      if (/^[\d.]/.test(w)) { const v = Number(w); if (!Number.isFinite(v)) throw 0; return () => v; }
+      if (w === "x") return (x) => x;
+      if (w in CONST) { const v = CONST[w]; return () => v; }
+      if (w === "-") { const a = expr(3); return (x) => -a(x); }
+      if (w === "+") return expr(3);
+      if (w === "(") { const a = expr(0); if (t2[i++] !== ")") throw 0; return a; }
+      if (w === "|") { const a = expr(0); if (t2[i++] !== "|") throw 0; return (x) => Math.abs(a(x)); }
+      if (w in FN) {
+        const f = FN[w];
+        let power = null; // sin^2(x)
+        if (peek() === "^" && /^[\d.]/.test(t2[i + 1] || "")) { power = Number(t2[i + 1]); i += 2; }
+        const a = peek() === "(" ? primary() : expr(3);
+        return power === null ? (x) => f(a(x)) : (x) => Math.pow(f(a(x)), power);
+      }
+      throw 0;
+    }
+    function postfix(a) {
+      while (peek() === "!") { i++; const inner = a; a = (x) => gamma(inner(x) + 1); }
+      return a;
+    }
+    function expr(min) {
+      let left = postfix(primary());
+      for (;;) {
+        const op = peek();
+        if (!(op in PREC) || PREC[op] < min) return left;
+        i++;
+        // ^ binds to the right and above unary minus: -x^2 is -(x^2), 2^-x works.
+        const right = op === "^" ? expr(4) : expr(PREC[op] + 1);
+        const l = left;
+        left = op === "+" ? (x) => l(x) + right(x) : op === "-" ? (x) => l(x) - right(x)
+          : op === "*" ? (x) => l(x) * right(x) : op === "/" ? (x) => l(x) / right(x) : (x) => powReal(l(x), right(x));
+      }
+    }
+    try {
+      const f = expr(0);
+      if (i !== t2.length) return null;
+      return f;
+    } catch { return null; }
+  }
+  /** x^(1/3) of a negative number is real (the cube root), as students expect. */
+  function powReal(a, b) {
+    if (a < 0 && !Number.isInteger(b)) {
+      for (const q of [3, 5, 7]) {
+        const p = Math.round(b * q);
+        if (Math.abs(b * q - p) < 1e-9) return (p % 2 ? -1 : 1) * Math.pow(-a, b);
+      }
+    }
+    return Math.pow(a, b);
+  }
+  function gamma(z) { // for n!; Lanczos
+    if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+    const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+    z -= 1;
+    let a = c[0];
+    const t = z + g + 0.5;
+    for (let k = 1; k < 9; k++) a += c[k] / (z + k);
+    return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * a;
+  }
+
+  /** The block's text -> { eqs, points, xr, yr, skipped }. */
+  function read(body) {
+    const eqs = [], points = [], skipped = [];
+    let xr = null, yr = null;
+    for (const raw of String(body).split(/\n|;/)) {
+      const line = raw.replace(/#.*$|\/\/.*$/, "").trim();
+      if (!line) continue;
+      const range = /^(x|y)\s*(?:from|:|in|range|=)?\s*\[?\s*([^=]+?)\s*(?:to|\.\.|,|…)\s*([^=]+?)\s*\]?$/i.exec(line);
+      const bound = (t) => { const f = compile(tidy(t)); const v = f ? f(NaN) : NaN; return v; }; // NaN in: a bound with x in it is no bound
+      if (range && Number.isFinite(bound(range[2])) && Number.isFinite(bound(range[3]))) {
+        const a = bound(range[2]), b = bound(range[3]);
+        if (Number.isFinite(a) && Number.isFinite(b) && b > a && b - a < 1e7) (range[1].toLowerCase() === "x" ? (xr = [a, b]) : (yr = [a, b]));
+        continue;
+      }
+      const pt = /^(?:points?\s*:?\s*)?((?:\(\s*-?[\d.]+\s*,\s*-?[\d.]+\s*\)\s*,?\s*)+)$/i.exec(line);
+      if (pt) {
+        for (const p of pt[1].matchAll(/\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/g)) if (points.length < 20) points.push([Number(p[1]), Number(p[2])]);
+        continue;
+      }
+      const eq = eqs.length < 6 ? parseEquation(line) : null;
+      if (eq) eqs.push(eq); else skipped.push(line);
+    }
+    return { eqs, points, xr, yr, skipped };
+  }
+
+  const nice = (span) => { // grid step: 1, 2 or 5 times a power of ten, about 8 lines across
+    const raw = span / 8, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+  };
+  const num = (v) => {
+    if (Math.abs(v) < 1e-10) return "0";
+    const a = Math.abs(v);
+    return a >= 1e5 || a < 1e-3 ? v.toExponential(1) : String(Number(v.toPrecision(4)));
+  };
+
+  const W = 560, H = 360, PAD = 34;
+  const COLORS = ["#4f8cff", "#e8590c", "#2f9e44", "#ae3ec9", "#f08c00", "#e64980"];
+
+  /** Pick the x range: around where things happen (zeros, turning points, crossings, the points given,
+   *  and x = 0), or -10 to 10 when that's spread wide (waves, many features). */
+  function autoX(eqs, points) {
+    const feats = [0], a = -10, b = 10, N = 400;
+    for (const p of points) feats.push(p[0]);
+    const xs = Array.from({ length: N + 1 }, (_, k) => a + (b - a) * k / N);
+    const vals = eqs.map((e) => xs.map((x) => e.fn(x)));
+    const signFlips = (v) => { for (let k = 1; k <= N; k++) if (Number.isFinite(v[k]) && Number.isFinite(v[k - 1]) && (v[k] === 0 || v[k] * v[k - 1] < 0)) feats.push(xs[k]); };
+    for (const v of vals) {
+      signFlips(v);
+      for (let k = 1; k < N; k++) {
+        const d1 = v[k] - v[k - 1], d2 = v[k + 1] - v[k];
+        if (Number.isFinite(d1) && Number.isFinite(d2) && d1 * d2 < 0) feats.push(xs[k]);
+      }
+    }
+    for (let p = 0; p < vals.length; p++) for (let q = p + 1; q < vals.length; q++) signFlips(vals[p].map((y, k) => y - vals[q][k]));
+    if (feats.length > 30) return [a, b];
+    const lo = Math.min(...feats), hi = Math.max(...feats);
+    if (hi - lo > 12) return [a, b];
+    const mid = (lo + hi) / 2, span = Math.max(8, (hi - lo) * 1.8), step = nice(span);
+    return [Math.floor((mid - span / 2) / step) * step, Math.ceil((mid + span / 2) / step) * step];
+  }
+
+  /** Pick the y range: from what's drawn, ignoring the wild values near asymptotes. */
+  function autoY(eqs, xr, points) {
+    const vals = [];
+    for (const e of eqs) for (let k = 0; k <= 200; k++) {
+      const x = xr[0] + (xr[1] - xr[0]) * k / 200, y = e.fn(x);
+      if (Number.isFinite(y)) vals.push(y);
+    }
+    for (const p of points) vals.push(p[1]);
+    if (!vals.length) return [-10, 10];
+    vals.sort((a, b) => a - b);
+    let lo = vals[Math.floor(vals.length * 0.03)], hi = vals[Math.ceil(vals.length * 0.97) - 1];
+    if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.12;
+    lo -= pad; hi += pad;
+    if (lo > 0 && lo < (hi - lo) * 0.6) lo = -(hi - lo) * 0.06; // keep the x axis in view when it's close
+    if (hi < 0 && -hi < (hi - lo) * 0.6) hi = (hi - lo) * 0.06;
+    return [lo, hi];
+  }
+
+  /** The graph as SVG markup (all numbers and escaped text). */
+  function svg(g) {
+    const xr = g.xr || autoX(g.eqs, g.points);
+    const yr = g.yr || autoY(g.eqs, xr, g.points);
+    const sx = (x) => PAD + (x - xr[0]) / (xr[1] - xr[0]) * (W - PAD - 10);
+    const sy = (y) => 10 + (yr[1] - y) / (yr[1] - yr[0]) * (H - PAD - 10);
+    let out = `<svg class="nh-graph-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc("Graph of " + g.eqs.map((e) => e.label + " = " + e.text).join(", "))}" data-x0="${xr[0]}" data-x1="${xr[1]}" data-y0="${yr[0]}" data-y1="${yr[1]}">`;
+    out += `<rect x="${PAD}" y="10" width="${W - PAD - 10}" height="${H - PAD - 10}" class="g-bg" fill="none"/>`;
+    const gx = nice(xr[1] - xr[0]), gy = nice(yr[1] - yr[0]);
+    for (let v = Math.ceil(xr[0] / gx) * gx; v <= xr[1] + 1e-9; v += gx) {
+      const X = sx(v).toFixed(1);
+      out += `<line x1="${X}" y1="10" x2="${X}" y2="${H - PAD}" class="${Math.abs(v) < gx / 2 ? "g-axis" : "g-grid"}" stroke="#8a94a6" stroke-opacity="${Math.abs(v) < gx / 2 ? 1 : 0.3}"/>`;
+      out += `<text x="${X}" y="${H - PAD + 15}" class="g-tick" fill="#8a94a6" font-size="11" text-anchor="middle">${num(v)}</text>`;
+    }
+    for (let v = Math.ceil(yr[0] / gy) * gy; v <= yr[1] + 1e-9; v += gy) {
+      const Y = sy(v).toFixed(1);
+      out += `<line x1="${PAD}" y1="${Y}" x2="${W - 10}" y2="${Y}" class="${Math.abs(v) < gy / 2 ? "g-axis" : "g-grid"}" stroke="#8a94a6" stroke-opacity="${Math.abs(v) < gy / 2 ? 1 : 0.3}"/>`;
+      out += `<text x="${PAD - 5}" y="${(+Y + 4).toFixed(1)}" class="g-tick" fill="#8a94a6" font-size="11" text-anchor="end">${num(v)}</text>`;
+    }
+    out += `<clipPath id="gclip"><rect x="${PAD}" y="10" width="${W - PAD - 10}" height="${H - PAD - 10}"/></clipPath><g clip-path="url(#gclip)">`;
+    const span = yr[1] - yr[0];
+    g.eqs.forEach((e, n) => {
+      let d = "", pen = false, lastY = null;
+      const steps = 600;
+      for (let k = 0; k <= steps; k++) {
+        const x = xr[0] + (xr[1] - xr[0]) * k / steps, y = e.fn(x);
+        // Break the line where the function isn't defined or jumps (asymptotes, floor steps).
+        if (!Number.isFinite(y)) { pen = false; lastY = null; continue; }
+        if (lastY !== null && Math.abs(y - lastY) > span * 0.5 && (Math.max(y, lastY) > yr[1] || Math.min(y, lastY) < yr[0])) pen = false;
+        const Y = Math.max(-H * 4, Math.min(H * 5, sy(y)));
+        d += `${pen ? "L" : "M"}${sx(x).toFixed(1)} ${Y.toFixed(1)}`;
+        pen = true;
+        lastY = y;
+      }
+      out += `<path d="${d}" class="g-line" fill="none" stroke-width="2.2" stroke="${COLORS[n % COLORS.length]}" data-n="${n}"/>`;
+    });
+    out += "</g>";
+    for (const [x, y] of g.points) {
+      if (x < xr[0] || x > xr[1] || y < yr[0] || y > yr[1]) continue;
+      out += `<circle cx="${sx(x).toFixed(1)}" cy="${sy(y).toFixed(1)}" r="4" class="g-point"/>`;
+      out += `<text x="${(sx(x) + 7).toFixed(1)}" y="${(sy(y) - 7).toFixed(1)}" class="g-label" font-size="11">(${num(x)}, ${num(y)})</text>`;
+    }
+    out += `<g class="g-hover" visibility="hidden"><line class="g-hover-line" stroke="#8a94a6" stroke-dasharray="3 3" x1="0" y1="10" x2="0" y2="${H - PAD}"/></g>`;
+    return out + "</svg>";
+  }
+
+  /** What chat.js shows for a ```graph block: the graph, a key, and the equations it couldn't read. */
+  function block(body) {
+    const g = read(body);
+    if (!g.eqs.length && !g.points.length) return null;
+    const key = g.eqs.map((e, n) => `<span class="g-key"><i style="background:${COLORS[n % COLORS.length]}"></i>${esc(e.label)} = ${esc(e.text)}</span>`).join("");
+    const skipped = g.skipped.length ? `<span class="g-skipped">Not drawn: ${esc(g.skipped.slice(0, 3).join("; "))}</span>` : "";
+    return `<figure class="nh-graph" data-eqs="${esc(JSON.stringify(g.eqs.map((e) => e.text)))}">${svg(g)}<figcaption>${key}<span class="g-read" aria-live="off"></span>${skipped}</figcaption></figure>`;
+  }
+
+  // The values under the pointer: one listener for every graph on the page.
+  const fnCache = new Map();
+  function fnsOf(fig) {
+    const k = fig.getAttribute("data-eqs") || "[]";
+    if (!fnCache.has(k)) {
+      let list = [];
+      try { list = JSON.parse(k).map((t) => compile(String(t))); } catch { /* none */ }
+      if (fnCache.size > 50) fnCache.clear();
+      fnCache.set(k, list);
+    }
+    return fnCache.get(k);
+  }
+  let shown = null; // the hover marks now showing
+  document.addEventListener("mousemove", (ev) => {
+    const s = ev.target?.closest?.(".nh-graph-svg");
+    if (shown && (!s || !s.contains(shown))) { shown.setAttribute("visibility", "hidden"); shown = null; }
+    if (!s) return;
+    const fig = s.closest(".nh-graph"), box = s.getBoundingClientRect();
+    if (!box.width) return;
+    const px = (ev.clientX - box.left) / box.width * W;
+    const x0 = +s.dataset.x0, x1 = +s.dataset.x1, y0 = +s.dataset.y0, y1 = +s.dataset.y1;
+    if (px < PAD || px > W - 10) return;
+    const x = x0 + (px - PAD) / (W - PAD - 10) * (x1 - x0);
+    const hover = s.querySelector(".g-hover");
+    hover.setAttribute("visibility", "visible");
+    shown = hover;
+    hover.querySelector("line").setAttribute("x1", px.toFixed(1));
+    hover.querySelector("line").setAttribute("x2", px.toFixed(1));
+    hover.querySelectorAll("circle").forEach((c) => c.remove());
+    const parts = [`x = ${num(x)}`];
+    fnsOf(fig).forEach((f, n) => {
+      const y = f ? f(x) : NaN;
+      if (!Number.isFinite(y)) return;
+      parts.push(`${num(y)}`);
+      if (y < y0 || y > y1) return;
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      c.setAttribute("cx", px.toFixed(1));
+      c.setAttribute("cy", (10 + (y1 - y) / (y1 - y0) * (H - PAD - 10)).toFixed(1));
+      c.setAttribute("r", "3.5");
+      c.setAttribute("fill", COLORS[n % COLORS.length]);
+      hover.appendChild(c);
+    });
+    const r = fig.querySelector(".g-read");
+    if (r) r.textContent = parts.length > 1 ? parts[0] + ": " + parts.slice(1).join(", ") : parts[0];
+  }, { passive: true });
+
+  window.NHGraph = { block, read, compile, parseEquation };
+})();

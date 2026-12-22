@@ -898,6 +898,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const f = md("\\(<img src=x onerror=alert(1)>\\)");
       check(!/<img/i.test(f), "html in math stays text");
     }
+    // A ```graph block is drawn as a graph; values show under the pointer
+    {
+      const g = run(`NHChat.markdown("Here:\\n\\n\`\`\`graph\\ny = x^2 - 3x + 2\\ny = 2x - 4\\n(1, 0), (2, 0)\\nx^2 + y^2 = 1\\n\`\`\`")`);
+      check(/<figure class="nh-graph"/.test(g) && (g.match(/class="g-line"/g) || []).length === 2 && /<circle[^>]*g-point/.test(g) && /Not drawn: x\^2 \+ y\^2 = 1/.test(g) && !/NaN|Infinity/.test(g), "a graph block is drawn: " + g.slice(0, 100));
+      const c = (e, x) => run(`(() => { const f = NHGraph.compile(${JSON.stringify(e)}); return f ? Math.round(f(${x}) * 1e6) / 1e6 : null; })()`);
+      check(c("2x^2-3x+1", 2) === 3 && c("-x^2", 3) === -9 && c("2^-x", 1) === 0.5 && c("(x+1)(x-1)", 3) === 8 && c("x^(1/3)", -8) === -2 && c("sin^2(x)+cos^2(x)", 0.7) === 1 && c("|x-3|", 1) === 2, "the graph reader does the maths students write");
+      check(c("alert(1)", 0) === null && c("x.constructor", 0) === null && c("xy", 1) === null, "anything but maths in x is not drawn");
+      check(!/<figure/.test(run(`NHChat.markdown("\`\`\`graph\\nhello there\\n\`\`\`")`)), "a graph block with no equations stays code");
+      const box = $("#messages") || w.document.body;
+      const holder = w.document.createElement("div");
+      holder.innerHTML = g;
+      box.appendChild(holder);
+      const svgEl = holder.querySelector(".nh-graph-svg");
+      svgEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 560, height: 360 });
+      svgEl.dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true, clientX: 300, clientY: 100 }));
+      const read = holder.querySelector(".g-read").textContent;
+      check(/^x = -?[\d.]+: -?[\d.]+, -?[\d.]+$/.test(read) && holder.querySelector(".g-hover").getAttribute("visibility") === "visible", "the pointer shows the values: " + read);
+      w.document.body.dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true }));
+      check(holder.querySelector(".g-hover").getAttribute("visibility") === "hidden", "the values hide when the pointer leaves");
+      holder.remove();
+    }
   }
   // Projects list: sorting once there are a few
   {
