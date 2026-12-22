@@ -69,7 +69,7 @@
           key: `cloud:${p.id}/${m.id}`, provider: p.id, providerName: p.name, preset: p.preset, model: m.id,
           name: m.name || m.id, tools: !!m.tools, vision: !!m.vision, context: m.context || 128000,
           tier: m.tier || "balanced", price_in: m.price_in ?? null, price_out: m.price_out ?? null,
-          local: /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(p.base_url || ""),
+          local: typeof p.here === "boolean" ? p.here : /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(p.base_url || ""),
         });
       }
     }
@@ -99,6 +99,9 @@
     if (chat?.private) return "This chat is kept on this computer";
     const p = typeof projects !== "undefined" ? projects.find((x) => x.id === projectId) : null;
     if (p?.localOnly) return `${p.name} is set to Local only`;
+    // Set to the model on this computer (the chat's own choice wins over its project's).
+    if (chat?.model === "local") return "This chat uses the model on this computer";
+    if (!chat?.model && p?.model === "local") return `${p.name} uses the model on this computer`;
     return "";
   }
 
@@ -139,6 +142,8 @@
       if (q.chat.model === "local") return { key: null, why: "This chat uses the model on this computer", forced: true };
       const cm = byKey(q.chat.model);
       if (cm && able(cm, q)) return { key: cm.key, why: `This chat uses ${cm.name}`, forced: true };
+      // Its model is switched off, has no key or was removed: not another provider without a word.
+      if (!cm) return { key: null, why: "This chat's own model isn't available now (switched off or removed), so this computer answered", forced: true };
     }
     // A project can name its own model (its page, Privacy and model): it wins over the app's choice.
     const proj = typeof projects !== "undefined" ? projects.find((x) => x.id === q.project) : null;
@@ -146,6 +151,7 @@
       if (proj.model === "local") return { key: null, why: `${proj.name} uses the model on this computer`, forced: true };
       const pm = byKey(proj.model);
       if (pm && able(pm, q)) return { key: pm.key, why: `${proj.name} uses ${pm.name}`, forced: true }; // a model that can't see pictures leaves them to the mode
+      if (!pm) return { key: null, why: `${proj.name}'s model isn't available now (switched off or removed), so this computer answered`, forced: true };
     }
     if (state.mode === "manual") {
       const m = state.pick ? byKey(state.pick) : null;
@@ -224,7 +230,7 @@
       const k = nextKey;
       nextKey = undefined;
       const m = k ? byKey(k) : null;
-      if (!k || (m && !localOnly(q.project, q.chat) && (!q.images || m.vision))) {
+      if (!k || (m && !localOnly(q.project, q.chat) && able(m, q))) {
         turn = { key: m ? m.key : null, why: m ? `You asked ${m.name} to answer` : "You asked the model on this computer to answer", forced: true, chat: q.chat };
         return turn;
       }
@@ -237,6 +243,8 @@
   function answerNextWith(key) { nextKey = key || null; }
   function clearFind() { menuFind = ""; }
   function endQuestion() { turn = null; }
+  /** The chat the question being answered belongs to (another may be open meanwhile), or undefined. */
+  const turnChat = () => (turn ? turn.chat : undefined);
 
   /** What the answer was stamped with: shown under it ("Claude Sonnet · Anthropic · why"). */
   function stamp() {
@@ -438,7 +446,7 @@
   }
 
   window.NHRoute = {
-    MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
+    MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, turnChat, overlay, stamp, decorate, estimate,
     choose, setMode, setAsk, setFallback, recordPick, recordRating, resetPicks, liked, answerNextWith, menu, clearFind, addRule, removeRule, moveRule, RULE_KINDS, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },

@@ -44,15 +44,27 @@
   async function cloud(route, body, signal, opts) {
     if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
     // A chat kept on this computer never goes out (the chat menu), even when a cloud model was picked for it.
-    const chat = opts.chat !== undefined ? opts.chat : typeof current === "object" ? current : null;
-    if ((opts.chat !== undefined || opts.project === undefined) && chat?.private) { // a chat named, or the open one when no project is
+    // The chat named, else the one the question being answered belongs to, else the open one.
+    const turnChat = window.NHRoute?.turnChat?.();
+    const named = opts.chat !== undefined || turnChat !== undefined;
+    const chat = opts.chat !== undefined ? opts.chat : turnChat !== undefined ? turnChat : typeof current === "object" ? current : null;
+    // Set to the model on this computer (the chat's own choice, else its project's): kept here like a private chat.
+    const chatProj = chat?.project && typeof projects !== "undefined" ? projects.find((x) => x.id === chat.project) : null;
+    const keptHere = chat && (chat.model === "local" || (!chat.model && chatProj?.model === "local"));
+    if ((named || opts.project === undefined) && keptHere) {
+      const e = new Error("This chat uses the model on this computer, so it wasn't sent to a cloud model. Change that in the chat's menu (⋯) or the project's page.");
+      e.plain = true;
+      e.code = "LOCAL_ONLY";
+      throw e;
+    }
+    if ((named || opts.project === undefined) && chat?.private) { // a chat named, or the open one when no project is
       const e = new Error("This chat is kept on this computer, so it wasn't sent to a cloud model. Pick a model on this computer, or let cloud models answer it in the chat's menu (⋯).");
       e.plain = true;
       e.code = "LOCAL_ONLY";
       throw e;
     }
     // The project of the chat being answered (which may not be the one open now), for the app's check.
-    const project = opts.project !== undefined ? opts.project : (opts.chat !== undefined ? opts.chat?.project : typeof current === "object" ? current?.project : null) || null;
+    const project = opts.project !== undefined ? opts.project : (named ? chat?.project : typeof current === "object" ? current?.project : null) || null;
     const b = { ...body, nh_effort: typeof effort === "string" ? effort : "medium" };
     const purpose = opts.purpose || (body.tools ? "tools" : "chat");
     // A question that may cost more than the amount set in Models → Routing is shown first (once per answer).
@@ -78,8 +90,15 @@
       }
       p.cloudOk = [...new Set([...(p.cloudOk || []), route.provider])];
       if (typeof saveProjects === "function") saveProjects();
-      await window.NHStore?.flush?.("cloud");
-      return NHCloud.fetch(route, b, signal, { project, purpose });
+      try { await window.NHStore?.flush?.("cloud"); } catch { /* checked below */ }
+      try { return await NHCloud.fetch(route, b, signal, { project, purpose }); }
+      catch (again) {
+        // The app checks the saved project: a yes that wasn't written yet still reads as no.
+        if (again?.code !== "CONSENT") throw again;
+        const e3 = new Error("Your yes couldn't be saved just now, so nothing was sent. Try again in a moment.");
+        e3.plain = true;
+        throw e3;
+      }
     }
   }
 

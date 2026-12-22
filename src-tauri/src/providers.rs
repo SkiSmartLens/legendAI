@@ -961,6 +961,9 @@ fn client() -> Result<reqwest::Client, String> {
         // x-api-key and Gemini's x-goog-api-key on to wherever a redirect points).
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
+        // A provider that stops sending (mid-answer, or before its first word) ends with an error instead of a
+        // wait with no end. Long: a model can think for minutes before it says anything.
+        .read_timeout(Duration::from_secs(300))
         .user_agent(concat!("New Horizon/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())
@@ -1082,6 +1085,8 @@ pub struct View {
     pub has_key: bool,
     pub needs_key: bool,
     pub spent_month: f64,
+    /// A server on this computer, as the app itself decides it (the parsed host), for the router's labels.
+    pub here: bool,
 }
 
 fn needs_key(p: &Provider) -> bool {
@@ -1110,6 +1115,7 @@ fn view(store: &Path, p: &Provider) -> View {
         has_key: has,
         needs_key: needs_key(p),
         spent_month: crate::db::usage_month(store, &p.id).unwrap_or(0.0),
+        here: is_here(p),
     }
 }
 
@@ -1265,6 +1271,9 @@ pub fn guess(kind: Kind, id: &str) -> CloudModel {
 pub async fn provider_models(app: AppHandle, id: String) -> Result<Vec<CloudModel>, String> {
     let dir = data_dir(&app)?;
     let (p, key) = find(&dir, &id)?;
+    if load(&dir).local_only && !is_here(&p) {
+        return Err("Local only is on in Models → Providers, so New Horizon doesn't contact cloud providers.".into());
+    }
     let c = client()?;
     let base = trim_base(&p);
     let req = match p.kind {
@@ -1389,6 +1398,27 @@ fn model_ids(v: &Value) -> Vec<String> {
 pub async fn provider_test(app: AppHandle, id: String, model: String) -> Result<String, String> {
     let dir = data_dir(&app)?;
     let (p, key) = find(&dir, &id)?;
+    // A test is a request like any other: Local only, the off switch and the limits hold for it too.
+    let c0 = load(&dir);
+    if c0.local_only && !is_here(&p) {
+        return Err("Local only is on in Models → Providers, so nothing was sent.".into());
+    }
+    if !p.enabled {
+        return Err(format!("{} is switched off in Models → Providers.", p.name));
+    }
+    if !is_here(&p) {
+        let store0 = store_dir(&app)?;
+        if let Some(budget) = c0.monthly_budget.filter(|b| *b > 0.0) {
+            if crate::db::usage_month_all(&store0).map_err(|e| e.to_string())? >= budget {
+                return Err("Your cloud models have reached the monthly budget you set, so nothing was sent.".into());
+            }
+        }
+        if let Some(limit) = p.monthly_limit.filter(|l| *l > 0.0) {
+            if crate::db::usage_month(&store0, &p.id).map_err(|e| e.to_string())? >= limit {
+                return Err(format!("{} has reached the monthly limit you set, so nothing was sent.", p.name));
+            }
+        }
+    }
     let body = json!({ "messages": [{ "role": "user", "content": "Reply with the single word OK." }], "max_tokens": 16, "nh_effort": "low" });
     let c = client()?;
     let started = std::time::Instant::now();
@@ -1597,13 +1627,19 @@ pub async fn cloud_fetch(
         }
     }
     if let Some(budget) = c.monthly_budget.filter(|b| *b > 0.0) {
-        let spent = crate::db::usage_month_all(&store).unwrap_or(0.0);
+        // An unreadable log isn't $0 spent: the budget would stop nothing.
+        let spent = crate::db::usage_month_all(&store).map_err(|e| format!("LIMIT: New Horizon couldn't check this month's cloud spending ({e}), so nothing was sent. Try again in a moment."))?;
         if spent >= budget && !is_here(&p) {
             return Err(format!("LIMIT: Your cloud models have reached the monthly budget you set (${budget:.2}; ${spent:.2} used this month). Raise it in Models → Usage, or use a model on this computer."));
         }
     }
+    // 7. A model with no prices adds nothing to what's counted: with a limit or budget, it would never stop.
+    let limited = p.monthly_limit.is_some_and(|l| l > 0.0) || c.monthly_budget.is_some_and(|b| b > 0.0);
+    if limited && !is_here(&p) && !p.models.iter().any(|m| m.id == model && m.price_in.is_some() && m.price_out.is_some()) {
+        return Err(format!("LIMIT: {model} has no prices in Models → Providers, so its spending can't be counted against your limit. Add its prices there (per million tokens), or remove the limit."));
+    }
     if let Some(limit) = p.monthly_limit.filter(|l| *l > 0.0) {
-        let spent = crate::db::usage_month(&store, &p.id).unwrap_or(0.0);
+        let spent = crate::db::usage_month(&store, &p.id).map_err(|e| format!("LIMIT: New Horizon couldn't check this month's spending with {} ({e}), so nothing was sent. Try again in a moment.", p.name))?;
         if spent >= limit {
             return Err(format!("LIMIT: {} has reached the monthly limit you set (${limit:.2}; ${spent:.2} used this month). Raise it in Models → Providers, or use a model on this computer.", p.name));
         }
