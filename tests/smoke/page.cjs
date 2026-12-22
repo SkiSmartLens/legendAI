@@ -1896,6 +1896,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ask.click();
     check(!w.document.querySelector(".math-panel") && /Step 2 doesn't follow/.test($("#prompt").value) && /don't give me the final answer/.test($("#prompt").value), "Ask why puts a hint request in the message box");
     $("#prompt").value = ""; $("#prompt").dispatchEvent(new w.Event("input"));
+    // Math work in a question goes to the model with what the checker found
+    const sentM = run("newChat(); current.items.push({ role: 'user', content: 'Is this right?\\n2(x + 3) = 10\\n2x + 3 = 10', ts: 1 }); const m = chatMessages(); current.items = []; JSON.stringify(m[m.length - 1].content)");
+    check(/step checker on this computer/.test(sentM) && /2x \+ 3 = 10/.test(sentM), "a math question carries the checker's finding: " + sentM.slice(0, 160));
   }
   // Focus sessions: a timer in the sidebar, the end written in the project, the task marked done from there
   {

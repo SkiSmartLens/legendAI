@@ -483,5 +483,23 @@
     return { box, go, out, close };
   }
 
-  window.NHMath = { parse, readLine, check, solve, open };
+  /**
+   * For a question with math work in it (two or more lines with =): what the checker found, as a note that goes
+   * with the question, so a small model doesn't miss a wrong step or call a right one wrong. "" when there's
+   * nothing to say.
+   */
+  function noteFor(text) {
+    const lines = String(text || "").split("\n").filter((l) => l.trim());
+    if (lines.length < 2 || lines.length > 40 || lines.filter((l) => l.includes("=")).length < 2) return "";
+    let res;
+    try { res = check(lines.join("\n")); } catch { return ""; }
+    const judged = res.filter((r) => r.status === "ok" || r.status === "wrong");
+    if (!judged.length || res.filter((r) => r.status !== "unread").length < 2) return "";
+    const wrong = res.findIndex((r) => r.status === "wrong");
+    if (wrong >= 0) return `(A step checker on this computer compared each line of the work above with the line before. The first line that doesn't follow is "${res[wrong].text}": ${res[wrong].note} Check this yourself before you answer.)`;
+    if (judged.every((r) => r.status === "ok")) return "(A step checker on this computer compared each line of the work above with the line before, and each one it could check follows. Don't call a step wrong unless you're sure.)";
+    return "";
+  }
+
+  window.NHMath = { parse, readLine, check, solve, open, noteFor };
 })();

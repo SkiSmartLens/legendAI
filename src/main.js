@@ -1446,6 +1446,11 @@ function chatMessages() {
       + (refLast ? `Reference files for this project:\n\n${ref}\n\n---\n\n` : "") + (notesLast ? `(${notes.join(" ")})\n\n` : "");
     if (last?.role === "user") msgs[msgs.length - 1] = { ...last, content: before + last.content };
   }
+  // 0.8: math work in the question is checked step by step on this computer first (mathcheck.js)
+  const lastQ = msgs[msgs.length - 1];
+  const asked = current.items[current.items.length - 1];
+  const mathNote = lastQ?.role === "user" && asked?.role === "user" && typeof lastQ.content === "string" ? window.NHMath?.noteFor(asked.content) : "";
+  if (mathNote) msgs[msgs.length - 1] = { ...lastQ, content: `${lastQ.content}\n\n${mathNote}` };
   if (!window.NHVision) return fitContext(withEffortNote(msgs));
   return NHVision.toParts(fitContext(withEffortNote(NHVision.prepare(msgs)))); // pictures as image_url parts
 }

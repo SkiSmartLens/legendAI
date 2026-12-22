@@ -159,7 +159,8 @@ Extensions, each a full page.
 - **Check my math steps** (Go anywhere): write your work one step a line and New Horizon checks, on this
   computer and without a model, that each line means the same as the one before. Expressions are compared at
   numbers, and equations by their solutions, so a lost answer (dividing by x) or an added one (squaring both
-  sides) is named. Ask why sends the step to the model for a hint, not the answer.
+  sides) is named. Ask why sends the step to the model for a hint, not the answer. When you ask a question with your
+  work in it, the checker's finding goes with it, so even a small model doesn't miss the wrong step.
 - **Check against a rubric** (canvas): paste the rubric and New Horizon reads your writing against each part,
   with a score in the rubric's terms, the words that show it (press to find them in the text) and one change to
   ask for. The rubric is kept with the project. It's New Horizon's reading, not a teacher's grade.
