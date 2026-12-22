@@ -1003,9 +1003,10 @@ mod tests {
             assert!(all.iter().filter_map(|v| v["data"].as_str()).all(|t| t.len() <= PIECE_MAX));
             // Batched: far fewer messages than events (at most about one per FLUSH_EVERY, or per PIECE_MAX).
             assert!(r.messages * 4 < 4000, "{} messages", r.messages);
-            // Little added wait (generous bounds: test machines are busy, and tests run unoptimized).
+            // Little added wait (generous bounds: test machines are busy, and tests run unoptimized; a shared
+            // macOS runner once took 180 ms here, so the bound is a quarter second).
             let p50_added = r.waits[2000] as i128 - d.waits[2000] as i128;
-            assert!(p50_added < 100_000, "p50 added {p50_added} us");
+            assert!(p50_added < 250_000, "p50 added {p50_added} us");
             assert!(r.total < d.total + Duration::from_millis(500) || r.total < d.total * 2, "{:?} vs {:?}", r.total, d.total);
         }
     }
