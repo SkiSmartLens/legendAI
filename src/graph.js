@@ -42,7 +42,8 @@
   /** A tiny Pratt parser: returns (x) => number, or null if the text isn't an expression in x. */
   function compile(src) {
     const toks = [];
-    const re = /\s*(log(?:10|2)(?=\s*\()|\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-zA-Zπ]+|[-+*/^(),|!])/y; // log10(x), log2(x)
+    // No 2e+1 numbers: in a math class 2e+1 is 2 times e, plus 1 (and 3e-2x is 3e - 2x).
+    const re = /\s*(log(?:10|2)(?=\s*\()|\d+\.?\d*|\.\d+|[a-zA-Zπ]+|[-+*/^(),|!])/y; // log10(x), log2(x)
     let at = 0;
     while (at < src.length) {
       re.lastIndex = at;
