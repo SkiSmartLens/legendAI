@@ -143,7 +143,10 @@ window.NHImagine = {
 
 // ---------------- noticing a picture request ----------------
 const IMG_GENERIC = "picture|image|pic|photo|photograph|drawing|painting|illustration|sketch|portrait|wallpaper|artwork|poster|logo|icon|render";
-const IMG_NOT_A_SUBJECT = /^(out|up|on|from|in|conclusions?|attention|lots|a (plan|comparison|parallel|distinction|line|conclusion|blank)|the (line|conclusion|curtains)|(?:an? |the |my )?(?:graphs?|plots?|charts?|tables?|number lines?|parabolas?|functions?|equations?|slope|axes|diagram of|venn diagram|histogram|box plot|scatter ?plot|free[- ]body diagram|unit circle))\b|^(?:y|f\s*\(\s*x\s*\))\s*=/i;
+const IMG_NOT_A_SUBJECT = /^(out|up|on|from|in|conclusions?|attention|lots|a (plan|comparison|parallel|distinction|line|conclusion|blank)|the (line|conclusion|curtains))\b/i;
+// Math to draw (a graph, a chart): the graph tools do it. Not used after "a picture of", and only clear
+// math phrases, since a table, a plot of land or a snowy slope are pictures.
+const IMG_MATH = /^(?:an? |the |my )?(?:graphs?|charts?|number lines?|parabolas?|functions?|equations?|axes|diagram of|venn diagram|histogram|box plot|scatter ?plot|free[- ]body diagram|unit circle|plots? of (?:y|f|the (?:function|equation|data|points))|tables? of values|slope fields?|the slope of)\b|^(?:y|f\s*\(\s*x\s*\))\s*=/i;
 
 /**
  * The picture description in a message that asks for a picture, or null.
@@ -171,7 +174,7 @@ function imgRequest(text) {
     let subject = clean(m[2]);
     const inner = subject.match(new RegExp(`^(?:an?|the|some)\\s+(?:${IMG_GENERIC})s?\\s+(?:of|showing)\\s+(.+)$`, "is"));
     if (inner) subject = inner[1];
-    if (!subject || IMG_NOT_A_SUBJECT.test(subject) || subject.split(/\s+/).length > 120) return null;
+    if (!subject || IMG_NOT_A_SUBJECT.test(subject) || (!inner && IMG_MATH.test(subject)) || subject.split(/\s+/).length > 120) return null;
     if (/\b(realistic|photo|photograph|photorealistic|lifelike)\b/i.test(subject)) return subject;
     const style = { draw: "a drawing of", paint: "a painting of", sketch: "a pencil sketch of", illustrate: "an illustration of" }[m[1].toLowerCase()];
     return `${style} ${subject}`;

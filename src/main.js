@@ -2676,6 +2676,7 @@ async function runQueueNow() {
 
 function pauseDownloads() {
   if (!activeDownload) return;
+  window.NHSetup?.forget(activeDownload); // paused by hand: not resumed when the internet comes back
   pausePending = activeDownload; // sent again with the first progress, in case it came before the download began
   invoke("cancel_download", { id: activeDownload });
 }
@@ -2715,6 +2716,7 @@ async function useModel(id, opts = {}) {
 async function removeModel(id) {
   if (!confirm(window.NHSetup?.removeText(id) || "Remove this model from your computer? You can download it again later.")) return;
   try { await invoke("delete_model", { id }); } catch (err) { alert(err); }
+  window.NHSetup?.forget(id);
   await loadModels();
   refreshModelViews();
 }

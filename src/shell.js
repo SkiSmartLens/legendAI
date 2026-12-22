@@ -77,6 +77,8 @@
     if (typeof closeDrawer === "function") closeDrawer();
     focusNext = id !== "chat";
     if (id === "chat") {
+      const fns = before; before = [];
+      for (const fn of fns) { try { fn(); } catch { /* a page's own save */ } }
       host.innerHTML = "";
       setTimeout(() => els?.prompt?.focus(), 0);
       return;
@@ -133,9 +135,21 @@
   // Opening a chat (or a new one) from anywhere goes back to the Chat section.
   const goChat = () => { if (shown !== "chat") go("chat"); };
   document.getElementById("new-chat")?.addEventListener("click", goChat);
-  document.getElementById("history")?.addEventListener("click", (e) => { if (e.target.closest("button, a, [role=button], .h-item, li")) goChat(); });
+  // Only a click that opens a chat: a row's own menu, rename or delete stays on the page.
+  document.getElementById("history")?.addEventListener("click", (e) => {
+    if (e.target.closest(".chat-item .open")) goChat();
+  });
+  // Escape leaves a page only when nothing else was open (a dialog, the drawer, a menu). Seen before
+  // main.js's own Escape closes them (capture), so closing one doesn't also leave the page.
+  let escCloses = false;
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && shown !== "chat" && !document.querySelector(".overlay:not([hidden])") && !e.target?.closest?.("input, textarea, select, [contenteditable]")) go("chat");
+    if (e.key !== "Escape") return;
+    const open = (sel) => [...document.querySelectorAll(sel)].some((n) => n.getClientRects().length > 0); // shown, not just not hidden
+    escCloses = !!document.querySelector(".overlay:not([hidden])") || open('[role="menu"]:not([hidden]), [role="dialog"]:not([hidden])') ||
+      !!els?.app?.classList.contains("drawer");
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && shown !== "chat" && !escCloses && !e.defaultPrevented && !e.target?.closest?.("input, textarea, select, [contenteditable]")) go("chat");
   });
 
   // ---------------- the badge: where answers run ----------------

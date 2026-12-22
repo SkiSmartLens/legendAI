@@ -8,6 +8,8 @@
   // New Horizon, or Mini on a processor without AVX2 (engine_info's starter, cpu.rs).
   let STARTER = "legend";
   let timer = null;
+  let starting = false; // useModel({first}) is waiting or running: no second start
+  let doneTicks = 0;
   let saved = null; // the start screen's own words, put back when the model is ready
 
   const starter = () => models.find((m) => m.id === STARTER);
@@ -52,7 +54,9 @@
       $("firstrun-retry")?.remove();
       $("firstrun-cloud")?.remove();
       if (saved != null && $("empty-text")) $("empty-text").textContent = saved;
-      useModel(m.id, { first: true }); // starts the engine and waits for it (main.js); a cloud answer finishes first
+      starting = true;
+      // starts the engine and waits for it (main.js); a cloud answer finishes first
+      Promise.resolve(useModel(m.id, { first: true })).catch(() => {}).finally(() => { starting = false; });
       return;
     }
     const d = downloads[STARTER] || {};
@@ -62,7 +66,14 @@
       const pct = Math.min(99, Math.floor(((d.received || 0) * 100) / total));
       return show(`Downloading New Horizon's AI: ${pct}% of ${fmtGB(total)}`);
     }
-    if (d.stage === "done") return show("Getting ready…"); // finished: the model list is being read again
+    if (d.stage === "done") {
+      // Finished: the model list is being read again. If that keeps failing, read it again here, then offer a retry.
+      doneTicks++;
+      if (doneTicks % 7 === 0 && typeof loadModels === "function") loadModels().catch(() => {});
+      if (doneTicks < 40) return show("Getting ready…");
+      return show("The download finished, but New Horizon couldn't read its models yet.", "Try again");
+    }
+    doneTicks = 0;
     // Stopped: paused from the sidebar, or an error (a lost connection resumes by itself, setup.js).
     const msg = String(d.message || "").replace(/^Error:\s*/, "");
     if (/paused/i.test(msg)) return show("The download is paused. It carries on from where it stopped.", "Continue");
@@ -77,7 +88,7 @@
     handle(info) {
       if (!info?.needs_model) return false;
       if (info.starter && !isDownloading(STARTER)) STARTER = info.starter;
-      if (timer) return true;
+      if (timer || starting) return true;
       if (saved == null) saved = $("empty-text")?.textContent ?? "";
       if (!ready() && !isDownloading(STARTER)) queueDownloads([STARTER]);
       tick();

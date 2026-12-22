@@ -105,10 +105,12 @@
     const opener = buttonOf(menu); // found before the menu may leave the page
     // A menu made for the moment (the canvas Download menu, a pop-up menu) has its own close, or goes away whole:
     // left hidden in the page, its button would take it for open and close it on the next press.
+    const had = menu.contains(document.activeElement);
     if (menu._nhClose) menu._nhClose();
     else if (menu.id) menu.hidden = true;
     else menu.remove();
     opener?.setAttribute("aria-expanded", "false");
+    if (had && opener?.isConnected && (!menu.isConnected || menu.hidden)) opener.focus(); // back to where the person was
   });
   document.addEventListener("keydown", (e) => {
     const menu = e.target.closest?.('[role="menu"]');

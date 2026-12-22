@@ -20,6 +20,12 @@
 
   const nameOf = (id) => models.find((m) => m.id === id)?.name || "the model";
 
+  /** A download paused, removed or running again: it no longer resumes by itself when the internet is back. */
+  function forget(id) {
+    offline.delete(id);
+    for (const m of models) if (m.id === id || (m.shares || []).includes(id)) offline.delete(m.id);
+  }
+
   /** Remembered by main.js runQueue when a download fails (not when it is paused). */
   function stopped(id, message) {
     stop = { id, message: String(message).replace(/^Error:\s*/, "") };
@@ -45,6 +51,7 @@
       const d = e.payload || {};
       if (d.stage === "downloading" || d.stage === "checking" || d.stage === "done") {
         if (stop && (d.id === stop.id || (models.find((m) => m.id === stop.id)?.shares || []).includes(d.id))) stop = null;
+        forget(d.id); // running again: not one to resume by itself any more
         const bar = $("dl-box")?.querySelector(".bar");
         if (bar) bar.hidden = false;
       }
@@ -57,7 +64,7 @@
     if (offline.size) {
       const ids = [...offline].filter((id) => !models.find((m) => m.id === id)?.installed);
       offline.clear();
-      stop = null;
+      if (stop && ids.includes(stop.id)) stop = null; // another download's own error stays shown
       const bar = $("dl-box")?.querySelector(".bar");
       if (bar) bar.hidden = false;
       if (ids.length) queueDownloads(ids);
@@ -216,6 +223,6 @@
     });
   }
 
-  window.NHSetup = { fits, stopped, stoppedBox, discard, removeText, allText, getMore, loadingText, installFailed, nameOf };
+  window.NHSetup = { fits, stopped, forget, stoppedBox, discard, removeText, allText, getMore, loadingText, installFailed, nameOf };
   if (models.length) refreshModelViews(); // main.js may have loaded the models before this file ran
 })();
