@@ -107,8 +107,15 @@
       if (!window.NHIdentity) return "";
       const m = /\b(?:verify|prove|show|check)(?:\s+that)?(?:\s+the)?(?:\s+(?:trig(?:onometric)?\s+)?identity)?\s*:?\s+(.+?=.+?)\s*[.?!]?\s*$/i.exec(t) || /\bis\s+(.+?=.+?)\s+an\s+identity\s*\??\s*$/i.exec(t);
       if (!m || /\b(?!(?:sin|cos|tan|sec|csc|cot|log|ln|sqrt|abs|exp|pi|sinh|cosh|tanh)\b)[a-z]{2,}\b/i.test(m[1]) || (m[1].match(/=/g) || []).length !== 1) return "";
+      // "check 3x + 2 = 14" is an equation to solve, not an identity: ask for the word or a function.
+      if (!/\bidentity\b/i.test(t) && !/\b(?:sin|cos|tan|sec|csc|cot|log|ln|sqrt|abs|exp|sinh|cosh|tanh)\b/i.test(m[1])) return "";
       try {
         const r = NHIdentity.check(m[1]);
+        // i is the imaginary unit and n, k, m usually stand for whole numbers: testing real values would mislead.
+        if (/^[ijnkm]$/i.test(r.v)) return "";
+        const xs = (a) => a.map((x) => String(Number(x.toPrecision(6)))).join(", ");
+        const gaps = [r.onlyLeft.length ? `the right side isn't defined at ${r.v} = ${xs(r.onlyLeft)}` : "", r.onlyRight.length ? `the left side isn't defined at ${r.v} = ${xs(r.onlyRight)}` : "", r.neither.length ? `neither side is defined at ${r.v} = ${xs(r.neither)}` : ""].filter(Boolean);
+        if (r.same && gaps.length) return wrap(`${r.left} = ${r.right}`, `both sides agree wherever both are defined (${r.tested} values tested), but ${gaps.join(" and ")}, so it is an identity only where both sides are defined`);
         if (r.same) return wrap(`${r.left} = ${r.right}`, `both sides agree at all ${r.tested} values tested, so it is very likely an identity (a check by testing, not a proof)`);
         const c = r.counter, f = (y) => String(Number(y.toPrecision(10)));
         return wrap(`${r.left} = ${r.right}`, `NOT an identity: at ${r.v} = ${f(c.x)} the left side is ${f(c.l)} and the right side is ${f(c.r)}`);
@@ -116,20 +123,26 @@
     },
     // Conics: "what kind of conic is 4x^2 + 9y^2 = 36", "put x^2 + y^2 - 4x + 6y - 12 = 0 in standard form"
     (t) => {
-      if (!window.NHConic || !/\b(conic|circle|ellipse|hyperbola|parabola|standard form|center|centre|foci|focus|vertices|asymptotes?)\b/i.test(t)) return "";
-      const m = /([-+\d.\s()xy^²*\/]+=\s*[-+\d.\s()xy^²*\/]+?)\s*(?:[.?!,]|\s(?:in|and|then|by|to|for|into|with)\b|$)/i.exec(t);
-      if (!m || !/x/i.test(m[1]) || !/y/i.test(m[1]) || !/[\^²]/.test(m[1])) return "";
+      if (!window.NHConic || !/\b(conic|circle|ellipse|hyperbola|parabola|standard form|center|centre|foci|focus|vertices|asymptotes?|classify|identify the (?:graph|curve|shape))\b/i.test(t)) return "";
+      const m = /(?:^|[^\w.^²)])((?:[-+(\d]|[xy](?![a-z]))[-+\d. \t()xy^²*\/]*=[ \t]*[-+\d. \t()xy^²*\/]*?)[ \t]*(?:[.?!,](?!\d)|[ \t](?:in|and|then|by|to|for|into|with)\b|$)/im.exec(t);
+      if (!m) return "";
+      const eq = m[1].trim().replace(/^\d+[.)][ \t]+/, "");
+      if (!/x/i.test(eq) || !/y/i.test(eq) || !/[\^²]/.test(eq)) return "";
+      // "y = 2(x - 1)^2 + 3 in standard form" is a quadratic, whose standard form is y = ax² + bx + c.
+      const sq = (v) => new RegExp(`${v}\\s*\\)?\\s*(?:\\^\\s*\\(?\\s*2|²)`, "i").test(eq);
+      if (!/\b(conic|focus|foci|directrix)\b/i.test(t) && ((/^y\s*=/i.test(eq) && !sq("y")) || (/^x\s*=/i.test(eq) && !sq("x")))) return "";
       try {
-        const r = NHConic.study(m[1].trim());
+        const r = NHConic.study(eq);
         const facts = r.facts.map(([k, v]) => `${k}: ${v}`).join("; ");
-        return wrap(m[1].trim(), `it's ${r.kind}; standard form ${r.standard}${facts ? `; ${facts}` : ""}`);
+        return wrap(eq, `it's ${r.kind}; standard form ${r.standard}${facts ? `; ${facts}` : ""}`);
       } catch { return ""; }
     },
     // Matrices: "the determinant (and inverse) of [[1, 2], [3, 4]]"
     (t) => {
-      if (!window.NHMatrix || !/\b(determinant|det|inverse|rref|row reduce|reduced row|rank)\b/i.test(t)) return "";
-      const m = /(\[\s*\[[\d\s,.\-\/\]\[]+\]\s*\])/.exec(t);
-      if (!m) return "";
+      if (!window.NHMatrix || !(/\b(determinant|det|inverse|rref|row reduce|reduced row)\b/i.test(t) || (/\b(matrix|matrices)\b/i.test(t) && /\brank\b/i.test(t)))) return "";
+      const all = t.match(/\[\s*(?:\[[\d\s,.\-\/]*\]\s*,?\s*)+\]/g) || [];
+      if (all.length !== 1) return "";
+      const m = [all[0], all[0]];
       try {
         const A = NHMatrix.read(m[1], "A");
         if (!A) return "";
