@@ -3126,6 +3126,26 @@ $("cm-export-html").onclick = () => { closeChatMenu(); exportChatHtml(); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 $("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js
+// 0.8: a short name for the chat, from what it's about (the model answering now reads its start).
+$("cm-title").onclick = async () => {
+  closeChatMenu();
+  const c = current;
+  if (!c.items.length || !window.NHProjects?.askOnce) return;
+  if (busy) { setToast("Wait for the answer to finish, then name the chat."); return; }
+  const text = NHProjects.transcript(c, 3000);
+  setToast("Finding a name…", 4000);
+  try {
+    const name = await NHProjects.askOnce("Give this conversation a short, specific title of 3 to 6 words. Answer with the title only: no quotes, no full stop.", text, 30, "summary", undefined,
+      { chat: c, project: c.project || null, route: window.NHRoute?.localOnly(c.project, c) ? "local" : undefined });
+    const t = String(name || "").split("\n")[0].replace(/^["'“”*#\s]+|["'“”*.\s]+$/g, "").slice(0, 60);
+    if (!t) { setToast("The model gave no name. Try again, or rename it in the chat list."); return; }
+    c.title = t;
+    saveChats();
+    if (c === current) els.title.textContent = t;
+    renderList();
+    setToast(`Named "${t}".`, 4000);
+  } catch (e) { setToast(String(e?.message || e), 6000); }
+};
 // 0.8: one model for this chat (router.js decide), or routing as usual.
 $("cm-model").onclick = (ev) => {
   ev.stopPropagation();

@@ -1094,6 +1094,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(800);
     check(run("current.items.every((it) => it.ts > 0)") && w.document.querySelectorAll("#messages .msg-time").length >= 2, "new messages show when they arrived");
   }
+  // Name a chat from what it's about
+  {
+    const was = localReply;
+    localReply = "\"Plants Under Blue Light.\"";
+    w.NHShell.go("chat");
+    run(`openChat(${JSON.stringify(run("chats.find((c) => c.items.length > 1).id"))})`);
+    await sleep(40);
+    $("#cm-title").click();
+    await sleep(400);
+    localReply = was;
+    check(run("current.title") === "Plants Under Blue Light", "a chat can be named from what it's about: " + run("current.title"));
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
