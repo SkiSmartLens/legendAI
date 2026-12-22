@@ -1475,6 +1475,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/Done for now/.test(rv().textContent) && /Next cards: (tomorrow|in \d+ days)/.test(rv().textContent) && /Your decks/.test(rv().textContent), "the sitting ends with when the next cards are due: " + rv().querySelector(".review-sub")?.textContent);
     w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check(w.document.querySelector(".review-overlay").hidden, "Esc closes the review");
+    run("newChat()");
+    await sleep(20);
+    check([...w.document.querySelectorAll(".resume-item")].some((b) => /Flashcards to review/.test(b.textContent)) || w.NHReview.dueCount() === 0, "the start screen offers due cards");
     const bk = await w.NHBackup.make();
     check(Array.isArray(bk.cards) && bk.cards.length === w.NHReview.cards.length, "backups keep the review cards");
   }

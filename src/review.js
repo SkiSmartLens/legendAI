@@ -70,6 +70,7 @@
     if (!box) return;
     box.hidden = true;
     document.removeEventListener("keydown", onKey, true);
+    document.dispatchEvent(new Event("nh:rendered")); // the start screen's count of due cards
     if (opener && document.contains(opener)) opener.focus();
   }
   function onKey(e) {
@@ -146,6 +147,8 @@
     }
     return wrap;
   }
+  // The start screen's "Pick up where you left off" lists due cards once the database has answered.
+  ready.then(() => { if (dueNow().length) document.dispatchEvent(new Event("nh:rendered")); });
   async function open() {
     await ready;
     opener = document.activeElement;

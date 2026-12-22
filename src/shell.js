@@ -254,6 +254,8 @@
       if (waiting) items.push(["Waiting for your OK", waiting.name, () => go("workflows", { kind: "run", id: waiting.id })]);
       const due = window.NHProjects?.dueSoon?.(2)?.[0];
       if (due) items.push([`${due.words.text} · ${due.project.name}`, due.task.text, () => go("projects", due.project.id)]);
+      const cards = window.NHReview?.dueCount?.() || 0; // 0.8 (review.js)
+      if (cards) items.push(["Flashcards to review", `${cards} card${cards === 1 ? "" : "s"} due`, () => window.NHReview.open()]);
       const proj = (typeof projects !== "undefined" ? projects : []).filter((p) => p.activity?.length && !p.archived).sort((a, b) => b.activity[0].ts - a.activity[0].ts)[0];
       if (proj) items.push(["Your project", proj.name, () => go("projects", proj.id)]);
       const used = (typeof chats !== "undefined" ? chats : []).filter((c) => c !== (typeof current !== "undefined" ? current : null) && c.items?.length && c.mode !== "work");

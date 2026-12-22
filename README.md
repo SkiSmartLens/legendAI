@@ -118,6 +118,13 @@ Extensions, each a full page.
 - **The canvas for writing:** open it blank (Go anywhere → Write in the canvas) and ask for a first draft, or open
   a Word, text or Markdown file to edit; one-click Fix spelling and grammar, Shorter, Clearer, More formal; a word
   count; save as Word.
+- **Math that looks like math:** formulas in answers ($…$, $$…$$) are drawn as real fractions, roots, matrices
+  and boxed answers (KaTeX, offline), and Word files keep them as Word equations you can edit.
+- **Graphs:** an answer can draw the graph of a function (y = x^2 - 3x + 2, sin x, 2|x - 3| + 1 and more) with
+  the values under the pointer; the /graph prompt asks for a graph and its key features.
+- **Flashcards that come back:** "Add to my review cards" under flashcards or a quiz, then Review flashcards
+  (Go anywhere, Knowledge or the start screen) shows the cards that are due; Again, Hard, Good or Easy decides
+  when each comes back (1, 3, 7, 16, 35, then 90 days).
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,

@@ -123,6 +123,14 @@ models. See README.md for features and build steps.
   page code (older Mac web views can't parse them).
 - Canvas: NHCanvas.blank()/openFile() (Go anywhere actions), #canvas-quick buttons (writing only), canvasCount
   (#canvas-count), canvasChange drafts from an empty canvas (`fresh`).
+- Math: chat.js texHtml (window.katex from src/vendor/katex.min.js, MathML output, trust off; <menclose> rewritten
+  to <mrow class> by notation; readable-text mathHtml when KaTeX fails or a $$ block is still streaming). docx.js
+  texToOmml/omml turn KaTeX's MathML into Word OMML (eqArr for aligned rows, m:m for matrices). Inline $…$ and $$…$$
+  need TeX in them so money and "($$)" stay text.
+- Graphs: graph.js NHGraph (its own parser: no eval; "*i" implicit multiplication, "|(" "|)" absolute values,
+  autoX/autoY ranges, at most 60 grid lines); chat.js codeBlock draws ```graph/```plot only for a closed fence.
+- Review cards: review.js NHReview (kv "cards" in db.rs KV_KEYS; boxes DAYS [0,1,3,7,16,35,90]; backups carry
+  cards, weekly ones without private chats' cards); studyKeep "Add to my review cards"; start screen resume row.
 - Practice: practice.js (NHPractice.ROLES: chat notes = the role, a first message with a [part] selected; shown
   with #ideas).
 - Weekly backups: autobackup.rs (autobackup.json in app data {dir, last, file}; autobackup_pick uses the folder
