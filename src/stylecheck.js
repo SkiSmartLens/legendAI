@@ -42,6 +42,10 @@
   const WORD = "[A-Za-z\\u00C0-\\u024F'’]";
 
   /** The findings in English writing: [{kind, start, end, name, tip}], in text order. */
+  // The heading of a list of sources (Works Cited, Work Cited, References, Bibliography, Sources).
+  const SOURCES = /^(?:#{1,6}\s*)?(works? cited|works consulted|references|bibliography|sources)\s*:?$/i;
+  /** A name or title for matching and ordering: accents off, apostrophes and spaces out (O'Brien = obrien). */
+  const fold = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’\s-]/g, "").toLowerCase();
   function check(t) {
     const out = [];
     const add = (kind, start, end, tip) => out.push({ kind, start, end, name: t.slice(start, end), tip });
@@ -52,7 +56,7 @@
         const s = line.trim();
         if (/^```/.test(s)) fence = !fence;
         // A list of sources: its heading and everything under it, up to the next heading.
-        if (/^(?:#{1,6}\s*)?(works cited|works consulted|references|bibliography|sources)\s*:?$/i.test(s)) sources = true;
+        if (SOURCES.test(s)) sources = true;
         else if (/^#{1,6}\s/.test(s)) sources = false;
         if (sources || fence || /^```/.test(s) || /^#{1,6}\s/.test(s) || /^>/.test(s)) skip.push([at, at + line.length]);
         at += line.length + 1;
@@ -141,7 +145,7 @@
     // sentence on its own (a "dropped" quote) needs the writer's own words to bring it in.
     {
       const cites = /\([^()\n]{0,60}\d[^()\n]{0,10}\)|\([A-Z][A-Za-z.'’ -]{1,40}\)/;
-      const essay = skip.some(([a]) => /^(?:#{1,6}\s*)?(works cited|works consulted|references|bibliography|sources)/i.test(t.slice(a, a + 40).trim()))
+      const essay = skip.some(([a]) => SOURCES.test(t.slice(a, t.indexOf("\n", a) < 0 ? undefined : t.indexOf("\n", a)).trim()))
         || quotes.some((q) => cites.test(t.slice(q.end, q.end + 40)));
       for (const q of quotes) {
         if (skipped(q.start)) continue;
@@ -160,36 +164,58 @@
       let at = 0, inList = false;
       for (const line of t.split("\n")) {
         const s = line.trim();
-        if (/^(?:#{1,6}\s*)?(works cited|works consulted|references|bibliography)\s*:?$/i.test(s)) inList = true;
-        else if (inList && /^#{1,6}\s/.test(s)) inList = false;
-        else if (inList && s) lines.push({ start: at + line.indexOf(s), end: at + line.indexOf(s) + s.length, text: s });
+        if (SOURCES.test(s)) inList = true;
+        // The list ends at a heading: a Markdown one, or a short line of its own like "Appendix" or "Notes".
+        else if (inList && (/^#{1,6}\s/.test(s) || (/^[A-Z][A-Za-z ]{2,30}:?$/.test(s) && s.split(/\s+/).length <= 3 && !/[.,]/.test(s)))) inList = false;
+        else if (inList && s) {
+          const item = { start: at + line.indexOf(s), end: at + line.indexOf(s) + s.length, text: s };
+          // A wrapped entry's next line (indented, or starting with vol., pp., a link or a small letter) joins it.
+          const prev = lines[lines.length - 1];
+          if (prev && (/^\s/.test(line) || /^(vol\.|pp?\.|no\.|https?:|doi|www\.|[a-z])/.test(s))) { prev.end = item.end; prev.text += " " + s; }
+          else lines.push(item);
+        }
         at += line.length + 1;
       }
-      const keyOf = (e) => (e.replace(/^[-*•\d.)\s]+/, "").replace(/^["“'‘]+/, "").replace(/^(the|a|an)\s+/i, "").match(/[A-Za-z][A-Za-z'’-]*/) || [""])[0].toLowerCase();
-      const entries = lines.filter((l) => /[A-Za-z]{2}/.test(l.text) && l.text.length > 12).map((l) => ({ ...l, key: keyOf(l.text) }));
+      // "---." (or "———.") is the author of the entry above it, again.
+      const again = /^[-—–]{2,}\.?/;
+      const authorOf = (e) => e.replace(/^[*•\d.)\s]+/, "").replace(/^["“'‘]+/, "").replace(/^(the|a|an)\s+/i, "").split(/\.(\s|$)/)[0];
+      const keyOf = (e) => (fold(authorOf(e).split(/[\s,]/)[0]) || "").replace(/[^\p{L}\d]/gu, "");
+      const entries = [];
+      for (const l of lines) {
+        if (!/\p{L}{2}/u.test(l.text) || l.text.length <= 12) continue;
+        const prev = entries[entries.length - 1];
+        if (again.test(l.text) && prev) entries.push({ ...l, key: prev.key, order: prev.order, same: true });
+        else entries.push({ ...l, key: keyOf(l.text), order: fold(authorOf(l.text)) });
+      }
       if (entries.length) {
         for (let i = 1; i < entries.length; i++) {
-          if (entries[i].key && entries[i - 1].key && entries[i].key.localeCompare(entries[i - 1].key) < 0) {
+          if (entries[i].same) continue;
+          if (entries[i].order && entries[i - 1].order && entries[i].order.localeCompare(entries[i - 1].order, undefined, { sensitivity: "base" }) < 0) {
             add("sources", entries[i].start, entries[i].end, `Out of order: Works Cited goes in alphabetical order, so this comes before "${entries[i - 1].text.slice(0, 30)}…"`);
             break;
           }
         }
-        const body = t.slice(0, entries[0].start);
+        const body = t.slice(0, t.lastIndexOf("\n", entries[0].start) + 1);
         const keys = new Set(entries.map((e) => e.key));
         const named = new Set();
-        const re = /\(([A-Z][A-Za-z'’-]+)(?:\s+(?:and|&)\s+[A-Z][A-Za-z'’-]+|\s+et al\.?)?,?\s*(?:\d[\d\-–, ]*)?\)/g;
-        let m;
+        // (Author page): with a page or line number, so (WHO), (Nick) and (April 1925) aren't taken for citations.
+        const re = /\((\p{Lu}[\p{L}'’-]+)(?:\s+(?:and|&)\s+\p{Lu}[\p{L}'’-]+|\s+et al\.?)?(?:,\s*[^()\d\n]{1,40})?,?\s*(\d[\d\-–, ]*)?\)/gu;
+        let m, cited = 0;
         while ((m = re.exec(body))) {
-          const k = m[1].toLowerCase();
+          const k = fold(m[1]);
           named.add(k);
+          if (!m[2]) continue;
+          cited++;
           if (!keys.has(k) && !/^(i|ii|iii|iv|v|vi|see|qtd|ibid|fig|figure|table|ch|chapter|par|para|line|lines|act|scene)$/i.test(k)) {
             add("sources", m.index, m.index + m[0].length, `No Works Cited entry starts with ${m[1]}: add one, or spell the name as the entry does`);
           }
         }
-        for (const e of entries) {
+        // Entries never cited: only once there's an essay above the list that cites something.
+        const essayWords = (body.match(/\S+/g) || []).length;
+        if (essayWords >= 100 || cited) for (const e of entries) {
           if (!e.key || named.has(e.key)) continue;
           // Named in a signal phrase (As Fitzgerald writes, … (45)) counts as cited.
-          if (new RegExp(`\\b${e.key.replace(/[^a-z'’-]/g, "")}\\b`, "i").test(body)) continue;
+          if (fold(body.replace(/[^\p{L}\s]/gu, " ")).length && (" " + body.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’-]/g, "").toLowerCase().replace(/[^\p{L}\d]+/gu, " ") + " ").includes(" " + e.key + " ")) continue;
           add("sources", e.start, e.end, "Not cited in the essay: cite it where you use it, or take it off the list");
         }
       }

@@ -12,6 +12,7 @@
   function split(src) {
     const s = String(src || "").replace(/<\s+=/g, "<=").replace(/>\s+=/g, ">=").replace(/≤|≦|=<|⩽/g, "<=").replace(/≥|≧|=>|⩾/g, ">=").replace(/−/g, "-").trim();
     // An equation (x^2 = 4x + 5) is solved the same way: where the difference is 0.
+    if (!/[<>]/.test(s) && (s.match(/=/g) || []).length > 1) throw new Error("Write one equation with a single = sign.");
     const eq = !/[<>]/.test(s) && /^([^=]+)=([^=]+)$/.exec(s);
     if (eq) return { left: eq[1].trim(), op: "=", right: eq[2].trim() };
     const m = /^(.+?)(<=|>=|<|>)(.+)$/.exec(s);
@@ -29,7 +30,8 @@
     const p = NHMath.parse(text);
     const vars = p.vars.filter((v) => v !== "pi" && v !== "e");
     const v = st.v || vars[0] || "x";
-    const f = (x) => { const y = p.f({ [v]: x }); return Number.isFinite(y) ? (Math.abs(y) < ZERO ? 0 : y) : NaN; };
+    const raw = (x) => { const y = p.f({ [v]: x }); return Number.isFinite(y) ? y : NaN; };
+    const f = (x) => { const y = raw(x); return Number.isFinite(y) ? (Math.abs(y) < ZERO ? 0 : y) : NaN; };
     const sat = OPS[op];
     // Both sides the same for every x (2(x + 3) >= 2x + 6): every x where it's defined, or none.
     const probes = [-7.31, -2.17, -0.53, 0.77, 1.93, 4.41, 9.6].map(f).filter((y) => !Number.isNaN(y));
@@ -42,7 +44,13 @@
       if (c) { if (!c.why.includes(why)) c.why.push(why); if (closed !== undefined) c.closed = closed; }
       else cuts.push({ x, why: [why], closed });
     };
-    if (!same) for (const z of st.zeros || []) add(z, "zero");
+    // A "zero" where the difference is exactly 0 on both sides too isn't one: the two sides only agree to the
+    // last digit there (2^x + 3 = 3 far to the left, e^x = 0 past -745).
+    const pl = NHMath.parse(left), pr = right === "0" ? null : NHMath.parse(right);
+    const size = (x) => Math.abs(pl.f({ [v]: x })) + (pr ? Math.abs(pr.f({ [v]: x })) : 0);
+    const flat = (x) => { const y = raw(x); return y === 0 || Math.abs(y) <= 1e-10 * size(x); };
+    const plateau = (x) => { const d = 1e-3 * (1 + Math.abs(x)); return flat(x - d) && flat(x + d); };
+    if (!same) for (const z of st.zeros || []) if (!plateau(z)) add(z, "zero");
     for (const q of st.poles || []) add(q, "asymptote");
     for (const h of st.holes || []) add(h[0], "hole");
     for (const s of st.stretches || []) for (const e of [s.lo, s.hi]) if (e) add(e.x, e.grows ? "asymptote" : "end", e.closed);
@@ -55,33 +63,55 @@
       }
     }
     // Past ±60, where Study doesn't look: a sign change or an end of the domain further out (x > 100).
+    // Out from ±60 in steps of 5% to a million, on the values as they are (not rounded to 0): every sign
+    // change (x = 70 and x = 90), an exact zero on a step, or where the domain ends.
     const far = (from, dir) => {
-      const xs = [from, 100, 1e3, 1e4, 1e5, 1e6].map((t, i) => (i ? dir * t : t)).filter((t, i) => i === 0 || dir * t > dir * from);
-      for (let i = 0; i + 1 < xs.length; i++) {
+      const xs = [];
+      for (let t = Math.max(dir * from, 60); t <= 1e6; t = t * 1.05 + 0.5) xs.push(dir * t);
+      xs.push(dir * 1e6);
+      let found = 0;
+      for (let i = 0; i + 1 < xs.length && found < 20; i++) {
         let a = xs[i], b = xs[i + 1];
-        const fa = f(a), fb = f(b);
+        const fa = raw(a), fb = raw(b);
         const nanA = Number.isNaN(fa), nanB = Number.isNaN(fb);
         if (nanA && nanB) continue;
-        if (fb === 0) { add(b, "zero"); return; } // a sample right on a zero (x = 100)
+        if (i === 0 && fa === 0 && !plateau(a)) { add(a, "zero"); found++; } // right on the first step (x = -60)
+        if (fb === 0) { if (plateau(b)) return; add(b, "zero"); found++; continue; } // a step right on a zero (x = 100)
         if (nanA !== nanB) { // the domain ends between them
-          for (let k = 0; k < 100; k++) { const m = (a + b) / 2; if (Number.isNaN(f(m)) === nanA) a = m; else b = m; }
+          for (let k = 0; k < 100; k++) { const m = (a + b) / 2; if (Number.isNaN(raw(m)) === nanA) a = m; else b = m; }
           const e = snapX(nanA ? b : a);
-          add(e, "end", !Number.isNaN(f(e)));
+          add(e, "end", !Number.isNaN(raw(e)));
           return;
         }
-        if (Math.sign(fa) !== Math.sign(fb) && fa !== 0 && fb !== 0) {
+        if (fa !== 0 && Math.sign(fa) !== Math.sign(fb)) {
           let lo = a, hi = b, flo = fa;
-          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = f(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
+          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = raw(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
           const x = snapX((lo + hi) / 2);
-          add(x, Math.abs(f(x)) < 1e-6 * (1 + Math.abs(x)) ? "zero" : "asymptote");
-          return;
+          add(x, Math.abs(raw(x)) < 1e-6 * (1 + Math.abs(x)) ? "zero" : "asymptote");
+          found++;
         }
       }
     };
     const snapX = (x) => { const r = Math.round(x * 840) / 840; return Math.abs(r - x) < 1e-6 * (1 + Math.abs(x)) ? r : x; };
     cuts.sort((a, b) => a.x - b.x);
-    far(cuts.length ? Math.floor(cuts[0].x) - 1 : 0, -1);
-    far(cuts.length ? Math.ceil(cuts[cuts.length - 1].x) + 1 : 0, 1);
+    // Zeros that repeat at a fixed step (sin, tan): a pattern of up to 4 that comes back every period.
+    let period = null;
+    {
+      const z = (st.zeros || []).slice().sort((a, b) => a - b);
+      if (!same && z.length >= 8) for (let k = 1; k <= 4 && !period; k++) {
+        const P = z[k] - z[0];
+        if (P > 1e-6 && z.every((x, i) => i + k >= z.length || Math.abs(z[i + k] - x - P) < 1e-6 * (1 + P))) period = { P, base: [] };
+      }
+      if (period) {
+        const P = period.P, seen = [];
+        for (const x of z) { let r = ((x % P) + P) % P; if (Math.abs(r - P) < 1e-6) r = 0; if (!seen.some((q) => Math.abs(q - r) < 1e-6)) seen.push(r); }
+        period.base = seen.sort((a, b) => a - b);
+      }
+    }
+    if (!period) {
+      far(cuts.length ? Math.floor(cuts[0].x) - 1 : 0, -1);
+      far(cuts.length ? Math.ceil(cuts[cuts.length - 1].x) + 1 : 0, 1);
+    }
     cuts.sort((a, b) => a.x - b.x);
     // The pieces between them, each with one test point.
     const pieces = [];
@@ -91,7 +121,9 @@
       const test = lo === -Infinity && hi === Infinity ? 0 : lo === -Infinity ? Math.floor(hi) - 1 : hi === Infinity ? Math.ceil(lo) + 1
         : Number.isInteger(Math.round((lo + hi) / 2)) && Math.round((lo + hi) / 2) > lo && Math.round((lo + hi) / 2) < hi ? Math.round((lo + hi) / 2) : (lo + hi) / 2;
       const value = f(test);
-      pieces.push({ lo, hi, test, value, sign: Number.isNaN(value) ? "undefined" : value > 0 ? "+" : value < 0 ? "−" : "0", yes: !Number.isNaN(value) && sat(value) });
+      // For =, a whole piece is a solution only when both sides are the same everywhere (not just close: 2^x + 3 = 3).
+      const yes = op === "=" ? same && !Number.isNaN(value) : !Number.isNaN(value) && sat(value);
+      pieces.push({ lo, hi, test, value, sign: Number.isNaN(value) ? "undefined" : value > 0 ? "+" : value < 0 ? "−" : "0", yes });
     }
     // Each point: an asymptote or a hole is never in the answer; a zero is exactly 0; an end of the domain is in
     // it only when closed (a rounded √2 can fall just outside: then the value just inside decides).
@@ -137,8 +169,16 @@
     const end = (x) => (x === -Infinity ? "-∞" : x === Infinity ? "∞" : nice(x));
     const single = runs.every((r) => r.lo === r.hi);
     const parts = runs.map((r) => r.lo === r.hi ? `{${nice(r.lo)}}` : `${r.loIn ? "[" : "("}${end(r.lo)}, ${end(r.hi)}${r.hiIn ? "]" : ")"}`);
-    const answer = !runs.length ? "no solution" : runs.length === 1 && runs[0].lo === -Infinity && runs[0].hi === Infinity ? "all real numbers"
+    let answer = !runs.length ? "no solution" : runs.length === 1 && runs[0].lo === -Infinity && runs[0].hi === Infinity ? "all real numbers"
       : single ? `{${runs.map((r) => nice(r.lo)).join(", ")}}` : parts.join(" ∪ ");
+    // A repeating equation: its general form (x = π/6 + 2πk), since the list only covers -60 to 60.
+    let general = null;
+    if (period && op === "=" && period.base.length) {
+      const P = nice(period.P);
+      const step = /^[\d.]+$/.test(P) || P === "π" || /^\d+π$/.test(P) ? `${P === "1" ? "" : P}k` : `(${P})k`;
+      general = period.base.map((b) => `${v} = ${Math.abs(b) < 1e-9 ? "" : nice(b) + " + "}${step}`).join(" or ") + ", for any integer k";
+      answer = general;
+    }
     const words = runs.map((r) => {
       if (r.lo === r.hi) return `${v} = ${nice(r.lo)}`;
       if (r.lo === -Infinity && r.hi === Infinity) return "every real number";
@@ -146,7 +186,7 @@
       if (r.hi === Infinity) return `${v} ${r.loIn ? "≥" : ">"} ${nice(r.lo)}`;
       return `${nice(r.lo)} ${r.loIn ? "≤" : "<"} ${v} ${r.hiIn ? "≤" : "<"} ${nice(r.hi)}`;
     }).join(" or ");
-    return { v, op, left, right, text, pieces, points, runs, answer, words, rounded, same, nice };
+    return { v, op, left, right, text, pieces, points, runs, answer, words: general ? "" : words, rounded, same, nice, period: period ? nice(period.P) : null };
   }
 
   function open(initial = "") {
@@ -193,6 +233,7 @@
       // The sign chart: each piece with its test point, and the points between them.
       if (r.rounded) out.append(el("p", "msg-line", "Some endpoints are rounded decimals: the exact values are the zeros of the expression."));
       if (r.same) out.append(el("p", "msg-line", "Both sides are equal for every x where they're defined."));
+      if (r.period && r.op !== "=") out.append(el("p", "msg-line", `The pattern repeats every ${r.period}; the answer lists it between -60 and 60.`));
       const tbl = el("table", "ineq-chart");
       const cap = el("caption", null, `Sign of ${r.text === r.left ? r.left : `${r.left} - (${r.right})`}`);
       tbl.append(cap);

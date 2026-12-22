@@ -2015,12 +2015,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         ["x^2 ≦ 4", "[-2, 2]"],
         ["x^2 - 4 > = 0", "(-∞, -2] ∪ [2, ∞)"],
         ["sqrt(100 - x) >= 0", "(-∞, 100]"],
+        ["2^x + 3 = 3", "no solution"],
+        ["e^x = 0", "no solution"],
+        ["(x-70)(x-90) = 0", "{70, 90}"],
+        ["(x-100)(x-200) = 0", "{100, 200}"],
+        ["(x-70)(x-90) > 0", "(-∞, 70) ∪ (90, ∞)"],
+        ["sin(x) = 0", "x = πk, for any integer k"],
+        ["sin(x) = 1/2", "x = π/6 + 2πk or x = 5π/6 + 2πk, for any integer k"],
+        ["tan(x) = 1", "x = π/4 + πk, for any integer k"],
       ];
       const tanA = S("tan(x) > 0");
       check(!/\]/.test(tanA) && /^\(-.*π/.test(tanA) === false || !/π\/2\]/.test(tanA), "tan(x) > 0 leaves its asymptotes out: " + tanA.slice(0, 80));
       const bad = cases.filter(([t, want]) => want !== null && S(t) !== want).map(([t, want]) => `${t}: got ${S(t)}, want ${want}`);
       check(!bad.length, "inequalities solved: " + (bad.join("; ") || "all " + cases.length));
       check(/one inequality at a time/.test(S("-2 < x < 3")) && /=, <, >, ≤ or ≥/.test(S("x^2 + 4")), "two-sided ones and a missing sign are explained");
+      check(/single = sign/.test(S("x==4")), "two = signs are explained");
       check(S("x^2 = 4") === "{-2, 2}" && S("2^x = 8") === "{3}" && S("(x^2 - 4)/(x - 2) = 0") === "{-2}" && S("x^2 + 1 = 0") === "no solution", "equations are solved too, holes left out");
       const ui = w.NHIneq.open("x^2 - 4 <= 0");
       check(/\[-2, 2\]/.test(ui.out.textContent) && ui.out.querySelectorAll(".ineq-chart th.yes, .ineq-chart td.yes").length >= 2, "the panel shows the answer and a sign chart");
@@ -2121,6 +2130,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const sorted = essay.replace("Works Cited\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\nBrown", "Works Cited\nBrown").replace("2001.\n", "2001.\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\n");
       const src2 = w.NHStyle.check(sorted).filter((f) => f.kind === "sources").map((f) => f.tip.split(":")[0] + "@" + f.name.slice(0, 6));
       check(src2.length === 2 && src2.includes("Not cited in the essay@Brown,"), "an entry never cited is pointed out: " + JSON.stringify(src2));
+      const kinds = (t2) => w.NHStyle.check(t2).filter((f) => f.kind === "sources").map((f) => f.tip.split(":")[0]);
+      check(!kinds("The World Health Organization (WHO) warns of it (Smith 12), as Nick (Gatsby) sees.\n\nWorks Cited\nSmith, John. Gatsby Now. Penguin, 2010.").length, "(WHO) and (Gatsby) aren't taken for citations");
+      check(!kinds("Works Cited\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\nSmith, John. Gatsby Now. Penguin, 2010.").length, "a list on its own isn't reported as uncited");
+      check(!kinds("Wrong (Obama 3) and (O'Brien 4) and (Vance 5) and (Van Gogh 6) and (Fitzgerald, Gatsby 45).\n\nWorks Cited\nFitzgerald, F. Scott. The Beautiful and Damned. 1922.\n---. The Great Gatsby. Scribner, 1925.\nObama, Barack. A Book. 2020.\nO'Brien, Tim. The Things. 1990.\n    vol. 3, no. 2, 2010, pp. 4-9.\n    https://doi.org/10.1000/xyz123\nVance, J. D. Hillbilly. 2016.\nVan Gogh, Vincent. Letters. 1890.\nAppendix\nSome notes here that are long enough.").length, "MLA letter-by-letter order, ---. entries, wrapped lines and a plain heading after the list: " + JSON.stringify(kinds("x")));
     }
     const q = w.NHStyle.check('Gatsby believes in the dream, writing that "the green light was the future that year by year recedes" (Fitzgerald 180). Nick says "so we beat on, boats against the current" as the book ends. "Her voice is full of money" (Fitzgerald 120). He was very \u201Cextremely very really rich man here\u201D (12).').map((f) => f.kind + ":" + f.name.slice(0, 12));
     const has = (k) => q.some((x) => x.startsWith(k));
