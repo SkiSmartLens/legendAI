@@ -5,7 +5,7 @@
 // takes the passage to the chat.
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
-  const SMALL = new Set("a an the and or but nor so yet of in on at to for from by with as is are was were be been it its i you he she we they my your his her our their this that these those not no if then than when while all have has had will would could should there what which into onto over just only also very more most some such".split(" "));
+  const SMALL = new Set("a an the and or but nor so yet of in on at to for from by with as is are was were be been it its i you he she we they my your his her our their this that these those not no if then than when while all have has had will would could should there what which into onto over just only also very more most some such like shall said because about just even".split(" "));
   const SOUNDS = new Set("buzz hiss bang boom crash pop sizzle splash whoosh thud clang clatter crackle drip gurgle hum murmur rustle screech slurp snap thump tick tock whisper whir zoom moo oink woof meow chirp tweet quack roar growl howl purr ding dong knock creak squeak splat plop fizz honk beep jingle twang whack smack bam".split(" "));
   const sentencesOf = (t) => t.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g) || [];
 
@@ -15,10 +15,18 @@
     const out = [];
     const add = (kind, text, note) => { if (!out.some((f) => f.kind === kind && f.text === text)) out.push({ kind, text: text.trim(), note }); };
     // Similes: like / as … as, comparing two things.
-    for (const m of t.matchAll(/[^.!?\n]*\b(?:like an?|like the|as \w+ as)\b[^.!?\n]*/gi)) {
-      const s = m[0].trim();
-      if (/\b(?:would|i'?d|you'?d|we'?d|they'?d|feel|feels|felt|looks|look|looked|seems|seem)\s+like\s+(?:to|i|you|we|they|it)\b/i.test(s)) continue; // "would like to", "feel like I"
-      if (s.split(/\s+/).length >= 3) add("Simile", s.length > 140 ? s.slice(0, 137) + "…" : s, "A comparison using like or as.");
+    const FIXED = /\bas (?:well|soon|long|much|far|many|often|good|little|few|early|late|quickly|fast) as\b/i;
+    const COLORS = "black|white|red|blue|green|cold|hot|cool|light|heavy|quiet|silent|still|soft|hard|sharp|smooth|sweet|bright|dark|busy|brave|proud|free|tall|old|big|small|fast|slow|clear|pale|thin|wise|strong|tough|stubborn|happy|gentle|fresh";
+    for (const s0 of sentencesOf(t.replace(/\n+/g, ". "))) {
+      const s = s0.trim();
+      if (s.split(/\s+/).length < 3) continue;
+      const likeAt = /\blike\s+(?!to\b)[A-Za-z]/i.exec(s);
+      // "like" as a verb: after I/you/we/they/do/don't/would/'d, or "seems like a good idea", "like a lot".
+      const verb = likeAt && (/\b(?:i|you|we|they|do|don'?t|does|doesn'?t|did|didn'?t|would|should|could|might|'d|really|also|just)\s+like\b/i.test(s) ||
+        /\b(?:seems?|seemed|looks?|looked|feels?|felt|sounds?|sounded)\s+like\s+(?:a good|a great|a bad|an? (?:idea|plan)|a lot|i|you|we|they|it|he|she)\b/i.test(s) || /\blike\s+(?:a lot|this|that|these|those)\b/i.test(s));
+      const asAs = /\bas \w+ as\b/i.test(s) && !FIXED.test(s);
+      const bare = new RegExp(`\\b(?:${COLORS}) as (?:an? |the )?\\w+`, "i").test(s) && !/\bas (?:well|soon|long|much|far|if|though)\b/i.test(s);
+      if ((likeAt && !verb) || asAs || bare) add("Simile", s.length > 140 ? s.slice(0, 137) + "…" : s, "A comparison using like or as.");
     }
     // Alliteration: three or more words close together starting with the same consonant (small words skipped).
     const words = [...t.matchAll(/[A-Za-z][A-Za-z'’-]*/g)].map((m) => ({ w: m[0], i: m.index }));
@@ -29,29 +37,35 @@
       const letter = first(w0.w);
       const run = [w0];
       for (let j = i + 1, gap = 0; j < words.length && gap <= 1; j++) {
-        if (t.slice(words[j - 1].i, words[j].i).includes("\n\n")) break;
+        if (/\n\n|[.!?;]/.test(t.slice(words[j - 1].i + words[j - 1].w.length, words[j].i))) break; // not across sentences
         if (SMALL.has(words[j].w.toLowerCase())) { gap++; continue; }
         if (first(words[j].w) === letter && !/[aeiou]/i.test(words[j].w[0])) { run.push(words[j]); gap = 0; } else break;
       }
-      if (run.length >= 3) {
+      if (run.length >= 3 && new Set(run.map((r) => r.w.toLowerCase())).size >= 2) {
         add("Alliteration", t.slice(run[0].i, run[run.length - 1].i + run[run.length - 1].w.length), `Words close together that start with the same "${letter}" sound.`);
         i = words.indexOf(run[run.length - 1]);
       }
     }
     // Anaphora: two or more lines (or sentences) in a row that start with the same words.
     const lines = t.split("\n").map((l) => l.trim()).filter(Boolean);
-    const units = lines.length >= 3 ? lines : sentencesOf(t).map((s) => s.trim()).filter(Boolean);
-    const start = (s) => s.toLowerCase().replace(/[^a-z' ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2);
-    for (let i = 0; i + 1 < units.length; i++) {
-      const a = start(units[i]), b = start(units[i + 1]);
-      if (!a.length || !b.length) continue;
-      const same = a[0] === b[0] && !["the", "a", "an", "and", "i", "it", "he", "she", "they", "we", "you"].includes(a[0]) ? (a[1] && a[1] === b[1] ? `${a[0]} ${a[1]}` : a[0]) : a[0] === b[0] && a[1] && a[1] === b[1] ? `${a[0]} ${a[1]}` : null;
-      if (!same) continue;
-      let j = i + 1;
-      while (j + 1 < units.length && start(units[j + 1]).join(" ").startsWith(same)) j++;
-      add("Anaphora", units.slice(i, j + 1).map((u) => (u.length > 60 ? u.slice(0, 57) + "…" : u)).join(" / "), `${j - i + 1} ${lines.length >= 3 ? "lines" : "sentences"} in a row start with "${same}".`);
-      i = j;
-    }
+    const start = (s) => s.toLowerCase().replace(/[^a-z' ]/g, "").split(/\s+/).filter(Boolean).slice(0, 3);
+    const OPEN = ["the", "a", "an", "and", "i", "it", "he", "she", "they", "we", "you", "as", "but", "so", "in", "on", "this"];
+    const runOf = (units, what) => {
+      for (let i = 0; i + 1 < units.length; i++) {
+        const a = start(units[i]), b = start(units[i + 1]);
+        let n = 0;
+        while (n < 3 && a[n] && a[n] === b[n]) n++;
+        // One shared word counts when it isn't a common opener; else two or more ("we will", "this is").
+        if (!n || (n === 1 && OPEN.includes(a[0]))) continue;
+        const head = a.slice(0, n);
+        let j = i + 1;
+        while (j + 1 < units.length && head.every((wd, k) => start(units[j + 1])[k] === wd)) j++;
+        add("Anaphora", units.slice(i, j + 1).map((u) => (u.length > 60 ? u.slice(0, 57) + "…" : u)).join(" / "), `${j - i + 1} ${what} in a row start with "${head.join(" ")}".`);
+        i = j;
+      }
+    };
+    if (lines.length >= 3) runOf(lines, "lines");
+    for (const l of lines.length ? lines : [t]) runOf(sentencesOf(l).map((s) => s.trim()).filter(Boolean), "sentences");
     // Repetition: a word or phrase (not a small word) used 3 or more times.
     const counts = new Map();
     for (const { w } of words) { const k = w.toLowerCase(); if (k.length >= 4 && !SMALL.has(k)) counts.set(k, (counts.get(k) || 0) + 1); }
@@ -63,7 +77,18 @@
     const qs = sentencesOf(t).filter((s) => /\?\s*["”]?$/.test(s.trim()));
     if (qs.length && qs.length <= Math.max(3, sentencesOf(t).length / 3)) for (const q of qs.slice(0, 5)) add("Question (rhetorical?)", q.trim(), "A question in the text: check whether it expects an answer.");
     // Onomatopoeia from a short list of sound words.
-    for (const { w } of words) if (SOUNDS.has(w.toLowerCase().replace(/(s|es|ed|ing)$/, "")) || SOUNDS.has(w.toLowerCase())) add("Onomatopoeia", w, "A word that sounds like what it names.");
+    const sound = (w) => {
+      const s = w.toLowerCase();
+      if (SOUNDS.has(s)) return true;
+      for (const end of ["ing", "ed", "es", "s"]) {
+        if (!s.endsWith(end)) continue;
+        const stem = s.slice(0, -end.length);
+        // crackl+e, popp -> pop, hiss+es
+        if (SOUNDS.has(stem) || SOUNDS.has(stem + "e") || (/(.)\1$/.test(stem) && SOUNDS.has(stem.slice(0, -1)))) return true;
+      }
+      return false;
+    };
+    for (const { w } of words) if (sound(w)) add("Onomatopoeia", w, "A word that sounds like what it names.");
     return out;
   }
 
@@ -95,7 +120,9 @@
     const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
     document.addEventListener("keydown", esc, true);
     x.onclick = closeIt;
-    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    let downOn = null;
+    o.addEventListener("pointerdown", (e) => { downOn = e.target; });
+    o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a selection dragged out doesn't close it
     go.onclick = () => {
       out.replaceChildren(); foot.replaceChildren();
       if (!/[A-Za-z]{3}/.test(box.value)) { out.append(el("p", "msg-line", "Paste some writing first.")); return; }
@@ -113,6 +140,7 @@
         const ask = el("button", "btn-outline small", "Ask about them"); ask.type = "button";
         ask.onclick = () => {
           closeIt();
+          if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
           els.prompt.value = `Help me analyze the literary devices in this passage, and what effect each one has. Don't write my analysis for me: ask me questions and point me to lines.\n\n${box.value.trim()}`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();

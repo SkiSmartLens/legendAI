@@ -184,6 +184,7 @@
         const a = about(deg);
         const rad = radians(Math.round(deg * 1e6) / 1e6);
         closeIt();
+        if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
         els.prompt.value = `On the unit circle, why is the point at ${dec(deg)}°${rad ? ` (${rad})` : ""} ${a.exact ? `(${a.exact.cos}, ${a.exact.sin})` : `about (${dec(a.cos)}, ${dec(a.sin)})`}? Explain with the reference angle and the signs in its quadrant, step by step.`;
         els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
         els.prompt.focus();

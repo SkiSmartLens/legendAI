@@ -161,6 +161,7 @@
         const ask = el("button", "btn-outline small", "Ask how to find it"); ask.type = "button";
         ask.onclick = () => {
           closeIt();
+          if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
           els.prompt.value = `Show me how to find the pattern in the sequence ${box.value.trim()} by hand: what kind it is, the nth-term formula, and the sum of the first ${k} terms.` + (pat ? ` (My computer got ${pat.nth}.)` : "");
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();

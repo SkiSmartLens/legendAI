@@ -16,7 +16,9 @@
 
   function open() {
     if (document.querySelector(".mathtools-panel")) return null;
-    const back = document.activeElement;
+    // Opened from the Tools menu, which is hidden now: focus goes back to its button instead.
+    let back = document.activeElement;
+    if (back?.closest?.('[role="menu"]')) back = document.getElementById("tools-button") || back;
     const o = el("div", "overlay");
     const p = el("div", "panel mathtools-panel");
     p.setAttribute("role", "dialog");
@@ -32,7 +34,8 @@
       const b = el("button", "mathtools-item");
       b.type = "button";
       b.append(el("span", "mathtools-name", name), el("span", "mathtools-sub", sub));
-      b.onclick = () => { closeIt(false); run(); };
+      // Focus is put back on the opener first, so the tool picked returns there when it closes.
+      b.onclick = () => { closeIt(true); run(); };
       list.append(b);
     }
     p.append(h, el("p", "panel-sub", "Worked out on this computer, without a model, so they work offline and give the same answer every time."), list);

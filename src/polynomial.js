@@ -293,7 +293,7 @@
       foot.replaceChildren();
       if (typeof els !== "object" || !els.prompt) return;
       const ask = el("button", "btn-outline small", "Ask how to do it by hand"); ask.type = "button";
-      ask.onclick = () => { closeIt(); els.prompt.value = text; els.prompt.dispatchEvent(new Event("input", { bubbles: true })); els.prompt.focus(); };
+      ask.onclick = () => { closeIt(); if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat"); els.prompt.value = text; els.prompt.dispatchEvent(new Event("input", { bubbles: true })); els.prompt.focus(); };
       foot.append(ask);
     };
 

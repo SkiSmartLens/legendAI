@@ -263,6 +263,7 @@
         const ask = el("button", "btn-outline small", "Ask how to solve it"); ask.type = "button";
         ask.onclick = () => {
           closeIt();
+          if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
           els.prompt.value = `Show me how to solve ${box.value.trim()} by hand, step by step${r.op === "=" ? "" : ": move everything to one side, find the critical points, make a sign chart, and write the answer in interval notation"}. (My computer got ${r.answer}.)`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
