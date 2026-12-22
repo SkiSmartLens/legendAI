@@ -1982,7 +1982,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ex = R.fits(R.read("(0, 3) (1, 6) (2, 12) (3, 24) (4, 48)"));
       check(ex[0].kind === "Exponential" && ex[0].text === "y = 3 · 2ˣ", "doubling is exponential: " + ex[0].text);
       const qd = R.fits(R.read("-2, 4\n-1, 1\n0, 0\n1, 1\n2, 4"));
-      check(qd[0].kind === "Quadratic" && /^y = x²/.test(qd[0].text), "a parabola is quadratic: " + qd[0].text);
+      check(qd[0].kind === "Quadratic" && qd[0].text === "y = x²", "a parabola is quadratic: " + qd[0].text);
       const ui = R.open("1, 3\n2, 5\n3, 7\n4, 9");
       ui.atBox.value = "10"; ui.go.click();
       check(/At x = 10: y ≈ 21/.test(ui.out.textContent) && /outside the data/.test(ui.out.textContent) && ui.out.querySelector(".nh-graph .g-point"), "a prediction outside the data says so, with a graph of the points");
