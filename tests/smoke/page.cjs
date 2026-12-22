@@ -1962,6 +1962,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     d.next.click();
     check(d.out.textContent === "" && d.box.value === "", "New problem starts fresh");
     d.close();
+    // Unit circle: exact values at the special angles, angles typed in degrees or radians
+    {
+      const U = w.NHUnit;
+      const a = U.about(150), b = U.about(225), c3 = U.about(300), d = U.about(90);
+      check(a.exact.cos === "-√3/2" && a.exact.sin === "1/2" && a.exact.tan === "-√3/3" && a.quadrant === 2 && a.ref === 30, "150°: (-√3/2, 1/2), tan -√3/3, quadrant II");
+      check(b.exact.cos === "-√2/2" && b.exact.sin === "-√2/2" && b.exact.tan === "1" && c3.exact.cos === "1/2" && c3.exact.sin === "-√3/2" && d.exact.tan === "undefined", "225°, 300° and 90° exact");
+      check(U.radians(150) === "5π/6" && U.radians(-45) === "-π/4" && U.radians(180) === "π" && U.readAngle("5pi/6") === 150 && U.readAngle("-45°") === -45 && U.readAngle("π") === 180 && Math.abs(U.readAngle("1 rad") - 57.29578) < 1e-4, "angles read and written in radians");
+      const ui = U.open("2pi/3");
+      const shownU = [...ui.facts.querySelectorAll("dd")].map((x) => x.textContent).join(" | ");
+      check(/120° = 2π\/3/.test(shownU) && /\(-1\/2, √3\/2\)/.test(shownU), "the panel shows 2π/3: " + shownU);
+      ui.svg.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      check(/135°/.test(ui.facts.textContent), "the arrow key goes to the next special angle");
+      ui.close();
+    }
     // Your week: that problem was counted (wrong at its first try), and focus minutes come from focus.js's log
     const wk = w.NHWeek.days();
     check(wk.length === 7 && wk[6].drill === 1 && wk[6].right === 0, "Your week counts the practice problem: " + JSON.stringify(wk[6]));

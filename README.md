@@ -168,6 +168,8 @@ Extensions, each a full page.
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
   like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
+- **Unit circle** (Go anywhere): drag the point or type an angle (150, 5pi/6, -45°) to see it in degrees and radians,
+  its quadrant and reference angle, and sin, cos and tan, exact at multiples of 30° and 45°. Ask why sends it to the chat.
 - **Your week** (Go anywhere): focus minutes, flashcards reviewed and practice problems for each of the last
   7 days, with how many days in a row you've studied. Counted on this computer only.
 - **Study a function** (Go anywhere): type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out its domain, zeros,

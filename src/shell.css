@@ -385,3 +385,19 @@
 .week-lab { font-size: 12px; margin-top: 4px; }
 .week-day.today .week-lab { font-weight: 600; }
 .week-extra { font-size: 11px; color: var(--muted); min-height: 14px; white-space: nowrap; }
+
+/* Unit circle (unitcircle.js) */
+.unit-panel .text-in { width: 100%; box-sizing: border-box; }
+.unit-svg { display: block; width: 100%; max-width: 300px; margin: 10px auto; touch-action: none; cursor: pointer; border-radius: 10px; }
+.unit-svg:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.unit-axis { stroke: var(--line); stroke-width: 1.2; }
+.unit-ring { fill: none; stroke: var(--faint); stroke-width: 1.6; }
+.unit-tick { fill: var(--faint); }
+.unit-arc { fill: none; stroke: var(--accent-text); stroke-width: 1.6; }
+.unit-ray { stroke: var(--ink); stroke-width: 1.6; }
+.unit-cos { stroke: #4f8cff; stroke-width: 3; }
+.unit-sin { stroke: #e8590c; stroke-width: 3; }
+.unit-dot { fill: var(--accent-text); stroke: var(--surface); stroke-width: 2; }
+.unit-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.unit-facts dt { color: var(--muted); }
+.unit-facts dd { margin: 0; }

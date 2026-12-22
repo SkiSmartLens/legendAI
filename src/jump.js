@@ -20,6 +20,7 @@
     if (window.NHFocus) add("Action", "Start a focus session", () => NHFocus.start(25), "25 minutes, then a 5-minute break", 2);
     if (window.NHMath) add("Action", "Check my math steps", () => NHMath.open(), "Finds the first step that changes the answer, on this computer", 2);
     if (window.NHDrill) add("Action", "Math practice", () => NHDrill.open(), "Precalculus problems made up and checked on this computer", 2);
+    if (window.NHUnit) add("Action", "Unit circle", () => NHUnit.open(), "Angles in degrees and radians with exact sin, cos and tan", 2);
     if (window.NHWeek) add("Action", "Your week", () => NHWeek.open(), "Focus time, flashcards and practice in the last 7 days", 2);
     if (window.NHFunc) add("Action", "Study a function", () => NHFunc.open(), "Domain, zeros, asymptotes, turning points and a graph, on this computer", 2);
     add("Action", "New workflow", () => { NHShell.go("workflows", { kind: "edit", id: null }); }, "", 2);
