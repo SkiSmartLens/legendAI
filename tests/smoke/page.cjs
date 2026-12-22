@@ -816,6 +816,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const md = w.NHProjects.report(run("projects[0]"));
     check(md.startsWith("# ") && /## Tasks/.test(md) && /- \[[ x]\] /.test(md) && /## Chats/.test(md), "a project report lists its tasks and chats: " + md.slice(0, 80).replace(/\n/g, " | "));
   }
+  // Ask my knowledge in a chat: passages from other chats, answered with sources under the answer
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    await sleep(50);
+    w.NHKChat.arm();
+    check(/Ask my knowledge/.test($("#next-mode").textContent), "Ask my knowledge is armed for the next question");
+    prompt.value = "What did I say about lunch?";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await sleep(20);
+    $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(900);
+    const last = run("current.items[current.items.length - 1]");
+    const q = run("current.items[current.items.length - 2]");
+    check(q?.knowledge && last?.role === "assistant" && (last.ksources?.length > 0 || /Nothing in your chats/.test(last.content)), "the answer is made from your knowledge: " + JSON.stringify(last?.ksources || last?.content).slice(0, 120));
+    if (last?.ksources?.length) check(w.document.querySelector(".k-sources") && /From your knowledge/.test(w.document.querySelector(".k-sources").textContent), "its sources show under it");
+    check(!(last?.ksources || []).some((x) => x.ref?.chat === run("current.id")), "the chat asking isn't its own source");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

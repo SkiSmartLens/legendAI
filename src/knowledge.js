@@ -102,6 +102,8 @@
     search(q) { query = String(q || ""); filter = "all"; NHShell.go("knowledge"); },
     filter(f) { filter = f; query = ""; NHShell.go("knowledge"); },
     answerText,
+    gather,
+    routeNow,
     /** A question box for one project's page (projectspage.js): answered from its chats, memory and files. */
     askBox(container, projectId) {
       const f = el("form", "k-search");
@@ -204,7 +206,7 @@
     return { provider: engine.cloud.provider, model: engine.cloud.model, providerName: engine.cloud.providerName };
   }
 
-  async function gather(question, room, only, route = routeNow(only)) {
+  async function gather(question, room, only, route = routeNow(only), skip = null) {
     const cloud = route !== "local";
     const provider = cloud ? route.provider : undefined;
     const pfolders = typeof fdLoad === "function" && typeof FOLDER_PROJECTS_KEY !== "undefined" ? fdLoad(FOLDER_PROJECTS_KEY) : {};
@@ -218,23 +220,24 @@
     for (const c of chats) {
       if (cloud && c.private) continue;
       if (only && c.project !== only) continue;
+      if (skip && c.id === skip) continue; // the chat asking (its own question isn't a source)
       const p = c.project ? projects.find((x) => x.id === c.project) : null;
       if (p && !only && !projOk(p)) continue;
       for (const it of c.items) {
         if (typeof it.content !== "string" || !it.content.trim() || it.failed) continue;
-        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 6000), open: () => { NHShell.go("chat"); openChat(c.id); } });
+        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 6000), ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
       }
-      if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, open: () => { NHShell.go("chat"); openChat(c.id); } });
+      if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
     }
-    if (!only && typeof memory === "object" && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
+    if (!only && typeof memory === "object" && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), ref: { memory: true }, open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
     for (const p of projects) {
       if (only ? p.id !== only : !projOk(p)) continue;
       const approved = (p.memory || []).filter((m) => m.status !== "proposed").map((m) => m.text);
-      if (approved.length) docs.push({ name: `${p.name} memory`, text: approved.join("\n"), open: () => NHShell.go("projects", p.id) });
-      for (const f of p.files || []) docs.push({ name: `${p.name} file ${f.name}`, text: String(f.text || ""), open: () => NHShell.go("projects", p.id) });
+      if (approved.length) docs.push({ name: `${p.name} memory`, text: approved.join("\n"), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
+      for (const f of p.files || []) docs.push({ name: `${p.name} file ${f.name}`, text: String(f.text || ""), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
     }
     const got = NHRetrieve.rank(docs, question, Math.floor(room * 0.7), true).chosen;
-    const parts = got.map((x) => ({ name: x.name, text: x.text, open: docs[x.fi].open }));
+    const parts = got.map((x) => ({ name: x.name, text: x.text, ref: docs[x.fi].ref, open: docs[x.fi].open }));
     // Folders read with Ask a folder: their own index (folders.rs).
     const inv = window.__TAURI__?.core?.invoke;
     // A project's own reference folder (its page, folders.js), for its Ask.
@@ -243,7 +246,7 @@
       let found = [];
       try { found = await inv("folder_search", { path: pfolder, query: question, maxChars: Math.max(500, Math.min(Math.floor(room * 0.3), 8000)), k: 8 }); } catch { found = []; }
       const fname = String(pfolder).split(/[\\/]/).filter(Boolean).pop();
-      for (const h of found) parts.push({ name: `Folder ${fname}: ${h.rel}`, text: h.text, open: () => inv("folder_open_file", { path: pfolder, rel: h.rel }).catch((e) => setToast(String(e))) });
+      for (const h of found) parts.push({ name: `Folder ${fname}: ${h.rel}`, text: h.text, ref: { folder: pfolder, rel: h.rel }, open: () => inv("folder_open_file", { path: pfolder, rel: h.rel }).catch((e) => setToast(String(e))) });
     }
     if (inv && !only) {
       let folders = [];
@@ -266,7 +269,7 @@
         try { found = await inv("folder_search", { path: f.path, query: question, maxChars: Math.max(500, Math.min(left, 6000)), k: 6 }); } catch { found = []; }
         const fname = f.name || String(f.path).split(/[\\/]/).filter(Boolean).pop();
         for (const h of found) {
-          parts.push({ name: `Folder ${fname}: ${h.rel}`, text: h.text, open: () => inv("folder_open_file", { path: f.path, rel: h.rel }).catch((e) => setToast(String(e))) });
+          parts.push({ name: `Folder ${fname}: ${h.rel}`, text: h.text, ref: { folder: f.path, rel: h.rel }, open: () => inv("folder_open_file", { path: f.path, rel: h.rel }).catch((e) => setToast(String(e))) });
           left -= h.text.length;
         }
       }
