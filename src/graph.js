@@ -379,8 +379,41 @@
     const sliders = g.sliders.map((s) =>
       `<label class="g-slider"><span>${esc(s.name)}</span><input type="range" data-p="${esc(s.name)}" min="${s.lo}" max="${s.hi}" step="${s.step}" value="${s.v}" aria-label="${esc(s.name)}"><output>${num(s.v)}</output></label>`).join("");
     const src = g.sliders.length ? ` data-src="${esc(body)}"` : "";
-    return `<figure class="nh-graph"${src} data-eqs="${esc(JSON.stringify(g.eqs.map((e) => withValues(e, vals))))}">${svg(g)}<figcaption>${sliders ? `<span class="g-sliders">${sliders}</span>` : ""}${key}<span class="g-read" aria-live="off"></span>${skipped}</figcaption></figure>`;
+    return `<figure class="nh-graph"${src} data-eqs="${esc(JSON.stringify(g.eqs.map((e) => withValues(e, vals))))}">${svg(g)}<figcaption>${sliders ? `<span class="g-sliders">${sliders}</span>` : ""}${key}<span class="g-read" aria-live="off"></span>${g.eqs.length ? '<button type="button" class="g-table-btn" aria-expanded="false">Table of values</button>' : ""}${skipped}</figcaption></figure>`;
   }
+
+  /** A table of values for the graph's functions: x at the grid's steps across what's shown (up to 21 rows). */
+  function table(fig) {
+    const s = fig.querySelector(".nh-graph-svg");
+    let texts = [];
+    try { texts = JSON.parse(fig.getAttribute("data-eqs") || "[]"); } catch { /* none */ }
+    const fns = texts.map((t) => compile(String(t)));
+    const x0 = +s.dataset.x0, x1 = +s.dataset.x1;
+    let step = nice(x1 - x0);
+    while ((x1 - x0) / step > 20) step *= 2;
+    while ((x1 - x0) / step < 8) step /= 2;
+    const labels = [...fig.querySelectorAll(".g-key")].map((k) => k.firstChild?.nextSibling?.textContent || "y");
+    let rows = "";
+    for (let x = Math.ceil(x0 / step) * step, n = 0; x <= x1 + 1e-9 && n < 21; x += step, n++) {
+      const xv = Math.abs(x) < 1e-12 ? 0 : x;
+      rows += `<tr><th scope="row">${esc(num(xv))}</th>${fns.map((f) => { const y = f ? f(xv) : NaN; return `<td>${Number.isFinite(y) ? esc(num(y)) : "undefined"}</td>`; }).join("")}</tr>`;
+    }
+    const head = `<tr><th scope="col">x</th>${texts.map((t, i) => `<th scope="col">${esc(texts.length > 1 ? (labels[i] || "y").slice(0, 30) : (labels[i] || "y").split(" = ")[0])}</th>`).join("")}</tr>`;
+    return `<table class="g-table"><caption class="sr-only">Table of values</caption><thead>${head}</thead><tbody>${rows}</tbody></table>`;
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target?.closest?.(".g-table-btn");
+    if (!b) return;
+    const fig = b.closest(".nh-graph");
+    const was = fig.querySelector(".g-table-wrap");
+    if (was) { was.remove(); b.setAttribute("aria-expanded", "false"); b.textContent = "Table of values"; return; }
+    const w = document.createElement("div");
+    w.className = "g-table-wrap";
+    w.innerHTML = table(fig);
+    fig.appendChild(w);
+    b.setAttribute("aria-expanded", "true");
+    b.textContent = "Hide the table";
+  });
 
   // A slider moved: draw the graph again with its value, on the same axes.
   document.addEventListener("input", (ev) => {
@@ -403,6 +436,8 @@
     old.replaceWith(t.content.firstChild);
     fig.setAttribute("data-eqs", JSON.stringify(g.eqs.map((e) => withValues(e, vals))));
     fig.querySelectorAll(".g-study").forEach((b) => { const e = g.eqs[+b.dataset.n]; if (e) b.dataset.eq = withValues(e, vals); });
+    const open = fig.querySelector(".g-table-wrap");
+    if (open) open.innerHTML = table(fig);
   });
 
   // The values under the pointer: one listener for every graph on the page.

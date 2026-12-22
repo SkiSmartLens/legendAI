@@ -103,3 +103,10 @@ body.nh-func .func-graph .g-study { display: none; }
 .nh-graph .g-slider span { font-style: italic; font-weight: 600; }
 .nh-graph .g-slider input { width: 130px; }
 .nh-graph .g-slider output { min-width: 3.5em; font-variant-numeric: tabular-nums; color: var(--muted, inherit); }
+
+/* Table of values under a graph (graph.js) */
+.nh-graph .g-table-btn { margin-left: 8px; font-size: 12.5px; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; color: inherit; cursor: pointer; }
+.nh-graph .g-table-wrap { max-height: 320px; overflow: auto; margin-top: 8px; }
+.nh-graph .g-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.nh-graph .g-table th, .nh-graph .g-table td { padding: 3px 12px; border-bottom: 1px solid var(--line); text-align: right; }
+.nh-graph .g-table thead th { position: sticky; top: 0; background: var(--surface-2); }
