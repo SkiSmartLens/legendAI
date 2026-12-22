@@ -56,7 +56,11 @@
     down.onclick = () => rate(bubble, -1, [up, down]);
     actions.append(up, down);
     // The rating already on the answer (the row is in shownRows a moment later).
-    queueMicrotask(() => { const it = itemOf(bubble); show([up, down], it?.rating || 0); });
+    queueMicrotask(() => {
+      const it = itemOf(bubble);
+      if (it?.failed) { up.remove(); down.remove(); return; } // a failed answer has nothing to rate
+      show([up, down], it?.rating || 0);
+    });
   };
 
   window.NHRate = { keyOf };

@@ -1335,7 +1335,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bubbles = w.document.querySelectorAll("#messages .msg.ai .bubble");
     const last = bubbles[bubbles.length - 1];
     const items = w.NHAdjust.answerItems(last);
-    check(items.length === 1 && items[0].name === "Change this answer" && (bubbles.length < 2 || !w.NHAdjust.answerItems(bubbles[0]).length), "the last answer offers Change this answer");
+    check(items.length === 1 && items[0].name === "Change this answer", "the last answer offers Change this answer");
+    const moreBtn = [...last.closest(".msg").querySelectorAll(".msg-actions button")].find((b) => b.textContent === "More");
+    moreBtn?.click();
+    await sleep(10);
+    check([...w.document.querySelectorAll(".pop-menu .mi-name")].some((x) => x.textContent === "Change this answer"), "the real More menu has Change this answer");
+    w.document.body.click();
+    if (bubbles.length > 1) {
+      w.NHAdjust.answerItems(bubbles[0])[0].run();
+      check(!w.document.querySelector(".pop-menu") && /Only the last answer/.test($("#toast")?.textContent || ""), "an earlier answer says only the last one can be changed");
+    }
     const before = run("current.items.length");
     $("#prompt").value = "my half-written draft";
     items[0].run();
@@ -1503,7 +1512,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(w.NHReview.cards.length === before + 2 && w.NHReview.dueCount() >= 2 && btn(cards, "In your review cards"), "flashcards become review cards");
     btn(quiz, "Add to my review cards").click();
     await sleep(30);
-    check(w.NHReview.cards.some((c) => c.front === "Which light?" && /^Blue/.test(c.back)), "a quiz question becomes a card with its right answer");
+    check(w.NHReview.cards.some((c) => c.front === "Which light?" && c.back === "Blue\n\nLeaves take it up."), "a quiz question becomes a card with its right answer, on its own line");
     btn(cards, "In your review cards").click();
     await sleep(30);
     check(w.NHReview.cards.length === before + 3, "the same cards aren't added twice");
@@ -1533,6 +1542,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check([...w.document.querySelectorAll(".resume-item")].some((b) => /Flashcards to review/.test(b.textContent)) || w.NHReview.dueCount() === 0, "the start screen offers due cards");
     const bk = await w.NHBackup.make();
     check(Array.isArray(bk.cards) && bk.cards.length === w.NHReview.cards.length, "backups keep the review cards");
+    const lp = run("projects[0].id");
+    const was = run("projects[0].localOnly");
+    run(`(() => { const c = chats.find((x) => x.items.length); NHReview.cards[0].chat = c.id; c._pw = c.project; c.project = ${JSON.stringify(lp)}; projects[0].localOnly = true; })()`);
+    check(w.NHReview.forBackup(true).length === w.NHReview.cards.length - 1 && w.NHReview.forBackup(false).length === w.NHReview.cards.length, "weekly backups leave out cards from Local only projects");
+    run(`(() => { const c = chats.find((x) => x.id === NHReview.cards[0].chat); c.project = c._pw; delete c._pw; projects[0].localOnly = ${JSON.stringify(!!was)}; })()`);
   }
   // Talk mode: a pause sends what was said, the answer comes, and it listens again
   {

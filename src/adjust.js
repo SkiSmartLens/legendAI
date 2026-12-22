@@ -26,14 +26,15 @@
 
   function answerItems(bubble) {
     if (typeof current !== "object" || !current || mode === "work") return [];
-    // The last answer only: a follow-up is about what was said last.
-    const rows = [...document.querySelectorAll("#messages .msg.ai")];
-    if (rows[rows.length - 1] !== bubble.closest(".msg")) return [];
     return [{
       name: "Change this answer",
       sub: "Simpler, more detail, shorter, an example…",
       run: () => {
         if (bubble.closest(".msg")?.classList.contains("live") || busy) { setToast("Wait for the answer to finish, then change it.", 4000); return; }
+        // The last answer only: a follow-up is about what was said last. (Decided now: the menu's items are
+        // made before the answer's row is on the page.)
+        const rows = [...document.querySelectorAll("#messages .msg.ai")];
+        if (rows[rows.length - 1] !== bubble.closest(".msg")) { setToast("Only the last answer can be changed this way. For this one, ask about it in a new message.", 6000); return; }
         if (typeof nhNext === "object" && nhNext.mode) { setToast(`Finish or cancel "${nhNext.mode.label}" above the message box first.`, 5000); return; }
         const btn = bubble.closest(".msg")?.querySelector(".msg-actions button:last-of-type") || bubble;
         NHShell.popMenu(btn, WAYS.map(([name, sub, text]) => ({ name, sub, run: () => ask(text) })), "How should it change?");

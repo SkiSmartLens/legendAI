@@ -295,18 +295,19 @@
     renderSettings();
   }
 
+  /** Starts recording; false when it couldn't (the line says why). */
   async function startListening() {
     if (!info) await refreshInfo();
-    if (!info?.available) return;
+    if (!info?.available) return false;
     if (!info.installed) {
-      if (info.downloading) return;
+      if (info.downloading) return false;
       setLine(`To understand speech, New Horizon needs its speech model (${mb(info.size)} MB, downloaded once, then it works offline).`,
         [["Download it", getModel], ["Not now", () => setLine("")]]);
-      return;
+      return false;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
       setLine("This computer's window doesn't allow the microphone, so talking isn't available here.", [["Close", () => setLine("")]]);
-      return;
+      return false;
     }
     stopReading();
     let stream;
@@ -320,7 +321,7 @@
           ? "New Horizon isn't allowed to use the microphone. Allow it in your computer's privacy settings, then try again."
           : "The microphone couldn't start. Check that no other app is using it, then try again.";
       setLine(msg, [["Close", () => setLine("")]]);
-      return;
+      return false;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
@@ -353,11 +354,12 @@
       if (!rec) return;
       const s = Math.floor((Date.now() - rec.started) / 1000);
       if (talk) setLine("Talk mode: listening. Speak, then pause and it sends.", [["End talk mode", () => endTalk()]], true);
-      else setLine(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Press the microphone again when you're done.`, [["Cancel", cancelRecording], ["Hands-free", () => { talk = true; tick(); }]], true);
+      else setLine(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Press the microphone again when you're done.`, [["Cancel", cancelRecording], ["Hands-free", () => { talk = true; if (rec) { rec.spoke = true; rec.quietSince = 0; } tick(); }]], true);
       if (s >= MAX_SECONDS) stopRecording();
     };
     tick();
     rec.timer = setInterval(tick, 1000);
+    return true;
   }
 
   function endCapture() {
@@ -410,7 +412,7 @@
       const pcm = toPcm16k(r.chunks, r.rate);
       const text = (await invoke("voice_transcribe", new Uint8Array(pcm.buffer))).trim();
       if (!text) {
-        if (talk) { state = "idle"; mic.disabled = false; startListening(); return; } // nothing heard: listen again
+        if (talk) { state = "idle"; mic.disabled = false; listenAgain(); return; } // nothing heard: listen again
         setLine("I didn't catch anything. Try again a little closer to the microphone.", [["Close", () => setLine("")]]);
       } else if (talk) {
         // Talk mode: send it as typed (a draft in the box goes with it).
@@ -418,7 +420,7 @@
         p.value = (p.value.trim() ? p.value.trim() + " " : "") + text;
         p.dispatchEvent(new Event("input"));
         if ($("send")?.disabled) { setLine("Talk mode: New Horizon can't answer just now. Press Send when it's ready.", [["End talk mode", () => endTalk()]]); talk = false; }
-        else { setLine("Talk mode: thinking…", [["End talk mode", () => endTalk()]]); $("composer").requestSubmit(); }
+        else { setLine("Talk mode: thinking…", [["End talk mode", () => endTalk()]]); talkChat = typeof current === "object" ? current : null; $("composer").requestSubmit(); }
       } else {
         const p = $("prompt");
         const before = p.value;
@@ -429,6 +431,7 @@
         setLine("");
       }
     } catch (e) {
+      if (talk) { talk = false; talkChat = null; } // talk mode can't go on without the words
       setLine(`Couldn't turn that into text. ${String(e?.message || e || "")}`.trim(), [["Close", () => setLine("")]]);
     } finally {
       state = "idle";
@@ -443,13 +446,20 @@
   }, true);
 
   // ---------------- talk mode ----------------
+  let talkChat = null; // the chat talk mode sent its words to; only that answer is read and listened after
   function startTalk() {
     if (!mic || mic.hidden) { if (typeof setToast === "function") setToast("Talking needs the app's speech model: see Settings → Voice.", 6000); return; }
     talk = true;
-    if (state === "idle") startListening();
+    if (state === "idle") listenAgain();
+  }
+  /** Listens again in talk mode; when the microphone can't start, talk mode ends (the line keeps the reason). */
+  async function listenAgain() {
+    if (!talk || state !== "idle") return;
+    if (!(await startListening()) && talk) { talk = false; talkChat = null; }
   }
   function endTalk(note) {
     talk = false;
+    talkChat = null;
     if (state === "recording") cancelRecording();
     stopReading();
     setLine(note || "");
@@ -472,12 +482,13 @@
   }
   // After an answer in talk mode: read it, then listen again.
   document.addEventListener("nh:answered", (e) => {
-    if (!talk) return;
-    if (e.detail?.failed || e.detail?.chat !== (typeof current === "object" ? current : null)) { endTalk("Talk mode ended: the answer didn't come through."); return; }
+    if (!talk || !talkChat || e.detail?.chat !== talkChat) return; // another chat's answer, or one talk mode didn't ask for
+    talkChat = null;
+    if (e.detail?.failed || e.detail.chat !== (typeof current === "object" ? current : null)) { endTalk("Talk mode ended: the answer didn't come through."); return; }
     const last = [...(current.items || [])].reverse().find((it) => it.role === "assistant");
     const text = typeof last?.content === "string" ? last.content : "";
-    setLine("Talk mode: reading the answer…", [["Skip", () => { stopReading(); if (talk && state === "idle") startListening(); }], ["End talk mode", () => endTalk()]]);
-    speakThen(text, () => { if (talk && state === "idle") startListening(); });
+    setLine("Talk mode: reading the answer…", [["Skip", () => { stopReading(); listenAgain(); }], ["End talk mode", () => endTalk()]]);
+    speakThen(text, () => listenAgain());
   });
 
   loadVoices();

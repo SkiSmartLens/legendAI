@@ -13,14 +13,20 @@
   const clean = (v) => (Array.isArray(v) ? v.filter((c) => c && typeof c.id === "string" && typeof c.front === "string" && typeof c.back === "string") : []);
   let cards = [];
   const kv = window.NHStore?.kv;
+  let unread = !!kv; // the database's cards haven't been read yet: nothing is written over them until they are
+  const merge = (v) => { const have = new Set(cards.map((c) => c.id)); cards = [...cards, ...clean(v).filter((c) => !have.has(c.id))].slice(0, MAX); unread = false; };
   const ready = kv
-    ? kv.adopt("cards", KEY).then((v) => { const have = new Set(cards.map((c) => c.id)); cards = [...cards, ...clean(v).filter((c) => !have.has(c.id))].slice(0, MAX); }).catch((e) => console.error("Review cards couldn't be read", e))
+    ? kv.adopt("cards", KEY).then(merge).catch((e) => console.error("Review cards couldn't be read", e))
     : Promise.resolve((() => { try { cards = clean(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch { cards = []; } })());
   async function store() {
-    if (kv) { try { await kv.set("cards", cards.slice(0, MAX)); return true; } catch { return false; } }
+    if (kv) {
+      if (unread) { try { merge(await kv.get("cards")); } catch { return false; } } // read again before writing
+      try { await kv.set("cards", cards.slice(0, MAX)); return true; } catch { return false; }
+    }
     try { localStorage.setItem(KEY, JSON.stringify(cards.slice(0, MAX))); return true; } catch { return false; }
   }
   const norm = (t) => String(t || "").replace(/\s+/g, " ").trim();
+  const normLines = (t) => String(t || "").replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim(); // keeps line breaks
   const dueNow = (now = Date.now()) => cards.filter((c) => (c.due || 0) <= now);
 
   /** Adds [{front, back}] as a deck. Returns how many were new (cards already kept are left as they are). */
@@ -30,8 +36,8 @@
     let n = 0;
     const now = Date.now();
     for (const it of items || []) {
-      const front = norm(it.front).slice(0, 1000), back = norm(it.back).slice(0, 2000);
-      const k = front.toLowerCase() + "\u0001" + back.toLowerCase();
+      const front = normLines(it.front).slice(0, 1000), back = normLines(it.back).slice(0, 2000);
+      const k = norm(front).toLowerCase() + "\u0001" + norm(back).toLowerCase();
       if (!front || !back || have.has(k) || cards.length >= MAX) continue;
       have.add(k);
       cards.push({ id: now.toString(36) + Math.random().toString(36).slice(2, 7), front, back, deck: norm(deck).slice(0, 120) || "Flashcards", chat: from.chat || undefined, private: from.private || undefined, box: 0, due: now, ts: now });
@@ -130,7 +136,8 @@
       });
     }
     panel.appendChild(row);
-    (row.querySelector("button") || x).focus();
+    // After the answer shows, Good has the focus, so Enter or Space moves on (not Again).
+    (row.querySelector(".review-grade.good") || row.querySelector("button") || x).focus();
   }
   function decksView() {
     const wrap = el("div", "review-decks");
@@ -176,7 +183,14 @@
     get cards() { return cards; },
     dueCount: () => dueNow().length,
     /** For backups: everything, or (weekly backups) without cards from private chats. */
-    forBackup: (auto) => cards.filter((c) => !auto || !c.private).map((c) => ({ ...c })),
+    forBackup: (auto) => cards.filter((c) => {
+      if (!auto) return true;
+      if (c.private) return false;
+      // As make({auto}) does for chats: not from a chat that is private now, or in a Local only project.
+      const chat = c.chat && typeof chats !== "undefined" ? chats.find((x) => x.id === c.chat) : null;
+      const proj = chat?.project && typeof projects !== "undefined" ? projects.find((p) => p.id === chat.project) : null;
+      return !chat?.private && !proj?.localOnly;
+    }).map((c) => ({ ...c })),
     /** From a backup: cards this computer doesn't have, with their progress. */
     async restore(list) {
       await ready;
