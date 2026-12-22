@@ -120,10 +120,47 @@ fn tidy(text: &str) -> String {
     out.trim().to_string()
 }
 
+/// The pages' text streams, unpacked with a limit before pdf-extract unpacks them without one: a small PDF
+/// can hold a stream that unpacks to gigabytes, which would run the app out of memory.
+fn unpacks_too_big(doc: &pdf_extract::Document) -> bool {
+    use std::io::Read;
+    const ONE: u64 = 64 << 20;
+    const ALL: u64 = 256 << 20;
+    let mut total = 0u64;
+    let mut seen = std::collections::HashSet::new();
+    for (_, page) in doc.get_pages() {
+        for id in doc.get_page_contents(page) {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Ok(pdf_extract::Object::Stream(s)) = doc.get_object(id) else { continue };
+            let flate = match s.dict.get(b"Filter") {
+                Ok(pdf_extract::Object::Name(n)) => n == b"FlateDecode",
+                Ok(pdf_extract::Object::Array(a)) => a.iter().any(|f| matches!(f, pdf_extract::Object::Name(n) if n == b"FlateDecode")),
+                _ => false,
+            };
+            let n = if flate {
+                let mut d = flate2::read::ZlibDecoder::new(&s.content[..]).take(ONE + 1);
+                std::io::copy(&mut d, &mut std::io::sink()).unwrap_or(0)
+            } else {
+                s.content.len() as u64
+            };
+            total += n;
+            if n > ONE || total > ALL {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn read_pdf(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
     let mut doc = pdf_extract::Document::load_mem(bytes).map_err(|_| "I couldn't open this PDF. It may be damaged.".to_string())?;
     if doc.is_encrypted() && doc.decrypt("").is_err() {
         return Err("This PDF is locked with a password, so I can't read it.".into());
+    }
+    if unpacks_too_big(&doc) {
+        return Err("This PDF's pages unpack to far more than New Horizon reads at once, so it wasn't read. It may be damaged or made to look small.".into());
     }
     let pages = doc.get_pages().len() as u32;
     let mut text = String::new();
@@ -151,7 +188,12 @@ fn read_pdf(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
 }
 
 fn zip_file(bytes: &[u8], path: &str) -> Result<Option<String>, String> {
+    // The zip's list of files is read for each part: a file that lists too many is refused up front (no real
+    // Office file has more than a few thousand parts).
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| "I couldn't open this file. It may be damaged.".to_string())?;
+    if zip.len() > 20_000 {
+        return Err("This file holds far more parts than an Office file does, so it wasn't read.".into());
+    }
     let Ok(mut f) = zip.by_name(path) else { return Ok(None) };
     if f.size() > 100 * 1024 * 1024 {
         return Err("This file is too big to read.".into());
@@ -171,8 +213,18 @@ fn xml_text(xml: &str, text_tags: &[&str], para: &[&str], tab: &[&str], brk: &[&
     let mut out = String::new();
     let mut in_text = 0usize;
     let mut in_tabs = 0usize; // Word lists tab stops (<w:tabs><w:tab/></w:tabs>) in paragraph settings
+    let mut in_fallback = 0usize; // a text box's second copy, for older readers (<mc:Fallback>)
     loop {
-        match r.read_event() {
+        let ev = r.read_event();
+        // Everything inside <mc:Fallback> repeats the <mc:Choice> before it: skipped.
+        match &ev {
+            Ok(Event::Start(e)) if { let n = e.local_name(); let n: &str = n.as_ref(); n == "Fallback" } => { in_fallback += 1; continue; }
+            Ok(Event::End(e)) if { let n = e.local_name(); let n: &str = n.as_ref(); n == "Fallback" } => { in_fallback = in_fallback.saturating_sub(1); continue; }
+            Ok(Event::Eof) | Err(_) => {}
+            _ if in_fallback > 0 => continue,
+            _ => {}
+        }
+        match ev {
             Ok(Event::Start(e)) => {
                 let n = e.local_name();
                 let n: &str = n.as_ref();
@@ -325,12 +377,19 @@ fn civil(z: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 /// An Excel date serial (1900 system) as 2026-12-31, with the time when it has one.
+#[cfg(test)]
 fn excel_date(v: f64) -> Option<String> {
-    if !(1.0..2_958_466.0).contains(&v) {
+    excel_date_in(v, false)
+}
+/// The same, for a workbook in the 1904 date system (older Mac Excel: day 0 is 1 January 1904).
+fn excel_date_in(v: f64, from_1904: bool) -> Option<String> {
+    if !(if from_1904 { 0.0..2_957_004.0 } else { 1.0..2_958_466.0 }).contains(&v) {
         return None;
     }
     let mut days = v.floor() as i64;
-    if days < 61 {
+    if from_1904 {
+        days += 1462; // the same day in the 1900 system (which is past its leap-year mistake by then)
+    } else if days < 61 {
         days += 1; // Excel counts a 29 February 1900 that never was: serials before it are a day behind
     }
     let (y, m, d) = civil(days - 25_569); // 25569 = 1970-01-01
@@ -413,6 +472,8 @@ fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
         }
     }
     let dates = date_styles(bytes)?;
+    // <workbookPr date1904="1"/> (or "true"): dates count from 1904.
+    let from_1904 = regex::Regex::new(r#"<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](?:1|true)["']"#).unwrap().is_match(&wb);
     // Sheets in the workbook's order, each found through its relationship (not its file number).
     let links = rels(bytes, "xl/_rels/workbook.xml.rels", "xl")?;
     let listed = ids_in(&wb, "sheet");
@@ -423,6 +484,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
     }
     let mut out = String::new();
     for (k, (name, path)) in sheets.iter().enumerate().take(50) {
+        if out.len() > MAX_TEXT { break; } // enough read: the next sheets aren't unpacked for nothing
         if !path.starts_with("xl/worksheets/") { continue; } // a chart sheet or a dialog sheet: no cells
         let Some(xml) = zip_file(bytes, path)? else { continue };
         out.push_str(&format!("Sheet: {}\n", if name.is_empty() { format!("Sheet {}", k + 1) } else { name.clone() }));
@@ -454,7 +516,7 @@ fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
                         let v = match kind.as_str() {
                             "s" => raw.parse::<usize>().ok().and_then(|i| shared.get(i).cloned()).unwrap_or_default(),
                             "b" => if raw == "1" { "TRUE".into() } else if raw == "0" { "FALSE".into() } else { raw.to_string() },
-                            "" | "n" if dates.get(style).copied().unwrap_or(false) => raw.parse::<f64>().ok().and_then(excel_date).unwrap_or_else(|| raw.to_string()),
+                            "" | "n" if dates.get(style).copied().unwrap_or(false) => raw.parse::<f64>().ok().and_then(|v| excel_date_in(v, from_1904)).unwrap_or_else(|| raw.to_string()),
                             _ => cell.clone(),
                         };
                         if col < 1000 {
@@ -749,6 +811,12 @@ mod tests {
         assert!(got.text.starts_with("Slide 1:\nFirst shown\n\nSlide 2:\nSecond shown\n\nNotes: Say this slowly"), "{}", got.text);
         assert_eq!(resolve("ppt/slides", "../notesSlides/n.xml"), "ppt/notesSlides/n.xml");
         assert_eq!(excel_date(1.0).as_deref(), Some("1900-01-01"));
+        // A Word text box: its text once, not again from the copy kept for older readers
+        let tb = xml_text(r#"<w:body><w:p><mc:AlternateContent><mc:Choice><w:txbx><w:p><w:r><w:t>Sale ends Friday</w:t></w:r></w:p></w:txbx></mc:Choice><mc:Fallback><v:textbox><w:p><w:r><w:t>Sale ends Friday</w:t></w:r></w:p></v:textbox></mc:Fallback></mc:AlternateContent></w:p></w:body>"#, &["t"], &["p"], &["tab"], &["br"], None);
+        assert_eq!(tb.matches("Sale ends Friday").count(), 1, "{tb}");
+        // 1904 system: 45291 there is 1 January 2028 (it would be 2023-12-30 in the 1900 system)
+        assert_eq!(excel_date_in(45291.0, true).as_deref(), Some("2028-01-01"));
+        assert_eq!(excel_date_in(0.0, true).as_deref(), Some("1904-01-01"));
     }
 
     #[test]

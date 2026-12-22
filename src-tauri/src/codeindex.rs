@@ -236,6 +236,7 @@ pub fn build_regex(opts: &SearchOpts) -> Result<Regex, String> {
     let case = opts.case_sensitive.unwrap_or_else(|| pat.chars().any(|c| c.is_uppercase()));
     RegexBuilder::new(&body)
         .case_insensitive(!case)
+        .multi_line(true) // ^ and $ at each line: the whole file is matched first, then each line
         .size_limit(4 << 20)
         .build()
         .map_err(|e| format!("That isn't a valid regular expression ({}). Search again with regex: false for plain text.", e.to_string().lines().last().unwrap_or("").trim()))
@@ -719,6 +720,12 @@ fn indent_end(lines: &[&str], i: usize) -> usize {
 /// Ruby and Lua: up to the `end` at the same indentation.
 fn end_keyword(lines: &[&str], i: usize) -> usize {
     let base = indent(lines[i]);
+    // "local function f() return 1 end", "def x = 1" (Ruby's endless method), "def x; 1; end": done here.
+    let own = lines[i].trim_end();
+    let own = own.split(" --").next().unwrap_or(own).split(" #").next().unwrap_or(own).trim_end();
+    if own.ends_with(" end") || own.ends_with(";end") || own.ends_with("; end") || regex::Regex::new(r"^\s*def\s+[\w.?!]+(\([^)]*\))?\s*=[^=~>]").unwrap().is_match(own) {
+        return i;
+    }
     for (k, l) in lines.iter().enumerate().skip(i + 1) {
         let t = l.trim();
         if t.is_empty() {
@@ -1572,5 +1579,18 @@ mod tests {
         assert!(rename_plan(&root, "score", "two words", None).is_err());
         assert!(rename_plan(&root, "nothing", "x", None).is_err());
         assert_eq!(rename_plan(&root, "score", "points", Some("*.py")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn one_line_ruby_and_lua_definitions_end_on_their_line() {
+        let lua = ["local function f() return 1 end", "local function g()", "  return 2", "end"];
+        assert_eq!(end_keyword(&lua, 0), 0);
+        assert_eq!(end_keyword(&lua, 1), 3);
+        let rb = ["def x = 1", "def y", "  2", "end"];
+        assert_eq!(end_keyword(&rb, 0), 0);
+        assert_eq!(end_keyword(&rb, 1), 3);
+        // ^ and $ work on each line
+        let re = build_regex(&SearchOpts { pattern: "^import".into(), regex: true, ..Default::default() }).unwrap();
+        assert!(re.is_match("// note\nimport x"));
     }
 }

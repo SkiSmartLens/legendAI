@@ -919,10 +919,12 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     models::remove_partial(&path, m.size);
     let _ = std::fs::remove_file(armpack::marker(&path));
     verify::forget(&path); // a file downloaded again later is checked again
-    vision::remove(&app, &id);
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| format!("Couldn't remove the model file ({e}). Close other programs that may be using it, then try again."))?;
     }
+    // After the model file is gone: models that share it (Ultra and Coder) no longer count as keeping its
+    // picture reader, so the reader goes too instead of staying on disk with nothing to remove it.
+    vision::remove(&app, &id);
     speed::remove(&app, &id);
     models::remove_shard(&app, m);
     Ok(())

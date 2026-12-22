@@ -16,7 +16,7 @@
 //! accuracy 0.8585 (FLUX.1 dev 0.4965).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -116,15 +116,40 @@ fn picture_file<R: Runtime>(app: &AppHandle<R>, name: &str) -> Result<PathBuf, S
     Ok(p)
 }
 
-/// The picture engine that is running now (one picture at a time).
-static RUNNING: Mutex<Option<CommandChild>> = Mutex::new(None);
-static STOPPED: AtomicBool = AtomicBool::new(false);
+/// The picture being made now (one at a time), from the moment it's asked for: while its files are checked
+/// (no engine yet) and while the engine runs. Each run has its own id and Stop flag, so a run that ends late
+/// (Stop, then a new picture straight away) can't take the next run's engine out of here.
+struct Run {
+    id: u64,
+    child: Option<CommandChild>,
+    stopped: bool,
+}
+static RUNNING: Mutex<Option<Run>> = Mutex::new(None);
+static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
 
-/// Stops a picture in progress (Stop button, or the app closing).
+/// This run's place in RUNNING, given up when the run ends however it ends.
+struct Claim(u64);
+impl Claim {
+    fn stopped(&self) -> bool {
+        RUNNING.lock().unwrap().as_ref().is_some_and(|r| r.id == self.0 && r.stopped)
+    }
+}
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut g = RUNNING.lock().unwrap();
+        if g.as_ref().is_some_and(|r| r.id == self.0) {
+            *g = None;
+        }
+    }
+}
+
+/// Stops a picture in progress (Stop button, or the app closing), also while its files are being checked.
 pub fn stop() {
-    if let Some(child) = RUNNING.lock().unwrap().take() {
-        STOPPED.store(true, Ordering::Relaxed);
-        let _ = child.kill();
+    if let Some(r) = RUNNING.lock().unwrap().as_mut() {
+        r.stopped = true;
+        if let Some(child) = r.child.take() {
+            let _ = child.kill();
+        }
     }
 }
 
@@ -316,15 +341,31 @@ pub async fn image_generate(
     if !installed(&app) {
         return Err("New Horizon Imagine isn't downloaded yet.".into());
     }
+    let prompt: String = prompt.trim().chars().take(2000).collect();
+    if prompt.is_empty() {
+        return Err("Describe the picture you want.".into());
+    }
+    // The picture engine is built for AVX2 on PCs (cpu.rs): say so instead of crashing.
+    if !crate::cpu::avx2() {
+        return Err(format!("New Horizon Imagine {}.", crate::cpu::BITNET_NEEDS_AVX2));
+    }
+    let claim = {
+        let mut running = RUNNING.lock().unwrap();
+        if running.is_some() {
+            return Err("A picture is already being made.".into());
+        }
+        let id = NEXT_RUN.fetch_add(1, Ordering::Relaxed);
+        *running = Some(Run { id, child: None, stopped: false });
+        Claim(id)
+    };
     // n-verify: every part must match its pinned size and SHA-256 before it is loaded (hashed the first
-    // time, then remembered); a damaged part is deleted so it can be downloaded again.
+    // time, then remembered); a damaged part is deleted so it can be downloaded again. Stop works here too.
     {
         let a = app.clone();
         tauri::async_runtime::spawn_blocking(move || check_files(&a)).await.map_err(|e| e.to_string())??;
     }
-    let prompt: String = prompt.trim().chars().take(2000).collect();
-    if prompt.is_empty() {
-        return Err("Describe the picture you want.".into());
+    if claim.stopped() {
+        return Err("Stopped.".into());
     }
     let (w, h) = (clamp_size(width), clamp_size(height));
     let seed = seed.unwrap_or_else(|| {
@@ -370,14 +411,11 @@ pub async fn image_generate(
         ram_budget_gib().to_string(),
     ];
 
-    // The picture engine is built for AVX2 on PCs (cpu.rs): say so instead of crashing.
-    if !crate::cpu::avx2() {
-        return Err(format!("New Horizon Imagine {}.", crate::cpu::BITNET_NEEDS_AVX2));
-    }
     let mut rx = {
         let mut running = RUNNING.lock().unwrap();
-        if running.is_some() {
-            return Err("A picture is already being made.".into());
+        let Some(run) = running.as_mut().filter(|r| r.id == claim.0) else { return Err("Stopped.".into()) };
+        if run.stopped {
+            return Err("Stopped.".into());
         }
         // Windows user folders with non-English letters (C:\Users\José): see winpath.rs.
         let plan = crate::winpath::for_engine(args)?;
@@ -393,8 +431,7 @@ pub async fn image_generate(
         let (rx, child) = command
             .spawn()
             .map_err(|e| format!("The picture engine failed to start: {e}"))?;
-        STOPPED.store(false, Ordering::Relaxed);
-        *running = Some(child);
+        run.child = Some(child);
         rx
     };
 
@@ -439,8 +476,9 @@ pub async fn image_generate(
             _ => {}
         }
     }
-    RUNNING.lock().unwrap().take();
-    if STOPPED.swap(false, Ordering::Relaxed) {
+    let stopped = claim.stopped();
+    drop(claim); // the next picture can start now
+    if stopped {
         let _ = std::fs::remove_file(&out);
         return Err("Stopped.".into());
     }
