@@ -1,7 +1,7 @@
 "use strict";
 // 0.8: The binomial theorem (Go anywhere, and Math tools): (a + b)ⁿ with a and b like 2x, -3, y², 1/2 or 3xy,
-// expanded exactly with Pascal's triangle, each term's coefficient C(n, k)·aⁿ⁻ᵏ·bᵏ shown, and one term picked out
-// (the x³ term, or the kth term). Worked out on this computer, without a model.
+// expanded exactly with Pascal's triangle, and each term's coefficient C(n, k)·aⁿ⁻ᵏ·bᵏ shown
+// in a table. Worked out on this computer, without a model.
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const bgcd = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
@@ -14,7 +14,14 @@
 
   /** "2x", "-3", "y^2", "1/2", "3xy", "x/2" -> { c: fraction, vars: { x: 1, y: 2 } }. */
   function term(t, name) {
-    const s = t.replace(/\s+/g, "").replace(/\*/g, "");
+    // A * between two numbers multiplies them (3*2x is 6x); next to a letter it can go.
+    const parts = t.replace(/\s+/g, "").split("*").filter(Boolean);
+    if (parts.length > 1) {
+      const fs = parts.map((q) => term(q, name));
+      return fs.reduce((acc, f) => { const vars = { ...acc.vars }; for (const [v, e] of Object.entries(f.vars)) vars[v] = (vars[v] || 0) + e; return { c: mul(acc.c, f.c), vars }; });
+    }
+    const s = parts[0] || "";
+    if (/^[+-]?\d+\/\d+[a-z]/i.test(s)) throw new Error(`"${t.trim()}" could mean (1/2)x or 1/(2x): write x/2 for the first.`);
     const m = /^([+-]?)(\d+(?:\.\d+)?)?(?:\/(\d+))?((?:[a-z](?:\^\d+)?)*)(?:\/(\d+))?$/i.exec(s);
     if (!m || (!m[2] && !m[4])) throw new Error(`New Horizon can't read ${name} = "${t.trim()}": use a number, letters or both, like 2x, -3, y^2 or 1/2.`);
     if (m[3] && m[5]) throw new Error(`"${t.trim()}" divides twice.`);
@@ -25,13 +32,18 @@
     if (den) { if (/^0+$/.test(den)) throw new Error(`"${t.trim()}" divides by zero.`); c = Q(c.n, c.d * BigInt(den)); }
     if (m[1] === "-") c = Q(-c.n, c.d);
     const vars = {};
-    for (const v of m[4].matchAll(/([a-z])(?:\^(\d+))?/gi)) { const k = v[1].toLowerCase(); vars[k] = (vars[k] || 0) + Number(v[2] || 1); }
+    for (const v of m[4].matchAll(/([a-z])(?:\^(\d+))?/gi)) {
+      const k = v[1].toLowerCase(), e = Number(v[2] || 1);
+      if (e > 1000) throw new Error(`The power on ${k} can be 1000 at most here.`);
+      vars[k] = (vars[k] || 0) + e;
+    }
     return { c, vars };
   }
   /** "(2x - 3)^5" -> { a, b, n }. */
   function read(src) {
-    const s = String(src || "").replace(/[−–]/g, "-").replace(/²/g, "^2").replace(/³/g, "^3").trim();
-    const m = /^\(\s*(.+?)\s*([+-])\s*([^+-]+?)\s*\)\s*(?:\^|\*\*)\s*(\d+)$/.exec(s);
+    // Superscript powers (x⁴, (…)⁵) as ^4 and ^5.
+    const s = String(src || "").replace(/[−–]/g, "-").replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (d) => "^" + [...d].map((c) => SUP.indexOf(c)).join("")).trim();
+    const m = /^\(\s*(.+?)\s*([+-])\s*([+-]?[^+-]+?)\s*\)\s*(?:\^|\*\*)\s*(\d+)$/.exec(s);
     if (!m) throw new Error("Write it like (2x - 3)^5: two terms in brackets, joined by + or -, to a whole-number power.");
     const n = Number(m[4]);
     if (n > 60) throw new Error("The power can be 60 at most here.");
@@ -48,7 +60,7 @@
     if (letters && coef === "1") coef = "";
     else if (letters && abs.d !== 1n) coef = `(${coef})`;
     const body = coef + letters || "1";
-    return first ? `${neg ? "-" : ""}${body}` : `${neg ? "−" : "+"} ${body}`;
+    return first ? `${neg ? "−" : ""}${body}` : `${neg ? "−" : "+"} ${body}`;
   }
   /** Every term, from k = 0 (aⁿ) to k = n (bⁿ). */
   function expand(src) {

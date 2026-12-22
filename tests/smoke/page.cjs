@@ -2022,6 +2022,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const B = (t) => w.NHBinom.expand(t).text;
       check(B("(2x - 3)^5") === "32x⁵ − 240x⁴ + 720x³ − 1080x² + 810x − 243" && B("(x/2 + 1)^3") === "(1/8)x³ + (3/4)x² + (3/2)x + 1" && B("(x + x^2)^2") === "x² + 2x³ + x⁴" && B("(-2x + 3)^2") === "4x² − 12x + 9", "binomials expanded exactly: " + B("(-2x + 3)^2"));
+      check(B("(2x − 3)⁵").startsWith("32x⁵ − 240x⁴") && B("(3*2x + 1)^2") === "36x² + 12x + 1" && B("(x + -3)^2") === "x² − 6x + 9" && B("(-x + 1)^3") === "−x³ + 3x² − 3x + 1", "superscripts, a times sign, signed terms");
       const bp = w.NHBinom.open("(x + y)^4");
       check(bp && /x⁴ \+ 4x³y \+ 6x²y² \+ 4xy³ \+ y⁴/.test(bp.out.textContent) && /1, 4, 6, 4, 1/.test(bp.out.textContent) && bp.out.querySelectorAll(".binom-table tr").length === 6, "the binomial panel: " + bp?.out.textContent.slice(0, 150));
       bp.box.value = "(x + 1)^"; bp.go.click();
