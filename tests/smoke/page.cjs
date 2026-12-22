@@ -1012,6 +1012,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       host.querySelector(".g-table-btn").click();
       const rowsT = [...host.querySelectorAll(".g-table tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
       const at0 = rowsT.find((r) => r[0] === "0");
+      const tb = w.document.createElement("div"); w.document.body.appendChild(tb);
+      tb.innerHTML = w.NHGraph.block("y = floor(10x)\nx from 0 to 1");
+      tb.querySelector(".g-table-btn").click();
+      const r8 = [...tb.querySelectorAll(".g-table tbody tr")].map((r) => [...r.children].map((c) => c.textContent)).find((r) => r[0] === "0.8");
+      tb.remove();
+      check(r8 && r8[1] === "8", "table rows use exact x (floor(10x) at 0.8 is 8): " + JSON.stringify(r8));
       check(rowsT.length >= 8 && at0 && at0[1] === "4", "the table of values follows the sliders (y at x = 0 is 4): " + JSON.stringify(at0));
       host.querySelector(".g-table-btn").click();
       check(!host.querySelector(".g-table"), "and hides again");
@@ -1974,6 +1980,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/120° = 2π\/3/.test(shownU) && /\(-1\/2, √3\/2\)/.test(shownU), "the panel shows 2π/3: " + shownU);
       ui.svg.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       check(/135°/.test(ui.facts.textContent), "the arrow key goes to the next special angle");
+      ui.box.value = "pi/7"; ui.box.dispatchEvent(new w.Event("input", { bubbles: true }));
+      check(/= π\/7/.test(ui.facts.textContent), "π/7 is shown as typed: " + ui.facts.querySelector("dd").textContent);
+      ui.box.value = "400"; ui.box.dispatchEvent(new w.Event("input", { bubbles: true }));
+      ui.svg.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      check(/^405°/.test(ui.facts.querySelector("dd").textContent), "arrows keep the turn: " + ui.facts.querySelector("dd").textContent);
       ui.close();
     }
     // Your week: that problem was counted (wrong at its first try), and focus minutes come from focus.js's log

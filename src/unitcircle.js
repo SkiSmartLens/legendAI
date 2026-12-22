@@ -106,6 +106,7 @@
     document.body.appendChild(o);
 
     let deg = 0;
+    let typedRad = null; // a radian angle as it was typed (π/7), shown back that way
     function draw(fromBox) {
       const a = about(deg);
       const r = deg * Math.PI / 180;
@@ -115,14 +116,18 @@
       cosLine.setAttribute("x1", C); cosLine.setAttribute("y1", C); cosLine.setAttribute("x2", px); cosLine.setAttribute("y2", C);
       sinLine.setAttribute("x1", px); sinLine.setAttribute("y1", C); sinLine.setAttribute("x2", px); sinLine.setAttribute("y2", py);
       // The arc from 0 to the angle (the turn, for angles past a full one, shown once).
-      const sweep = Math.min(Math.abs(deg), 359.9) * (deg < 0 ? -1 : 1);
-      const ar = 26, e = sweep * Math.PI / 180;
-      arc.setAttribute("d", `M${C + ar} ${C} A${ar} ${ar} 0 ${Math.abs(sweep) > 180 ? 1 : 0} ${deg < 0 ? 1 : 0} ${C + ar * Math.cos(e)} ${C - ar * Math.sin(e)}`);
+      // The arc from 0 to the angle; past a full turn, a full ring and then on to where the ray is.
+      const ar = 26;
+      let rest = deg % 360;
+      if (Math.abs(rest) < 1e-9 && deg !== 0) rest = deg < 0 ? -359.99 : 359.99;
+      const e = rest * Math.PI / 180;
+      const ring = Math.abs(deg) >= 360 ? `M${C + ar} ${C} A${ar} ${ar} 0 1 0 ${C - ar} ${C} A${ar} ${ar} 0 1 0 ${C + ar} ${C} ` : "";
+      arc.setAttribute("d", ring + `M${C + ar} ${C} A${ar} ${ar} 0 ${Math.abs(rest) > 180 ? 1 : 0} ${rest < 0 ? 1 : 0} ${C + ar * Math.cos(e)} ${C - ar * Math.sin(e)}`);
       svg.setAttribute("aria-valuenow", String(Math.round(a.d)));
-      svg.setAttribute("aria-valuetext", `${dec(deg)} degrees`);
-      const rad = radians(Math.round(deg * 1e6) / 1e6);
+      svg.setAttribute("aria-valuetext", `${dec(a.d)} degrees`);
+      const rad = typedRad && Math.abs(typedRad.deg - deg) < 1e-9 ? typedRad.text : radians(Math.round(deg * 1e6) / 1e6);
       const rows = [
-        ["Angle", `${dec(deg)}°` + (rad ? ` = ${rad}` : ` = ${dec(deg * Math.PI / 180)} radians`)],
+        ["Angle", `${dec(deg)}°` + (rad ? ` = ${rad}` : ` = ${dec(deg * Math.PI / 180)} radian${dec(deg * Math.PI / 180) === "1" ? "" : "s"}`)],
         ["Where", a.quadrant ? `Quadrant ${["I", "II", "III", "IV"][a.quadrant - 1]}, reference angle ${dec(a.ref)}°` : "On an axis"],
         ["Point (cos, sin)", a.exact ? `(${a.exact.cos}, ${a.exact.sin})` : `(${dec(a.cos)}, ${dec(a.sin)})`],
         ["sin", a.exact ? `${a.exact.sin}${a.exact.sin.includes("√") ? ` ≈ ${dec(a.sin)}` : ""}` : dec(a.sin)],
@@ -146,18 +151,31 @@
       const snap = SPECIAL.concat(360).find((s) => Math.abs(s - a) <= 4);
       set(snap !== undefined ? snap % 360 : Math.round(a));
     };
+    // While dragging, the facts are read out once, when the drag ends (not at every move).
     let dragging = false;
-    svg.addEventListener("pointerdown", (ev) => { dragging = true; svg.setPointerCapture?.(ev.pointerId); fromPointer(ev); });
-    svg.addEventListener("pointermove", (ev) => { if (dragging) fromPointer(ev); });
-    svg.addEventListener("pointerup", () => { dragging = false; });
+    const endDrag = () => { if (!dragging) return; dragging = false; facts.setAttribute("aria-live", "polite"); draw(); };
+    svg.addEventListener("pointerdown", (ev) => { dragging = true; typedRad = null; facts.setAttribute("aria-live", "off"); svg.setPointerCapture?.(ev.pointerId); fromPointer(ev); });
+    svg.addEventListener("pointermove", (ev) => { if (!dragging) return; if (ev.buttons === 0) return endDrag(); fromPointer(ev); });
+    for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(t, endDrag);
+    // Arrow keys: the next special angle from where it is, in the same turn (400° -> 405°).
     svg.addEventListener("keydown", (ev) => {
-      const d = ((Math.round(deg) % 360) + 360) % 360;
-      if (ev.key === "ArrowRight" || ev.key === "ArrowUp") { ev.preventDefault(); set(SPECIAL.find((s) => s > d) ?? 0); }
-      else if (ev.key === "ArrowLeft" || ev.key === "ArrowDown") { ev.preventDefault(); set([...SPECIAL].reverse().find((s) => s < d) ?? 330); }
+      const up = ev.key === "ArrowRight" || ev.key === "ArrowUp", down = ev.key === "ArrowLeft" || ev.key === "ArrowDown";
+      if (!up && !down) return;
+      ev.preventDefault();
+      typedRad = null;
+      const turn = Math.floor(deg / 360) * 360, d = deg - turn;
+      const list = SPECIAL.concat(360);
+      const to = up ? list.find((s) => s > d + 1e-9) : [...list].reverse().find((s) => s < d - 1e-9);
+      set(turn + (to ?? (up ? 360 : -30)));
     });
     box.addEventListener("input", () => {
-      const v = readAngle(box.value.replace(/\(.*\)$/, ""));
-      if (Number.isFinite(v) && Math.abs(v) <= 36000) set(v, true);
+      const raw = box.value.replace(/\(.*\)$/, "");
+      const v = readAngle(raw);
+      if (!(Number.isFinite(v) && Math.abs(v) <= 36000)) return;
+      // π typed: kept as written (5pi/6 -> 5π/6, pi/7 -> π/7).
+      const pi = /^\s*(-?\s*\d*(?:\.\d+)?)\s*\*?\s*(?:pi|π)\s*(?:\/\s*(\d+))?\s*$/i.exec(raw);
+      typedRad = pi ? { deg: v, text: `${pi[1].replace(/\s+/g, "")}π${pi[2] ? "/" + pi[2] : ""}` } : null;
+      set(v, true);
     });
 
     if (typeof els === "object" && els.prompt) {
