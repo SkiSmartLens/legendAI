@@ -541,6 +541,7 @@ function makeRow(it, i) {
   if (it.failed) b.classList.add("error"); // keeps its look (and Restart below) after the turn ends
   if (it.thinking) addThinking(b, it.thinking, false).querySelector("summary").textContent = window.NHChat?.thoughtLabel(it.thinkSecs) || "Thought it through";
   window.nhDecorate?.(b, it); // study.js and search.js: quizzes, flashcards, sources
+  if (it.check && it.role === "assistant") window.NHCheck?.draw(b, it.check); // 0.8: another model's second look
   const row = b.closest(".msg");
   if (it.ts) {
     const t = document.createElement("time");
@@ -672,12 +673,12 @@ function otherModelMenu(btn) {
   if (!NHRoute.localOnly(current.project, current)) {
     for (const c of NHRoute.cloudModels()) if (!q?.images?.length || c.vision) items.push({ key: c.key, name: c.name, sub: c.providerName });
   }
-  NHShell.popMenu(btn, items.slice(0, 12).map((it) => ({ ...it, run: () => { if (busy || !baseUrl) return; NHRoute.answerNextWith(it.key); retryLast(); } })), "Ask another model");
+  NHShell.popMenu(btn, items.slice(0, 12).map((it) => ({ ...it, run: () => { if (busy || (!baseUrl && !it.key)) return; NHRoute.answerNextWith(it.key); retryLast(true); } })), "Ask another model");
 }
 
 /** Ask the last question again. The earlier answer stays as version 1 (‹ 1 / 2 › under the question). */
-function retryLast() {
-  if (busy || !baseUrl) return;
+function retryLast(picked) {
+  if (busy || (!baseUrl && !picked && !cloudCanAnswer())) return;
   const i = current.items.map((it) => it.role).lastIndexOf("user");
   if (i < 0) return;
   editAndResend(i, current.items[i].content);
@@ -1087,7 +1088,7 @@ function addBubble(role, text, file, opts = {}) {
     window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
     // 0.8: the rarer things to do with an answer, in one "More" menu: Use in a workflow (workflows.js),
     // Remember in project (projectspage.js).
-    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || []), ...(window.NHSaved?.answerItems(bubble) || [])];
+    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || []), ...(window.NHSaved?.answerItems(bubble) || []), ...(window.NHCheck?.answerItems(bubble) || [])];
     if (more.length && window.NHShell?.popMenu) {
       const mb = document.createElement("button");
       mb.type = "button";

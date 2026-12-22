@@ -1167,6 +1167,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(w.document.title === "New Horizon", "the dot goes when the window is in front again: " + w.document.title);
     check(!!w.document.getElementById("set-attend"), "Settings has the switch");
   }
+  // Check this answer: another model's second look is kept under the answer
+  {
+    w.NHShell.go("chat");
+    run(`openChat(${JSON.stringify(run("chats.find((c) => c.items.some((it) => it.role === 'assistant' && !it.failed) && !c.private).id"))})`);
+    await sleep(60);
+    const was = cloudReply;
+    cloudReply = "- The answer says 3, but it is 4.";
+    const bubbles = w.document.querySelectorAll("#messages .msg.ai .bubble");
+    const b = bubbles[bubbles.length - 1];
+    const items = w.NHCheck.answerItems(b);
+    check(items.length === 1 && items[0].name === "Check this answer", "answers offer Check this answer");
+    items[0].run();
+    await sleep(30);
+    const opts = [...w.document.querySelectorAll(".pop-menu [role=menuitem], .pop-menu button")];
+    const cloudOpt = opts.find((x) => /Claude Best/.test(x.textContent));
+    check(!!cloudOpt, "a cloud model can check it: " + opts.map((x) => x.textContent).join(" | "));
+    cloudOpt?.click();
+    await sleep(500);
+    cloudReply = was;
+    const note = w.document.querySelector("#messages .check-note");
+    check(note && /Second look by Claude Best/.test(note.textContent) && /it is 4/.test(note.textContent), "the second look shows under the answer: " + (note?.textContent || "none"));
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
