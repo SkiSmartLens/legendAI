@@ -357,7 +357,8 @@
     const key = `${i}|${url}`;
     const now = stamp(text);
     const before = wf?.pageSeen?.[key];
-    if (wf) { wf.pageSeen = { ...(wf.pageSeen || {}), [key]: now }; saveFlows(); }
+    // Kept as seen only once the run ends as done (a failed summary is tried again at the next run).
+    run.pageSeen = { ...(run.pageSeen || {}), [key]: now };
     return { text: `${url}\n\n${text}`, same: before === now, first: !before };
   }
 
@@ -636,6 +637,11 @@
         }
       }
       if (run.state === "running") run.state = "done";
+      if (run.state === "done" && run.pageSeen) {
+        const wf = flows.find((f) => f.id === run.flow);
+        if (wf) { wf.pageSeen = { ...(wf.pageSeen || {}), ...run.pageSeen }; saveFlows(); }
+      }
+      delete run.pageSeen;
       delete run.newFiles; // the files step keeps what it read; no second copy in the history
       // A finished run keeps the names of the files it read, not their text again (its outputs have it).
       if (run.state === "done") for (const st of run.steps) if (st.files) st.files = st.files.map((f) => ({ name: f.name }));
@@ -646,7 +652,7 @@
       const p = projects.find((x) => x.id === run.project);
       if (p) { window.NHProjects?.log(p, `Workflow "${run.name}" ${run.state === "done" ? "finished" : run.state}`); saveProjects(); }
       redrawRun();
-      if (run.state === "done" || run.state === "failed") window.NHAttend?.done();
+      if ((run.state === "done" && !run.endedEarly) || run.state === "failed") window.NHAttend?.done();
     }
   }
 
@@ -745,7 +751,7 @@
       const dup = el("button", "btn-outline small", "Duplicate"); dup.type = "button";
       dup.title = "A copy to change, without its schedule or watched folder";
       dup.onclick = () => {
-        const { id, created, schedule, watch, updated, ...rest } = clone(wf); // eslint-disable-line no-unused-vars
+        const { id, created, schedule, watch, updated, pageSeen, ...rest } = clone(wf); // eslint-disable-line no-unused-vars
         const copy = { ...rest, name: `${wf.name} (copy)`.slice(0, 80), id: uid(), created: Date.now() };
         flows.splice(flows.indexOf(wf) + 1, 0, copy);
         saveFlows();
@@ -1062,7 +1068,7 @@
     for (const x of list || []) {
       if (!x || typeof x.id !== "string" || typeof x.name !== "string" || !Array.isArray(x.steps)) continue;
       if (flows.some((f) => f.id === x.id)) continue;
-      const { watch, ...rest } = x; // eslint-disable-line no-unused-vars
+      const { watch, pageSeen, ...rest } = x; // eslint-disable-line no-unused-vars
       const wf = { ...rest, steps: x.steps.filter((st) => TYPES[st?.type]) };
       if (wf.schedule) wf.schedule = { ...wf.schedule, last: Date.now() };
       flows.push(wf);

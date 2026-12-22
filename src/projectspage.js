@@ -243,7 +243,6 @@
   // ---------------- the Projects section ----------------
   let shownId = null; // the project whose page is open (files dropped there are added to it)
 
-  /** Files dropped on a project's page become its files (main.js's drop handler asks here first). */
   /** One public page's text for a project (websearch.rs web_page; web search must be on). */
   async function readPage(url, room) {
     const inv = window.__TAURI__?.core?.invoke;
@@ -254,6 +253,7 @@
     if (t.length < 40) throw new Error("That page has no text New Horizon can read (it may need a sign-in).");
     return t.slice(0, room);
   }
+  /** Files dropped on a project's page become its files (main.js's drop handler asks here first). */
   async function dropFiles(list) {
     const p = shownId && window.NHShell?.shown === "projects" ? byId(shownId) : null;
     if (!p || typeof readTextFiles !== "function") return false;
@@ -577,7 +577,7 @@
       g.append(el("div", "ri-title", f.name), el("div", "ri-sub", `${(f.text || "").length.toLocaleString()} characters${f.url && f.read ? ` · read ${new Date(f.read).toLocaleDateString()}` : ""}`));
       const x = el("button", "btn-outline small", "Remove"); x.type = "button";
       x.onclick = () => { p.files = p.files.filter((y) => y !== f); log(p, `File removed: ${f.name}`); persist(); NHShell.redraw(); };
-      if (f.url) { // 0.8: a web page added by its address can be read again
+      if (f.url && window.__TAURI__?.core?.invoke && !window.NH_WEB) { // 0.8: a web page added by its address can be read again
         const again = el("button", "btn-outline small", "Read again"); again.type = "button";
         again.onclick = async () => {
           again.disabled = true;

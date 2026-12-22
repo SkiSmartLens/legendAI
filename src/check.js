@@ -48,7 +48,7 @@
     const route = m ? { provider: m.provider, model: m.model, providerName: m.providerName, local: m.local, price_in: m.price_in, price_out: m.price_out } : "local";
     setToast(`${who.name} is checking the answer…`, 8000);
     try {
-      const text = await NHProjects.askOnce(SYSTEM, `Question:\n${q.slice(0, 4000) || "(none)"}\n\nAnswer to check:\n${a}`, 700, "check", undefined, { chat, project: chat.project || null, route });
+      const text = await NHProjects.askOnce(SYSTEM, `Question:\n${q.slice(0, 4000) || "(none)"}\n\nAnswer to check:\n${a}`, 700, "check", undefined, { chat, route }); // ask.js and the app check the chat and its project
       if (!text) { setToast("The model gave no answer. Try again or pick another model.", 6000); return; }
       it.check = { by: who.name, text: text.slice(0, 6000), ts: Date.now() };
       saveChats();

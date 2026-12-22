@@ -21,7 +21,13 @@
   /** Reads the pages linked in a question item and adds them to its files. */
   async function add(item, signal) {
     if (!call || window.NH_WEB || !item || item.role !== "user") return;
-    const links = linksIn(item.content).filter((u) => !(item.files || []).some((f) => f.url === u));
+    const all = linksIn(item.content);
+    // An edited question: pages of links it no longer has go.
+    if (item.files?.some((f) => f.url && !all.includes(f.url))) {
+      item.files = item.files.filter((f) => !f.url || all.includes(f.url));
+      if (item.files.length) item.file = item.files.map((f) => f.name).join(", "); else { delete item.files; delete item.file; }
+    }
+    const links = all.filter((u) => !(item.files || []).some((f) => f.url === u));
     if (!links.length) return;
     if (typeof wsOn === "undefined" || !wsOn) {
       if (!told) { told = true; setToast("New Horizon didn't open the link: web search is off. Turn it on in Settings to let it read linked pages.", 8000); }

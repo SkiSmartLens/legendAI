@@ -673,7 +673,7 @@ function otherModelMenu(btn) {
   if (!NHRoute.localOnly(current.project, current)) {
     for (const c of NHRoute.cloudModels()) if (!q?.images?.length || c.vision) items.push({ key: c.key, name: c.name, sub: c.providerName });
   }
-  NHShell.popMenu(btn, items.slice(0, 12).map((it) => ({ ...it, run: () => { if (busy || (!baseUrl && !it.key)) return; NHRoute.answerNextWith(it.key); retryLast(true); } })), "Ask another model");
+  NHShell.popMenu(btn, items.slice(0, 12).map((it) => ({ ...it, run: () => { if (busy || (!baseUrl && !it.key) || window.nhLicence?.blocked()) return; NHRoute.answerNextWith(it.key); retryLast(true); } })), "Ask another model");
 }
 
 /** Ask the last question again. The earlier answer stays as version 1 (‹ 1 / 2 › under the question). */
@@ -681,7 +681,7 @@ function retryLast(picked) {
   if (busy || (!baseUrl && !picked && !cloudCanAnswer())) return;
   const i = current.items.map((it) => it.role).lastIndexOf("user");
   if (i < 0) return;
-  editAndResend(i, current.items[i].content);
+  editAndResend(i, current.items[i].content, picked);
 }
 
 // ---------------- versions: edit a sent message, keep every version ----------------
@@ -724,8 +724,8 @@ function showVersion(i, to) {
   render();
 }
 /** Ask question i again with new words (or the same words, for Try again). */
-function editAndResend(i, text) {
-  if (busy || !baseUrl || window.nhLicence?.blocked()) return;
+function editAndResend(i, text, picked) {
+  if (busy || (!baseUrl && !picked && !cloudCanAnswer()) || window.nhLicence?.blocked()) return;
   const old = current.items[i];
   const { alts, alt, ...plain } = old; // eslint-disable-line no-unused-vars
   branchAt(i, { ...plain, content: text });
@@ -1369,7 +1369,7 @@ async function sendChat(text, opts = {}) {
     startTurn(text, attachments);
     clearAttachment();
   }
-  await window.NHLinks?.add(current.items[current.items.length - 1], abort?.signal); // 0.8: linked pages (links.js)
+  const question = current.items[current.items.length - 1];
   if (WEB) await refreshEngine().catch(() => {});
   const chat = current; // the answer belongs to this chat, even if the person opens another one meanwhile
   let who = modelName();
@@ -1381,6 +1381,7 @@ async function sendChat(text, opts = {}) {
   live = { chat, row };
   const waitText = EFFORTS[effort].think && engine.tools ? "Thinking it through…" : "Thinking…";
   setWaiting(bubble, waitText);
+  await window.NHLinks?.add(question, abort?.signal); // 0.8: linked pages (links.js), once the answer has its chat
   let reply = "";
   let thought = "";
   let thinkBox = null;
@@ -1964,7 +1965,7 @@ function menuPickWouldAnswer() {
 }
 function sendBlocker() {
   if (busy || !(els.prompt.value.trim() || window.nhCanSendEmpty?.())) return "";
-  if (!baseUrl && !engine.error && !cloudCanAnswer() && menuPickWouldAnswer()) return `${modelName()} is still starting. To ask now, pick one of your cloud models in the model menu below.`;
+  if (!baseUrl && !cloudCanAnswer() && menuPickWouldAnswer()) return engine.error ? "The AI on this computer isn't running. To ask now, pick one of your cloud models in the model menu below." : `${modelName()} is still starting. To ask now, pick one of your cloud models in the model menu below.`;
   if (!baseUrl && !cloudCanAnswer()) return engine.error ? "Send is off because the AI isn't running." : `Send turns on when ${modelName()} has finished starting. Big models take a minute.`;
   if (window.NHVision?.blocks()) return `${modelName()} can't read pictures. Remove the picture, or pick a model that can.`;
   if (mode === "work" && !folder) return "Choose a folder to work in. Pressing Send asks for one first.";
@@ -2024,8 +2025,8 @@ async function send(text, opts = {}) {
   render();
   updateSend();
   if (asked === current) window.NHA11y?.answered();
-  if (!failed) window.NHAttend?.done(); // 0.8: the taskbar or Dock asks for attention when this isn't in front
   else els.messages.removeAttribute("aria-busy"); // the answer went into a chat that isn't open: don't read this one out
+  if (!failed) window.NHAttend?.done(); // 0.8: the taskbar or Dock asks for attention when this isn't in front
   if (failed) setToast("Something went wrong: " + (failed.message || failed), 6000);
   const next = afterStop;
   afterStop = null;
