@@ -2288,7 +2288,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(wp && wp.querySelectorAll(".week-day").length === 7 && /Thursday|Monday|Tuesday|Wednesday|Friday|Saturday|Sunday/.test(wp.querySelector(".week-day").getAttribute("aria-label")), "the week panel shows 7 days");
     wp.querySelector(".close").click();
     w.localStorage.removeItem("nh-focus-log"); w.localStorage.removeItem("nh-week");
-    for (const k of ["remainder", "ratzeros", "arithmetic", "geometric"]) {
+    for (const k of ["remainder", "ratzeros", "arithmetic", "geometric", "limit", "binomial"]) {
       const d2 = w.NHDrill.open(k);
       const p2 = d2.problem;
       d2.box.value = p2.answers.map(String).join(", "); d2.check.click();
@@ -2299,6 +2299,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 60; i++) { const pr = w.NHDrill.KINDS[k].make(); if (w.NHDrill.mark(pr, pr.answers.map(String).join(", ")) !== "right" || !pr.answers.every(Number.isInteger)) bad.push(pr.q); }
       check(!bad.length, `${k}: 60 problems all whole-number answers that check: ` + bad.slice(0, 2).join(" | "));
     }
+    { const bad = []; for (let i = 0; i < 60; i++) { const pr = w.NHDrill.KINDS.avgrate.make(); if (w.NHDrill.mark(pr, pr.shown) !== "right") bad.push(pr.q + " " + pr.shown); } check(!bad.length, "average rate problems: the shown answer checks: " + bad.slice(0, 2).join(" | ")); }
     check(w.NHDrill.mark({ answers: [37] }, "a8 = 37") === "right" && w.NHDrill.mark({ answers: [155] }, "S₁₀ = 155") === "right", "aₙ = and Sₙ = labels are read");
     w.localStorage.removeItem("nh-week");
   }
