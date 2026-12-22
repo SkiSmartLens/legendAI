@@ -485,6 +485,15 @@
 .stats-dot { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .stats-tick { font: 11px var(--body); fill: currentColor; opacity: .8; }
 
+/* Matrices (matrix.js) */
+.mx-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mx-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.mx-text { width: 100%; box-sizing: border-box; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.mx-row { display: flex; flex-wrap: wrap; gap: 14px 22px; margin: 8px 0; }
+.mx-label { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.mx-grid { border-collapse: collapse; border-left: 2px solid currentColor; border-right: 2px solid currentColor; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+.mx-grid td { padding: 2px 8px; text-align: right; }
+
 /* Probability (probability.js) */
 .prob-tabs { display: flex; gap: 6px; margin: 6px 0 8px; }
 .prob-tab { border: 1px solid var(--border); background: none; color: inherit; border-radius: 999px; padding: 4px 12px; font: 600 13px var(--body); cursor: pointer; }
