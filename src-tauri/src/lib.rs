@@ -8,6 +8,7 @@
 //! - Stops everything when the app closes, and cleans up after a crash.
 
 mod agent;
+mod autobackup;
 mod crashlog;
 mod api;
 mod armpack;
@@ -1484,6 +1485,10 @@ pub fn run() {
             browser_new_key,
             save_text_file,
             save_office_file,
+            autobackup::autobackup_get,
+            autobackup::autobackup_pick,
+            autobackup::autobackup_off,
+            autobackup::autobackup_write,
             docs::read_document,
             store::store_load,
             store::store_save,

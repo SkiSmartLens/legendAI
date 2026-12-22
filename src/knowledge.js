@@ -196,6 +196,7 @@
         imp.append(bk, rs);
       }
       body.append(imp, im);
+      window.NHBackup?.autoRow?.(body); // 0.8: weekly backups to a folder (backup.js)
       const out = el("div");
       body.appendChild(out);
       const run = () => { query = input.value.trim(); draw(out); };

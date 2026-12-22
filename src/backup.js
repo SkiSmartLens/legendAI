@@ -102,5 +102,68 @@
     inp.click();
   }
 
-  window.NHBackup = { make, restore, say, save, pickAndRestore, VERSION };
+  // ---------------- automatic backups (autobackup.rs) ----------------
+  // Once a week, the same file as "Back up everything" goes into a folder chosen once; the newest five are kept.
+  const call = window.__TAURI__?.core?.invoke;
+  const WEEK = 7 * 86_400_000;
+  const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  let autoBusy = false;
+  /** Makes a backup now if one is due (or `force`). Returns the new state, or null when nothing was done. */
+  async function autoRun(force) {
+    if (!call || window.NH_WEB || autoBusy) return null;
+    if (typeof chatStore !== "undefined" && chatStore === "loading") return null; // the chats aren't read yet: try later
+    let st;
+    try { st = await call("autobackup_get"); } catch { return null; }
+    if (!st?.dir || (!force && Date.now() - (st.last || 0) < WEEK)) return null;
+    autoBusy = true;
+    try {
+      const d = await make();
+      return await call("autobackup_write", { text: JSON.stringify(d), date: localDay(), now: Date.now() });
+    } catch (e) {
+      console.error("Automatic backup", e);
+      if (typeof setToast === "function") setToast(`The weekly backup couldn't be written: ${e?.message || e}`, 9000);
+      return null;
+    } finally { autoBusy = false; }
+  }
+  if (call && !window.NH_WEB) {
+    // A minute after the start (the chats are loaded by then), then every few hours while the app is open.
+    setTimeout(() => autoRun(false), 60_000);
+    setInterval(() => autoRun(false), 3 * 3_600_000);
+  }
+  /** Knowledge: the row that turns weekly backups on or off. */
+  function autoRow(box) {
+    if (!call || window.NH_WEB) return;
+    const row = document.createElement("div");
+    row.className = "btn-row auto-backup";
+    const words = document.createElement("span");
+    words.className = "msg-line";
+    const draw = (st) => {
+      row.replaceChildren(words);
+      if (st?.dir) {
+        words.textContent = `Weekly backups go to ${st.dir}${st.last ? `; the last one was ${new Date(st.last).toLocaleDateString()}` : ""}. The newest five are kept.`;
+        const now = document.createElement("button"); now.type = "button"; now.className = "btn-outline small"; now.textContent = "Back up now";
+        now.onclick = async () => { now.disabled = true; const s = await autoRun(true); now.disabled = false; if (s) { draw(s); setToast(`Backed up to ${s.file}.`, 4000); } };
+        const off = document.createElement("button"); off.type = "button"; off.className = "btn-outline small"; off.textContent = "Turn off";
+        off.onclick = async () => draw(await call("autobackup_off"));
+        row.append(now, off);
+      } else {
+        words.textContent = "Back up automatically once a week to a folder you choose (a USB stick or a synced folder works well).";
+        const pick = document.createElement("button"); pick.type = "button"; pick.className = "btn-outline small"; pick.textContent = "Choose a folder";
+        pick.onclick = async () => {
+          try {
+            const s = await call("autobackup_pick");
+            if (!s) return;
+            draw(s);
+            const done = await autoRun(true);
+            if (done) { draw(done); setToast(`Backed up to ${done.file}.`, 4000); }
+          } catch (e) { setToast(String(e?.message || e), 7000); }
+        };
+        row.append(pick);
+      }
+    };
+    call("autobackup_get").then(draw).catch(() => {});
+    box.appendChild(row);
+  }
+
+  window.NHBackup = { make, restore, say, save, pickAndRestore, autoRun, autoRow, VERSION };
 })();

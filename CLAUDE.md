@@ -121,6 +121,9 @@ models. See README.md for features and build steps.
   NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
   csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
+- Weekly backups: autobackup.rs (autobackup.json in app data {dir, last, file}; autobackup_pick uses the folder
+  picker; autobackup_write checks the text is a backup and the date, writes .tmp then renames, keeps 5 dated files);
+  backup.js autoRun (a minute after start, then every 3 h; skipped while chats load) and autoRow in Knowledge.
 - Canvas What changed: diffview.js (word LCS with common start/end trimmed, Uint16 table capped at 6M cells,
   then lines; #canvas-diff/#canvas-diffview; canvasButtons calls nhCanvasDiff). Attachment quick actions:
   renderAttachments .attach-actions (hidden while the box has text).

@@ -101,6 +101,10 @@ const invoke = async (cmd, args = {}) => {
     case "save_office_file": calls.office = args; return true;
     case "voice_info": return { available: true, installed: true, downloading: false, size: 148000000 };
     case "voice_transcribe": calls.heard = (calls.heard || 0) + 1; return `piece ${calls.heard} said`;
+    case "autobackup_get": return calls.ab || { dir: null, last: 0 };
+    case "autobackup_pick": calls.ab = { dir: "/backups", last: 0 }; return calls.ab;
+    case "autobackup_off": calls.ab = { dir: null, last: calls.ab?.last || 0 }; return calls.ab;
+    case "autobackup_write": calls.abText = args.text; calls.ab = { ...calls.ab, last: args.now, file: `New Horizon backup ${args.date}.nhbackup.json` }; return calls.ab;
     case "web_page": calls.pages = (calls.pages || 0) + 1; return "Blue whales are the largest animals ever known. They can be thirty metres long and weigh as much as two hundred tonnes.";
     case "folder_search": return [{ rel: "notes/sea.md", line: 3, kind: "text", text: "The blue whale is the largest animal.", score: 1 }];
     default: return null;
@@ -1404,6 +1408,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     $("#canvas-diff").click();
     check(!$("#canvas-text").hidden, "and goes back to editing");
     run("closeCanvas()");
+  }
+  // Weekly backups to a folder
+  {
+    w.NHShell.go("knowledge");
+    w.NHKnowledge.filter("all");
+    await sleep(80);
+    const pick = [...w.document.querySelectorAll(".auto-backup button")].find((b) => b.textContent === "Choose a folder");
+    check(!!pick, "Knowledge offers weekly backups");
+    pick.click();
+    await sleep(300);
+    check(JSON.parse(calls.abText || "{}").newHorizonBackup === 1 && /Weekly backups go to \/backups/.test(w.document.querySelector(".auto-backup")?.textContent || ""), "choosing a folder backs up at once and turns it on");
+    check((await w.NHBackup.autoRun(false)) === null, "and not again the same week");
+    w.NHShell.go("chat");
   }
   // Due dates go to a calendar as an .ics file
   {
