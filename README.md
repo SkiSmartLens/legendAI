@@ -168,6 +168,9 @@ Extensions, each a full page.
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
   like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
+- **Find literary devices** (Go anywhere): paste a poem or passage for similes, alliteration, anaphora, repetition,
+  rhetorical questions and sound words, found by their patterns on this computer. What each one does is yours to say;
+  Ask about them takes it to the chat as questions, not an analysis written for you.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
 - **Sequences** (Go anywhere): type the first terms (3, 7, 11, 15) for the pattern (arithmetic, geometric,
   quadratic or Fibonacci-like), the nth-term formula, the next terms, any term, and the sum of the first n.

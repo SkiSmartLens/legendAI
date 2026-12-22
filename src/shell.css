@@ -442,3 +442,10 @@
 .mathtools-item:hover, .mathtools-item:focus-visible { border-color: var(--accent-text); background: var(--accent-soft); }
 .mathtools-name { font-weight: 600; }
 .mathtools-sub { font-size: 12.5px; color: var(--muted); }
+
+/* Literary devices (devices.js) */
+.devices-text { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.devices-kind { font-size: 14px; margin: 12px 0 4px; }
+.devices-list { margin: 0; padding-left: 20px; font-size: 13.5px; }
+.devices-list li { margin: 3px 0; color: var(--soft); }
+.devices-list q { color: var(--ink); font-style: italic; }

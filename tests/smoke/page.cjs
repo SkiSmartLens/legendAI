@@ -1974,6 +1974,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(tf("2(x-3)^2+1") === "The parent function y = x², stretched vertically by 2, shifted right 3 and shifted up 1" && tf("-2/(x+3)") === "The parent function y = 1/x, reflected over the x-axis, stretched vertically by 2 and shifted left 3", "parent functions moved and stretched are named");
       check(tf("x^2+x^3") === "-" && /^A sine wave: amplitude 2, period 2π, midline y = 1$/.test(tf("2sin(x)+1")) && /cosine wave/.test(tf("cos(x)")), "a look-alike gets nothing; waves get amplitude, period and midline: " + tf("2sin(x)+1"));
     }
+    // Literary devices: found by their patterns
+    {
+      const found = w.NHDevices.find("I have a dream that one day.\nI have a dream today.\nI have a dream again.\nThe silent sea slept softly, and the wind was like a wolf.\nWho could forget? The bees buzz. I would like to go home.");
+      const kinds = found.map((f) => f.kind);
+      check(["Simile", "Alliteration", "Anaphora", "Question (rhetorical?)", "Onomatopoeia"].every((k) => kinds.includes(k)) && !found.some((f) => /would like to/.test(f.text)), "similes, alliteration, anaphora, questions and sound words found (not 'would like to'): " + kinds.join(", "));
+      const ui = w.NHDevices.open("The bees buzz.");
+      check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
+      ui.close();
+    }
     // Math tools: every offline math tool in one list, and from the Tools menu
     {
       const mt = w.NHMathTools.open();
