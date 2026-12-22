@@ -79,19 +79,29 @@
         if (nanA && nanB) continue;
         if (i === 0 && fa === 0 && !plateau(a)) { add(a, "zero"); found++; } // right on the first step (x = -60)
         if (fb === 0) { if (plateau(b)) return; add(b, "zero"); found++; continue; } // a step right on a zero (x = 100)
-        if (nanA !== nanB) { // the domain ends between them
+        // A sign change between two defined points: a zero, or an asymptote where the values blow up. Values
+        // that overflow on both sides (0 · e^800) can only be a zero of a factor.
+        const signChange = (lo, hi, flo) => {
+          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = big(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
+          const x = snapX((lo + hi) / 2), y = raw(x), yl = big(lo), yh = big(hi);
+          const overflow = Math.abs(yl) === Number.MAX_VALUE && Math.abs(yh) === Number.MAX_VALUE;
+          const zero = overflow || (!Number.isNaN(y) && Math.abs(y) <= Math.max(1e-6 * (1 + Math.abs(x)), 1e-9 * size(x)));
+          add(x, zero ? "zero" : "asymptote");
+          found++;
+        };
+        if (nanA !== nanB) { // the domain ends between them, or the values get too big to work out (∞ − ∞)
+          const a0 = a, b0 = b;
           for (let k = 0; k < 100; k++) { const m = (a + b) / 2; if (Number.isNaN(big(m)) === nanA) a = m; else b = m; }
-          const e = snapX(nanA ? b : a);
-          add(e, "end", !Number.isNaN(big(e)));
+          const inside = nanA ? b : a, from = nanA ? b0 : a0;
+          // Overflow, not the end of the domain, when the values are still huge a little way back in (at the true
+          // end of ln(100 - x) they are small a little way back).
+          if (!(size(inside + (from - inside) * 1e-3) > 1e250)) add(snapX(inside), "end", !Number.isNaN(big(snapX(inside))));
+          // A zero in the same step as the end (ln(100 - x) < 0: 99 and 100).
+          const fFrom = big(from), fIn = big(inside);
+          if (fFrom !== 0 && fIn !== 0 && !Number.isNaN(fIn) && Math.sign(fFrom) !== Math.sign(fIn)) signChange(Math.min(from, inside), Math.max(from, inside), big(Math.min(from, inside)));
           return;
         }
-        if (fa !== 0 && Math.sign(fa) !== Math.sign(fb)) {
-          let lo = a, hi = b, flo = fa;
-          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = big(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
-          const x = snapX((lo + hi) / 2);
-          add(x, Math.abs(raw(x)) < 1e-6 * (1 + Math.abs(x)) ? "zero" : "asymptote");
-          found++;
-        }
+        if (fa !== 0 && Math.sign(fa) !== Math.sign(fb)) signChange(a, b, fa);
       }
     };
     const snapX = (x) => { const r = Math.round(x * 840) / 840; return Math.abs(r - x) < 1e-6 * (1 + Math.abs(x)) ? r : x; };
@@ -122,7 +132,15 @@
       const lo = bounds[i], hi = bounds[i + 1];
       const test = lo === -Infinity && hi === Infinity ? 0 : lo === -Infinity ? Math.floor(hi) - 1 : hi === Infinity ? Math.ceil(lo) + 1
         : Number.isInteger(Math.round((lo + hi) / 2)) && Math.round((lo + hi) / 2) > lo && Math.round((lo + hi) / 2) < hi ? Math.round((lo + hi) / 2) : (lo + hi) / 2;
-      const value = f(test);
+      // A test point where the value is too big to work out (e^(2x) − e^x at 355) moves toward the piece's
+      // near end, where it can be.
+      let value = f(test);
+      if (Number.isNaN(value) && !Number.isNaN(big(test))) value = big(test);
+      if (Number.isNaN(value)) for (const t of [0.1, 0.01, 0.001, 0.9, 0.99]) {
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) break;
+        const y = big(lo + (hi - lo) * t);
+        if (!Number.isNaN(y)) { value = y === 0 ? 0 : y; break; }
+      }
       // For =, a whole piece is a solution only when both sides are the same everywhere (not just close: 2^x + 3 = 3).
       const yes = op === "=" ? same && !Number.isNaN(value) : !Number.isNaN(value) && sat(value);
       pieces.push({ lo, hi, test, value, sign: Number.isNaN(value) ? "undefined" : value > 0 ? "+" : value < 0 ? "−" : "0", yes });
@@ -159,7 +177,7 @@
     // k√n (10√10) and (a ± √b)/c (golden-ratio zeros), past what Study's own nice() writes.
     // Exponents and logs (2^x = 10, e^(2x) = 5, ln(x) = 2): an answer like log₂ 10, (ln 5)/2 or e², when the
     // variable sits in an exponent or a log.
-    const explog = /\b(ln|log)/.test(text) || new RegExp(`\\^\\s*\\(?[-+\\d.\\s*]*${v}\\b`).test(text);
+    const explog = /\b(ln|log|exp)\s*\(/.test(text) || /\b(ln|log)\b/.test(text) || new RegExp(`\\^\\s*\\(?-?[\\d.]*\\*?${v}\\b`).test(text);
     const SUB = "₀₁₂₃₄₅₆₇₈₉";
     const logCache = new Map();
     const logForm = (x) => {
@@ -172,6 +190,8 @@
         if (!k || (d > 1 && k % d === 0)) continue;
         if (near(x, Math.exp(k / d))) found = k === 1 && d === 1 ? "e" : k === -1 && d === 1 ? "1/e" : d === 1 && k > 0 ? `e${String(k).replace(/\d/g, (c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c])}` : `e^(${d === 1 ? k : `${k}/${d}`})`;
       }
+      // 10 to a fraction (log(x) = 2.5 gives 10^(5/2)); whole powers are already plain numbers.
+      for (let d = 2; d <= 3 && !found; d++) for (let k = -12; k <= 12 && !found; k++) if (k % d && near(x, 10 ** (k / d))) found = `10^(${k}/${d})`;
       // (log_b n)/k + a and (ln n)/k + a, the simplest first: n = b^y is worked out, not searched for.
       const tryBase = (y, b) => {
         const lb = b === "e" ? 1 : Math.log(b);
@@ -182,13 +202,13 @@
         }
         return null;
       };
-      for (const b of [2, 3, 5, 6, 7, 10, 11, 12, 13, 15, 17, 19, 20, "e"]) {
+      for (const b of [2, 3, 5, 6, 7, 10, "e"]) {
         if (found) break;
-        outer: for (const k of [1, 2, 3]) for (let a = 0; a <= 12; a++) for (const sa of a ? [1, -1] : [1]) {
+        outer: for (const k of [1, 2, 3]) for (let a = 0; a <= 6; a++) for (const sa of a ? [1, -1] : [1]) {
           const core = tryBase((x - sa * a) * k, b);
           if (!core) continue;
           const body = k === 1 ? core : `(${core})/${k}`;
-          found = a ? `${body} ${sa > 0 ? "+" : "−"} ${a}` : body;
+          found = a ? `${body} ${sa > 0 ? "+" : "-"} ${a}` : body;
           break outer;
         }
       }
