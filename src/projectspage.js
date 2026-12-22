@@ -91,9 +91,11 @@
   /** The model reads the project's newest chats and proposes memory, kept as "proposed". */
   async function suggestMemory(p, onNote) {
     // Chats kept on this computer are read only by a model here.
-    const here = !engine.cloud || !!p.localOnly; // a Local only project is read by the model here
+    // Read by the model here: Local only projects, projects set to the model on this computer, and when no cloud
+    // model answers anyway.
+    const here = !engine.cloud || !!p.localOnly || p.model === "local" || !!window.NHRoute?.localOnly?.(p.id, null);
     const room = Math.floor(((here ? (engine.local || engine).context : engine.context) || 4096) * 0.5 * 3.2);
-    const cs = chats.filter((c) => c.project === p.id && c.items.length && (here || !c.private)).slice(0, 4);
+    const cs = chats.filter((c) => c.project === p.id && c.items.length && (here || (!c.private && c.model !== "local"))).slice(0, 4);
     if (!cs.length) throw new Error(here ? "This project has no chats yet." : "This project has no chats a cloud model may read (the others are kept on this computer). Pick a model on this computer to suggest from them.");
     const text = cs.map((c) => `### Chat: ${c.title}\n${transcript(c, Math.floor(room / cs.length))}`).join("\n\n");
     const known = (p.memory || []).map((m) => `- ${m.text}`).join("\n").slice(0, 1200);
@@ -106,7 +108,7 @@
       "summary",
       undefined,
       // This project is the one checked (Local only, its yes for the provider), not the open chat's.
-      { chat: null, project: p.id, route: p.localOnly ? "local" : undefined },
+      { chat: null, project: p.id, route: here ? "local" : undefined },
     );
     const items = [];
     for (const line of out.split("\n")) {
@@ -896,8 +898,9 @@
         if (!d?.newHorizonProject || !d.project?.name) throw new Error("That file isn't a New Horizon project.");
         const id = "p" + Date.now().toString(36);
         const pr = { ...d.project, id, name: projects.some((x) => x.name === d.project.name) ? `${d.project.name} (imported)` : d.project.name, cloudOk: undefined };
-        pr.files = Array.isArray(pr.files) ? pr.files.filter((x) => x && typeof x.name === "string").map((x) => ({ name: x.name, text: String(x.text || "") })) : [];
-        pr.memory = Array.isArray(pr.memory) ? pr.memory.filter((m) => m && typeof m.text === "string").map((m) => ({ ...m, status: m.status === "approved" ? "approved" : "proposed" })) : [];
+        pr.files = Array.isArray(pr.files) ? pr.files.filter((x) => x && typeof x.name === "string").map((x) => ({ name: x.name, text: String(x.text || ""), ...(typeof x.url === "string" && /^https?:\/\//i.test(x.url) ? { url: x.url } : {}), ...(x.read ? { read: x.read } : {}) })) : [];
+        // Memory from a file someone else made goes with every chat here: it waits for review first.
+        pr.memory = Array.isArray(pr.memory) ? pr.memory.filter((m) => m && typeof m.text === "string").map((m) => ({ ...m, status: "proposed" })) : [];
         log(pr, "Imported from a file");
         const got = (Array.isArray(d.chats) ? d.chats : []).filter((c) => c && Array.isArray(c.items)).map((c, n) => ({ ...c, id: `${id}-${n}-${Date.now().toString(36)}`, project: id, context: [] }));
         projects.unshift(pr);
