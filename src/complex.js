@@ -7,18 +7,24 @@
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const RAD = Math.PI / 180;
   const clean = (v) => (Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(10)));
-  const f6 = (v) => String(Number(clean(v).toPrecision(6)));
+  /** A whole number in full (up to 10¹⁵), anything else to 6 significant figures. */
+  const f6 = (v) => { const c = clean(v); return Number.isInteger(c) && Math.abs(c) < 1e15 ? String(c) : String(Number(c.toPrecision(6))); };
+  /** A part much smaller than the other (rounding left over from cos and sin) is 0. */
+  const tidy = (z) => { const m = Math.max(Math.abs(z.re), Math.abs(z.im)), t = 1e-10 * m; return { re: Math.abs(z.re) < t ? 0 : z.re, im: Math.abs(z.im) < t ? 0 : z.im }; };
+  const ordinal = (n) => { const k = n % 100, d = n % 10; return n + (k >= 11 && k <= 13 ? "th" : d === 1 ? "st" : d === 2 ? "nd" : d === 3 ? "rd" : "th"); };
   /** √n in simplest form for a whole number n (√50 = 5√2), or null when it isn't one. */
   function surd(n) {
+    if (n === 0) return "0";
     if (!Number.isInteger(n) || n < 0 || n > 1e12) return null;
     let out = 1, rest = n;
     for (let k = 2; k * k <= rest; k++) while (rest % (k * k) === 0) { out *= k; rest /= k * k; }
-    return rest === 1 ? String(out) : `${out === 1 ? "" : out}√${rest}`;
+    if (rest === 1) return String(out);
+    return rest > 1000 ? null : `${out === 1 ? "" : out}√${rest}`; // a long root reads better as a decimal
   }
   /** a + bi as text: "3 + 4i", "-2i", "5", "1 − i". */
   function rect(z) {
-    const a = clean(z.re), b = clean(z.im);
-    const B = Math.abs(b) === 1 ? "i" : `${f6(Math.abs(b))}i`;
+    const t = tidy(z), a = clean(t.re), b = clean(t.im);
+    const B = f6(Math.abs(b)) === "1" ? "i" : `${f6(Math.abs(b))}i`;
     if (b === 0) return f6(a);
     if (a === 0) return b < 0 ? `-${B}` : B;
     return `${f6(a)} ${b < 0 ? "−" : "+"} ${B}`;
@@ -26,12 +32,13 @@
   /** An angle in degrees, in (-180, 180], as "53.13°", with "π/3"-style radians when it is a simple fraction of π. */
   function angle(deg) {
     let d = clean(deg);
+    if (d === -180) d = 180;
     const shown = `${f6(d)}°`;
+    if (d === 0) return { shown, rad: "0" };
     for (let q = 1; q <= 12; q++) {
       const p = (d * q) / 180;
       if (Math.abs(p - Math.round(p)) < 1e-9) {
         const n = Math.round(p);
-        if (n === 0) return { shown, rad: "0" };
         const g = (x, y) => (y ? g(y, x % y) : x), k = g(Math.abs(n), q), N = n / k, D = q / k;
         return { shown, rad: `${N === 1 ? "" : N === -1 ? "-" : N}π${D === 1 ? "" : `/${D}`}` };
       }
@@ -41,20 +48,26 @@
 
   /** "3+4i", "-2i", "i", "5", "2 cis 30", "2∠30°", "(1 - i)" -> { re, im }. */
   function read(src, name = "z") {
+    const z = readRaw(src, name);
+    if (z && (!Number.isFinite(z.re) || !Number.isFinite(z.im) || Math.abs(z.re) > 1e150 || Math.abs(z.im) > 1e150)) throw new Error(`${name} is too big to work with here.`);
+    return z;
+  }
+  function readRaw(src, name) {
     let s = String(src || "").replace(/[−–]/g, "-").replace(/\s+/g, "").replace(/^\((.*)\)$/, "$1").toLowerCase().replace(/j/g, "i");
     if (!s) return null;
     const N = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?";
-    let m = new RegExp(`^(${N})(?:cis|∠)(${N})(?:°|deg)?$`).exec(s);
+    let m = new RegExp(`^(${N})(?:cis|∠)\\(?(${N})(?:°|º|deg)?\\)?$`).exec(s);
     if (m) { const r = Number(m[1]), t = Number(m[2]) * RAD; return { re: r * Math.cos(t), im: r * Math.sin(t) }; }
     // a + bi, bi + a, a, bi (b may be left out: i, -i), with the i before or after b (3+i4 is rare; not read).
-    m = new RegExp(`^(${N})?(?:([+-])(\\d+\\.?\\d*|\\.\\d+)?\\*?i)?$`).exec(s);
+    const U = N.slice(5); // a number with no sign
+    m = new RegExp(`^(${N})?(?:([+-])(${U})?\\*?i)?$`).exec(s);
     if (m && (m[1] || m[2])) return { re: m[1] ? Number(m[1]) : 0, im: m[2] ? (m[2] === "-" ? -1 : 1) * (m[3] ? Number(m[3]) : 1) : 0 };
-    m = new RegExp(`^([+-]?)(\\d+\\.?\\d*|\\.\\d+)?\\*?i([+-]${N.slice(5)})?$`).exec(s);
+    m = new RegExp(`^([+-]?)(${U})?\\*?i([+-]${U})?$`).exec(s);
     if (m) return { re: m[3] ? Number(m[3]) : 0, im: (m[1] === "-" ? -1 : 1) * (m[2] ? Number(m[2]) : 1) };
     throw new Error(`New Horizon can't read ${name} = "${String(src).trim().slice(0, 30)}": write it like 3 + 4i, -2i, or 2 cis 30 (polar, in degrees).`);
   }
   const mod = (z) => Math.hypot(z.re, z.im);
-  const arg = (z) => Math.atan2(z.im, z.re) / RAD;
+  const arg = (z) => { const t = tidy(z); return Math.atan2(t.im + 0, t.re) / RAD; };
   const add = (z, w) => ({ re: z.re + w.re, im: z.im + w.im });
   const sub = (z, w) => ({ re: z.re - w.re, im: z.im - w.im });
   const mul = (z, w) => ({ re: z.re * w.re - z.im * w.im, im: z.re * w.im + z.im * w.re });
@@ -67,7 +80,8 @@
     return f6(mod(z));
   }
   const polar = (z) => (mod(z) === 0 ? "0" : `${modText(z)} cis ${angle(arg(z)).shown}`);
-  const power = (z, n) => cis(mod(z) ** n, arg(z) * n);
+  /** zⁿ by multiplying (exact for whole-number parts), and checked for overflow. */
+  const power = (z, n) => { let r = { re: 1, im: 0 }; for (let i = 0; i < n; i++) r = mul(r, z); if (!Number.isFinite(r.re) || !Number.isFinite(r.im)) throw new Error("That power is too big to work out here."); return r; };
   const roots = (z, n) => Array.from({ length: n }, (_, k) => cis(mod(z) ** (1 / n), (arg(z) + 360 * k) / n));
 
   function open(initial = "") {
@@ -134,18 +148,21 @@
       line("Conjugate z̄", rect({ re: z.re, im: -z.im }));
       said.push(`|z| = ${modText(z)}`, `polar form ${polar(z)}`);
       if (n) {
-        const pz = power(z, n);
+        let pz;
+        try { pz = power(z, n); } catch (e) { note(e.message); pz = null; }
+        if (pz) {
         line(`z${String(n).replace(/\d/g, (d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d])} (De Moivre)`, `${rect(pz)} = ${polar(pz)}`);
         said.push(`z^${n} = ${rect(pz)}`);
+        }
         if (n > 1 && mod(z) > 0) {
           const rs = roots(z, n);
           const r = el("div", "cx-roots");
-          r.append(el("strong", null, `The ${n} ${n === 2 ? "square" : n === 3 ? "cube" : `${n}th`} roots:`));
+          r.append(el("strong", null, `The ${n} ${n === 2 ? "square" : n === 3 ? "cube" : ordinal(n)} roots:`));
           const ol = el("ol", "cx-list");
           for (const q of rs) ol.append(el("li", null, `${rect(q)}  (${f6(mod(q))} cis ${angle(arg(q) < -1e-9 ? arg(q) + 360 : arg(q)).shown})`));
           r.append(ol);
           out.append(r);
-          said.push(`${n}th roots ${rs.map(rect).join(", ")}`);
+          said.push(`${ordinal(n)} roots ${rs.map(rect).join(", ")}`);
         }
       }
       if (w) {
@@ -161,7 +178,7 @@
         ask.onclick = () => {
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Show me step by step, by hand, the polar form${n ? `, z^${n} by De Moivre's theorem and the ${n}th roots` : ""}${w ? " and z + w, zw and z/w" : ""} for z = ${rect(z)}${w ? ` and w = ${rect(w)}` : ""}.\n(My computer got ${said.join("; ")}.)`;
+          els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Show me step by step, by hand, the polar form${n ? `, z^${n} by De Moivre's theorem and the ${ordinal(n)} roots` : ""}${w ? " and z + w, zw and z/w" : ""} for z = ${rect(z)}${w ? ` and w = ${rect(w)}` : ""}.\n(My computer got ${said.join("; ")}.)`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
         };
