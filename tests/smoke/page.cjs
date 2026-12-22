@@ -811,6 +811,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // A project's report
+  {
+    const md = w.NHProjects.report(run("projects[0]"));
+    check(md.startsWith("# ") && /## Tasks/.test(md) && /- \[[ x]\] /.test(md) && /## Chats/.test(md), "a project report lists its tasks and chats: " + md.slice(0, 80).replace(/\n/g, " | "));
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

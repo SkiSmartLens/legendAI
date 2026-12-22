@@ -317,7 +317,10 @@
     const arch = el("button", "btn-outline small", p.archived ? "Bring back" : "Archive"); arch.type = "button";
     arch.title = p.archived ? "Show it with your other projects again" : "Move it out of the way: it keeps its chats, files and memory";
     arch.onclick = () => { p.archived = p.archived ? undefined : true; log(p, p.archived ? "Archived" : "Brought back"); persist(); NHShell.redraw(); };
-    top.append(chat, all, exp, arch, del);
+    const rep = el("button", "btn-outline small", "Save a report"); rep.type = "button";
+    rep.title = "A readable summary of the project (instructions, tasks, memory, files and chats) as a Markdown file, to share or print";
+    rep.onclick = () => saveText(`${p.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "project"} report.md`, report(p)).catch((e) => alert(e));
+    top.append(chat, all, rep, exp, arch, del);
     body.appendChild(top);
     if (p.archived) body.appendChild(el("p", "msg-line", "This project is archived. Its chats, files and memory are kept."));
     // Ask this project (knowledge.js): one answer from its chats, memory and files, with sources.
@@ -539,6 +542,35 @@
   }
 
   // ---------------- moving a project between computers ----------------
+  /** A project as one readable Markdown page (Save a report): what someone else needs to catch up. */
+  function report(p) {
+    const out = [`# ${p.name}`, "", `_Report from New Horizon, ${new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}_`, ""];
+    if (p.instructions?.trim()) out.push("## About", "", p.instructions.trim(), "");
+    const open = (p.tasks || []).filter((t) => !t.done).sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+    const done = (p.tasks || []).filter((t) => t.done);
+    if (open.length || done.length) {
+      out.push("## Tasks", "");
+      for (const t of open) out.push(`- [ ] ${t.text}${t.due ? ` (${dueWords(t.due).text.toLowerCase()})` : ""}`);
+      for (const t of done) out.push(`- [x] ${t.text}`);
+      out.push("");
+    }
+    const mem = (p.memory || []).filter((m) => m.status !== "proposed");
+    if (mem.length) { out.push("## What the project remembers", ""); for (const m of mem) out.push(`- ${m.text}`); out.push(""); }
+    if (p.files?.length) { out.push("## Files", ""); for (const f of p.files) out.push(`- ${f.name} (${String(f.text || "").length.toLocaleString()} characters)`); out.push(""); }
+    const cs = chats.filter((c) => c.project === p.id && c.items?.length);
+    if (cs.length) {
+      out.push("## Chats", "");
+      for (const c of cs) {
+        const firstQ = c.items.find((it) => it.role === "user" && typeof it.content === "string")?.content.replace(/\s+/g, " ").trim().slice(0, 140);
+        out.push(`- **${c.title}** (${c.items.length} messages)${firstQ ? `: ${firstQ}` : ""}`);
+      }
+      out.push("");
+    }
+    const act = (p.activity || []).slice(0, 15);
+    if (act.length) { out.push("## Recent activity", ""); for (const a of act) out.push(`- ${new Date(a.ts).toLocaleDateString()}: ${a.text}`); out.push(""); }
+    return out.join("\n");
+  }
+
   function exportProject(p) {
     const { cloudOk, ...rest } = p; // which providers may read it is this computer's choice
     const data = { newHorizonProject: 1, exported: new Date().toISOString(), project: rest, chats: chats.filter((c) => c.project === p.id).map((c) => slimChat(c, false)) };
@@ -650,5 +682,5 @@
     return [{ name: "Remember in project", sub: `Keep a line of it in ${p.name}'s memory`, run }];
   }
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, dueWords, dueSoon, answerItems };
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dueWords, dueSoon, answerItems };
 })();
