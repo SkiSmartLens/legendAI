@@ -10,9 +10,12 @@
 
   /** "1,234.5", "$12", "45%", "−3" -> number, or NaN. */
   function num(v) {
-    const t = String(v ?? "").trim().replace(/[−–]/g, "-").replace(/^\((.*)\)$/, "-$1");
-    if (!/\d/.test(t)) return NaN;
-    const n = Number(t.replace(/[$€£¥,\s%]/g, "").replace(/^([-+]?)[^\d.]*/, "$1"));
+    const t = String(v ?? "").trim().replace(/[−–]/g, "-").replace(/^\((.*)\)$/, "-$1").replace(/\*\*/g, "");
+    // Only a number (with a sign, currency, thousands marks or %): "A-1", "Q3" and "Room 101" aren't.
+    if (!/^[-+]?\s*[$€£¥]?\s*(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?\s*%?$/.test(t) || !/\d/.test(t)) return NaN;
+    const bare = t.replace(/[-+$€£¥,\s%]/g, "");
+    if (/^0\d/.test(bare)) return NaN; // "007" is a code, not seven
+    const n = Number(t.replace(/[$€£¥,\s%]/g, ""));
     return Number.isFinite(n) ? n : NaN;
   }
   const fmt = (v) => {
@@ -37,8 +40,10 @@
     return { labels: body.map((r) => String(r[0] ?? "")), series: series.slice(0, 8), title: "" };
   }
 
-  /** "Jan, 1,200, 3" -> ["Jan", "1,200", "3"]: a comma between a digit and exactly three digits is a thousands mark. */
+  /** "Jan, 1,200, 3" -> ["Jan", "1,200", "3"]: when the fields are set apart by ", " (with a space), a comma between a
+   *  digit and exactly three digits is a thousands mark; in "Jan,120,340" (no spaces) every comma splits. */
   function splitLine(line) {
+    if (!/,\s/.test(line)) return line.split(/[,;]/);
     const out = [];
     let cur = "";
     for (let i = 0; i < line.length; i++) {
@@ -64,8 +69,11 @@
       if (rows.length > 201) break;
     }
     if (!rows.length) return null;
-    // A first row with numbers is data: give it a header.
-    if (rows[0].slice(1).some((c) => Number.isFinite(num(c)))) rows.unshift(["", ...rows[0].slice(1).map((_, i) => (rows[0].length > 2 ? `Series ${i + 1}` : "Value"))]);
+    // A first row with numbers is data: give it a header. But "Quarter, 2023, 2024" is a header of years: its first
+    // cell is a name and the row under it doesn't hold years.
+    const yearsHead = rows.length > 1 && !Number.isFinite(num(rows[0][0])) && rows[0].slice(1).every((c) => /^(19|20)\d\d$/.test(String(c).trim()))
+      && !rows[1].slice(1).every((c) => /^(19|20)\d\d$/.test(String(c).trim()));
+    if (!yearsHead && rows[0].slice(1).some((c) => Number.isFinite(num(c)))) rows.unshift(["", ...rows[0].slice(1).map((_, i) => (rows[0].length > 2 ? `Series ${i + 1}` : "Value"))]);
     const d = fromRows(rows);
     return d ? { ...d, type, title } : null;
   }
@@ -160,7 +168,7 @@
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && box && !box.hidden) { e.preventDefault(); close(); } }, true);
       document.body.append(box);
     }
-    let type = d.series.length === 1 && d.labels.length <= 8 && d.series[0].values.every((v) => !(v < 0)) ? "bar" : d.labels.length > 15 ? "line" : "bar";
+    let type = d.labels.length > 15 ? "line" : "bar"; // long series read best as a line
     const draw = () => {
       box.innerHTML = "";
       const panel = document.createElement("div");

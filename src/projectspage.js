@@ -383,7 +383,9 @@
       lgo.disabled = true;
       try {
         const p = await learnPlan(lt.value.trim(), ld.value, ll.value, lmsg);
-        if (p) NHShell.go("projects", p.id);
+        // Opened only if the person is still on the projects list; elsewhere a note says where it is.
+        if (p && lf.isConnected) NHShell.go("projects", p.id);
+        else if (p) setToast(`Your course "${p.name}" is ready in Projects.`, 7000);
       } finally { lgo.disabled = false; }
     };
     learn.onclick = () => { lf.hidden = false; form.hidden = true; lt.focus(); };
@@ -929,6 +931,7 @@
   function workOn(p, t) {
     NHShell.go("chat");
     enterProject(p.id);
+    if (els.prompt.value.trim()) newChat(); // a draft in the box stays with its chat
     const text = t.lesson
       ? `Teach me today's lesson: ${t.text.replace(/^Lesson \d+:\s*/, "")}.${t.lesson.goal ? ` By the end I should ${t.lesson.goal.replace(/^[A-Z]/, (c) => c.toLowerCase()).replace(/\.$/, "")}.` : ""} Explain it in short steps with an example, check that I understand with one question at a time, and end with a 3-question quiz.`
       : `Help me get this done: ${t.text}`;
@@ -943,14 +946,16 @@
     const sys = "You plan short self-study courses. Reply with only JSON: {\"lessons\": [{\"title\": \"…\", \"goal\": \"…\"}]} with one lesson per day, in order, each title under 8 words, each goal one short sentence starting with a verb (what the learner can do after it). The last lesson is a review and practice test.";
     msg.textContent = "Planning the lessons…"; msg.className = "msg-line";
     let text = "";
-    try { text = await askOnce(sys, `Topic: ${topic}\nLevel: ${level}\nDays: ${n}\nMake exactly ${n} lessons.`, 900, "plan"); }
+    try { text = await askOnce(sys, `Topic: ${topic}\nLevel: ${level}\nDays: ${n}\nMake exactly ${n} lessons.`, 300 + n * 90, "plan"); }
     catch (e) { msg.textContent = String(e?.message || e); msg.className = "msg-line bad"; return null; }
     let lessons = [];
     try {
       const j = JSON.parse((text.match(/\{[\s\S]*\}/) || [text])[0]);
       lessons = (Array.isArray(j) ? j : j.lessons || []).filter((x) => x && typeof x.title === "string" && x.title.trim()).slice(0, n);
     } catch { /* below: lines */ }
-    if (!lessons.length) lessons = text.split("\n").map((l) => l.replace(/^\s*(\d+[.)]|[-*])\s*/, "").trim()).filter((l) => l && l.length < 120).slice(0, n).map((title) => ({ title }));
+    // JSON that was cut off: take the titles it has.
+    if (!lessons.length && /"title"\s*:/.test(text)) lessons = [...text.matchAll(/"title"\s*:\s*"((?:[^"\\]|\\.)+)"(?:\s*,\s*"goal"\s*:\s*"((?:[^"\\]|\\.)*)")?/g)].slice(0, n).map((m) => ({ title: m[1].replace(/\\"/g, '"'), goal: (m[2] || "").replace(/\\"/g, '"') }));
+    else if (!lessons.length && !/^\s*[[{]/.test(text)) lessons = text.split("\n").map((l) => l.replace(/^\s*(\d+[.)]|[-*])\s*/, "").trim()).filter((l) => l && l.length < 120).slice(0, n).map((title) => ({ title }));
     if (lessons.length < 2) { msg.textContent = "The model didn't give a lesson plan. Try again, or try another model."; msg.className = "msg-line bad"; return null; }
     const iso = (k) => { const d = new Date(); d.setDate(d.getDate() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
     const p = {

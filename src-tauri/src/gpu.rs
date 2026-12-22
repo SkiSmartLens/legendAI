@@ -34,7 +34,8 @@ pub fn pick(names: &[String]) -> Option<Gpu> {
     let dedicated = |n: &str| match kind_of(n) {
         "nvidia" => true,
         // AMD's integrated graphics are called "AMD Radeon(TM) Graphics" or "Radeon Vega"; cards have a model number.
-        "amd" => { let l = n.to_ascii_lowercase(); l.contains(" rx ") || l.contains("rx ") || l.contains(" pro w") || l.contains("radeon vii") }
+        // "AMD Radeon(TM) RX Vega 8 Graphics" is a Ryzen chip's own graphics, not a card.
+        "amd" => { let l = n.to_ascii_lowercase(); !l.contains("vega") && (l.contains(" rx ") || l.contains("rx ") || l.contains(" pro w") || l.contains("radeon vii")) }
         _ => false,
     };
     let best = clean.iter().find(|n| dedicated(n)).or_else(|| clean.first())?;
@@ -78,9 +79,9 @@ fn names() -> Vec<String> {
                     if !n.starts_with("card") || n.contains('-') { continue; }
                     let v = std::fs::read_to_string(e.path().join("device/vendor")).unwrap_or_default();
                     let name = match v.trim() { "0x10de" => "NVIDIA graphics card", "0x1002" => "AMD Radeon graphics", "0x8086" => "Intel graphics", _ => continue };
-                    // An AMD card with its own memory says how much.
+                    // An AMD card with its own memory says how much (4 GB or more: chips that share memory report less).
                     let vram = std::fs::read_to_string(e.path().join("device/mem_info_vram_total")).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
-                    out.push(if vram >= 2 << 30 { format!("AMD Radeon RX graphics card ({} GB)", vram >> 30) } else { name.to_string() });
+                    out.push(if v.trim() == "0x1002" && vram >= 4 << 30 { format!("AMD Radeon RX graphics card ({} GB)", vram >> 30) } else { name.to_string() });
                 }
             }
         }
@@ -108,6 +109,7 @@ mod tests {
         let a = pick(&["AMD Radeon(TM) Graphics".into()]).unwrap();
         assert_eq!((a.kind.as_str(), a.dedicated), ("amd", false));
         assert!(pick(&["AMD Radeon RX 6700 XT".into()]).unwrap().dedicated);
+        assert!(!pick(&["AMD Radeon(TM) RX Vega 8 Graphics".into()]).unwrap().dedicated);
         assert_eq!(pick(&["Apple M2".into()]).unwrap().kind, "apple");
         assert!(pick(&["Microsoft Basic Display Adapter".into()]).is_none());
         assert!(pick(&[]).is_none());
