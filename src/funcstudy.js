@@ -260,7 +260,7 @@
     if (sym) facts.push(["Symmetry", sym]);
     // A parent function moved and stretched (transform.js): the parent and each change in words.
     try {
-      const tr = window.NHTransform?.describe(g, { stretches, turns, poles: allPoles }, nice);
+      const tr = window.NHTransform?.describe(g, { stretches, turns, poles: allPoles, text }, nice);
       if (tr) facts.push(["Transformations", tr[0].toUpperCase() + tr.slice(1)]);
     } catch { /* not one */ }
     return { text, v, facts, zeros, poles: allPoles, holes, turns, stretches };

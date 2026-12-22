@@ -5,12 +5,31 @@
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const close = (a, b) => Math.abs(a - b) <= 1e-9 * (1 + Math.abs(a) + Math.abs(b));
-  const nice = (x) => (window.NHFunc?.nice ? window.NHFunc.nice(x) : String(+x.toPrecision(10)));
-  const num = (x) => { const t = nice(x); return /[\/√π]/.test(t) || x < 0 ? `(${t})` : t; };
+  // Exact where it's a whole number or a simple fraction, else 10 significant figures (never rounded to 0).
+  const nice = (x) => {
+    if (!Number.isFinite(x)) return "too big to show";
+    const r = Math.round(x);
+    if (Math.abs(x - r) <= 1e-9 * (1 + Math.abs(x)) && Math.abs(r) < 1e15) return String(r);
+    for (let d = 2; d <= 64; d++) { const n = Math.round(x * d); if (Math.abs(x * d - n) <= 1e-9 * (1 + Math.abs(x * d)) && Math.abs(n) < 1e9) return `${n}/${d}`; }
+    return String(Number(x.toPrecision(10)));
+  };
+  const num = (x) => { const t = nice(x); return /[\/e]/.test(t) || x < 0 ? `(${t})` : t; };
+  /** A coefficient in front of n: none for 1, a bracket for a fraction ((1/2)n). */
+  const coef = (x) => (close(x, 1) ? "" : /[\/e]/.test(nice(x)) ? `(${nice(x)})` : nice(x));
+  /** c·n + d, written simply: 4n - 1, n + 2, -n, (1/2)n + 3/2, 5. */
+  const linear = (c, d) => {
+    if (close(c, 0)) return nice(d);
+    let t = (c < 0 ? "-" : "") + coef(Math.abs(c)) + "n";
+    if (!close(d, 0)) t += ` ${d < 0 ? "-" : "+"} ${nice(Math.abs(d))}`;
+    return t;
+  };
 
   /** "3, 7, 11, 15", "2 6 18 54", "1/2, 1/4, 1/8" -> numbers. */
   function read(src) {
-    const parts = String(src || "").replace(/[−–]/g, "-").split(/[,;]\s*|\s+/).map((s) => s.trim()).filter((s) => s && s !== "..." && s !== "…");
+    let text = String(src || "").replace(/[−–]/g, "-");
+    // "1,000, 1,050": with ", " between terms, a comma inside a number groups thousands.
+    if (/,\s/.test(text)) text = text.replace(/(\d),(\d{3})(?=$|[^\d])/g, "$1$2").replace(/(\d),(\d{3})(?=$|[^\d])/g, "$1$2");
+    const parts = text.split(/[,;]\s*|\s+/).map((s) => s.trim()).filter((s) => s && s !== "..." && s !== "…");
     const vals = parts.map((p) => {
       const f = /^(-?\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(p);
       if (f) return Number(f[1]) / Number(f[2]);
@@ -30,7 +49,7 @@
       const D = d[0], a1 = a[0];
       return {
         kind: "arithmetic", words: `Arithmetic: each term adds ${nice(D)} (the common difference d).`,
-        nth: `aₙ = ${nice(a1)} ${D < 0 ? "-" : "+"} ${nice(Math.abs(D))}(n - 1)` + (close(a1 - D, 0) ? ` = ${nice(D)}n` : ` = ${nice(D)}n ${a1 - D < 0 ? "-" : "+"} ${nice(Math.abs(a1 - D))}`),
+        nth: close(D, 0) ? `aₙ = ${nice(a1)}` : `aₙ = ${nice(a1)} ${D < 0 ? "-" : "+"} ${coef(Math.abs(D))}(n - 1) = ${linear(D, a1 - D)}`,
         term: (k) => a1 + (k - 1) * D,
         sum: (k) => (k / 2) * (2 * a1 + (k - 1) * D),
         sumText: `Sₙ = n/2 · (2·${num(a1)} + (n - 1)·${num(D)})`,
@@ -41,7 +60,7 @@
       if (r.every((x) => close(x, r[0])) && !close(r[0], 1)) {
         const R = r[0], a1 = a[0];
         return {
-          kind: "geometric", words: `Geometric: each term is multiplied by ${nice(R)} (the common ratio r).` + (Math.abs(R) < 1 ? ` Since |r| < 1, the infinite sum is ${nice(a1 / (1 - R))}.` : ""),
+          kind: "geometric", words: `Geometric: each term is multiplied by ${nice(R)} (the common ratio r).` + (Math.abs(R) < 1 ? " Since |r| < 1, the infinite sum has a value (below)." : ""),
           nth: `aₙ = ${nice(a1)} · ${num(R)}^(n - 1)`,
           term: (k) => a1 * Math.pow(R, k - 1),
           sum: (k) => a1 * (1 - Math.pow(R, k)) / (1 - R),
@@ -50,24 +69,27 @@
         };
       }
     }
+    if (n >= 4 && a.slice(2).every((x, i) => close(x, a[i] + a[i + 1]))) {
+      const term = (k) => { let p = a[0], q = a[1]; if (k === 1) return p; for (let i = 2; i < k; i++) [p, q] = [q, p + q]; return q; };
+      return {
+        kind: "fibonacci", words: "Each term is the sum of the two before it (like the Fibonacci sequence).",
+        nth: "aₙ = aₙ₋₁ + aₙ₋₂", term, sum: (k) => term(k + 2) - a[1], sumText: "Sₙ = aₙ₊₂ - a₂",
+      };
+    }
     if (n >= 4) {
       const d2 = d.slice(1).map((x, i) => x - d[i]);
       if (d2.every((x) => close(x, d2[0])) && !close(d2[0], 0)) {
         // aₙ = An² + Bn + C from the first three terms.
         const A = d2[0] / 2, B = d[0] - 3 * A, C = a[0] - A - B;
         const sign = (x, first) => (first ? (x < 0 ? "-" : "") : x < 0 ? " - " : " + ");
-        let t = `aₙ = ${sign(A, true)}${close(Math.abs(A), 1) ? "" : nice(Math.abs(A))}n²`;
-        if (!close(B, 0)) t += `${sign(B)}${close(Math.abs(B), 1) ? "" : nice(Math.abs(B))}n`;
+        let t = `aₙ = ${sign(A, true)}${coef(Math.abs(A))}n²`;
+        if (!close(B, 0)) t += `${sign(B)}${coef(Math.abs(B))}n`;
         if (!close(C, 0)) t += `${sign(C)}${nice(Math.abs(C))}`;
         return {
           kind: "quadratic", words: `Quadratic: the differences go up by ${nice(d2[0])} each time (the second differences are the same).`,
-          nth: t, term: (k) => A * k * k + B * k + C, sum: null,
-        };
-      }
-      if (a.slice(2).every((x, i) => close(x, a[i] + a[i + 1]))) {
-        return {
-          kind: "fibonacci", words: "Each term is the sum of the two before it (like the Fibonacci sequence).",
-          nth: "aₙ = aₙ₋₁ + aₙ₋₂", term: (k) => { let p = a[0], q = a[1]; if (k === 1) return p; for (let i = 2; i < k; i++) [p, q] = [q, p + q]; return q; }, sum: null,
+          nth: t, term: (k) => A * k * k + B * k + C,
+          sum: (k) => A * k * (k + 1) * (2 * k + 1) / 6 + B * k * (k + 1) / 2 + C * k,
+          sumText: "Sₙ = A·n(n + 1)(2n + 1)/6 + B·n(n + 1)/2 + C·n, with aₙ = An² + Bn + C",
         };
       }
     }
@@ -116,7 +138,9 @@
       out.replaceChildren(); foot.replaceChildren();
       let a;
       try { a = read(box.value); } catch (e) { out.append(el("p", "msg-line", e.message)); return; }
-      const k = Math.max(1, Math.min(10000, Math.round(Number(nBox.value) || 20)));
+      const want = Number(nBox.value);
+      const k = Math.max(1, Math.min(10000, Math.round(Number.isFinite(want) && nBox.value !== "" ? want : 20)));
+      if (String(k) !== String(nBox.value)) nBox.value = String(k);
       const pat = find(a);
       if (!pat) {
         out.append(el("p", "msg-line", "New Horizon didn't find an arithmetic, geometric, quadratic or Fibonacci-like pattern in these terms. A few more terms may help, or ask in the chat."));

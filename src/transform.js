@@ -74,12 +74,27 @@
       const kL = g(-200), kR = g(200);
       const k = ok(kL) && Math.abs(kL) < 1e6 && (!ok(kR) || Math.abs(kR) > 1e6 || !near(kL, kR, 1e-3)) ? snap(kL) : ok(kR) && Math.abs(kR) < 1e6 ? snap(kR) : null;
       if (k !== null && ok(g(0)) && !near(g(0) - k, 0)) {
-        const a = snap(g(0) - k), b = (g(1) - k) / a;
-        const base = near(b, Math.E, 1e-7) ? Math.E : snap(b);
-        if (b > 0 && !near(b, 1) && fits(g, (x) => Math.pow(base, x), a, 0, k)) {
-          const parent = base === Math.E ? "y = eˣ" : base < 1 ? `y = (${nice(base)})ˣ` : `y = ${nice(base)}ˣ`;
-          const m = moves(a, 0, k, nice);
-          return m.length ? `the parent function ${parent}, ${m.length > 1 ? m.slice(0, -1).join(", ") + " and " + m[m.length - 1] : m[0]}` : null;
+        const a0 = g(0) - k, b = (g(1) - k) / a0;
+        if (b > 0 && !near(b, 1)) {
+          // The base: b itself when it's simple (2, 3, 1/2), else 2, 3, 10 or e to a simple power (e^(2x)).
+          const simple = (x) => { for (const d of [1, 2, 3, 4, 5, 6, 8, 10, 12]) { const r = Math.round(x * d) / d; if (Math.abs(r - x) <= 1e-9 * (1 + Math.abs(x))) return r; } return null; };
+          let base = null, c = 1;
+          if (near(b, Math.E, 1e-9)) base = Math.E;
+          else if (simple(b) !== null) base = simple(b);
+          else for (const B of [2, 3, 10, Math.E]) { const cc = simple(Math.log(b) / Math.log(B)); if (cc !== null) { base = B; c = cc; break; } }
+          if (base !== null) {
+            // A coefficient under 1 that is a power of the base is a shift: 2^(x - 3) = (1/8)·2^x.
+            let a = snap(a0), h = 0;
+            const L = Math.log(Math.abs(a0)) / Math.log(base) / c;
+            if (Math.abs(a0) < 1 && simple(L) !== null && !near(L, 0)) { h = -simple(L); a = Math.sign(a0); }
+            if (fits(g, (x) => Math.pow(base, c * x), a, h, k)) {
+              const parent = base === Math.E ? "y = eˣ" : base < 1 ? `y = (${nice(base)})ˣ` : `y = ${nice(base)}ˣ`;
+              const m = moves(a, h, k, nice);
+              if (c < 0) m.unshift("reflected over the y-axis");
+              if (!near(Math.abs(c), 1)) m.splice(a < 0 ? 1 : 0, 0, Math.abs(c) > 1 ? `compressed horizontally by a factor of ${nice(1 / Math.abs(c))}` : `stretched horizontally by a factor of ${nice(1 / Math.abs(c))}`);
+              return m.length ? `the parent function ${parent}, ${m.length > 1 ? m.slice(0, -1).join(", ") + " and " + m[m.length - 1] : m[0]}` : null;
+            }
+          }
         }
       }
     }
@@ -112,12 +127,18 @@
               h = h - Math.round(h / P) * P;
               for (const unit of [Math.PI / 12, 1 / 12]) { const hs = Math.round(h / unit) * unit; if (near(hs, h, 1e-6)) { h = hs; break; } }
               if (!fits(g, (x) => Math.sin(b * x), A, h, k)) continue;
-              const cos = near(h, -P / 4, 1e-6) || near(h, (3 * P) / 4, 1e-6);
+              // As a cosine: cos(b(x - hc)) peaks at hc, a quarter period before sine's h + P/4.
+              let hc = h + P / 4;
+              hc = hc - Math.round(hc / P) * P;
+              const typedCos = /cos/i.test(info?.text || "") && !/sin/i.test(info?.text || "");
+              const sh = Math.abs(h), ch = Math.abs(hc);
+              const asCos = typedCos || (ch < sh - 1e-9 && !near(sh, P / 2, 1e-6)) || near(ch, 0, 1e-6);
+              const shift = asCos ? hc : h;
               const bits = [`amplitude ${nice(A)}`, `period ${nice(P)}`, `midline y = ${nice(k)}`];
-              // Half a period off is the wave turned over (-sin x): said that way.
-              if (!cos && near(Math.abs(h), P / 2, 1e-6)) bits.unshift("reflected over the x-axis");
-              else if (!cos && !near(h, 0, 1e-6)) bits.push(`phase shift ${nice(Math.abs(h))} to the ${h > 0 ? "right" : "left"}`);
-              return `a ${cos ? "cosine" : "sine"} wave: ${bits.join(", ")}`;
+              // Half a period off is the wave turned over (-sin x, -cos x): said that way.
+              if (near(Math.abs(shift), P / 2, 1e-6)) bits.unshift("reflected over the x-axis");
+              else if (!near(shift, 0, 1e-6)) bits.push(`phase shift ${nice(Math.abs(shift))} to the ${shift > 0 ? "right" : "left"}`);
+              return `a ${asCos ? "cosine" : "sine"} wave: ${bits.join(", ")}`;
             }
           }
         }
