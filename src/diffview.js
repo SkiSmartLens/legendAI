@@ -8,7 +8,7 @@
   const view = document.getElementById("canvas-diffview");
   const text = document.getElementById("canvas-text");
   if (!btn || !view || !text) return;
-  const MAX_CELLS = 6_000_000; // words × words past this: whole lines are compared (and past that, nothing)
+  const MAX_CELLS = 12_000_000; // tokens × tokens past this (spaces are tokens too): lines are compared (and past that, nothing)
 
   /** Longest-common-subsequence diff of two token lists: [{op: "=", "+", "-", t}]. */
   function diff(a, b) {

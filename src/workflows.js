@@ -132,10 +132,10 @@
       ],
     },
     {
-      name: "Translate a document", description: "Translates the documents you pick, keeping their headings and lists, and saves each as a Word document.", inputLabel: "Into which language?",
+      name: "Translate a document", description: "Translates the documents you pick, keeping their headings and lists (long ones in pieces), and saves them together in one Word document.", inputLabel: "Into which language?",
       steps: [
         { type: "files", title: "Pick the documents", source: "pick" },
-        { type: "ask", title: "Translate each", model: "auto", each: true, prompt: "Translate the document below into {{input}}. Keep its headings, lists and tables as Markdown, translate everything (titles too), and add nothing of your own.\n\nDocument \"{{name}}\":\n{{file}}" },
+        { type: "ask", title: "Translate each", model: "auto", each: true, pieces: true, prompt: "Translate the document below into {{input}}. Keep its headings, lists and tables as Markdown, translate everything (titles too), and add nothing of your own.\n\nDocument \"{{name}}\":\n{{file}}" },
         { type: "approve", title: "Check the translation" },
         { type: "save", title: "Save as Word", to: "file", name: "translation.docx" },
       ],
@@ -264,6 +264,33 @@
     return { route: "local", name: modelName() };
   }
 
+  /** How many characters of a file fit one answer of the model this step uses (its reply is about as long). */
+  function pieceSize(step, prompt, run) {
+    const { route } = routeFor(step, prompt, run);
+    const loc = engine.local || engine;
+    const ctx = route !== "local" ? (NHRoute.byKey(`cloud:${route.provider}/${route.model}`)?.context || 128000) : (loc.context || 4096);
+    const out = Math.min(4000, Math.floor(ctx / 3)) * 3.2 * 0.7; // the answer's room, with some to spare
+    const inn = ctx * 0.6 * 3.2 - prompt.length; // what the question may hold besides the prompt
+    return Math.max(800, Math.floor(Math.min(out, inn)));
+  }
+  /** Text in pieces of at most `size` characters, split between paragraphs (or lines, or words) where it can. */
+  function piecesOf(text, size) {
+    const t = String(text || "");
+    if (t.length <= size) return [t];
+    const out = [];
+    let rest = t;
+    while (rest.length > size) {
+      let at = rest.lastIndexOf("\n\n", size);
+      if (at < size * 0.5) at = rest.lastIndexOf("\n", size);
+      if (at < size * 0.5) at = rest.lastIndexOf(" ", size);
+      if (at < size * 0.5) at = size;
+      out.push(rest.slice(0, at).trim());
+      rest = rest.slice(at);
+    }
+    if (rest.trim()) out.push(rest.trim());
+    return out;
+  }
+
   async function askStep(step, run, i, signal) {
     // 0.8: once for each line of the step before (a list of topics, names, questions): {{item}} is the line.
     if (step.eachLine) {
@@ -297,8 +324,17 @@
         run.steps[i].note = `File ${n + 1} of ${files.length}: ${f.name}`;
         redrawRun();
         // Fill {{input}} and the rest first, so text inside a file is never read as a placeholder.
-        const one = { ...step, each: false, eachLine: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*file\s*\}\}/gi, () => f.text).replace(/\{\{\s*name\s*\}\}/gi, () => f.name) };
-        outs.push(await askStep(one, run, i, signal));
+        const base = fill(step.prompt, run, i).replace(/\{\{\s*name\s*\}\}/gi, () => f.name);
+        // 0.8 `pieces` (a translation: the answer is as long as the file): a file longer than the model can
+        // answer in one go is sent in pieces, split between paragraphs, and the answers are joined.
+        const parts = step.pieces ? piecesOf(f.text, pieceSize(step, base, run)) : [f.text];
+        const got = [];
+        for (const [m, part] of parts.entries()) {
+          if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+          if (parts.length > 1) { run.steps[i].note = `File ${n + 1} of ${files.length}: ${f.name}, part ${m + 1} of ${parts.length}`; redrawRun(); }
+          got.push(await askStep({ ...step, each: false, eachLine: false, pieces: false, filled: true, prompt: base.replace(/\{\{\s*file\s*\}\}/gi, () => part) }, run, i, signal));
+        }
+        outs.push(got.join("\n\n"));
       }
       run.steps[i].note = `${files.length} file${files.length > 1 ? "s" : ""}`;
       // One line each (a table's rows) are joined as lines; longer answers get the file's name over them.

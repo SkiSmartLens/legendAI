@@ -2798,9 +2798,10 @@ async function readTextFiles(fileList, room, signal) {
   const docNotes = [];
   let cut = false;
   for (const f of fileList) {
+    if (signal?.aborted) break; // a workflow's Stop
     if (window.NHTranscribe?.isAudio(f)) { // 0.8: a recording, written down offline (transcribe.js)
       if (room <= 0) { cut = true; break; }
-      const d = await NHTranscribe.read(f, room, (t) => setToast(t || "Done.", t ? 120000 : 1500), signal);
+      const d = await NHTranscribe.read(f, room, (t) => { if (t) setToast(t, 120000); else document.getElementById("toast")?.setAttribute("hidden", ""); }, signal);
       if (d.note) docNotes.push(d.note);
       if (d.cut) cut = true;
       if (d.file) { room -= d.file.text.length; out.push(d.file); }
@@ -2894,15 +2895,18 @@ async function addAttachments(fileList) {
   const chat = current; // reading can take minutes (a recording): the files belong to the chat they were added in
   const { files, note } = await readTextFiles(list, roomLeft());
   if (current !== chat) { setToast(`${files.map((f) => f.name).join(", ") || "The files"} finished reading after you left that chat, so ${files.length === 1 ? "it wasn't" : "they weren't"} attached. Attach again there.`, 9000); return; }
-  // Others may have been added meanwhile: keep within the room left now.
+  // Others may have been added meanwhile: keep within the room left now, and say what didn't fit.
   let room = roomLeft();
+  let cutNow = false;
+  const left = [];
   for (const f of files) {
-    if (room <= 0) break;
-    if (f.text.length > room) f.text = f.text.slice(0, room);
+    if (room <= 0) { left.push(f.name); continue; }
+    if (f.text.length > room) { f.text = f.text.slice(0, room); cutNow = true; }
     room -= f.text.length;
     attachments.push(f);
   }
-  renderAttachments([note, extra > 0 ? `You can attach up to ${MAX_FILES} files to one message.` : ""].filter(Boolean).join(" "));
+  const more = [left.length ? `There was no room left for ${left.join(", ")}.` : "", cutNow ? "The files were long, so only the first part is attached." : ""].filter(Boolean).join(" ");
+  renderAttachments([note, more, extra > 0 ? `You can attach up to ${MAX_FILES} files to one message.` : ""].filter(Boolean).join(" "));
   updateSend();
 }
 function clearAttachment() {

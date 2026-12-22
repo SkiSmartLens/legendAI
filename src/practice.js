@@ -53,7 +53,12 @@
 
   function start(r) {
     if (typeof current !== "object" || !current) return;
+    if (typeof busy !== "undefined" && busy) { if (typeof setToast === "function") setToast("Wait for the answer to finish, then start practicing."); return; }
+    const box = document.getElementById("prompt");
+    if (!current.items?.length && (current.notes || box?.value.trim()) && !confirm("Replace this chat's notes and the text in the message box with the practice role?")) return;
+    const was = current;
     if (current.items?.length && typeof newChat === "function") newChat();
+    if (was.items?.length && current === was) return; // the new chat didn't open: leave this one as it is
     NHChatNotes.set(r.notes);
     if (current.title === "New chat") current.title = `Practice: ${r.label}`;
     const p = document.getElementById("prompt");

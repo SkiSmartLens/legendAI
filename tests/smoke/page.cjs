@@ -1046,6 +1046,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // A long file is translated in pieces
+  {
+    const para = "Plants need light to grow. ".repeat(20) + "\n\n";
+    const pid = run("projects[0].id");
+    run(`projects[0].files = [...(projects[0].files || []), { name: "long.txt", text: ${JSON.stringify(para.repeat(30))} }]`);
+    const wf = { id: "wf-pieces", name: "Pieces", project: pid, steps: [
+      { type: "files", title: "F", source: "project" },
+      { type: "ask", title: "Tr", model: "local", each: true, pieces: true, prompt: "Translate:\n{{file}}" },
+    ] };
+    w.NHWorkflows.flows.push(wf);
+    const before = calls.filter(([c]) => c === "engine_fetch").length;
+    await w.NHWorkflows.start(wf, "");
+    await sleep(1500);
+    const sent = calls.filter(([c]) => c === "engine_fetch").length - before;
+    const r0 = w.NHWorkflows.runs[0];
+    check(sent >= 3 && r0.state === "done", "a long file is translated in pieces: " + sent + " requests, " + r0.state + " " + JSON.stringify(r0.steps.map((s) => s.error)));
+    run("projects[0].files = projects[0].files.filter((f) => f.name !== 'long.txt')");
+    w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Read a web page step: the second run of an unchanged page stops early
   {
     const wf = { id: "wf-page", name: "Page test", steps: [

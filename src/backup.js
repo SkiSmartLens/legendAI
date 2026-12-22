@@ -6,10 +6,13 @@
 (() => {
   const VERSION = 1;
 
-  async function make() {
+  /** `opts.auto`: the weekly backup, which may go to a synced folder: chats kept on this computer and Local only
+   *  projects (with their chats) stay out of it. */
+  async function make(opts = {}) {
     await window.NHWorkflows?.ready?.(); // this computer's workflows are read when first needed
-    const list = (typeof chats !== "undefined" ? chats : []).map((c) => slimChat(c, false));
-    const projs = (typeof projects !== "undefined" ? projects : []).map(({ cloudOk, ...rest }) => rest); // which providers may read a project is this computer's choice
+    const localProj = new Set((typeof projects !== "undefined" ? projects : []).filter((p) => opts.auto && p.localOnly).map((p) => p.id));
+    const list = (typeof chats !== "undefined" ? chats : []).filter((c) => !opts.auto || (!c.private && !localProj.has(c.project))).map((c) => slimChat(c, false));
+    const projs = (typeof projects !== "undefined" ? projects : []).filter((p) => !localProj.has(p.id)).map(({ cloudOk, ...rest }) => rest); // which providers may read a project is this computer's choice
     return {
       newHorizonBackup: VERSION,
       made: new Date().toISOString(),
@@ -108,20 +111,24 @@
   const WEEK = 7 * 86_400_000;
   const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   let autoBusy = false;
-  /** Makes a backup now if one is due (or `force`). Returns the new state, or null when nothing was done. */
-  async function autoRun(force) {
-    if (!call || window.NH_WEB || autoBusy) return null;
-    if (typeof chatStore !== "undefined" && chatStore === "loading") return null; // the chats aren't read yet: try later
+  /** Makes a backup now if one is due (or `force`). Returns the new state, or null when nothing was done
+   *  (with `why` set to the reason when it was asked for by hand). */
+  async function autoRun(force, why) {
+    if (!call || window.NH_WEB) return null;
+    if (autoBusy) { if (why) why.text = "A backup is being written already."; return null; }
+    if (typeof chatStore !== "undefined" && chatStore === "loading") { if (why) why.text = "Your chats are still loading. Try again in a moment."; return null; }
     let st;
     try { st = await call("autobackup_get"); } catch { return null; }
     if (!st?.dir || (!force && Date.now() - (st.last || 0) < WEEK)) return null;
     autoBusy = true;
     try {
-      const d = await make();
+      const d = await make({ auto: true });
       return await call("autobackup_write", { text: JSON.stringify(d), date: localDay(), now: Date.now() });
     } catch (e) {
       console.error("Automatic backup", e);
+      // Said once a day at most (the app waits a day before trying again); Knowledge shows it too.
       if (typeof setToast === "function") setToast(`The weekly backup couldn't be written: ${e?.message || e}`, 9000);
+      if (why) why.text = String(e?.message || e);
       return null;
     } finally { autoBusy = false; }
   }
@@ -140,14 +147,21 @@
     const draw = (st) => {
       row.replaceChildren(words);
       if (st?.dir) {
-        words.textContent = `Weekly backups go to ${st.dir}${st.last ? `; the last one was ${new Date(st.last).toLocaleDateString()}` : ""}. The newest five are kept.`;
+        words.textContent = st.error ? `The last weekly backup to ${st.dir} couldn't be written: ${st.error}`
+          : `Weekly backups go to ${st.dir}${st.last && st.file ? `; the last one was ${new Date(st.last).toLocaleDateString()}` : ""}. The newest five are kept. Chats kept on this computer and Local only projects are left out.`;
         const now = document.createElement("button"); now.type = "button"; now.className = "btn-outline small"; now.textContent = "Back up now";
-        now.onclick = async () => { now.disabled = true; const s = await autoRun(true); now.disabled = false; if (s) { draw(s); setToast(`Backed up to ${s.file}.`, 4000); } };
+        now.onclick = async () => {
+          now.disabled = true;
+          const why = {};
+          const s = await autoRun(true, why);
+          now.disabled = false;
+          if (s) { draw(s); setToast(`Backed up to ${s.file}.`, 4000); } else { setToast(why.text || "Not backed up.", 6000); call("autobackup_get").then(draw).catch(() => {}); }
+        };
         const off = document.createElement("button"); off.type = "button"; off.className = "btn-outline small"; off.textContent = "Turn off";
         off.onclick = async () => draw(await call("autobackup_off"));
         row.append(now, off);
       } else {
-        words.textContent = "Back up automatically once a week to a folder you choose (a USB stick or a synced folder works well).";
+        words.textContent = "Back up automatically once a week to a folder you choose (a USB stick or a synced folder works well). Chats kept on this computer and Local only projects are left out.";
         const pick = document.createElement("button"); pick.type = "button"; pick.className = "btn-outline small"; pick.textContent = "Choose a folder";
         pick.onclick = async () => {
           try {
