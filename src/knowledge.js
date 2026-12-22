@@ -146,7 +146,7 @@
       const filters = el("div", "k-filters");
       filters.setAttribute("role", "group");
       filters.setAttribute("aria-label", "Show");
-      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"]]) {
+      for (const [id, name] of [["all", "Everything"], ["chats", "Chats"], ["memory", "Memory"], ["saved", "Saved"], ["files", "Files"], ["projects", "Projects"], ["prompts", "Prompts"]]) {
         const b = el("button", "k-filter" + (filter === id ? " on" : ""), name);
         b.type = "button";
         b.setAttribute("aria-pressed", String(filter === id));
@@ -228,6 +228,14 @@
         docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 6000), ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
       }
       if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
+    }
+    // Saved answers (saved.js): from a private chat or a project the cloud model may not read, only here.
+    for (const x of window.NHSaved?.list || []) {
+      if (only && x.project !== only) continue;
+      if (x.chat && skip && x.chat === skip) continue;
+      const xp = x.project ? projects.find((y) => y.id === x.project) : null;
+      if (cloud && (x.private || (xp && !only && !projOk(xp)))) continue;
+      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, text: x.text.slice(0, 6000), ref: x.chat ? { chat: x.chat } : { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
     }
     // Workflow results (the last step's, of finished runs): what a research run found last week.
     for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
@@ -421,6 +429,13 @@
         hits.push({ kind: "Project", title: p.name, html: snippet(p.instructions || (p.tasks || []).map((t) => t.text).join(" · "), query), open: () => NHShell.go("projects", p.id) });
       }
     }
+    if (filter === "all" || filter === "saved") {
+      for (const x of window.NHSaved?.list || []) {
+        if (x.text.toLowerCase().includes(q) || (x.question || "").toLowerCase().includes(q) || x.title.toLowerCase().includes(q)) {
+          hits.push({ kind: "Saved answer", title: x.question || x.title, sub: `${x.title} · ${new Date(x.ts).toLocaleDateString()}`, html: snippet(x.text, query), open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
+        }
+      }
+    }
     if (filter === "all") {
       for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
         if (r.state !== "done") continue;
@@ -454,6 +469,7 @@
 
   function overview(out) {
     if (filter === "prompts") { window.NHPrompts?.manage(out); return; }
+    if (filter === "saved") { window.NHSaved?.manage(out); return; }
     // About you: personal memory
     if (filter === "all" || filter === "memory") {
       out.appendChild(el("h2", "section-title", "About you"));

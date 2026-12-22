@@ -1065,7 +1065,7 @@ function addBubble(role, text, file, opts = {}) {
     window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
     // 0.8: the rarer things to do with an answer, in one "More" menu: Use in a workflow (workflows.js),
     // Remember in project (projectspage.js).
-    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || [])];
+    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || []), ...(window.NHSaved?.answerItems(bubble) || [])];
     if (more.length && window.NHShell?.popMenu) {
       const mb = document.createElement("button");
       mb.type = "button";

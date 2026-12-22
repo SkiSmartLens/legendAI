@@ -943,6 +943,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Saved answers
+  {
+    w.NHShell.go("chat");
+    run(`openChat(${JSON.stringify(run("chats.find((c) => c.items.some((it) => it.role === 'assistant' && /lunch/i.test(it.content || '')))?.id || chats[0].id"))})`);
+    await sleep(60);
+    const lastBubble = [...w.document.querySelectorAll("#messages .msg.ai .bubble")].pop();
+    const item = w.NHSaved.answerItems(lastBubble)[0];
+    check(item?.name === "Save to Knowledge", "answers can be saved to Knowledge");
+    item.run();
+    check(w.NHSaved.list.length === 1 && w.NHSaved.list[0].text.length > 0, "the answer is saved with its chat");
+    item.run();
+    check(w.NHSaved.list.length === 1, "saving it twice keeps one");
+    w.NHKnowledge.filter("saved");
+    await sleep(60);
+    check(w.document.querySelector(".saved-answer") && /Saved answers/.test(w.document.body.textContent), "Knowledge → Saved lists it");
+    w.NHSaved.remove(w.NHSaved.list[0].id);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
