@@ -41,17 +41,21 @@
 
   let flows = [];
   let runs = [];
-  let loaded = false;
+  let loading = null; // the first read of the saved lists, shared by everyone who waits for it
+  let readFailed = false; // the saved workflows couldn't be read: don't write an empty list over them
   let view = { kind: "list" }; // {kind: "list"} | {kind: "edit", id} | {kind: "run", id}
   let running = null; // {run, abort, wait: resolve fn for approve}
 
   // ---------------- saving ----------------
-  async function load() {
-    if (loaded) return;
-    loaded = true;
+  function load() {
+    if (!loading) loading = readSaved();
+    return loading;
+  }
+  async function readSaved() {
     if (window.NHStore?.file) {
       const [a, b] = await Promise.all([NHStore.load("workflows", WF_KEY).catch(() => null), NHStore.load("runs", RUN_KEY).catch(() => null)]);
       if (a) flows = a.list.filter((x) => x && x.id && Array.isArray(x.steps));
+      else readFailed = true;
       if (b) runs = b.list.filter((x) => x && x.id);
     } else {
       try { flows = JSON.parse(localStorage.getItem(WF_KEY)) || []; } catch { flows = []; }
@@ -67,7 +71,7 @@
       for (const st of r.steps || []) if (st.state === "running" || st.state === "waiting") st.state = "stopped";
     }
     if (stale) saveRuns();
-    if (!flows.length && !localStorage.getItem("nh-workflows-seeded")) {
+    if (!flows.length && !readFailed && !localStorage.getItem("nh-workflows-seeded")) {
       flows = TEMPLATES.map((t) => ({ ...clone(t), id: uid(), created: Date.now() }));
       try { localStorage.setItem("nh-workflows-seeded", "1"); } catch { /* */ }
       saveFlows();
@@ -75,6 +79,11 @@
   }
   const clone = (x) => JSON.parse(JSON.stringify(x));
   function saveFlows() {
+    if (readFailed) {
+      // Writing now would put this (empty or partial) list over the saved one.
+      setToast("Your saved workflows couldn't be read, so changes to them aren't saved. Restart New Horizon to try again.", 9000);
+      return;
+    }
     if (window.NHStore?.file) NHStore.save("workflows", () => JSON.stringify(flows));
     else try { localStorage.setItem(WF_KEY, JSON.stringify(flows)); } catch { /* full */ }
   }
@@ -199,8 +208,6 @@
   ];
 
   // ---------------- running ----------------
-  /** {{input}}, {{previous}} and {{step N}} in `text`. */
-  /** Open project tasks as lines, soonest due first ({{tasks}}): the workflow's project only, if it has one. */
   /** The chats used in the last 7 days ({{week}}): title, project and first question, newest first. Private chats
    *  and other projects that keep to this computer aren't listed (the steps may go to a cloud model). */
   function weekText(run) {
@@ -222,6 +229,7 @@
     return lines.length ? lines.join("\n") : "No chats in the last 7 days.";
   }
 
+  /** Open project tasks as lines, soonest due first ({{tasks}}): the workflow's project only, if it has one. */
   function tasksText(run) {
     const list = [];
     for (const p of projects) {
@@ -237,6 +245,7 @@
     return `Today is ${today}.\n` + list.map(({ p, t }) => `- ${t.text} (${p.name}${t.due ? `, ${window.NHProjects?.dueWords(t.due).text.toLowerCase() || `due ${t.due}`}` : ", no date"})`).join("\n");
   }
 
+  /** {{input}}, {{previous}} and {{step N}} in `text`. */
   function fill(text, run, i) {
     return String(text || "").replace(/\{\{\s*(input|previous|tasks|today|week|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
       if (/^input$/i.test(what)) return run.input || "";
@@ -388,8 +397,8 @@
     const question = fill(step.question || "", run, i).trim();
     if (!question) throw new Error("Write the yes-or-no question for this step.");
     const ans = await askStep({ model: step.model || "auto", prompt: `${question}\n\nAnswer with one word, yes or no, then one short sentence saying why.\n\nThe text:\n${textOf}`, filled: true }, run, i, signal);
-    const yes = /^\W*(yes|ja|oui|sí|si)\b/i.test(ans);
-    const no = /^\W*(no|nein|non)\b/i.test(ans);
+    const yes = /^\W*(yes|ja|oui|sí|si)(?![\wà-ÿ])/i.test(ans);
+    const no = /^\W*(no|nein|non)(?![\wà-ÿ])/i.test(ans);
     if (!yes && !no) throw new Error(`The model didn't answer yes or no: ${ans.slice(0, 200)}`);
     return { pass: step.not ? no : yes, why: ans.slice(0, 400) + ((step.not ? no : yes) ? "" : "\n\nSo the run ends here.") };
   }
@@ -457,6 +466,11 @@
       if (!hits.length) return "Nothing in the folder matched.";
       run.steps[i].files = hits.map((h) => ({ name: `${h.rel}${h.line ? `:${h.line}` : ""}`, text: h.text }));
       return hits.map((h, n) => `[${n + 1}] ${h.rel}${h.line ? `, line ${h.line}` : ""}\n${h.text}`).join("\n\n");
+    }
+    if (run.auto && (step.source || "pick") !== "folder") {
+      // Nobody is there to pick files for a run that started by itself.
+      if (step.source === "new") throw new Error("This step reads the new files that started the run, and this run wasn't started by new files in its folder.");
+      if (step.source !== "project") throw new Error("This step asks you to pick files, so it can't run by itself. Run the workflow from Workflows instead.");
     }
     if (step.source === "project") {
       const p = projects.find((x) => x.id === run.project);
@@ -724,8 +738,11 @@
         const wf = flows.find((f) => f.id === run.flow);
         if (wf) { wf.pageSeen = { ...(wf.pageSeen || {}), ...run.pageSeen }; saveFlows(); }
       }
-      delete run.pageSeen;
-      delete run.newFiles; // the files step keeps what it read; no second copy in the history
+      if (run.state === "done") {
+        // Kept until then: Retry after a failure needs the new files, and marks the pages seen once it ends.
+        delete run.pageSeen;
+        delete run.newFiles; // the files step keeps what it read; no second copy in the history
+      }
       // A finished run keeps the names of the files it read, not their text again (its outputs have it).
       if (run.state === "done") for (const st of run.steps) if (st.files) st.files = st.files.map((f) => ({ name: f.name }));
     } finally {
@@ -747,7 +764,29 @@
     return start(wf, input);
   }
 
+  /** What an imported workflow sends out of the app, in words, or "" when it sends nothing. */
+  function outgoing(wf) {
+    const out = [];
+    for (const s of wf.steps || []) {
+      if (s.type === "page") out.push(`reads the page ${String(s.url || "{{input}}").slice(0, 200)}`);
+      else if (s.type === "web") out.push(`searches the web for ${String(s.query || "{{input}}").slice(0, 120)}`);
+      else if (s.type === "plugin") out.push(`uses the plugin tool ${String(s.tool || s.server || "").slice(0, 80)}`);
+      else if (s.type === "coder") out.push("hands a task to Coder, which can change files in a folder");
+    }
+    return [...new Set(out)].join("\n- ");
+  }
+  /** An imported workflow was written by someone else: before its first run, show what it sends where. */
+  function okToRun(wf) {
+    if (!wf.imported) return true;
+    const out = outgoing(wf);
+    if (out && !confirm(`"${wf.name}" came from a file. Before it runs the first time, check what it does:\n- ${out}\n\nText from earlier steps (your files, answers or input) can go into these addresses and searches. Run it?`)) return false;
+    delete wf.imported;
+    saveFlows();
+    return true;
+  }
+
   function start(wf, input) {
+    if (!okToRun(wf)) return null;
     if (running) {
       setToast("Another workflow is running. Stop it first, or wait for it to finish.", 6000);
       view = { kind: "run", id: running.run.id };
@@ -798,7 +837,7 @@
         const one = (x) => {
           if (!x || typeof x.name !== "string" || !Array.isArray(x.steps)) throw new Error("That file isn't a New Horizon workflow.");
           const steps = x.steps.filter((s) => TYPES[s?.type]).map((s) => ({ ...s }));
-          return { name: x.name.slice(0, 80), description: String(x.description || "").slice(0, 300), inputLabel: String(x.inputLabel || "").slice(0, 120), steps, id: uid(), created: Date.now() };
+          return { name: x.name.slice(0, 80), description: String(x.description || "").slice(0, 300), inputLabel: String(x.inputLabel || "").slice(0, 120), steps, id: uid(), created: Date.now(), imported: true };
         };
         const got = (Array.isArray(w.workflows) ? w.workflows : [w]).map(one);
         flows.unshift(...got);
@@ -958,7 +997,9 @@
       const live = orig?.watch?.folder === watch.value ? orig.watch : null;
       wf.watch = watch.value ? (live ? { ...live } : { folder: watch.value, seen: Date.now(), done: [] }) : undefined;
       wf.updated = Date.now();
-      if (orig) Object.assign(orig, wf);
+      if (orig) wf.pageSeen = orig.pageSeen;
+      delete wf.imported; // read through and saved here: the person's own now
+      if (orig) { Object.assign(orig, wf); if (!wf.pageSeen) delete orig.pageSeen; delete orig.imported; }
       else flows.unshift({ ...wf, id: uid(), created: Date.now() });
       saveFlows();
       goView({ kind: "list" });
@@ -1233,6 +1274,7 @@
   /** A run that starts by itself (a schedule or new files): shown, then run to its end or its first wait. */
   async function autoRun(wf, input, why, extra = {}) {
     if (running) return null; // another run started meanwhile: this one waits for the next minute
+    if (wf.imported && outgoing(wf)) return null; // runs by itself only once it ran by hand (okToRun) or was edited
     const run = {
       id: uid(), flow: wf.id, name: wf.name, input, project: wf.project || null, started: Date.now(), state: "running", auto: true, ...extra,
       def: clone(wf.steps), steps: wf.steps.map((st) => ({ title: st.title || TYPES[st.type], type: st.type, state: "waiting-to-run", output: null })),
@@ -1250,17 +1292,27 @@
       if (!wf.watch?.folder) continue;
       const w = wf.watch;
       let list;
-      try { list = await T.invoke("folder_new_files", { path: w.folder, since: w.seen || 0, done: w.done || [], read: true }); }
-      catch (e) { w.error = String(e?.message || e); continue; }
+      try {
+        // The names already there: a file moved in keeps its old times on Windows, so it is new by name.
+        // null when the folder has too many files to list (then only times count).
+        if (w.names === undefined) { w.names = await T.invoke("folder_names", { path: w.folder, max: NAMES_MAX }); saveFlows(); }
+        list = await T.invoke("folder_new_files", { path: w.folder, since: w.seen || 0, done: w.done || [], read: true, known: w.names || null });
+      } catch (e) { w.error = String(e?.message || e); continue; }
       w.error = undefined;
       if (!list?.length) continue;
       // Pressed Run, or the workflow was changed or deleted, while the files were read: try again next minute.
       if (running || wf.watch !== w || !flows.includes(wf)) return false;
       // The cursor: the newest time handled, and which files had exactly that time (a cut batch goes on there).
+      // A file found only by its name may be older than the cursor: the cursor never goes back.
       const top = Math.max(...list.map((f) => f.mtime));
       const atTop = list.filter((f) => f.mtime === top).map((f) => f.rel);
-      w.done = top === w.seen ? [...new Set([...(w.done || []), ...atTop])] : atTop;
-      w.seen = top;
+      if (top > (w.seen || 0)) { w.done = atTop; w.seen = top; }
+      else if (top === w.seen) w.done = [...new Set([...(w.done || []), ...atTop])];
+      if (Array.isArray(w.names)) {
+        const all = [...new Set([...w.names, ...list.map((f) => f.rel)])];
+        // Too many to keep (deleted files stay listed): read the folder's names again next time.
+        w.names = all.length > NAMES_MAX ? undefined : all;
+      }
       saveFlows();
       const files = list.filter((f) => !f.unreadable && f.text != null).map((f) => ({ name: f.rel, text: f.text }));
       if (!files.length) continue;
@@ -1283,8 +1335,14 @@
     return d.getTime();
   }
 
+  const NAMES_MAX = 5000;
+  let ticking = false;
   async function tick() {
-    if (running || !T?.invoke) return;
+    if (running || ticking || !T?.invoke) return;
+    ticking = true; // a slow folder read must not let the next minute start a second run on the same files
+    try { await tickOnce(); } finally { ticking = false; }
+  }
+  async function tickOnce() {
     await load();
     if (await watchTick()) return; // one at a time
     if (running) return; // Run was pressed while the folders were read

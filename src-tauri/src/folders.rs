@@ -271,17 +271,29 @@ pub struct Fresh {
 
 /// The readable files that arrived or changed after `since` (ms), or at `since` and not in `done` (the ones
 /// already handled at that very time: a batch cut at `limit` goes on where it stopped), and before `settled`
-/// (ms: still being written after it). Oldest first, at most `limit`.
-pub fn fresh(root: &Path, since: u64, done: &[String], settled: u64, limit: usize) -> Vec<Fresh> {
+/// (ms: still being written after it). With `known` (the names already there before), a file whose name
+/// isn't in it is new too, whatever its times: a file moved into the folder on Windows keeps the times it
+/// had. Oldest first, at most `limit`.
+pub fn fresh(root: &Path, since: u64, done: &[String], known: Option<&std::collections::HashSet<String>>, settled: u64, limit: usize) -> Vec<Fresh> {
     let (found, _) = walk(root);
     let mut out: Vec<Fresh> = found
         .into_iter()
-        .filter(|f| (f.arrived > since || (f.arrived == since && !done.contains(&f.rel))) && f.arrived <= settled)
+        .filter(|f| {
+            let by_time = f.arrived > since || (f.arrived == since && !done.contains(&f.rel));
+            let by_name = known.is_some_and(|k| !k.contains(&f.rel)) && !done.contains(&f.rel);
+            (by_time || by_name) && f.arrived <= settled
+        })
         .map(|f| Fresh { rel: f.rel, mtime: f.arrived, size: f.size, path: f.path, kind: f.kind })
         .collect();
     out.sort_by(|a, b| a.mtime.cmp(&b.mtime).then_with(|| a.rel.cmp(&b.rel)));
     out.truncate(limit);
     out
+}
+
+/// The names of the readable files in the folder, or None when there are more than `max`.
+pub fn names(root: &Path, max: usize) -> Option<Vec<String>> {
+    let (found, _) = walk(root);
+    (found.len() <= max).then(|| found.into_iter().map(|f| f.rel).collect())
 }
 
 /// Files worth reading, and how many were left out.
@@ -655,14 +667,14 @@ mod tests {
         std::fs::write(d.join("photo.png"), [0u8, 1, 2]).unwrap();
         std::fs::write(d.join(".hidden.md"), "x").unwrap();
         let far = u64::MAX;
-        let got: Vec<String> = fresh(&d, since, &[], far, 10).into_iter().map(|f| f.rel).collect();
+        let got: Vec<String> = fresh(&d, since, &[], None, far, 10).into_iter().map(|f| f.rel).collect();
         assert_eq!(got, vec!["in/new.txt".to_string()]);
         // still being written (changed after `settled`): not yet
-        assert!(fresh(&d, since, &[], since, 10).is_empty());
+        assert!(fresh(&d, since, &[], None, since, 10).is_empty());
         // a batch cut at the limit goes on where it stopped, even when the times are the same
-        let first = fresh(&d, 0, &[], far, 1);
+        let first = fresh(&d, 0, &[], None, far, 1);
         assert_eq!(first.len(), 1);
-        let next = fresh(&d, first[0].mtime, &[first[0].rel.clone()], far, 10);
+        let next = fresh(&d, first[0].mtime, &[first[0].rel.clone()], None, far, 10);
         assert!(next.iter().all(|f| f.rel != first[0].rel));
         assert_eq!(next.len() + 1, 2);
     }
@@ -679,8 +691,26 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 - 5;
         std::fs::rename(&src, d.join("old.md")).unwrap(); // moved in now
-        let got = fresh(&d, since, &[], u64::MAX, 10);
+        let got = fresh(&d, since, &[], None, u64::MAX, 10);
         assert_eq!(got.len(), 1, "a moved-in file with an old modified time still counts");
+    }
+
+    #[test]
+    fn a_file_with_old_times_is_new_by_its_name() {
+        let d = tmp("byname");
+        std::fs::write(d.join("was.md"), "was here").unwrap();
+        let known: std::collections::HashSet<String> = names(&d, 100).unwrap().into_iter().collect();
+        assert_eq!(known.len(), 1);
+        std::fs::write(d.join("moved.md"), "moved in").unwrap();
+        // the cursor is later than both files (as on Windows, where a moved file keeps its old times)
+        let later = u64::MAX - 1;
+        assert!(fresh(&d, later, &[], None, u64::MAX, 10).is_empty());
+        let got: Vec<String> = fresh(&d, later, &[], Some(&known), u64::MAX, 10).into_iter().map(|f| f.rel).collect();
+        assert_eq!(got, vec!["moved.md".to_string()]);
+        // handled at the cursor: not again
+        assert!(fresh(&d, later, &["moved.md".to_string()], Some(&known), u64::MAX, 10).is_empty());
+        // too many to list
+        assert!(names(&d, 1).is_none());
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {

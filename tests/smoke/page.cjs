@@ -97,7 +97,8 @@ const invoke = async (cmd, args = {}) => {
     case "plugin_catalog": return { yours: [], catalog: [], categories: [], found: [] };
     case "save_text_file": calls.saved = args; return true;
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
-    case "folder_new_files": return calls.newFiles ? calls.newFiles.splice(0) : [];
+    case "folder_new_files": calls.known = args.known; return calls.newFiles ? calls.newFiles.splice(0) : [];
+    case "folder_names": return ["old.md"];
     case "save_office_file": calls.office = args; return true;
     case "gpu_info": return { name: "NVIDIA GeForce RTX 3060", kind: "nvidia", dedicated: true };
     case "voice_info": return { available: true, installed: true, downloading: false, size: 148000000 };
@@ -544,6 +545,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await w.NHWorkflows.tick();
     await sleep(100);
     check(w.NHWorkflows.runs.length === before, "no new files, no run");
+    check(Array.isArray(calls.known) && calls.known.includes("old.md") && flows[0].watch.names.includes("in/invoice.txt"), "the folder's names are kept, with the handled file: " + JSON.stringify(flows[0].watch.names));
+    // Moved in on Windows: older than the cursor, found by its name; the cursor doesn't go back
+    calls.newFiles = [{ rel: "moved.txt", mtime: 10, size: 5, text: "Moved in" }];
+    await w.NHWorkflows.tick();
+    await sleep(300);
+    check(w.NHWorkflows.runs[0].input === "moved.txt" && flows[0].watch.seen === 5000 && flows[0].watch.names.includes("moved.txt"), "a moved-in file starts a run, the cursor stays");
+    flows.shift();
+  }
+  // A yes in another language, with an accent before the comma
+  {
+    const flows = w.NHWorkflows.flows;
+    flows.unshift({ id: "chk1", name: "Check", steps: [{ type: "text", title: "T", text: "Hola" }, { type: "check", title: "Is it Spanish?", how: "ask", model: "local", question: "Is this Spanish?" }, { type: "text", title: "After", text: "went on" }] });
+    localReply = "Sí, es español.";
+    const r = w.NHWorkflows.start(flows[0], "");
+    await sleep(300);
+    check(r && r.state === "done" && r.steps[2].state === "done", "Sí, counts as yes: " + JSON.stringify(r && { state: r.state, s: r.steps.map((x) => x.state), err: r.steps[1].error }));
+    flows.shift();
+  }
+  // An imported workflow says what it sends out before its first run
+  {
+    const flows = w.NHWorkflows.flows;
+    const wf = { id: "imp1", name: "Shared", imported: true, steps: [{ type: "web", title: "Look up", query: "{{input}}" }] };
+    flows.unshift(wf);
+    const said = [];
+    w.confirm = (t) => { said.push(t); return false; };
+    const no = w.NHWorkflows.start(wf, "secret");
+    check(no === null && wf.imported && /searches the web/.test(said[0] || ""), "an imported workflow asks first, and No doesn't run it");
+    w.confirm = () => true;
+    const yes = w.NHWorkflows.start(wf, "x");
+    await sleep(300);
+    check(yes && !wf.imported, "Yes runs it, and it isn't asked again");
     flows.shift();
   }
   // On this computer: the graphics card, and what a dedicated one makes possible

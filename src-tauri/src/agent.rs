@@ -617,26 +617,42 @@ pub async fn folder_search(app: AppHandle, path: String, query: String, max_char
     .await
 }
 
-/// 0.8 (workflows that start when files arrive): the readable files of one of the person's folders
-/// (one they added under Ask a folder) that arrived or changed after `since` (ms; `done`: the ones already
-/// handled at that very time), oldest first, at most 10. Files changed
-/// in the last 5 seconds wait (they may still be being written). With `read`, each comes with its text
-/// (PDF and Word read like the index does), up to 100,000 characters each.
 /// The biggest file a watched-folder workflow reads (folder_new_files).
 const NEW_FILE_MAX: u64 = 50 * 1024 * 1024;
 
-#[tauri::command]
-pub async fn folder_new_files(app: AppHandle, path: String, since: u64, done: Option<Vec<String>>, read: Option<bool>) -> Result<Vec<Value>, String> {
-    let root = canonical(&path)?;
-    let known = registry(&app).iter().filter_map(|v| v["path"].as_str().map(str::to_string)).any(|p| canonical(&p).ok().as_deref() == Some(root.as_path()));
-    if !known {
+/// One of the person's folders (one they added under Ask a folder), checked and made canonical.
+fn added_folder(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    let root = canonical(path)?;
+    let added = registry(app).iter().filter_map(|v| v["path"].as_str().map(str::to_string)).any(|p| canonical(&p).ok().as_deref() == Some(root.as_path()));
+    if !added {
         return Err("Add this folder under Ask a folder first.".into());
     }
+    Ok(root)
+}
+
+/// The names of the readable files in one of the person's folders, or null when there are more than `max`
+/// (a workflow keeps them, so that a file moved in later is new by its name: folder_new_files `known`).
+#[tauri::command]
+pub async fn folder_names(app: AppHandle, path: String, max: Option<usize>) -> Result<Option<Vec<String>>, String> {
+    let root = added_folder(&app, &path)?;
+    let max = max.unwrap_or(5000).clamp(1, 20_000);
+    blocking(move || Ok(folders::names(&root, max))).await
+}
+
+/// 0.8 (workflows that start when files arrive): the readable files of one of the person's folders
+/// (one they added under Ask a folder) that arrived or changed after `since` (ms; `done`: the ones already
+/// handled at that very time), or whose names aren't in `known`, oldest first, at most 10. Files changed
+/// in the last 5 seconds wait (they may still be being written). With `read`, each comes with its text
+/// (PDF and Word read like the index does), up to 100,000 characters each.
+#[tauri::command]
+pub async fn folder_new_files(app: AppHandle, path: String, since: u64, done: Option<Vec<String>>, read: Option<bool>, known: Option<Vec<String>>) -> Result<Vec<Value>, String> {
+    let root = added_folder(&app, &path)?;
     let read = read.unwrap_or(false);
     blocking(move || {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let done = done.unwrap_or_default();
-        let list = folders::fresh(&root, since, &done, now.saturating_sub(5000), 10);
+        let known: Option<std::collections::HashSet<String>> = known.map(|k| k.into_iter().collect());
+        let list = folders::fresh(&root, since, &done, known.as_ref(), now.saturating_sub(5000), 10);
         Ok(list
             .into_iter()
             .map(|f| {
