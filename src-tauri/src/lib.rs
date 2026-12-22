@@ -228,7 +228,8 @@ fn engine_memory_args(ram_gb: u64) -> Vec<String> {
 /// the model itself out of memory. PCs run every model on the processor, and the cache needs a graphics
 /// chip, so nothing changes there. If the engine can't use the cache, `no_moe_cache` starts it without.
 fn moe_args(m: &models::ModelSpec, mac: bool, ram_gb: u64, gpu_budget: u64, cache: bool) -> Vec<String> {
-    if !mac || !m.optional || m.engine != models::Engine::Gguf {
+    // Qwen 4 only (a mixture of experts): models added from Hugging Face are optional too, and most aren't.
+    if !mac || !m.optional || m.engine != models::Engine::Gguf || !m.id.starts_with("qwen4") {
         return vec![];
     }
     // The model plus its conversation memory and working buffers (see the catalog's estimates).
@@ -269,6 +270,19 @@ fn default_gpu_budget(ram_gb: u64, wired_limit_mb: u64) -> u64 {
 /// One engine start at a time (the start at launch runs beside the window, and a model switch could
 /// otherwise start a second engine whose process would be left running).
 static ENGINE_START: Mutex<()> = Mutex::new(());
+/// Counts engine starts: an automatic restart goes ahead only if no other start came after the engine it
+/// restarts (a model picked meanwhile isn't replaced by the old one).
+static START_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Notes on why the engine was restarted, carried into the new engine's log (it starts empty).
+static NEXT_NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+fn carry_note(log: &Arc<Mutex<std::collections::VecDeque<String>>>, note: String) {
+    log.lock().unwrap().push_back(note.clone());
+    NEXT_NOTES.lock().unwrap_or_else(|e| e.into_inner()).push(note);
+}
+/// Is an engine being started right now (another thread holds ENGINE_START)?
+fn starting_now() -> bool {
+    matches!(ENGINE_START.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+}
 
 fn stop_engine(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -350,8 +364,11 @@ fn wait_ready(app: &AppHandle, mut port: u16) -> Result<u16, String> {
             return Err("The AI is taking too long to load. Press Restart the AI to try again.".into());
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
-        match *state.port.lock().unwrap() {
+        let now = *state.port.lock().unwrap();
+        match now {
             Some(p) => port = p,
+            // An automatic restart (another build, no adapter, 8-bit memory…) is under way: follow it.
+            None if starting_now() && state.error.lock().unwrap().is_none() => {}
             None => {
                 let e = state.error.lock().unwrap().clone();
                 return Err(e.unwrap_or_else(|| "The AI engine stopped while loading.".into()));
@@ -415,6 +432,11 @@ fn load_idle_minutes(app: &AppHandle) {
 }
 
 fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
+    start_engine_if(app, id, None)
+}
+
+/// `expect`: an automatic restart, made only if no other engine was started since `expect` (Ok when skipped).
+fn start_engine_if(app: &AppHandle, id: &str, expect: Option<u64>) -> Result<(), String> {
     let m = models::spec(id).ok_or("Unknown model")?;
     let path = models::model_path(app, m)?;
     if !path.exists() {
@@ -429,11 +451,18 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
         ));
     }
     let _one = ENGINE_START.lock().unwrap_or_else(|e| e.into_inner());
-    stop_engine(app);
+    if let Some(g) = expect {
+        if START_GEN.load(Ordering::SeqCst) != g {
+            return Ok(()); // another model was started meanwhile: that one stays
+        }
+    }
+    // Checked before the running engine stops: a file that fails leaves the model in use answering.
     // A model downloaded on a Mac by 0.5.2 or older still has the x86 layout: fix it once.
     armpack::ensure(&path, m)?;
     // n-verify: never load a damaged or changed download (hashed once, then remembered).
     models::check_on_disk(&path, m)?;
+    stop_engine(app);
+    let gen = START_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let port = free_port().map_err(|e| format!("No free local port: {e}"))?;
     let threads = thread_count();
     let mut args: Vec<String> = vec![
@@ -534,6 +563,10 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
     tauri::async_runtime::spawn(async move {
         let log = handle.state::<AppState>().log.clone();
         log.lock().unwrap().clear();
+        // Why the engine before this one was restarted (said in its log, which this one replaces).
+        for n in NEXT_NOTES.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            log.lock().unwrap().push_back(n);
+        }
         if !key_used && enginekey::was_refused() {
             log.lock().unwrap().push_back(enginekey::REFUSED_NOTE.into());
         }
@@ -562,7 +595,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     } else {
                         state.plain_kv.store(true, Ordering::Relaxed);
                     }
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -574,8 +607,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                 {
                     state.no_moe_cache.store(true, Ordering::Relaxed);
-                    log.lock().unwrap().push_back("New Horizon: the engine couldn't use the MoE cache; it is off until the app restarts.".into());
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    carry_note(&log, "New Horizon: the engine couldn't use the MoE cache; it is off until the app restarts.".into());
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -587,7 +620,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                 {
                     vision::disable();
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -599,8 +632,8 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                 {
                     lora::disable();
-                    log.lock().unwrap().push_back("New Horizon: the engine couldn't use the model's adapter; it is off until the app restarts.".into());
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    carry_note(&log, "New Horizon: the engine couldn't use the model's adapter; it is off until the app restarts.".into());
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -610,9 +643,9 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                 // this session, so a draft the engine can't use never keeps the AI from running.
                 if drafting && *state.port.lock().unwrap() == Some(port) {
                     let why = if speed::load_failed(log.lock().unwrap().iter()) { "could not use" } else { "stopped with" };
-                    log.lock().unwrap().push_back(format!("New Horizon: the engine {why} the Faster answers draft; it is off until the app restarts."));
+                    carry_note(&log, format!("New Horizon: the engine {why} the Faster answers draft; it is off until the app restarts."));
                     speed::disable();
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -623,7 +656,7 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                 if key_refused && *state.port.lock().unwrap() == Some(port) {
                     eprintln!("{}", enginekey::REFUSED_NOTE);
                     enginekey::refuse();
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -636,11 +669,11 @@ fn start_engine(app: &AppHandle, id: &str) -> Result<(), String> {
                     && *state.port.lock().unwrap() == Some(port)
                     && cpu::step_down()
                 {
-                    log.lock().unwrap().push_back(format!(
+                    carry_note(&log, format!(
                         "New Horizon: this processor can't run that engine build; using {} instead.",
                         cpu::gguf_sidecar()
                     ));
-                    if let Err(e) = start_engine(&handle, &model_id) {
+                    if let Err(e) = start_engine_if(&handle, &model_id, Some(gen)) {
                         *state.port.lock().unwrap() = None;
                         *state.error.lock().unwrap() = Some(e);
                     }
@@ -763,7 +796,10 @@ fn engine_log(state: State<'_, AppState>) -> Vec<String> {
 #[tauri::command]
 async fn restart_engine(app: AppHandle) -> Result<(), String> {
     let id = app.state::<AppState>().model.lock().unwrap().clone().unwrap_or_else(|| saved_model(&app));
-    tauri::async_runtime::spawn_blocking(move || start_engine(&app, &id))
+    tauri::async_runtime::spawn_blocking(move || {
+        let _wake = WAKE.lock().unwrap_or_else(|e| e.into_inner());
+        start_engine(&app, &id)
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -856,7 +892,11 @@ fn list_models(app: AppHandle) -> Value {
 
 #[tauri::command]
 async fn switch_model(app: AppHandle, id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || start_engine(&app, &id))
+    tauri::async_runtime::spawn_blocking(move || {
+        // A question that comes in meanwhile waits for the new model (it would start the old one again).
+        let _wake = WAKE.lock().unwrap_or_else(|e| e.into_inner());
+        start_engine(&app, &id)
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -896,7 +936,8 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     }
     // The starter model is a download since 0.5.7 too, but the app always keeps one model to answer with.
     // Keeping the last model is about a finished one: a paused first download can still be thrown away.
-    let others = models::all().into_iter().any(|o| o.file != m.file && models::installed(&app, o));
+    let runs = |o: &models::ModelSpec| o.engine != models::Engine::Bitnet || cpu::avx2();
+    let others = models::all().into_iter().any(|o| o.file != m.file && models::installed(&app, o) && runs(o));
     if !others && models::installed(&app, m) {
         return Err(format!("{} is the only model on this computer, so New Horizon keeps it. Download another model first.", m.name));
     }

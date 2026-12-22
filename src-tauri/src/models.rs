@@ -668,7 +668,12 @@ pub fn model_path<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> Result<PathB
 pub fn installed<R: Runtime>(app: &AppHandle<R>, m: &ModelSpec) -> bool {
     model_path(app, m).map(|p| p.exists()).unwrap_or(false)
         && shard_path(app, m).map_or(true, |p| p.exists())
-        && lora_path(app, m).map_or(true, |p| p.exists())
+        && lora_path(app, m).map_or(true, |p| p.exists() || adapter_removed(&p))
+}
+
+/// An adapter that failed its check is removed and the model runs without it (check_on_disk): it stays installed.
+fn adapter_removed(p: &std::path::Path) -> bool {
+    p.with_extension("removed").exists()
 }
 
 /// Where a two-part model's part 2 lives (beside part 1), if it has one.
@@ -763,8 +768,8 @@ pub fn check_on_disk(path: &std::path::Path, m: &ModelSpec) -> Result<(), String
     // Its adapter too (applied to every answer): a changed or damaged one is removed, and the model runs without it.
     if let Some(l) = lora(m) {
         let p = path.with_file_name(l.file);
-        if p.exists() {
-            let _ = crate::verify::usable(&p, l.size, l.sha256);
+        if p.exists() && !crate::verify::usable(&p, l.size, l.sha256) && !p.exists() {
+            let _ = std::fs::write(p.with_extension("removed"), b"The adapter failed its check and was removed.");
         }
     }
     Ok(())
@@ -1124,6 +1129,15 @@ async fn fetch_segment(
             .await;
         let res = match res {
             Ok(r) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT => r,
+            // The whole file instead of the part (a proxy or a server that ignored Range this time).
+            Ok(r) if r.status() == reqwest::StatusCode::OK => {
+                tries += 1;
+                if tries > MAX_TRIES {
+                    return Err("The download server stopped sending parts of the file. Press Resume to try again, or try another network.".into());
+                }
+                wait_or_pause(backoff(tries), &cancel).await?;
+                continue;
+            }
             Ok(r) if retryable(r.status()) => {
                 tries += 1;
                 if tries > MAX_TRIES {
@@ -1443,6 +1457,9 @@ async fn fetch_once<R: Runtime>(
     let client = reqwest::Client::builder()
         .user_agent(concat!("LegendAI/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
+        // A request that gets no answer (Wi-Fi gone quiet after it was sent) ends and is tried again: without
+        // it, a download could wait for good and Pause would do nothing.
+        .read_timeout(STALL)
         .build()
         .map_err(|e| e.to_string())?;
     // Servers that can't send parts of a file (no HTTP Range support) get one plain connection instead.
@@ -1542,6 +1559,9 @@ async fn fetch_once<R: Runtime>(
     // The part joined before (if any).
     let keep = (done * PIECE).min(size);
     while checked < keep {
+        if cancel.load(Ordering::Relaxed) {
+            return fail(PAUSED.into()); // the join carries on from here next time
+        }
         let n = out.read(&mut buf[..((keep - checked) as usize).min(1 << 20)]).await.map_err(|e| io_error(&e))?;
         if n == 0 {
             break;
@@ -1561,6 +1581,10 @@ async fn fetch_once<R: Runtime>(
             return fail("A piece of the download is missing. Press Resume to continue.".into());
         }
         loop {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = out.flush().await;
+                return fail(PAUSED.into()); // this piece stays and is joined again from its start
+            }
             let n = f.read(&mut buf).await.map_err(|e| io_error(&e))?;
             if n == 0 {
                 break;
