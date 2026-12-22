@@ -67,23 +67,31 @@
     if (d.seconds > MAX_SECONDS) return { note: `${file.name} is ${mins(d.seconds)} long. Recordings of up to an hour can be written down: split it into parts first.` };
     const pieces = Math.max(1, Math.ceil(d.pcm.length / PIECE));
     const lines = [];
+    let failed = "", lastError = "", missed = 0;
     try {
     for (let k = 0; k < pieces; k++) {
       if (signal?.aborted) return { note: `Stopped writing down ${file.name}.` };
       progress?.(`Writing down ${file.name}: ${Math.round((k / pieces) * 100)}% of ${mins(d.seconds)}…`);
       const part = d.pcm.subarray(k * PIECE, Math.min(d.pcm.length, (k + 1) * PIECE));
       let t = "";
-      try { t = String(await call("voice_transcribe", new Uint8Array(part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength))) || "").trim(); }
-      catch (e) { return { note: `${file.name} couldn't be turned into text: ${e?.message || e}` }; }
-      if (t) lines.push(`[${stamp((k * PIECE) / 16000)}] ${t}`);
+      const bytes = new Uint8Array(part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength));
+      // One failed piece doesn't throw away the rest: it is tried once more, then marked as a gap.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { t = String(await call("voice_transcribe", bytes) || "").trim(); failed = ""; break; }
+        catch (e) { failed = String(e?.message || e); }
+      }
+      if (failed) { missed++; lines.push(`[${stamp((k * PIECE) / 16000)}] (this part couldn't be written down)`); lastError = failed; failed = ""; }
+      else if (t) lines.push(`[${stamp((k * PIECE) / 16000)}] ${t}`);
     }
     } finally { progress?.(""); }
+    if (missed && missed === lines.length) return { note: `${file.name} couldn't be turned into text: ${lastError}` };
     if (!lines.length) return { note: `No speech was heard in ${file.name}.` };
     let text = `Transcript of ${file.name} (${mins(d.seconds)}, written down on this computer; it can have mistakes):\n\n${lines.join("\n\n")}`;
     let cut = false;
     if (text.length > room) { text = text.slice(0, Math.max(0, room)); cut = true; }
     if (!text.trim()) return { cut: true };
-    return { file: { name: `Transcript: ${file.name}`, text }, cut };
+    const note = missed ? `${missed === 1 ? "One part" : `${missed} parts`} of ${file.name} couldn't be written down (${lastError}); the transcript marks where.` : undefined;
+    return { file: { name: `Transcript: ${file.name}`, text }, cut, note };
   }
 
   window.NHTranscribe = { isAudio, read };

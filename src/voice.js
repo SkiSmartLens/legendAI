@@ -192,7 +192,7 @@
 
   // ---------------- listen: microphone → text ----------------
   let info = null; // from voice_info: {available, installed, downloading, received, size}
-  let state = "idle"; // idle | recording | working
+  let state = "idle"; // idle | starting | recording | working
   let rec = null; // {stream, ctx, src, proc, chunks, rate, timer, started}
 
   let mic = null;
@@ -309,11 +309,16 @@
       setLine("This computer's window doesn't allow the microphone, so talking isn't available here.", [["Close", () => setLine("")]]);
       return false;
     }
+    if (state !== "idle") return false;
     stopReading();
+    // "starting" until the microphone is open: a second press waits, and Esc or End talk mode cancels it.
+    state = "starting";
+    const gen = ++startGen;
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
+      if (gen === startGen && state === "starting") state = "idle";
       const name = e?.name || "";
       const msg = name === "NotFoundError" || name === "OverconstrainedError"
         ? "No microphone was found. Plug one in and try again."
@@ -323,6 +328,7 @@
       setLine(msg, [["Close", () => setLine("")]]);
       return false;
     }
+    if (gen !== startGen || state !== "starting") { stream.getTracks().forEach((t) => t.stop()); return false; } // cancelled meanwhile
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
     if (ctx.state === "suspended") await ctx.resume().catch(() => {});
@@ -330,9 +336,10 @@
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     proc.onaudioprocess = (e) => {
+      if (rec?.proc !== proc) return; // a recording that ended
       const d = new Float32Array(e.inputBuffer.getChannelData(0));
       chunks.push(d);
-      if (!talk || !rec) return;
+      if (!talk) return;
       // Talk mode: a pause after speech ends the turn; a long silence before any speech ends talk mode.
       let sum = 0;
       for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
@@ -345,7 +352,7 @@
     };
     src.connect(proc);
     proc.connect(ctx.destination); // needed for the processor to run; it outputs silence
-    rec = { stream, ctx, src, proc, chunks, rate: ctx.sampleRate, started: Date.now() };
+    rec = { stream, ctx, src, proc, chunks, rate: ctx.sampleRate, started: Date.now(), chat: typeof current === "object" ? current : null };
     state = "recording";
     mic.classList.add("recording");
     mic.setAttribute("aria-pressed", "true");
@@ -377,6 +384,7 @@
   }
 
   function cancelRecording() {
+    if (state === "starting") startGen++; // the microphone closes as soon as it opens
     endCapture();
     state = "idle";
     setLine("");
@@ -405,51 +413,88 @@
   async function stopRecording() {
     const r = endCapture();
     if (!r) return;
+    await turnToText(toPcm16k(r.chunks, r.rate), r.chat);
+  }
+  /** Writes down recorded speech and puts it in the message box of the chat it was said in. */
+  async function turnToText(pcm, chat) {
     state = "working";
     mic.disabled = true;
     setLine("Turning what you said into text…");
     try {
-      const pcm = toPcm16k(r.chunks, r.rate);
       const text = (await invoke("voice_transcribe", new Uint8Array(pcm.buffer))).trim();
+      const here = typeof current === "object" ? current : null;
+      if (text && chat && here !== chat) {
+        // Another chat was opened meanwhile: the words aren't put into it (or sent) without asking.
+        if (talk) { talk = false; talkChat = null; }
+        setLine(`You opened another chat, so this wasn't added: "${text.length > 140 ? text.slice(0, 140) + "…" : text}"`, [
+          ["Add it here", () => { addToBox(text); setLine(""); }],
+          ["Copy", () => { navigator.clipboard?.writeText(text).catch(() => {}); setLine(""); }],
+          ["Close", () => setLine("")],
+        ]);
+        return;
+      }
       if (!text) {
-        if (talk) { state = "idle"; mic.disabled = false; listenAgain(); return; } // nothing heard: listen again
+        if (talk) {
+          // Nothing but noise: listen again, but not forever in a noisy room.
+          if (++emptyTurns >= 3) { state = "idle"; mic.disabled = false; endTalk("Talk mode ended: I couldn't make out any words."); return; }
+          state = "idle"; mic.disabled = false; listenAgain(); return;
+        }
         setLine("I didn't catch anything. Try again a little closer to the microphone.", [["Close", () => setLine("")]]);
       } else if (talk) {
+        emptyTurns = 0;
         // Talk mode: send it as typed (a draft in the box goes with it).
         const p = $("prompt");
         p.value = (p.value.trim() ? p.value.trim() + " " : "") + text;
         p.dispatchEvent(new Event("input"));
         if ($("send")?.disabled) { setLine("Talk mode: New Horizon can't answer just now. Press Send when it's ready.", [["End talk mode", () => endTalk()]]); talk = false; }
-        else { setLine("Talk mode: thinking…", [["End talk mode", () => endTalk()]]); talkChat = typeof current === "object" ? current : null; $("composer").requestSubmit(); }
+        else {
+          setLine("Talk mode: thinking…", [["End talk mode", () => endTalk()]]);
+          talkChat = typeof current === "object" ? current : null;
+          $("composer").requestSubmit();
+          // Taken by something other than sending (a / command): nothing will be answered to read out.
+          setTimeout(() => { if (talk && talkChat && typeof busy !== "undefined" && !busy) endTalk("Talk mode ended: that wasn't sent as a question."); }, 400);
+        }
       } else {
-        const p = $("prompt");
-        const before = p.value;
-        p.value = before + (before && !/\s$/.test(before) ? " " : "") + text;
-        p.dispatchEvent(new Event("input"));
-        p.focus();
-        p.setSelectionRange(p.value.length, p.value.length);
+        addToBox(text);
         setLine("");
       }
     } catch (e) {
       if (talk) { talk = false; talkChat = null; } // talk mode can't go on without the words
-      setLine(`Couldn't turn that into text. ${String(e?.message || e || "")}`.trim(), [["Close", () => setLine("")]]);
+      // The speech is kept for one more try (it is still in memory, nowhere else).
+      setLine(`Couldn't turn that into text. ${String(e?.message || e || "")}`.trim(), [
+        ["Try again", () => { if (state === "idle") turnToText(pcm, chat); }],
+        ["Close", () => setLine("")],
+      ]);
     } finally {
       state = "idle";
       mic.disabled = false;
     }
   }
 
+  function addToBox(text) {
+    const p = $("prompt");
+    const before = p.value;
+    p.value = before + (before && !/\s$/.test(before) ? " " : "") + text;
+    p.dispatchEvent(new Event("input"));
+    p.focus();
+    p.setSelectionRange(p.value.length, p.value.length);
+  }
+
   // Escape while listening cancels the recording (and ends talk mode).
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && state === "recording") { e.preventDefault(); cancelRecording(); if (talk) endTalk(); }
+    if (e.key === "Escape" && state === "starting") { e.preventDefault(); cancelRecording(); if (talk) endTalk(); }
+    else if (e.key === "Escape" && state === "recording") { e.preventDefault(); cancelRecording(); if (talk) endTalk(); }
     else if (e.key === "Escape" && talk) { e.preventDefault(); endTalk(); }
   }, true);
 
   // ---------------- talk mode ----------------
   let talkChat = null; // the chat talk mode sent its words to; only that answer is read and listened after
+  let emptyTurns = 0; // turns in a row with no words (noise): talk mode ends after 3
+  let startGen = 0; // a start of the microphone; a newer number cancels an older start
   function startTalk() {
     if (!mic || mic.hidden) { if (typeof setToast === "function") setToast("Talking needs the app's speech model: see Settings → Voice.", 6000); return; }
     talk = true;
+    emptyTurns = 0;
     if (state === "idle") listenAgain();
   }
   /** Listens again in talk mode; when the microphone can't start, talk mode ends (the line keeps the reason). */
@@ -460,7 +505,7 @@
   function endTalk(note) {
     talk = false;
     talkChat = null;
-    if (state === "recording") cancelRecording();
+    if (state === "recording" || state === "starting") cancelRecording();
     stopReading();
     setLine(note || "");
     if (note) setTimeout(() => { if (!talk && line?.textContent === note) setLine(""); }, 6000);
@@ -476,7 +521,12 @@
     for (const p of parts) {
       const u = new SpeechSynthesisUtterance(p);
       if (voice) { u.voice = voice; u.lang = voice.lang; }
-      u.onend = u.onerror = () => { if (--left === 0 && reading === text) { reading = null; done(); } };
+      u.onend = u.onerror = () => {
+        if (--left) return;
+        if (reading === text) { reading = null; done(); return; }
+        // Another reading took its place (Read aloud on another answer, a new voice): talk mode waits for a press.
+        if (talk && state === "idle") setLine("Talk mode is paused.", [["Listen", () => listenAgain()], ["End talk mode", () => endTalk()]]);
+      };
       synth.speak(u);
     }
   }

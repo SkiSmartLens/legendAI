@@ -116,12 +116,13 @@ pub fn voice_cancel() {
     }
 }
 
-#[tauri::command]
+/// Async: it waits for a transcription that holds the model to finish, off the window's own thread.
+#[tauri::command(async)]
 pub fn voice_delete<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     voice_cancel();
     #[cfg(feature = "listen")]
     {
-        *CONTEXT.lock().unwrap() = None;
+        *CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     let path = model_path(&app)?;
     let _ = std::fs::remove_file(part_path(&path));
@@ -298,8 +299,7 @@ pub async fn voice_transcribe<R: Runtime>(app: AppHandle<R>, request: Request<'_
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("No recording was received.".into());
     };
-    let mut audio = pcm16_to_f32(bytes);
-    audio.truncate(MAX_SAMPLES);
+    let audio = pcm16_to_f32(bytes);
     if audio.len() < 16_000 / 4 {
         return Ok(String::new()); // under a quarter of a second: nothing said
     }
@@ -310,7 +310,21 @@ pub async fn voice_transcribe<R: Runtime>(app: AppHandle<R>, request: Request<'_
     tauri::async_runtime::spawn_blocking(move || {
         // n-verify: never load a damaged speech model (hashed the first time, then remembered).
         crate::verify::ensure(&path, MODEL_SIZE, MODEL_SHA256, "The speech model")?;
-        transcribe(&path, audio)
+        // Longer than whisper takes at once: written down in parts, none of it left out.
+        let mut out = String::new();
+        for part in audio.chunks(MAX_SAMPLES) {
+            if part.len() < 16_000 / 4 {
+                continue;
+            }
+            let t = transcribe(&path, part.to_vec())?;
+            if !t.is_empty() {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(&t);
+            }
+        }
+        Ok(out)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -323,7 +337,12 @@ fn transcribe(path: &std::path::Path, mut audio: Vec<f32>) -> Result<String, Str
     if audio.len() < 17_600 {
         audio.resize(17_600, 0.0);
     }
-    let mut guard = CONTEXT.lock().map_err(|_| "The speech engine is busy.".to_string())?;
+    // A panic inside whisper during an earlier piece leaves the lock poisoned: start over with a fresh model.
+    let mut guard = CONTEXT.lock().unwrap_or_else(|e| {
+        let mut g = e.into_inner();
+        *g = None;
+        g
+    });
     if guard.is_none() {
         whisper_rs::install_logging_hooks(); // keep whisper.cpp's own messages out of the log
         // whisper.cpp can't take letters above U+FFFF in a Windows path (winpath.rs).

@@ -1729,16 +1729,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHRecord.pieceSeconds = 1;
     await w.NHRecord.start();
     check(w.NHRecord.recording && /Recording 0:0/.test(w.document.querySelector(".rec-bar").textContent), "recording starts: " + w.document.querySelector(".rec-bar")?.textContent);
-    for (let k = 0; k < 3; k++) { proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(1600).fill(0.1) } }); await sleep(700); }
+    for (let k = 0; k < 3; k++) { proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(16000).fill(0.1) } }); await sleep(700); }
     await sleep(500);
     check(calls.heard >= 1 && /words written down so far/.test(w.document.querySelector(".rec-bar").textContent), "it writes down as it goes: " + w.document.querySelector(".rec-bar").textContent);
-    proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(1600).fill(0.1) } });
+    proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(16000).fill(0.1) } });
     await w.NHRecord.stop();
     const barText = w.document.querySelector(".rec-bar").textContent;
     check(!w.NHRecord.recording && /^Written down: \d+ words/.test(barText), "stopping gives the transcript: " + barText);
     [...w.document.querySelectorAll(".rec-bar button")].find((b) => b.textContent === "Attach to my message").click();
     check(run("attachments.some((a) => /^Transcript: Recording/.test(a.name) && /\\[0:00\\] piece 1 said/.test(a.text))"), "the transcript can be attached");
     run("clearAttachment()");
+    const kept = JSON.parse(w.localStorage.getItem("nh-recording") || "null");
+    check(kept?.done && kept.lines.length >= 1, "the transcript is kept until it is thrown away");
+    [...w.document.querySelectorAll(".rec-bar button")].find((b) => b.textContent === "Throw away").click();
+    check(!w.localStorage.getItem("nh-recording"), "Throw away removes the kept transcript");
     w.NHRecord.pieceSeconds = 170;
     w.AudioContext = OldAC;
   }
