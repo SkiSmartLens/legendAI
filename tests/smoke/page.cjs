@@ -2023,6 +2023,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const L = (f, a, d) => w.NHLimit.limit(f, a, d).text;
       check(L("(x^2-4)/(x-2)", "2") === "lim x→2 = 4" && L("sin(x)/x", "0") === "lim x→0 = 1" && L("(1-cos(x))/x^2", "0") === "lim x→0 = 1/2" && L("(1+1/x)^x", "∞") === "lim x→∞ = e", "limits that settle: " + L("(1-cos(x))/x^2", "0"));
       check(/does not exist: from the left it's -∞, from the right ∞/.test(L("1/x", "0")) && L("1/x^2", "0") === "lim x→0 = ∞" && /don't settle/.test(L("sin(1/x)", "0")) && L("x*sin(1/x)", "0") === "lim x→0 = 0" && L("ln(x)", "0", "right") === "lim x→0⁺ = -∞", "infinite, one-sided and missing limits");
+      check(L("e^x/(e^x+1)", "inf") === "lim x→∞ = 1" && L("sqrt(x+1)-sqrt(x)", "inf") === "lim x→∞ = 0" && L("sqrt(x)", "inf") === "lim x→∞ = ∞" && L("1+cbrt(x)+x", "0") === "lim x→0 = 1" && /wiggling/.test(L("0.00001*sin(1/x)", "0")) && /unclear/.test(L("1/ln(x)", "0", "right")), "overflow far out, slow settling, slow growth and small wiggles");
+      check(/continuous from the right/.test(w.NHLimit.limit("sqrt(x)", "0").cont) && /check by hand/.test(w.NHLimit.limit("sin(2x)/sin(x)", "pi").cont), "the edge of the domain, and a point that isn't exact");
       check(/hole/.test(w.NHLimit.limit("(x^2-4)/(x-2)", "2").cont) && /is continuous/.test(w.NHLimit.limit("x^2", "3").cont), "continuity is stated");
       const lp = w.NHLimit.open("(sqrt(x+4)-2)/x", "0");
       check(lp && /lim x→0 = 1\/4/.test(lp.out.textContent) && lp.out.querySelectorAll(".lim-table").length === 2, "the limits panel: " + lp?.out.textContent.slice(0, 160));
