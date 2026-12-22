@@ -111,6 +111,8 @@ Extensions, each a full page.
   (a save step with a .docx name) as a .docx with headings, lists, tables, links and code.
 - **Slides:** More → Save as slides turns an answer into a PowerPoint deck (each heading starts a slide); the
   built-in /slides prompt asks for an answer shaped that way.
+- **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
+  Outlook or Apple Calendar, each with a reminder the evening before.
 - **Recordings become text:** attach a lecture, meeting or voice memo (.mp3, .m4a, .wav and more) and the offline
   speech model writes it down with times (English; the speech model is the one the microphone uses).
 - **Excel and PowerPoint files can be read:** attach a .xlsx or .pptx (or add one to a project, a workflow or a

@@ -1372,6 +1372,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(calls.heard === 3 && t?.name === "Transcript: lecture.m4a" && /\[0:00\] piece 1 said/.test(t.text) && /\[5:40\] piece 3 said/.test(t.text), "a recording is written down in pieces: " + JSON.stringify(t?.text?.slice(0, 160)));
     delete w.AudioContext;
   }
+  // Due dates go to a calendar as an .ics file
+  {
+    const text = w.NHProjects.ics({ id: "p1", name: "Science, fair" }, [{ id: "t1", text: "Buy LEDs; blue ones, and a timer that is long enough to need folding over the line limit", due: "2026-12-31" }]);
+    check(/BEGIN:VCALENDAR\r\n/.test(text) && /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101/.test(text) && /SUMMARY:Buy LEDs\\; blue ones\\, and/.test(text) && text.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75), "due dates become calendar events");
+    fs.writeFileSync("/tmp/nh-due.ics", text);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

@@ -121,6 +121,8 @@ models. See README.md for features and build steps.
   NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
   csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
+- Calendar: NHProjects.ics(p, tasks) (all-day VEVENTs, RFC 5545 escaping and 75-octet folding, VALARM -15h);
+  checked with the icalendar library.
 - Recordings: transcribe.js (NHTranscribe.isAudio/read; AudioContext decodes, NHVoice.toPcm16k, voice_transcribe in
   170 s pieces, "[m:ss] text" lines); readTextFiles sends audio there first.
 - Reading .xlsx (docs.rs read_xlsx: shared strings, inline strings, cells placed by reference, "Sheet: name" then

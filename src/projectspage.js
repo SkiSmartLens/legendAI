@@ -243,6 +243,35 @@
   // ---------------- the Projects section ----------------
   let shownId = null; // the project whose page is open (files dropped there are added to it)
 
+  /** Tasks with due dates as an iCalendar file: all-day events, each with a reminder the morning before. */
+  function ics(p, tasks) {
+    // RFC 5545: escape \ ; , and line breaks; fold lines over 75 octets.
+    const esc = (t) => String(t).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+    const fold = (line) => {
+      const out = [];
+      let cur = "", bytes = 0;
+      for (const ch of line) {
+        const b = new TextEncoder().encode(ch).length;
+        if (bytes + b > 74) { out.push(cur); cur = " "; bytes = 1; }
+        cur += ch; bytes += b;
+      }
+      out.push(cur);
+      return out.join("\r\n");
+    };
+    const day = (d) => d.replace(/-/g, "");
+    const next = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10).replace(/-/g, ""); };
+    const now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//New Horizon//Project tasks//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(p.name)}`];
+    for (const t of tasks) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(t.due)) continue;
+      lines.push("BEGIN:VEVENT", `UID:${t.id || Math.random().toString(36).slice(2)}-${p.id}@newhorizon.local`, `DTSTAMP:${now}`,
+        `DTSTART;VALUE=DATE:${day(t.due)}`, `DTEND;VALUE=DATE:${next(t.due)}`, `SUMMARY:${esc(t.text)}`, `DESCRIPTION:${esc(`Due: ${p.name} (New Horizon project)`)}`,
+        "TRANSP:TRANSPARENT", "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(t.text)}`, "TRIGGER:-PT15H", "END:VALARM", "END:VEVENT");
+    }
+    lines.push("END:VCALENDAR");
+    return lines.map(fold).join("\r\n") + "\r\n";
+  }
+
   /** One public page's text for a project (websearch.rs web_page; web search must be on). */
   async function readPage(url, room) {
     const inv = window.__TAURI__?.core?.invoke;
@@ -570,6 +599,15 @@
     tf.append(ti, td, tb);
     tf.onsubmit = (e) => { e.preventDefault(); const t = ti.value.trim(); if (!t) return; p.tasks = [...(p.tasks || []), { id: uid(), text: t.slice(0, 200), done: false, ts: Date.now(), due: td.value || undefined }]; log(p, `Task added: ${t.slice(0, 60)}`); persist(); NHShell.redraw(); };
     tl.appendChild(tf);
+    // 0.8: open tasks with due dates into a calendar (one .ics file: Google Calendar, Outlook, Apple Calendar)
+    const dated = (p.tasks || []).filter((t) => t.due && !t.done);
+    if (dated.length) {
+      const cal = el("button", "link-btn", `Add ${dated.length} due date${dated.length === 1 ? "" : "s"} to a calendar`); cal.type = "button";
+      cal.title = "Saves an .ics file that Google Calendar, Outlook and Apple Calendar can import";
+      cal.onclick = () => saveText(`${p.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "project"} due dates.ics`, ics(p, dated))
+        .then((ok) => { if (ok !== false) setToast("Saved. Open it, or import it in your calendar app.", 6000); }).catch((e) => alert(e));
+      tl.appendChild(cal);
+    }
     body.appendChild(tl);
 
     // Files
@@ -858,5 +896,5 @@
     return [{ name: "Remember in project", sub: `Keep a line of it in ${p.name}'s memory`, run }];
   }
 
-  window.NHProjects = { dueReminder, suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems };
+  window.NHProjects = { ics, dueReminder, suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems };
 })();
