@@ -503,8 +503,13 @@ const drafts = new Map(); // chat -> unsent text
 function swapDraft(from, to) {
   if (!els.prompt || from === to) return;
   const typed = els.prompt.value;
-  if (!from?.items?.length) { // a new, empty chat: the text goes along
-    if (!typed.trim() && drafts.has(to)) { els.prompt.value = drafts.get(to); drafts.delete(to); els.prompt.dispatchEvent(new Event("input", { bubbles: true })); }
+  if (!from?.items?.length) { // a new, empty chat: the text goes along (after the chat's own unsent text, if it has some)
+    if (drafts.has(to)) {
+      const own = drafts.get(to);
+      drafts.delete(to);
+      els.prompt.value = typed.trim() ? `${own}\n\n${typed}` : own;
+      els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     return;
   }
   if (typed.trim()) drafts.set(from, typed); else drafts.delete(from);
@@ -3153,17 +3158,15 @@ async function exportChat() {
 }
 /** 0.8: what this chat's cloud answers cost, from the prices set in Models (all versions of each answer). */
 function chatCost(c) {
-  let cost = 0, n = 0, priced = false;
-  const add = (it) => {
-    const u = it?.route?.usage;
-    if (!u) return;
-    n++;
-    if (typeof u.cost === "number") { cost += u.cost; priced = true; }
+  let cost = 0, n = 0, priced = 0;
+  const walk = (items, depth) => {
+    for (const it of items || []) {
+      const u = it?.route?.usage;
+      if (u) { n++; if (typeof u.cost === "number") { cost += u.cost; priced++; } }
+      if (depth < 20) for (const v of it?.alts || []) if (Array.isArray(v)) walk(v, depth + 1); // versions inside versions
+    }
   };
-  for (const it of c.items) {
-    add(it);
-    for (const v of it.alts || []) if (Array.isArray(v)) v.forEach(add);
-  }
+  walk(c.items, 0);
   return n ? { cost, n, priced } : null;
 }
 function openChatMenu() {
@@ -3172,7 +3175,7 @@ function openChatMenu() {
   const cc = chatCost(current);
   if (!note) { note = document.createElement("p"); note.id = "cm-cost"; note.className = "menu-note"; $("chat-menu").prepend(note); }
   note.hidden = !cc;
-  if (cc) note.textContent = cc.priced ? `Cloud answers in this chat: ${cc.n}, about $${cc.cost < 0.1 ? cc.cost.toFixed(3) : cc.cost.toFixed(2)}` : `Cloud answers in this chat: ${cc.n} (no prices set)`;
+  if (cc) note.textContent = cc.priced ? `Cloud answers in this chat: ${cc.n}, about $${cc.cost < 0.1 ? cc.cost.toFixed(3) : cc.cost.toFixed(2)}${cc.priced < cc.n ? ` (${cc.n - cc.priced} without prices)` : ""}` : `Cloud answers in this chat: ${cc.n} (no prices set)`;
   const box = $("cm-projects");
   box.innerHTML = "";
   const opts = [{ id: undefined, name: "No project" }, ...projects];

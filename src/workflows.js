@@ -494,7 +494,7 @@
     switch (step.to) {
       case "file": {
         let name = fill(step.name || `${wf?.name || "result"}.txt`, run, i).replace(/[\\/:*?"<>|]+/g, " ").trim() || "result.txt";
-        if (/\.xlsx$/i.test(name) && (!T?.invoke || window.NH_WEB)) name = name.replace(/\.xlsx$/i, ".csv"); // the browser version: CSV
+        if (!T?.invoke || window.NH_WEB) name = name.replace(/\.xlsx$/i, ".csv").replace(/\.docx$/i, ".md"); // the browser version: CSV and Markdown
         if (/\.xlsx$/i.test(name)) { // 0.8: an Excel file from the result's tables, or its CSV (docx.js)
           if (!window.NHDocx) throw new Error("Excel files can be saved in the New Horizon app.");
           const tables = NHDocx.tablesIn(text);

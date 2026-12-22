@@ -393,8 +393,11 @@ pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
         "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml"];
     // An Excel file's sheets: xl/worksheets/sheet1.xml .. sheet50.xml
     let sheet = |p: &str| p.strip_prefix("xl/worksheets/sheet").and_then(|r| r.strip_suffix(".xml")).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..=50).contains(&n));
-    if parts.is_empty() || parts.len() > OK.len() + 50 {
+    if parts.is_empty() {
         return Err("Nothing to save.".into());
+    }
+    if parts.len() > OK.len() + 50 {
+        return Err("Too many parts for one file (50 sheets at most).".into());
     }
     let mut buf = std::io::Cursor::new(Vec::new());
     {

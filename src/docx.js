@@ -20,8 +20,9 @@
     // ---------- runs (inline text) ----------
     function run(text, f = {}) {
       if (!text) return "";
-      const pr = [f.bold && "<w:b/>", f.italic && "<w:i/>", f.strike && "<w:strike/>", f.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:shd w:val="clear" w:color="auto" w:fill="EEF0F4"/>',
-        f.link && '<w:color w:val="1D4ED8"/><w:u w:val="single"/>'].filter(Boolean).join("");
+      // Word checks the order of these (rFonts, b, i, strike, color, u, shd).
+      const pr = [f.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>', f.bold && "<w:b/>", f.italic && "<w:i/>", f.strike && "<w:strike/>",
+        f.link && '<w:color w:val="1D4ED8"/><w:u w:val="single"/>', f.code && '<w:shd w:val="clear" w:color="auto" w:fill="EEF0F4"/>'].filter(Boolean).join("");
       const parts = String(text).split("\n");
       return parts.map((t, k) => `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ""}${k ? "<w:br/>" : ""}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`).join("");
     }
@@ -67,6 +68,7 @@
       let i = 0, buf = [], numId = 0; // numId: the numbered list going on (0: none)
       const flush = () => { if (buf.length) { para(inline(buf.join("\n"))); buf = []; } };
       const isItem = (l) => /^\s*([-*+]|\d+[.)])\s/.test(l || "");
+      let inList = false; // the last block was a list item (or a line under one)
       while (i < lines.length) {
         const line = lines[i];
         const fence = line.match(/^\s*(```|~~~)/);
@@ -79,8 +81,14 @@
           para("", '<w:spacing w:after="0" w:line="120" w:lineRule="exact"/>'); // a little room after the code
           continue;
         }
-        if (!line.trim()) { flush(); i++; if (!isItem(lines[i])) numId = 0; continue; }
-        const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+        if (!line.trim()) {
+          flush(); i++;
+          if (!isItem(lines[i]) && !(inList && /^(\s{2,}|\t)\S/.test(lines[i] || ""))) { numId = 0; inList = false; }
+          continue;
+        }
+        // A line indented under a list item belongs to that item.
+        if (inList && /^(\s{2,}|\t)\S/.test(line) && !isItem(line)) { flush(); para(inline(line.trim()), '<w:ind w:left="720"/>'); i++; continue; }
+        const h = line.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
         if (h) { flush(); numId = 0; para(inline(h[2]), style(`Heading${Math.min(3, h[1].length)}`)); i++; continue; }
         if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); numId = 0; para("", '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="BFC7D5"/></w:pBdr>'); i++; continue; }
         if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) {
@@ -100,10 +108,11 @@
           const numbered = /\d/.test(li[2]);
           if (numbered && !numId) { lists++; numId = 10 + lists; numbering.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`); }
           para(inline(li[3]), `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${numbered ? numId : 1}"/></w:numPr>`);
+          inList = true;
           i++;
           continue;
         }
-        if (!buf.length) numId = 0;
+        if (!buf.length) { numId = 0; inList = false; }
         buf.push(line.replace(/\s{2,}$/, ""));
         i++;
       }
@@ -126,7 +135,7 @@
         const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="22"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
           + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>`
           + hd("Title", "Title", 40, "0F1B3D", 0) + hd("Heading1", "heading 1", 32, "0F1B3D", 240) + hd("Heading2", "heading 2", 26, "1E40AF", 200) + hd("Heading3", "heading 3", 23, "33436A", 160)
-          + `<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:shd w:val="clear" w:color="auto" w:fill="F3F4F7"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="19"/></w:rPr></w:style>`
+          + `<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F3F4F7"/><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="19"/></w:rPr></w:style>`
           + `<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="93A4C8"/></w:pBdr><w:ind w:left="360"/></w:pPr><w:rPr><w:i/><w:color w:val="33436A"/></w:rPr></w:style>`
           + `<w:style w:type="paragraph" w:styleId="Subtle"><w:name w:val="Subtle"/><w:basedOn w:val="Normal"/><w:rPr><w:color w:val="5A6A8C"/><w:sz w:val="19"/></w:rPr></w:style></w:styles>`;
         const lvl = (k, fmt, text) => `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 + k * 360}" w:hanging="360"/></w:pPr></w:lvl>`;
@@ -167,7 +176,7 @@
     for (let i = 0; i < t.length; i++) {
       const ch = t[i];
       if (q) { if (ch === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; continue; }
-      if (ch === '"' && !cell) q = true;
+      if (ch === '"' && !cell.trim()) { q = true; cell = ""; }
       else if (ch === sep) { row.push(cell.trim()); cell = ""; }
       else if (ch === "\n") { row.push(cell.trim()); rows.push(row); row = []; cell = ""; }
       else if (ch !== "\r") cell += ch;
@@ -183,11 +192,13 @@
   function num(v) {
     const t = String(v).trim();
     if (!/^[-+]?[$€£]?\s?\d{1,3}(,\d{3})*(\.\d+)?%?$|^[-+]?[$€£]?\s?\d+(\.\d+)?%?$/.test(t)) return null;
-    if (/^0\d/.test(t.replace(/^[-+$€£\s]+/, "")) || t.replace(/\D/g, "").length > 15) return null;
+    // Leading zeros and long codes (12+ digits: Excel would show 1.2E+11) stay text.
+    if (/^0\d/.test(t.replace(/^[-+$€£\s]+/, "")) || t.replace(/\D/g, "").length >= 12) return null;
     let n = Number(t.replace(/[$€£,\s%]/g, ""));
     if (!Number.isFinite(n)) return null;
     if (t.endsWith("%")) n /= 100;
-    return { n, pct: t.endsWith("%") };
+    const money = (t.match(/[$€£]/) || [])[0];
+    return { n, s: t.endsWith("%") ? 2 : money === "$" ? 3 : money === "€" ? 4 : money === "£" ? 5 : 0 };
   }
   /** An Excel workbook from sheets [{name, rows}]; the first row of each is bold. */
   function xlsx(sheets) {
@@ -209,7 +220,7 @@
         r.forEach((v, c) => {
           const ref = `${colName(c)}${ri + 1}`;
           const nv = ri > 0 ? num(v) : null;
-          if (nv) x += `<c r="${ref}"${nv.pct ? ' s="2"' : ""}><v>${nv.n}</v></c>`;
+          if (nv) x += `<c r="${ref}"${nv.s ? ` s="${nv.s}"` : ""}><v>${nv.n}</v></c>`;
           else if (String(v ?? "") !== "") x += `<c r="${ref}" t="inlineStr"${ri === 0 ? ' s="1"' : ""}><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
         });
         x += "</row>";
@@ -220,13 +231,13 @@
     const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
     const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${RNS}"><sheets>${ws.map((_, i) => `<sheet name="${esc(names[i])}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`;
     const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${ws.map(([p], i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${p.slice(3)}"/>`).join("")}<Relationship Id="rId${ws.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
-    const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/><numFmt numFmtId="165" formatCode="&quot;€&quot;#,##0.00"/><numFmt numFmtId="166" formatCode="&quot;£&quot;#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
     parts.push(["[Content_Types].xml", ct], ["_rels/.rels", rels], ["xl/workbook.xml", wb], ["xl/_rels/workbook.xml.rels", wbRels], ["xl/styles.xml", styles], ...ws);
     return { parts: () => parts };
   }
 
   async function save(name, d) {
-    if (!call || window.NH_WEB) { setToast("Word files can be saved in the New Horizon app."); return false; }
+    if (!call || window.NH_WEB) { setToast(`${/\.xlsx$/i.test(name) ? "Excel" : "Word"} files can be saved in the New Horizon app.`); return false; }
     try {
       const ok = await call("save_office_file", { name, parts: d.parts() });
       if (ok) setToast(/\.xlsx$/i.test(name) ? "Saved the spreadsheet." : "Saved the Word document.", 3000);

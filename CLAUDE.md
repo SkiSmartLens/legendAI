@@ -116,8 +116,10 @@ models. See README.md for features and build steps.
   `page` step (pageStep; `onlyChanged` ends the run early when run.pageSeen matches wf.pageSeen, saved only on
   done; Watch a page template); project files with `url` (Read again).
 - Word export: docx.js (NHDocx.doc(title).markdown()/text()/heading(); parts() = the .docx's XML parts), the app's
-  `save_office_file` packs them (docs.rs office_zip allows only Word part names). Used by the answer More menu,
-  chat menu #cm-export-docx, canvas #canvas-docx and workflow save steps named *.docx. No lookbehind regexes in
+  `save_office_file` packs them (docs.rs office_zip allows only Word and Excel part names, sheet1..sheet50). Used by
+  the answer More menu, chat menu #cm-export-docx, canvas #canvas-docx and workflow save steps named *.docx. Excel:
+  NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
+  csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
 - main.js: copyRich (text/html + text/plain), per-chat unsent text (drafts Map, swapDraft in openChat/newChat),
   #cm-outline Go to a question, chatCost/#cm-cost. prompts.js fills {{today}}/{{time}}.

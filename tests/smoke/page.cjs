@@ -1302,12 +1302,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check($("#prompt").value === "", "a new chat starts empty");
     $("#prompt").value = "typed in a new chat";
     run(`openChat(${JSON.stringify(two[1])})`);
-    check($("#prompt").value === "typed in a new chat", "text typed in an empty new chat goes along");
+    check($("#prompt").value === "for the second\n\ntyped in a new chat", "text typed in an empty new chat goes along, after that chat's own unsent text: " + JSON.stringify($("#prompt").value));
     $("#prompt").value = "";
   }
   // Word documents: an answer and a whole chat
   {
-    const md = "# Plan\n\nSome **bold** and *italic* text with `code` and a [link](https://example.org/a?b=1&c=2).\n\n- one\n- two\n  - nested\n\n1. first\n2. second\n\n| Name | Count |\n|---|---|\n| A & B | 3 |\n\n> a quote\n\n```js\nconst x = 1 < 2;\n```\n\nLast line\nwith a break.";
+    const md = "## Learning C#\n\n1. Install\n   Run the installer.\n2. Configure\n\n   Edit **`the file`**.\n3. Done\n\n# Plan\n\nSome **bold** and *italic* text with `code` and a [link](https://example.org/a?b=1&c=2).\n\n- one\n- two\n  - nested\n\n1. first\n2. second\n\n| Name | Count |\n|---|---|\n| A & B | 3 |\n\n> a quote\n\n```js\nconst x = 1 < 2;\n```\n\nLast line\nwith a break.";
     const parts = w.NHDocx.doc("Plan").markdown(md).parts();
     const bad = parts.filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
     check(parts.length === 7 && !bad.length, "a Word document's parts are well-formed XML: " + (bad.join(", ") || "all"));
