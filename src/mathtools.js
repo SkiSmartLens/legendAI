@@ -11,6 +11,7 @@
     ["NHPoly", "Polynomials", "Long and synthetic division, rational zeros, factoring", () => window.NHPoly.open()],
     ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open()],
     ["NHReg", "Fit a line or curve to data", "Linear, quadratic and exponential fits with r² and predictions", () => window.NHReg.open()],
+    ["NHStats", "Describe data", "Mean, median, quartiles, standard deviation, outliers, box plot", () => window.NHStats.open()],
     ["NHUnit", "Unit circle", "Exact sin, cos and tan, degrees and radians", () => window.NHUnit.open()],
     ["NHTri", "Solve a triangle", "Any three sides and angles: Law of Sines and Cosines", () => window.NHTri.open()],
     ["NHMath", "Check my math steps", "Finds the first step that changes the answer", () => window.NHMath.open()],

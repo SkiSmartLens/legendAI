@@ -2018,6 +2018,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Describe data: centre, spread, quartiles, outliers
+    {
+      const d = w.NHStats.describe("4, 8, 15, 16, 23, 42"), e = w.NHStats.describe("1 2 3 4 5 6 7 100");
+      check(d.mean === 18 && d.median === 15.5 && d.q1 === 8 && d.q3 === 23 && Math.abs(d.sdSample - 13.4907) < 1e-4 && !d.outliers.length && !d.modes.length, "mean, median, quartiles and standard deviation");
+      check(e.q1 === 2.5 && e.q3 === 6.5 && e.outliers.length === 1 && e.outliers[0] === 100 && w.NHStats.read("1,000,000, 2,500").join() === "1000000,2500" && w.NHStats.read("1,2,3").join() === "1,2,3", "an outlier is found; thousands commas are read");
+      const sp = w.NHStats.open("2 4 4 4 5 5 7 9");
+      check(sp && /Mean5/.test(sp.out.textContent) && /4 \(3 times each\)/.test(sp.out.textContent) && /σ = 2/.test(sp.out.textContent) && sp.out.querySelector(".stats-box rect"), "the data panel shows the summary and a box plot: " + sp?.out.textContent.slice(0, 200));
+      sp.box.value = "3, x, 5"; sp.go.click();
+      check(/can't read "x"/.test(sp.out.textContent), "a word in the data is pointed out");
+      sp.close();
+    }
     // Solve a triangle: Law of Sines and Cosines, the ambiguous case
     {
       const N = { a: null, b: null, c: null, A: null, B: null, C: null };
@@ -2034,7 +2045,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 11 && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 12 && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.list.querySelectorAll("button")[5].click();
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();
