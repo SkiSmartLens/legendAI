@@ -859,6 +859,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run(`chats.find((x) => x.id === ${JSON.stringify(c.id)}).items.pop()`);
     check(!run("markdown('<script>alert(1)</script> <img src=x onerror=alert(1)>')").match(/<script|<img[^>]*onerror/i), "answers in the web page are escaped too");
   }
+  // Projects list: sorting once there are a few
+  {
+    const before = run("projects.length");
+    run("for (const n of ['Zeta club', 'Alpha band', 'Mid term']) projects.push({ id: 'ps' + n.length + Math.random().toString(36).slice(2, 6), name: n, files: [], memory: [], tasks: [], activity: [] })");
+    w.NHShell.go("projects");
+    await sleep(50);
+    const sel = w.document.querySelector('select[aria-label="Sort projects"]');
+    check(!!sel, "the projects list can be sorted");
+    if (sel) {
+      sel.value = "name";
+      sel.dispatchEvent(new w.Event("change"));
+      const names = [...w.document.querySelectorAll(".card-grid > .x-card h3")].map((h) => h.firstChild.textContent);
+      check(names.length >= 4 && names.slice().sort((a, b) => a.localeCompare(b)).join("|") === names.join("|"), "sorted by name: " + names.join(", "));
+      sel.value = "recent";
+      sel.dispatchEvent(new w.Event("change"));
+    }
+    run(`projects.length = ${before}`);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

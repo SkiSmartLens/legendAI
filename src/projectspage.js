@@ -301,7 +301,6 @@
 
     const grid = el("div", "card-grid");
     grid.style.marginTop = "14px";
-    if (!projects.length) grid.appendChild(el("p", "empty-note", "No projects yet. Make one for a class, a hobby or anything you come back to."));
     // Archived projects (a finished class, an old job) wait below, out of the way.
     const archived = projects.filter((p) => p.archived);
     const card = (p) => {
@@ -321,7 +320,44 @@
       c.onclick = () => NHShell.go("projects", p.id);
       return c;
     };
-    for (const p of projects) if (!p.archived) grid.appendChild(card(p));
+    // With a few projects: sort them, and with many, narrow them by name.
+    let sort = "recent";
+    try { sort = localStorage.getItem("nh-project-sort") || "recent"; } catch { /* default */ }
+    const live = projects.filter((p) => !p.archived);
+    const lastUsed = (p) => Math.max(p.activity?.[0]?.ts || 0, ...chats.filter((c) => c.project === p.id).map((c) => (typeof chatTime === "function" ? chatTime(c) : 0)));
+    const nextDue = (p) => (p.tasks || []).filter((t) => !t.done && t.due).map((t) => t.due).sort()[0] || "9999";
+    const order = {
+      recent: (a, b) => lastUsed(b) - lastUsed(a),
+      name: (a, b) => a.name.localeCompare(b.name),
+      due: (a, b) => nextDue(a).localeCompare(nextDue(b)) || lastUsed(b) - lastUsed(a),
+    };
+    const drawGrid = (q = "") => {
+      grid.textContent = "";
+      const shown = live.filter((p) => !q || p.name.toLowerCase().includes(q)).sort(order[sort] || order.recent);
+      for (const p of shown) grid.appendChild(card(p));
+      if (!projects.length) grid.appendChild(el("p", "empty-note", "No projects yet. Make one for a class, a hobby or anything you come back to."));
+      else if (live.length && !shown.length) grid.appendChild(el("p", "empty-note", "No project has that in its name."));
+    };
+    if (live.length > 3) {
+      const tools = el("div", "btn-row");
+      tools.style.marginTop = "14px";
+      const sel = el("select", "text-in");
+      sel.setAttribute("aria-label", "Sort projects");
+      for (const [v, t] of [["recent", "Recently used"], ["due", "Next due date"], ["name", "Name"]]) { const o = el("option", null, t); o.value = v; if (v === sort) o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { sort = sel.value; try { localStorage.setItem("nh-project-sort", sort); } catch { /* full */ } drawGrid(find?.value.trim().toLowerCase() || ""); };
+      let find = null;
+      if (live.length > 6) {
+        find = el("input", "text-in");
+        find.type = "search";
+        find.placeholder = "Find a project";
+        find.setAttribute("aria-label", "Find a project");
+        find.oninput = () => drawGrid(find.value.trim().toLowerCase());
+        tools.appendChild(find);
+      }
+      tools.appendChild(sel);
+      body.appendChild(tools);
+    }
+    drawGrid();
     body.appendChild(grid);
     if (archived.length) {
       const d = el("details", "archived-projects");
