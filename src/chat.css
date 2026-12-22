@@ -40,6 +40,8 @@
 .nh-graph .g-key i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .nh-graph .g-read { margin-left: auto; font-variant-numeric: tabular-nums; }
 .nh-graph .g-skipped { flex-basis: 100%; }
+.msg-actions .rate-btn { display: inline-flex; align-items: center; padding-inline: 7px; color: var(--muted); }
+.msg-actions .rate-btn.on { color: var(--brand); }
 .msg.ai .bubble .math-box { border: 1.5px solid var(--brand); border-radius: 6px; padding: 0 6px; font-weight: 600; }
 .msg.ai .bubble pre.code-block.wrap code { white-space: pre-wrap; word-break: break-word; }
 .code-tools .code-wrap[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }

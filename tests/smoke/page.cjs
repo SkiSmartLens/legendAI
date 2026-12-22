@@ -1296,6 +1296,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const note = w.document.querySelector("#messages .check-note");
     check(note && /Second look by Claude Best/.test(note.textContent) && /it is 4/.test(note.textContent), "the second look shows under the answer: " + (note?.textContent || "none"));
   }
+  // Rate an answer: kept on it, counted for its model, taken back with a second press
+  {
+    const rows = w.document.querySelectorAll("#messages .msg.ai");
+    const row = rows[rows.length - 1];
+    const up = row.querySelector(".rate-btn[aria-label='Good answer']"), down = row.querySelector(".rate-btn[aria-label='Not a good answer']");
+    check(!!up && !!down, "answers have Good and Not good buttons");
+    const it = run("[...shownRows].find(([, r]) => r === document.querySelectorAll('#messages .msg.ai')[document.querySelectorAll('#messages .msg.ai').length - 1])[0]");
+    const key = w.NHRate.keyOf(it);
+    const before = JSON.stringify(w.NHRoute.state.picks?.[key] || {});
+    up.click();
+    check(it.rating === 1 && up.getAttribute("aria-pressed") === "true" && (w.NHRoute.state.picks[key].up || 0) >= 1, "a good rating is kept and counted for " + key);
+    down.click();
+    check(it.rating === -1 && (w.NHRoute.state.picks[key].down || 0) >= 1, "changing it to not good moves the count");
+    down.click();
+    check(it.rating === undefined && JSON.stringify({ won: 0, lost: 0, ...JSON.parse(before), up: 0, down: 0 }) === JSON.stringify({ won: 0, lost: 0, ...JSON.parse(before), up: w.NHRoute.state.picks[key].up || 0, down: w.NHRoute.state.picks[key].down || 0 }), "a second press takes it back");
+  }
   // Change this answer: a follow-up as if typed, the draft kept
   {
     await sleep(300);

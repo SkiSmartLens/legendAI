@@ -96,8 +96,9 @@
   }
 
   const TIER = { fast: 1, balanced: 2, best: 3 };
-  /** How much you prefer a model from comparisons you kept an answer from: wins minus losses. */
-  const liked = (m) => { const p = state.picks?.[m.key]; return p ? (p.won || 0) - (p.lost || 0) : 0; };
+  /** How much you prefer a model: comparisons you kept its answer from (wins minus losses), and half of your
+   *  ratings of its answers (rate.js: good minus not good). */
+  const liked = (m) => { const p = state.picks?.[m.key]; return p ? (p.won || 0) - (p.lost || 0) + Math.trunc(((p.up || 0) - (p.down || 0)) / 2) : 0; };
   const price = (m) => (m.price_in == null || m.price_out == null ? null : m.price_in + 3 * m.price_out);
   const local = () => (typeof engine === "object" && engine ? (engine.local || engine) : {});
   // 0.8: not ready while the model here is still downloading or starting (main.js has no address for it yet).
@@ -165,7 +166,7 @@
     const fav = (why) => {
       if (!favorite || best !== favorite) return why;
       const head = why.split(":")[0]; // "Best quality", "Automatic", or "Local first, but …"
-      return `${head}: ${favorite.name}, because you preferred its answers in comparisons`;
+      return `${head}: ${favorite.name}, because you preferred its answers`;
     };
     const cheap = [...fits].sort((a, b) => (price(a) ?? 1e9) - (price(b) ?? 1e9) || (a.local ? -1 : 0) - (b.local ? -1 : 0))[0];
     const balanced = fits.find((m) => m.tier === "balanced") || best;
@@ -314,6 +315,15 @@
     save();
   }
   function resetPicks() { state.picks = {}; save(); }
+  /** An answer's rating changed from `was` to `now` (1, 0 or -1) for model `key` (a cloud key or "local"). */
+  function recordRating(key, was, now) {
+    if (!key || was === now) return;
+    state.picks = state.picks || {};
+    const p = (state.picks[key] = state.picks[key] || { won: 0, lost: 0 });
+    if (was === 1) p.up = Math.max(0, (p.up || 0) - 1); else if (was === -1) p.down = Math.max(0, (p.down || 0) - 1);
+    if (now === 1) p.up = (p.up || 0) + 1; else if (now === -1) p.down = (p.down || 0) + 1;
+    save();
+  }
   /** Your routing rules: {kind, words (for "words"), key: a cloud model's key or "local"}. */
   function addRule(r) {
     if (!r || !RULE_KINDS[r.kind] || !r.key) return false;
@@ -417,7 +427,7 @@
 
   window.NHRoute = {
     MODES, refresh, cloudModels, byKey, decide, forQuestion, endQuestion, overlay, stamp, decorate, estimate,
-    choose, setMode, setAsk, setFallback, recordPick, resetPicks, liked, answerNextWith, menu, clearFind, addRule, removeRule, moveRule, RULE_KINDS, localOnly, localPicked, couldSee, cost,
+    choose, setMode, setAsk, setFallback, recordPick, recordRating, resetPicks, liked, answerNextWith, menu, clearFind, addRule, removeRule, moveRule, RULE_KINDS, localOnly, localPicked, couldSee, cost,
     get state() { return state; }, get overview() { return overview; },
     onChange(f) { listeners.add(f); return () => listeners.delete(f); },
     _set(o) { overview = o; }, // tests
