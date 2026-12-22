@@ -156,8 +156,12 @@ fn zip_file(bytes: &[u8], path: &str) -> Result<Option<String>, String> {
     if f.size() > 100 * 1024 * 1024 {
         return Err("This file is too big to read.".into());
     }
+    // The size in the zip's header can lie (a "zip bomb"), so the reading itself stops past the limit too.
     let mut s = String::new();
-    f.read_to_string(&mut s).map_err(|_| "I couldn't read this file. It may be damaged.".to_string())?;
+    (&mut f).take(100 * 1024 * 1024 + 1).read_to_string(&mut s).map_err(|_| "I couldn't read this file. It may be damaged.".to_string())?;
+    if s.len() > 100 * 1024 * 1024 {
+        return Err("This file is too big to read.".into());
+    }
     Ok(Some(s))
 }
 
