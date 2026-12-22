@@ -527,7 +527,8 @@
       const k = types.get(name);
       if (k === "?" || k === "other") return null;
       if (k && k !== "call") return k;
-      if (has2d && /^(ctx|context|c2d|ctx2d|g2d|gfx|canvasCtx|canvasContext)$|.(Ctx|Context)$/.test(name) && !/audio|sound|sfx|music/i.test(name)) return "canvas";
+      // The usual names, or a name ending in Ctx/Context whose value isn't some other call (React's createContext)
+      if (has2d && (/^(ctx|context|c2d|ctx2d|g2d|gfx|canvasCtx|canvasContext)$/.test(name) || (k !== "call" && /.(Ctx|Context)$/.test(name))) && !/audio|sound|sfx|music/i.test(name)) return "canvas";
       if (hasAudio && /^(audioCtx|audioContext|actx|audioCtxRef|soundCtx|sfxCtx|ac)$/.test(name)) return "audio";
       if (hasGl && /^(gl|gl2|webgl)$/.test(name)) return "gl";
       return null;

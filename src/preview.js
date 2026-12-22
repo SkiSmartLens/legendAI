@@ -722,7 +722,7 @@ window.nhPreviewNote = () => {
   for (let i = current.items.length - 1; i >= 0; i--) if (current.items[i].role === "user") { q = current.items[i].content || ""; break; }
   // 0.8 (graph.js): the graph of a function is drawn from a ```graph block, not a picture.
   const formula = /\b(y|f\s*\(\s*x\s*\))\s*=|\bx\s*\^|\b(sin|cos|tan|log|ln|sqrt)\s*\(?\s*x\b/i.test(q);
-  if ((/\b(graph|plot|sketch|draw)\b/i.test(q) && formula) || /\b(graph|plot)\b[^.?!\n]{0,30}\b(parabola|function|equation|line|curve)\b/i.test(q)) {
+  if ((/\b(graph|plot|sketch|draw)\b/i.test(q) && formula) || (/\b(graph|plot)\b[^.?!\n]{0,30}\b(parabola|function|equation|curve)\b/i.test(q) && !/\bchart\b|\d+\s*,\s*\w+\s+\d+/i.test(q))) {
     return "Show the graph in a ```graph block with one equation per line, like: y = x^2 - 3x + 2";
   }
   return PV_VISUAL.test(q) && !PV_NOT_VISUAL.test(q) ? "Answer with one complete ```svg or ```html code block that draws it, with no outside files." : "";

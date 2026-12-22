@@ -125,10 +125,20 @@ async function wsSend(text, fresh) {
   if (!wsOn) { say("Web search is off. Turn it on in Settings, then try again."); return; }
   const size = wsSizes();
   let results;
+  // "Ask about this" puts the quoted passage first: search for the person's own words after it.
+  const own = text.split("\n").filter((l) => !/^\s*>/.test(l)).join(" ").replace(/\s+/g, " ").trim();
+  const query = own || text.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ").trim();
   try {
-    results = (await invoke("web_search", { query: text, pages: size.pages, pageChars: size.pageChars })).results || [];
+    // Stop doesn't wait for the search engine to answer.
+    const stopped = new Promise((_, no) => abort?.signal.addEventListener("abort", () => no(new DOMException("Stopped", "AbortError")), { once: true }));
+    results = (await Promise.race([invoke("web_search", { query, pages: size.pages, pageChars: size.pageChars }), stopped])).results || [];
   } catch (e) {
-    say(String(e));
+    if (e?.name === "AbortError") { say("(stopped)"); return; }
+    // Kept like a failed answer (main.js sendChat): its own look and Restart, and the model never reads it.
+    nhEndAnswer(a);
+    a.bubble.classList.add("error");
+    setAnswer(a.bubble, String(e?.message || e));
+    current.items.push({ ts: Date.now(), role: "assistant", content: String(e?.message || e), model: a.who, failed: true });
     return;
   }
   if (abort?.signal.aborted) { say("(stopped)"); return; }

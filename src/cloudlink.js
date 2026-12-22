@@ -50,9 +50,13 @@
       // A project's privacy settings are checked by the app from its saved copy: a project that exists here
       // is saved first (a new one may still wait for its write); an id no project has any more isn't sent.
       const known = opts.project && typeof projects !== "undefined" && projects.some((p) => p.id === opts.project);
+      // Before the projects file is read, the list here can't say a project is gone: its id goes, and the app
+      // checks it (and refuses a project it can't find) rather than the project's privacy being skipped.
+      const loading = typeof projectStore !== "undefined" && projectStore === "loading";
+      const send = !!opts.project && (known || loading);
       (known ? Promise.resolve(window.NHStore?.flush?.("cloud")).catch(() => {}) : Promise.resolve()).then(() => T.invoke("cloud_fetch", {
         id, provider: route.provider, model: route.model, body: typeof body === "string" ? body : JSON.stringify(body),
-        project: known ? opts.project : null, purpose: opts.purpose || null, onEvent: ch,
+        project: send ? opts.project : null, purpose: opts.purpose || null, onEvent: ch,
       })).catch((e) => {
         const text = String(e?.message || e || "The cloud model didn't answer.");
         const err = signal?.aborted ? stopped() : cloudError(text);

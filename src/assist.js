@@ -51,6 +51,14 @@ async function nhAsk(messages, opts = {}) {
       if (d.reasoning_content) { thought += d.reasoning_content; onThink.call(thought); }
       if (d.content) { text += d.content; onText.call(text); }
     }, () => !!(loopA?.check(text) || loopT?.check(thought)));
+    // A whole JSON answer instead of a stream (some servers ignore stream: true): its message is the answer.
+    if (!got.sse && got.raw) {
+      try {
+        const m = JSON.parse(got.raw)?.choices?.[0]?.message || {};
+        if (typeof m.content === "string") { text = m.content; onText.call(text); }
+        if (typeof m.reasoning_content === "string" && m.reasoning_content) { thought = m.reasoning_content; onThink.call(thought); }
+      } catch { /* not JSON: nothing came */ }
+    }
     looped = got.stopped;
   } finally {
     onThink.flush();

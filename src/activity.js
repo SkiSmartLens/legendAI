@@ -42,7 +42,7 @@
       const g = el("div", "grow");
       const safe = ts.every((t) => window.nhPluginSafe?.(server, t));
       const used = typeof toolPrefs === "object" ? !!toolPrefs?.plugins?.[server] : true; // main.js toolDefs(): only switched-on plugins go to chats
-      const calls = list.filter((x) => x.server === server).length;
+      const calls = list.filter((x) => x.server === server && ["allowed", "session", "lookup"].includes(x.outcome)).length;
       g.append(el("div", "ri-title", name(server)), el("div", "ri-sub", `${ts.length} tool${ts.length === 1 ? "" : "s"} · ${safe ? "looks things up only" : "asks you before each use"}${used ? "" : " · off in chats"}${calls ? ` · used ${calls} time${calls === 1 ? "" : "s"} lately` : ""}`));
       g.title = ts.map((t) => t.replace(/_/g, " ")).join(", ");
       r.appendChild(g);

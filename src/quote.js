@@ -59,7 +59,7 @@
   document.addEventListener("mousedown", (e) => { if (btn && e.target !== btn) setTimeout(() => { if (!String(window.getSelection?.() || "").trim()) hide(); }, 0); });
   document.addEventListener("nh:rendered", hide);
   // Another section (Ctrl 1-6, Go anywhere): the button doesn't stay over that page.
-  document.addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey) hide(); });
+  document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && /^([1-6]|k)$/i.test(e.key)) hide(); }); // not Ctrl+C
   window.NHRoute?.onChange?.(() => { if (!onChat()) hide(); });
 
   window.NHQuote = { show, use, hide, get text() { return picked; } };
