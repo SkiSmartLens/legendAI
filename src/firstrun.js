@@ -31,6 +31,17 @@
       b.textContent = retry || "";
       b.onclick = () => { b.hidden = true; queueDownloads([STARTER]); tick(); };
     }
+    // 0.8: no need to wait: a cloud model with your own key can answer while the download goes on.
+    let c = $("firstrun-cloud");
+    if (!c && p && window.NHShell) {
+      c = document.createElement("button");
+      c.id = "firstrun-cloud";
+      c.type = "button";
+      c.className = "link-btn";
+      c.textContent = "Have an OpenAI, Anthropic or Gemini key? Use it while this downloads";
+      c.onclick = () => NHShell.go("models", "providers");
+      (b || p).after(c);
+    }
   }
 
   function tick() {
@@ -39,6 +50,7 @@
       clearInterval(timer);
       timer = null;
       $("firstrun-retry")?.remove();
+      $("firstrun-cloud")?.remove();
       if (saved != null && $("empty-text")) $("empty-text").textContent = saved;
       useModel(m.id); // starts the engine and waits for it (main.js)
       return;
