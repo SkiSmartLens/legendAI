@@ -60,7 +60,8 @@
    */
   function rank(files, query, max, matching = false) {
     const pieces = [];
-    files.forEach((f, fi) => cut(f.text).forEach((p, pi) => pieces.push({ fi, pi, name: f.name, ...p, w: words(`${f.name} ${p.text}`) })));
+    // `key`: the words of the name that count (a title), when the name also holds labels every file shares.
+    files.forEach((f, fi) => cut(f.text).forEach((p, pi) => pieces.push({ fi, pi, name: f.name, ...p, w: words(`${f.key ?? f.name} ${p.text}`) })));
     const q = [...new Set(words(query))];
     // BM25 over the pieces.
     const N = pieces.length;

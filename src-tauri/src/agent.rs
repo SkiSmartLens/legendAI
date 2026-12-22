@@ -786,6 +786,7 @@ pub fn plugin_add(app: AppHandle, id: String, folder: Option<String>, keys: Opti
     // The keys typed on the card go to the password store, not into mcp.json (secrets.rs, 0.7.1).
     let (next, _) = crate::secrets::sweep(&next, &keys.keys().cloned().collect::<Vec<_>>())?;
     save_mcp(&path, &next)?;
+    crate::permissions::forget(&id); // a new program under this name asks again
     Ok(id)
 }
 
@@ -802,6 +803,7 @@ pub fn plugin_add_found(app: AppHandle, card: Value, keys: Option<HashMap<String
         .unwrap_or_default();
     let (next, _) = crate::secrets::sweep(&next, &typed)?;
     save_mcp(&path, &next)?;
+    crate::permissions::forget(&server); // a new program under this name asks again
     Ok(server)
 }
 

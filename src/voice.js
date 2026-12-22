@@ -332,6 +332,8 @@
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
     if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    // Esc, Cancel or End talk mode while the audio was starting: the microphone is let go.
+    if (gen !== startGen || state !== "starting") { stream.getTracks().forEach((t) => t.stop()); ctx.close().catch(() => {}); return false; }
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     const chunks = [];
@@ -360,8 +362,10 @@
     const tick = () => {
       if (!rec) return;
       const s = Math.floor((Date.now() - rec.started) / 1000);
+      // Talk mode heard nothing for a long while (also when the audio never started flowing): it ends.
+      if (talk && !rec.spoke && Date.now() - rec.started >= WAIT_MS + 2000) { cancelRecording(); endTalk("Talk mode ended: I didn't hear anything."); return; }
       if (talk) setLine("Talk mode: listening. Speak, then pause and it sends.", [["End talk mode", () => endTalk()]], true);
-      else setLine(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Press the microphone again when you're done.`, [["Cancel", cancelRecording], ["Hands-free", () => { talk = true; if (rec) { rec.spoke = true; rec.quietSince = 0; } tick(); }]], true);
+      else setLine(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Press the microphone again when you're done.`, [["Cancel", cancelRecording], ["Hands-free", () => { talk = true; emptyTurns = 0; if (rec) { rec.spoke = true; rec.quietSince = 0; } tick(); }]], true);
       if (s >= MAX_SECONDS) stopRecording();
     };
     tick();
@@ -437,7 +441,8 @@
         if (talk) {
           // Nothing but noise: listen again, but not forever in a noisy room.
           if (++emptyTurns >= 3) { state = "idle"; mic.disabled = false; endTalk("Talk mode ended: I couldn't make out any words."); return; }
-          state = "idle"; mic.disabled = false; listenAgain(); return;
+          // After the finally below has set the state back (a listen started in here was undone by it).
+          setTimeout(() => listenAgain(), 0); return;
         }
         setLine("I didn't catch anything. Try again a little closer to the microphone.", [["Close", () => setLine("")]]);
       } else if (talk) {
@@ -450,6 +455,7 @@
         else {
           setLine("Talk mode: thinking…", [["End talk mode", () => endTalk()]]);
           talkChat = typeof current === "object" ? current : null;
+          talkFrom = talkChat?.items?.length || 0; // the answer to read is one added after this
           $("composer").requestSubmit();
           // Taken by something other than sending (a / command): nothing will be answered to read out.
           setTimeout(() => { if (talk && talkChat && typeof busy !== "undefined" && !busy) endTalk("Talk mode ended: that wasn't sent as a question."); }, 400);
@@ -489,6 +495,7 @@
 
   // ---------------- talk mode ----------------
   let talkChat = null; // the chat talk mode sent its words to; only that answer is read and listened after
+  let talkFrom = 0; // how many items that chat had when the words were sent
   let emptyTurns = 0; // turns in a row with no words (noise): talk mode ends after 3
   let startGen = 0; // a start of the microphone; a newer number cancels an older start
   function startTalk() {
@@ -505,6 +512,7 @@
   function endTalk(note) {
     talk = false;
     talkChat = null;
+    emptyTurns = 0;
     if (state === "recording" || state === "starting") cancelRecording();
     stopReading();
     setLine(note || "");
@@ -535,8 +543,10 @@
     if (!talk || !talkChat || e.detail?.chat !== talkChat) return; // another chat's answer, or one talk mode didn't ask for
     talkChat = null;
     if (e.detail?.failed || e.detail.chat !== (typeof current === "object" ? current : null)) { endTalk("Talk mode ended: the answer didn't come through."); return; }
-    const last = [...(current.items || [])].reverse().find((it) => it.role === "assistant");
-    const text = typeof last?.content === "string" ? last.content : "";
+    // This question's own answer: one added after it was sent, not an error, not a stop note.
+    const last = (current.items || []).slice(talkFrom).reverse().find((it) => it.role === "assistant");
+    const text = typeof last?.content === "string" && !last.failed && !/^\((stopped|no answer yet|Stopped by you[^)]*)\)$/.test(last.content.trim()) ? last.content : "";
+    if (!text.trim()) { endTalk("Talk mode ended: there was no answer to read out."); return; }
     setLine("Talk mode: reading the answer…", [["Skip", () => { stopReading(); listenAgain(); }], ["End talk mode", () => endTalk()]]);
     speakThen(text, () => listenAgain());
   });

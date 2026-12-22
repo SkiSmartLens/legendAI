@@ -409,7 +409,17 @@ pub fn add_from_registry(text: &str, card: &Value, keys: &HashMap<String, String
         }
         _ => return Err("This plugin can't be added here.".into()),
     };
-    let server = format!("reg-{}", crate::builtin::slug(rid.rsplit('/').next().unwrap_or(rid)));
+    // Another plugin from the registry with the same last name keeps its place: this one gets -2, -3, …
+    // (put_server would replace it, and the new program would inherit its grants).
+    let base = format!("reg-{}", crate::builtin::slug(rid.rsplit('/').next().unwrap_or(rid)));
+    let current: Value = if text.trim().is_empty() { json!({}) } else { serde_json::from_str(text).unwrap_or(json!({})) };
+    let taken = |name: &str| current["servers"].get(name).is_some() && current["plugins"][name]["registry"].as_str() != Some(rid);
+    let mut server = base.clone();
+    let mut n = 2;
+    while taken(&server) {
+        server = format!("{base}-{n}");
+        n += 1;
+    }
     let cfg = ServerConfig { command: command.into(), args, env, disabled: false };
     let meta = json!({
         "registry": rid, "name": card["name"].as_str().unwrap_or(rid), "about": card["about"].as_str().unwrap_or(""),
@@ -513,6 +523,14 @@ mod tests {
         assert_eq!(server, "reg-weather-tool");
         let cfg: crate::mcp::Config = serde_json::from_str(&t).unwrap();
         assert_eq!(cfg.servers[&server].args, ["-y", "@someone/weather-mcp@1.2.3"]);
+        // The same plugin again keeps its name; another one with the same last name gets its own.
+        assert_eq!(add_from_registry(&t, &c, &k).unwrap().1, "reg-weather-tool");
+        let mut other = c.clone();
+        other["registry"] = json!("io.github.other/weather-tool");
+        let (t2, s2) = add_from_registry(&t, &other, &k).unwrap();
+        assert_eq!(s2, "reg-weather-tool-2");
+        let both: crate::mcp::Config = serde_json::from_str(&t2).unwrap();
+        assert!(both.servers.contains_key("reg-weather-tool") && both.servers.contains_key("reg-weather-tool-2"));
         // Docker only, fill-in addresses, required headers and bad names are left out.
         assert!(from_registry(&json!({ "server": { "name": "x/y", "version": "1", "packages": [ { "registryType": "oci", "identifier": "ghcr.io/x/y", "version": "1" } ] } })).is_none());
         assert!(from_registry(&json!({ "server": { "name": "x/y", "version": "1", "remotes": [ { "type": "streamable-http", "url": "https://{region}.x.com/mcp" } ] } })).is_none());

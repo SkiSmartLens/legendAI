@@ -254,7 +254,9 @@
     // As the app itself decides (providers.rs): Local only projects never, and a project with files, kept
     // memory or a reference folder only once it allows that provider.
     const guarded = (p) => (p.files || []).length > 0 || (p.memory || []).some((m) => m.status !== "proposed") || !!pfolders[p.id];
-    const projOk = (p) => !cloud || (!p.localOnly && (!guarded(p) || (p.cloudOk || []).includes(provider)));
+    const projOk = (p) => !cloud || (!p.localOnly && p.model !== "local" && (!guarded(p) || (p.cloudOk || []).includes(provider)));
+    // A chat answered only here (its own model, or its project's when it has none) is kept from cloud models too.
+    const chatLocal = (c, p) => c.model === "local" || (!c.model && p?.model === "local");
     const docs = [];
     // `only`: one project's own chats, memory and files (its page's Ask). The app itself then checks that
     // project's privacy, and asks once before its files and memory go to a provider (ask.js).
@@ -263,12 +265,13 @@
       if (only && c.project !== only) continue;
       if (skip && c.id === skip) continue; // the chat asking (its own question isn't a source)
       const p = c.project ? projects.find((x) => x.id === c.project) : null;
+      if (cloud && chatLocal(c, p)) continue;
       if (p && !only && !projOk(p)) continue;
       for (const it of c.items) {
         if (typeof it.content !== "string" || !it.content.trim() || it.failed) continue;
-        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 200_000), ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
+        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, key: c.title, text: it.content.slice(0, 200_000), ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
       }
-      if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
+      if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, key: c.title, text: c.notes, ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
     }
     // Saved answers (saved.js): from a private chat or a project the cloud model may not read, only here.
     for (const x of window.NHSaved?.list || []) {
@@ -279,8 +282,8 @@
       if (only && proj !== only) continue;
       if (x.chat && skip && x.chat === skip) continue;
       const xp = proj ? projects.find((y) => y.id === proj) : null;
-      if (cloud && (priv || (xp && !only && !projOk(xp)))) continue;
-      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, text: x.text.slice(0, 200_000), ref: { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
+      if (cloud && (priv || (lc && chatLocal(lc, xp)) || (xp && !only && !projOk(xp)))) continue;
+      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, key: x.question || x.title || "", text: x.text.slice(0, 200_000), ref: { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
     }
     // Workflow results (the last step's, of finished runs): what a research run found last week.
     for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
@@ -291,14 +294,14 @@
       // isn't read by a cloud model.
       if (cloud && (r.private || (r.def || []).some((d) => d?.model === "local"))) continue;
       const out = [...(r.steps || [])].reverse().find((st) => typeof st.output === "string" && st.output.trim() && st.type !== "save" && st.type !== "check")?.output;
-      if (out) docs.push({ name: `Workflow "${r.name}" (${new Date(r.started).toLocaleDateString()})`, text: out.slice(0, 200_000), ref: { run: r.id }, open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
+      if (out) docs.push({ name: `Workflow "${r.name}" (${new Date(r.started).toLocaleDateString()})`, key: r.name, text: out.slice(0, 200_000), ref: { run: r.id }, open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
     }
-    if (!only && typeof memory === "object" && memory.on && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), ref: { memory: true }, open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
+    if (!only && typeof memory === "object" && memory.on && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", key: "", text: memory.facts.join("\n"), ref: { memory: true }, open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
     for (const p of projects) {
       if (only ? p.id !== only : !projOk(p)) continue;
       const approved = (p.memory || []).filter((m) => m.status === "approved").map((m) => m.text);
-      if (approved.length) docs.push({ name: `${p.name} memory`, text: approved.join("\n"), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
-      for (const f of p.files || []) docs.push({ name: `${p.name} file ${f.name}`, text: String(f.text || ""), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
+      if (approved.length) docs.push({ name: `${p.name} memory`, key: p.name, text: approved.join("\n"), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
+      for (const f of p.files || []) docs.push({ name: `${p.name} file ${f.name}`, key: `${p.name} ${f.name}`, text: String(f.text || ""), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
     }
     const got = NHRetrieve.rank(docs, question, Math.floor(room * 0.7), true).chosen;
     const parts = got.map((x) => ({ name: x.name, text: x.text, ref: docs[x.fi].ref, open: docs[x.fi].open }));
@@ -322,7 +325,7 @@
         const cf = typeof fdLoad === "function" && typeof FOLDER_CHATS_KEY !== "undefined" ? fdLoad(FOLDER_CHATS_KEY) : {};
         for (const c of chats) {
           const p = c.project ? projects.find((x) => x.id === c.project) : null;
-          if (cf[c.id] && (c.private || (p && !projOk(p)))) no.add(cf[c.id]);
+          if (cf[c.id] && (c.private || chatLocal(c, p) || (p && !projOk(p)))) no.add(cf[c.id]);
         }
         folders = folders.filter((f) => !no.has(f.path));
       }
@@ -453,8 +456,17 @@
       const back = !bin ? "This can't be undone."
         : picked.size > NHTrash.MAX ? `Only ${NHTrash.MAX} of them can wait in Recently deleted: the rest are gone for good.`
         : `You can put ${picked.size > 1 ? "them" : "it"} back from Recently deleted for ${NHTrash.DAYS} days.${NHTrash.list.length > room ? ` ${NHTrash.list.length - room} older ${NHTrash.list.length - room === 1 ? "entry" : "entries"} there will be gone for good.` : ""}`;
+      // A tool, Study or Coder answer writes into the open chat: stop it before deleting that chat.
+      if (picked.has(current?.id) && typeof canLeaveChat === "function" && !canLeaveChat()) return;
       if (!confirm(`Delete ${picked.size} chat${picked.size > 1 ? "s" : ""}? ${back}`)) return;
       const gone = chats.filter((c) => picked.has(c.id));
+      // Their unsent text and files go with them (main.js deleteChat does the same for one chat).
+      for (const c of gone) {
+        if (c === current) continue; // the open one's text goes on to the new chat
+        if (typeof drafts !== "undefined") drafts.delete(c);
+        if (typeof attachDrafts !== "undefined") attachDrafts.delete(c);
+        if (typeof keepDraft === "function") keepDraft(c, "", false);
+      }
       chats = chats.filter((c) => !picked.has(c.id));
       window.NHTrash?.put(gone);
       for (const c of gone) window.NHChatCache?.drop(c);
@@ -504,6 +516,8 @@
   async function askKnowledge(question, box, btn, only = null) {
     if (askCtl) { askCtl.abort(); askCtl = null; }
     if (!window.NHProjects?.askOnce || !window.NHRetrieve) return;
+    // Another question replaced this one: its box says so instead of "Looking through…" for good.
+    const replaced = () => { box.textContent = ""; box.appendChild(el("p", "msg-line", "Stopped: another question was asked. Ask again to see this one's answer.")); };
     if (!engine.cloud && typeof baseUrl !== "undefined" && !baseUrl) { box.hidden = false; box.textContent = "The model on this computer isn't ready yet."; return; }
     const ctl = (askCtl = new AbortController());
     box.hidden = false;
@@ -517,21 +531,21 @@
       const ctx = eng.context || (eng.tools ? 8192 : 4096);
       const room = Math.max(2500, Math.min(40000, Math.floor(ctx * 3.2 * 0.5)));
       const parts = await gather(question, room, only, route);
-      if (ctl.signal.aborted) return;
+      if (ctl.signal.aborted) return replaced();
       if (!parts.length) { box.textContent = ""; box.appendChild(el("p", "msg-line", only ? "Nothing in this project's chats, memory or files matches that question. Try other words." : "Nothing in your chats, memory or files matches that question. Try other words.")); return; }
       box.firstChild.textContent = `Reading ${parts.length} passage${parts.length > 1 ? "s" : ""} with ${typeof modelName === "function" ? modelName() : "the model"}…`;
       const answer = await answerFrom(question, parts, ctl.signal, only, route);
-      if (ctl.signal.aborted) return;
+      if (ctl.signal.aborted) return replaced();
       // Only the passages the answer points to are listed (all of them when it points to none).
       const cited = new Set(citedNumbers(answer).map((n) => n - 1).filter((i) => parts[i]));
-      const shown = cited.size ? [...cited].sort((x, y) => x - y) : parts.map((_, i) => i);
+      const shown = [...cited].sort((x, y) => x - y); // none cited: no sources listed (they may not be what it used)
       const sources = shown.map((i) => ({ n: i + 1, name: parts[i].name, text: parts[i].text.replace(/\s+/g, " ").slice(0, 160), ref: parts[i].ref || null, open: parts[i].open }));
       showAnswer(box, question, answer, sources);
       // Kept to read again later (Earlier questions), without the passages' full text.
       if (answer && !only) setTimeout(() => { if (window.NHShell?.shown === "knowledge") NHShell.redraw(); }, 0); // Earlier questions
       if (answer && !only) remember({ q: question, a: answer, sources: sources.map(({ n, name, text, ref }) => ({ n, name, text, ref })), ts: Date.now() });
     } catch (e) {
-      if (ctl.signal.aborted) return;
+      if (ctl.signal.aborted) return replaced();
       box.textContent = "";
       box.appendChild(el("p", "msg-line bad", typeof explainFailure === "function" ? String(e?.message || e) : String(e)));
     } finally {

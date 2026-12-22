@@ -371,6 +371,7 @@ async function plAddFound(f, keys) {
   plRender();
   let server;
   try { server = await invoke("plugin_add_found", { card: f, keys }); } catch (e) { pl.note[f.registry] = String(e); delete pl.busy[f.registry]; plRender(); return; }
+  forgetAllowed(server); // a new program under this name asks again
   toolPrefs.plugins[server] = true;
   saveToolPrefs();
   updateToolsButton();
@@ -431,7 +432,10 @@ async function plSyncText() {
 /** "Always allow this session" for a plugin ends when it is switched off, removed or changed (the app forgets
  *  its grants then too), so a plugin added later under the same name asks again. */
 function forgetAllowed(server) {
-  for (const n of [...alwaysAllow]) if (n.startsWith(`${server}__`)) alwaysAllow.delete(n);
+  // Tool names are made from the server's name with odd characters as _ and cut to 64 (main.js): match that.
+  const prefix = `${server}__`.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const mine = new Set((typeof pluginTools !== "undefined" ? pluginTools : []).filter((t) => t.server === server).map((t) => t.def.name));
+  for (const n of [...alwaysAllow]) if (mine.has(n) || n.startsWith(prefix.slice(0, 64))) alwaysAllow.delete(n);
 }
 
 async function plSwitch(server, on) {
