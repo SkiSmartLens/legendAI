@@ -1266,6 +1266,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHPrompts.remove?.("daily-note");
     $("#prompt").value = "";
   }
+  // Go to a question
+  {
+    run(`openChat(${JSON.stringify(run("chats.find((c) => c.items.filter((it) => it.role === 'user').length >= 2).id"))})`);
+    await sleep(40);
+    $("#cm-outline").click();
+    await sleep(30);
+    const opts = [...w.document.querySelectorAll(".pop-menu [role=menuitem], .pop-menu button")];
+    check(opts.length >= 2 && /Latest/.test(opts[0].textContent), "Go to a question lists the questions: " + opts.length);
+    opts[opts.length - 1].click();
+    await sleep(20);
+    check(!!w.document.querySelector(".msg.flash-row"), "picking one shows it");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

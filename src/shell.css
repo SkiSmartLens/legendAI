@@ -306,3 +306,5 @@
 .check-note { margin: 8px 0 2px; border-left: 3px solid var(--brand); padding: 4px 10px; border-radius: 4px; background: var(--accent-soft); }
 .check-note summary { cursor: pointer; font-size: 0.92em; color: var(--accent-text); }
 .check-note .md { margin: 6px 0; }
+.msg.flash-row .bubble { box-shadow: 0 0 0 3px var(--brand); transition: box-shadow 0.3s; }
+@media (prefers-reduced-motion: reduce) { .msg.flash-row .bubble { transition: none; } }

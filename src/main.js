@@ -3199,6 +3199,25 @@ $("cm-title").onclick = async () => {
     setToast(`Named "${t}".`, 4000);
   } catch (e) { setToast(String(e?.message || e), 6000); }
 };
+// 0.8: jump to any question in a long chat.
+$("cm-outline").onclick = (ev) => {
+  ev.stopPropagation();
+  closeChatMenu();
+  const qs = current.items.map((it, i) => ({ it, i })).filter(({ it }) => it.role === "user" && typeof it.content === "string" && it.content.trim());
+  if (!qs.length || !window.NHShell?.popMenu) { setToast("No questions in this chat yet."); return; }
+  const items = qs.slice(-40).reverse().map(({ it }, k) => ({
+    name: it.content.trim().replace(/\s+/g, " ").slice(0, 70) + (it.content.trim().length > 70 ? "…" : ""),
+    sub: k === 0 ? "Latest" : it.ts ? msgTime(it.ts) : "",
+    run: () => {
+      const row = shownRows.get(it);
+      if (!row) return;
+      row.scrollIntoView({ block: "start", behavior: "smooth" });
+      row.classList.add("flash-row");
+      setTimeout(() => row.classList.remove("flash-row"), 1600);
+    },
+  }));
+  NHShell.popMenu($("chat-menu-btn"), items, qs.length > 40 ? "The last 40 questions" : "Questions in this chat");
+};
 // 0.8: one model for this chat (router.js decide), or routing as usual.
 $("cm-model").onclick = (ev) => {
   ev.stopPropagation();
