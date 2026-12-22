@@ -37,7 +37,7 @@
   function trace(mode, a, b, lo, hi) {
     if (!(hi > lo)) throw new Error("The range has to run from a smaller number to a bigger one.");
     if (hi - lo > 200 * Math.PI) throw new Error("That range is too long to draw; try up to 200π.");
-    const N = 1600, pts = [];
+    const N = Math.min(40000, Math.max(1600, Math.ceil(((hi - lo) / (2 * Math.PI)) * 600))), pts = [];
     const at = (t) => { if (mode === "polar") { const r = a(t); return [r * Math.cos(t), r * Math.sin(t)]; } return [a(t), b(t)]; };
     for (let i = 0; i <= N; i++) {
       const t = lo + ((hi - lo) * i) / N, p = at(t);
@@ -55,11 +55,13 @@
   /** What a polar curve is, when it is one of the usual shapes: r = a cos(nθ) or a sin(nθ) (a rose), a ± b cos θ or
    *  a ± b sin θ (limaçon, cardioid), r = a (a circle), r = aθ (a spiral). Read from its values, not its text. */
   function shape(r) {
-    const T = [0.3, 0.9, 1.7, 2.6, 3.4, 4.4, 5.3, 6.1];
+    // Irregular points on both sides of 0, so a term that vanishes on a grid (sin(10πθ)) can't hide.
+    const T = [0.3713, 0.9291, 1.7389, 2.6457, 3.4142, 4.4721, 5.3852, 6.1644, -0.8124, -2.2913, -4.1231, 0.0577, 1.5199, 2.9831];
     const close = (f, g) => T.every((t) => Math.abs(f(t) - g(t)) < 1e-9 * (1 + Math.abs(g(t))));
     const r0 = r(0), rq = r(Math.PI / 2);
+    if (close(r, () => 0) && r0 === 0) return "just the pole (r is 0 everywhere)";
     if (close(r, () => r0) && r0 !== 0) return `a circle of radius ${n4(Math.abs(r0))} around the pole`;
-    if (close(r, (t) => (r(1) * t))) return "an Archimedean spiral (r grows evenly with θ)";
+    if (r(1) !== 0 && close(r, (t) => (r(1) * t))) return "an Archimedean spiral (r grows evenly with θ)";
     for (let n = 1; n <= 12; n++) {
       for (const [trig, name] of [[Math.cos, "cos"], [Math.sin, "sin"]]) {
         const amp = name === "cos" ? r0 : r(Math.PI / (2 * n));
@@ -76,7 +78,7 @@
       if (!A || !B || !close(r, (t) => A + B * trig(t))) continue;
       const ra = Math.abs(A), rb = Math.abs(B);
       const kind = Math.abs(ra - rb) < 1e-9 * ra ? "a cardioid (heart shape)" : ra < rb ? "a limaçon with an inner loop" : ra < 2 * rb ? "a dimpled limaçon" : "a convex limaçon";
-      return `${kind}: r = ${n4(A)} ${B < 0 ? "−" : "+"} ${n4(rb)} ${name} θ`;
+      return `${kind}: r = ${n4(A)} ${B < 0 ? "−" : "+"} ${n4(rb) === "1" ? "" : `${n4(rb)} `}${name} θ`;
     }
     return null;
   }
@@ -84,22 +86,22 @@
   function draw(pts, mode) {
     const W = 300, H = 300, pad = 14;
     const ok = pts.filter(Boolean);
-    let R = Math.max(1, ...ok.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))));
+    const sizes = ok.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))).sort((p, q) => p - q);
+    let R = sizes[sizes.length - 1] || 1;
     // A few far points (near an asymptote) shouldn't shrink the rest to a dot.
-    const sorted = ok.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))).sort((p, q) => p - q);
-    const p98 = sorted[Math.floor(sorted.length * 0.98)] || 1;
-    if (R > 4 * p98) R = p98 * 1.1;
-    R *= 1.08;
+    const p98 = sizes[Math.floor(sizes.length * 0.98)] || R;
+    if (p98 > 0 && R > 4 * p98) R = p98 * 1.1;
+    R *= 1.08; // a margin: the outer ring and the scale number are at R itself
     const X = (x) => W / 2 + (x / R) * (W / 2 - pad), Y = (y) => H / 2 - (y / R) * (H / 2 - pad);
     const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "polar-svg", role: "img", "aria-label": mode === "polar" ? "Polar graph" : "Parametric graph" });
     if (mode === "polar") for (const k of [0.25, 0.5, 0.75, 1]) svg.append(sv("circle", { cx: W / 2, cy: H / 2, r: k * (W / 2 - pad), class: "polar-ring" }));
     svg.append(sv("line", { x1: pad / 2, x2: W - pad / 2, y1: H / 2, y2: H / 2, class: "polar-axis" }), sv("line", { x1: W / 2, x2: W / 2, y1: pad / 2, y2: H - pad / 2, class: "polar-axis" }));
-    const tick = sv("text", { x: W - pad, y: H / 2 - 4, "text-anchor": "end", class: "polar-tick" }); tick.textContent = n4(R / 1.08); svg.append(tick);
+    const tick = sv("text", { x: W - pad, y: H / 2 - 4, "text-anchor": "end", class: "polar-tick" }); tick.textContent = n4(R); svg.append(tick);
     let d = "", pen = false, last = null;
     for (const p of pts) {
       if (!p || Math.abs(p[0]) > 50 * R || Math.abs(p[1]) > 50 * R) { pen = false; last = null; continue; }
       const q = [X(p[0]), Y(p[1])];
-      if (pen && last && Math.hypot(q[0] - last[0], q[1] - last[1]) > W) pen = false; // a jump, not a line
+      if (pen && last && Math.hypot(q[0] - last[0], q[1] - last[1]) > W / 6) pen = false; // a jump (an asymptote), not a line
       d += `${pen ? "L" : "M"}${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
       pen = true; last = q;
     }
@@ -109,12 +111,17 @@
 
   /** A point between polar and rectangular: "(2, π/3)" as polar, or "(1, √3)" as rectangular. */
   function convert(src, from) {
-    let s = String(src || "").trim();
-    if (/^\(.*\)$/.test(s)) s = s.slice(1, -1);
-    const parts = s.split(",").map((x) => x.trim());
-    if (parts.length !== 2) throw new Error("Write a point as two numbers with a comma, like 2, π/3.");
-    const [p, q] = parts.map((x) => bound(x, "point"));
-    if (from === "polar") return `(${n4(p * Math.cos(q))}, ${n4(p * Math.sin(q))}) in x, y`;
+    let s = String(src || "").trim().replace(/(\d),(\d{3})(?!\d)/g, "$1$2");
+    // Split at the comma outside brackets; drop one pair of brackets that holds the whole point.
+    const top = (t) => { const out = []; let depth = 0, cur = ""; for (const ch of t) { if (ch === "(") depth++; if (ch === ")") depth--; if (ch === "," && depth === 0) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+    if (s.startsWith("(") && s.endsWith(")") && top(s).length === 1) s = s.slice(1, -1);
+    const parts = top(s).map((x) => x.trim());
+    if (parts.length !== 2 || parts.some((x) => !x)) throw new Error("Write a point as two numbers with a comma, like 2, π/3.");
+    let deg = false;
+    if (from === "polar" && /°|º|deg$/.test(parts[1])) { parts[1] = parts[1].replace(/\s*(°|º|deg)$/, ""); deg = true; }
+    let [p, q] = parts.map((x) => bound(x, "point"));
+    if (deg) q = (q * Math.PI) / 180;
+    if (from === "polar") return `(${n4(p * Math.cos(q))}, ${n4(p * Math.sin(q))}) in x, y${!deg && Math.abs(q) > 2 * Math.PI && !/π|pi/i.test(parts[1]) ? ` (θ = ${parts[1]} read as radians; add ° for degrees)` : ""}`;
     const r = Math.hypot(p, q);
     let t = Math.atan2(q + 0, p);
     if (t < 0) t += 2 * Math.PI;
@@ -186,7 +193,7 @@
     let downOn = null;
     o.addEventListener("pointerdown", (e) => { downOn = e.target; });
     o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); });
-    fields.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); go.click(); } });
+    p.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) { e.preventDefault(); go.click(); } });
 
     go.onclick = () => {
       const keep = { mode, from: ptFrom.value };
