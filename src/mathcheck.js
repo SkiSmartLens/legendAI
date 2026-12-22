@@ -20,7 +20,9 @@
       .replace(/[×·∙⋅]/g, "*").replace(/÷/g, "/").replace(/[−–—]/g, "-")
       .replace(/²/g, "^2").replace(/³/g, "^3").replace(/⁴/g, "^4")
       .replace(/π/g, "pi").replace(/√/g, "sqrt").replace(/∛/g, "cbrt")
-      .replace(/\*\*/g, "^").replace(/\s+/g, " ").trim();
+      .replace(/\*\*/g, "^").replace(/\+\/-|\+-/g, "±")
+      .replace(/(\d),(?=\d{3}(?!\d))/g, "$1") // 1,000 is a thousand, not two answers
+      .replace(/\s+/g, " ").trim();
   }
 
   function tokens(s) {
@@ -120,11 +122,22 @@
       if (k.t === "(") { const a = expr(); take(")"); return a; }
       if (k.t === "|") { absDepth++; const a = expr(); absDepth--; take("|"); return (s) => Math.abs(a(s)); }
       if (k.t === "f") {
-        const fn = FUNCS[k.v];
+        let fn = FUNCS[k.v];
+        // sin^-1 x is arcsin x (precalculus notation), not 1/sin x
+        if (peek()?.t === "^" && toks[p + 1]?.t === "-" && toks[p + 2]?.t === "n" && toks[p + 2].v === 1 && FUNCS["a" + k.v] && /^(sin|cos|tan)$/.test(k.v)) {
+          p += 3;
+          fn = FUNCS["a" + k.v];
+        }
         // sin^2 x, sin(x), sin x
         let pow = null;
         if (peek()?.t === "^") { p++; const e = unary(); pow = e; }
-        const arg = peek()?.t === "(" ? primary() : power();
+        let arg;
+        if (peek()?.t === "(") arg = primary();
+        else {
+          // sin 2x, ln 3x: the argument runs on through numbers and letters (sin x cos x stops at cos)
+          arg = power();
+          while (peek() && (peek().t === "v" || peek().t === "n")) { const l = arg, r = power(); arg = (s) => l(s) * r(s); }
+        }
         const base = k.base;
         const g = base ? (s) => Math.log(arg(s)) / Math.log(base) : (s) => fn(arg(s));
         return pow ? (s) => Math.pow(g(s), pow(s)) : g;
@@ -143,7 +156,7 @@
   }
 
   // ---- reading a line ----
-  const LEAD = /^(?:step\s*\d+\s*[:.)]?|\d+\s*[.)]\s+|[-*•]\s+|(?:so|then|therefore|thus|hence)\b[,:]?|[∴⇒→]|=>|->)\s*/i;
+  const LEAD = /^(?:step\s*\d+\s*[:.)]?|\d+\s*[.)]\s+|[*•]\s+|(?:so|then|therefore|thus|hence)\b[,:]?|[∴⇒→]|=>|->)\s*/i;
   /** A word that is writing, not math: three or more letters that aren't functions run together ("both", "add"). */
   function isProse(word) {
     let w = word.toLowerCase(), single = 0;
@@ -172,9 +185,10 @@
   function readLine(raw) {
     let s = String(raw).trim();
     for (let i = 0; i < 3; i++) s = s.replace(LEAD, "").trim();
-    s = dropWords(tidy(s));
+    const before = tidy(s);
+    s = dropWords(before);
     s = s.replace(/[.;]+$/, "").trim();
-    if (!s) return null;
+    if (!s) return before.includes("=") ? { kind: "unread", why: "it reads as words" } : null;
     const attempt = (t) => {
       // x - 1 = 3 or x - 1 = -3: every part an equation in the same letter → all their solutions together
       const either = t.split(/\s+(?:or|and)\s+/i);
@@ -190,18 +204,25 @@
       if (parts.some((x) => !x)) throw new Error("one side of = is empty");
       // x = 2 or x = -3 | x = 2, -3 | x = ±2
       const sol = body.match(/^([a-z])\s*=\s*(.+)$/i);
-      if (!cont && sol && /\bor\b|\band\b|,|±|\+-|\+\/-/.test(sol[2])) {
+      // x = 2 | x = 2 or x = -3 | x = 2, -3 | x = ±4 | x = (6 ± sqrt(20))/2: answers given as numbers
+      if (!cont && sol && !sol[2].includes("=") || (!cont && sol && /\bor\b|\band\b|,/.test(sol[2]))) {
         const v = sol[1];
-        const vals = [];
+        const vals = [], decs = [];
+        let numbers = true;
         for (let piece of sol[2].split(/\s*(?:\bor\b|\band\b|,)\s*/i)) {
           piece = piece.replace(new RegExp(`^${v}\\s*=`, "i"), "").trim();
-          const pm = piece.match(/^(.*?)(?:±|\+-|\+\/-)(.+)$/);
-          if (pm) {
-            const a = pm[1].trim() ? parse(pm[1]).f({}) : 0, b = parse(pm[2]).f({});
-            vals.push(a + b, a - b);
-          } else vals.push(parse(piece).f({}));
+          // how many decimals were typed (x = 0.33): a rounded answer is compared at that many places
+          const typed = piece.replace(/^[±+-]/, "").match(/^\d*\.(\d+)$/);
+          const options = piece.includes("±") ? [piece.replace("±", "+"), piece.replace("±", "-")] : [piece];
+          for (const o of options) {
+            const e = parse(o);
+            if (e.vars.length) { numbers = false; break; }
+            vals.push(e.f({}));
+            decs.push(typed ? typed[1].length : null);
+          }
+          if (!numbers) break;
         }
-        if (vals.every(Number.isFinite)) return { kind: "roots", vars: [v], values: vals };
+        if (numbers && vals.length && vals.every(Number.isFinite)) return { kind: "roots", vars: [v], values: vals, decs };
       }
       const exprs = parts.map(parse);
       const vars = [...new Set(exprs.flatMap((e) => e.vars))].sort();
@@ -265,23 +286,25 @@
     for (let i = 0; i <= STEPS; i++) { const x = -RANGE + (2 * RANGE * i) / STEPS + 1e-9; xs.push(x); ys.push(at(x)); }
     const scale = (i) => { let m = 0; for (let j = Math.max(0, i - 40); j <= Math.min(STEPS, i + 40); j++) if (Number.isFinite(ys[j])) m = Math.max(m, Math.abs(ys[j])); return m; };
     const isZero = (x, i) => { const y = at(x); return Number.isFinite(y) && Math.abs(y) <= 1e-7 * (1 + scale(i)); };
+    // A point where the line has no value though it does all around ((x^2 - 4)/(x - 2) at 2): not a solution.
+    const hole = (x) => { const r = Math.round(x * 6) / 6; return Math.abs(r - x) < 1e-6 && !Number.isFinite(f(r)); };
     const roots = [];
     const add = (x) => { if (!roots.some((r) => Math.abs(r - x) < 1e-5 * (1 + Math.abs(x)))) roots.push(x); };
     for (let i = 0; i < STEPS; i++) {
       const a = ys[i], b = ys[i + 1];
       if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
-      if (a === 0) { add(xs[i]); continue; }
+      if (a === 0) { if (!hole(xs[i])) add(xs[i]); continue; }
       if (a * b < 0) {
         let lo = xs[i], hi = xs[i + 1], flo = a;
         for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2, fm = at(m); if (!Number.isFinite(fm)) break; if (flo * fm <= 0) hi = m; else { lo = m; flo = fm; } }
         const m = (lo + hi) / 2;
-        if (isZero(m, i)) add(m); // a sign change at a jump (1/x at 0) isn't a solution
+        if (isZero(m, i) && !hole(m)) add(m); // a sign change at a jump (1/x at 0) isn't a solution
       } else if (i > 0 && Number.isFinite(ys[i - 1]) && Math.abs(a) <= Math.abs(ys[i - 1]) && Math.abs(a) <= Math.abs(b) && Math.abs(a) < 1e-2 * (1 + scale(i))) {
         // touches 0 without crossing ((x - 2)^2 = 0): the smallest |f| near here
         let lo = xs[i - 1], hi = xs[i + 1];
         for (let k = 0; k < 100; k++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (Math.abs(at(m1)) < Math.abs(at(m2))) hi = m2; else lo = m1; }
         const m = (lo + hi) / 2;
-        if (isZero(m, i)) add(m);
+        if (isZero(m, i) && !hole(m)) add(m);
       }
     }
     return roots.sort((x, y) => x - y);
@@ -319,8 +342,9 @@
     }
     const eqLike = (l) => l.kind === "eq" || l.kind === "roots";
     if (!eqLike(a) || !eqLike(b)) return { status: "unknown", note: "A new part of the work starts here." };
-    // Same equation moved around or multiplied through: one is a constant multiple of the other.
-    if (a.kind === "eq" && b.kind === "eq") {
+    // Same equation moved around or multiplied through: one is a constant multiple of the other. In one letter
+    // the solutions are compared anyway, which also catches a point where one has no value ((x^2 - 4)/(x - 2)).
+    if (a.kind === "eq" && b.kind === "eq" && [...new Set([...a.vars, ...b.vars])].length > 1) {
       const vars = [...new Set([...a.vars, ...b.vars])].sort();
       if (proportional(a.f, b.f, vars)) return { status: "ok", note: "" };
     }
@@ -332,12 +356,37 @@
     if (sa.all && sb.all) return { status: "ok", note: "" };
     if (sa.all !== sb.all) return { status: "wrong", note: sa.all ? `The line before is true for every ${v}, and this one isn't.` : `This is true for every ${v}, and the line before isn't.` };
     const has = (xs, x) => xs.some((y) => Math.abs(y - x) < 1e-5 * (1 + Math.abs(x)));
-    const lost = sa.set.filter((x) => !has(sb.set, x)), extra = sb.set.filter((x) => !has(sa.set, x));
-    if (!lost.length && !extra.length) return { status: "ok", note: sa.set.length ? "" : "Neither has a solution between -60 and 60." };
+    // A listed answer outside -60..60 (x = ±70) is checked in the other line itself.
+    const solves = (l, x) => {
+      if (l.kind === "roots") return has(l.values, x);
+      // at the nearby simple number when there is one (2, not 1.9999999999999996), where a gap shows
+      const snap = Math.round(x * 6) / 6;
+      if (Math.abs(snap - x) < 1e-6) x = snap;
+      const y = l.f({ [v]: x });
+      if (!Number.isFinite(y)) return false;
+      const near = Math.max(Math.abs(l.f({ [v]: x + 0.5 })) || 0, Math.abs(l.f({ [v]: x - 0.5 })) || 0);
+      return Math.abs(y) <= 1e-7 * (1 + near);
+    };
+    let lost = sa.set.filter((x) => !has(sb.set, x) && !solves(b, x)), extra = sb.set.filter((x) => !has(sa.set, x) && !solves(a, x));
+    // x = 0.33 for 1/3: a rounded answer matches when each typed value rounds the true one at its own places.
+    if (b.kind === "roots" && lost.length && lost.length === extra.length && (b.decs || []).some((d) => d != null)) {
+      const placesOf = (x) => { const i = b.values.findIndex((y) => Math.abs(y - x) < 1e-12); return i >= 0 ? b.decs[i] : null; };
+      const left = [...lost];
+      const matched = extra.every((x) => {
+        const d = placesOf(x);
+        if (d == null) return false;
+        const i = left.findIndex((y) => Math.abs(y - x) <= 0.5 * 10 ** -d + 1e-12);
+        if (i < 0) return false;
+        left.splice(i, 1);
+        return true;
+      });
+      if (matched) return { status: "ok", note: "Rounded." };
+    }
+    if (!lost.length && !extra.length) return { status: "ok", note: sa.set.length || sb.set.length ? "" : "Neither has a solution between -60 and 60." };
     // sin x = 0.5 → x = π/6: one of many; fine when the question asks for one.
     if (lost.length && !extra.length && sb.set.length && sa.set.length > 4) return { status: "unknown", note: `This is one of many solutions (the line before has ${sa.set.length} between -60 and 60). Fine if the question asks for one, like the one between 0 and 2π.` };
     if (lost.length && !extra.length) return { status: "wrong", note: `A solution was lost here: ${list(lost)} solves the line before but not this one.` };
-    if (extra.length && !lost.length) return { status: "wrong", note: `An answer was added here: ${list(extra)} solves this but not the line before. (Squaring or multiplying by ${v} can do this; check answers in the first line.)` };
+    if (extra.length && !lost.length) return { status: "wrong", note: `An answer was added here: ${list(extra)} solves this but not the line before. (Squaring both sides, multiplying by ${v} or cancelling a factor can do this; check each answer in the first line.)` };
     return { status: "wrong", note: `This has different solutions: ${list(sa.set) || "none"} before, ${list(sb.set) || "none"} now.` };
   }
 
@@ -362,6 +411,9 @@
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const MARK = { ok: "✓", wrong: "✗", unknown: "?", unread: "?", start: "•" };
   function open(initial = "") {
+    const already = document.querySelector(".math-panel");
+    if (already) { const b = already.querySelector("textarea"); if (initial) b.value = initial; b.focus(); return null; }
+    const back = document.activeElement;
     const o = el("div", "overlay");
     const p = el("div", "panel math-panel");
     p.setAttribute("role", "dialog");
@@ -386,7 +438,7 @@
     p.append(box, row, out, foot);
     o.appendChild(p);
     document.body.appendChild(o);
-    const close = () => { o.remove(); document.removeEventListener("keydown", esc, true); };
+    const close = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
     const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
     document.addEventListener("keydown", esc, true);
     x.onclick = close;

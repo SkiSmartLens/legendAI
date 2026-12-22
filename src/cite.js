@@ -181,12 +181,19 @@
     const raw = String(src.title || "").trim();
     const short = raw.split(/[:?!.]/)[0].split(" ").slice(0, 4).join(" ");
     let who = "";
-    if (names.length === 1) who = lastOf(names[0]);
+    // MLA: a group with the site's own name isn't the author, so the entry and this start with the title.
+    const siteGroup = names.length === 1 && names[0].org && src.site && names[0].org.toLowerCase() === String(src.site).trim().toLowerCase();
+    if (style === "mla" && siteGroup) who = "";
+    else if (names.length === 1) who = lastOf(names[0]);
     else if (names.length === 2) who = `${lastOf(names[0])} ${style === "apa" ? "&" : "and"} ${lastOf(names[1])}`;
+    else if (names.length === 3 && style === "chicago") who = `${lastOf(names[0])}, ${lastOf(names[1])}, and ${lastOf(names[2])}`;
     else if (names.length > 2) who = `${lastOf(names[0])} et al.`;
-    if (style === "apa") return `(${who || `*${sentenceCase(short)}*`}, ${d ? d.y : "n.d."})`;
-    if (style === "chicago") return `(${who || `“${titleCase(short)}”`}${d ? ` ${d.y}` : " n.d."})`;
-    return `(${who || `“${titleCase(short)}”`})`;
+    // Nothing to go by: the site, else the page's address
+    const fallback = String(src.site || "").trim() || String(src.url || "").replace(/^https?:\/\/(www\.)?/, "").split("/")[0] || "Untitled";
+    const titled = (wrap) => (short ? wrap(short) : fallback);
+    if (style === "apa") return `(${who || titled((t) => `*${sentenceCase(t)}*`)}, ${d ? d.y : "n.d."})`;
+    if (style === "chicago") return `(${who || titled((t) => `“${titleCase(t)}”`)}${d ? ` ${d.y}` : ", n.d."})`;
+    return `(${who || titled((t) => `“${titleCase(t)}”`)})`;
   }
   /** The sources the canvas cites from: the open chat's project's, else the ones kept without a project. */
   const LOOSE = "nh-cite-sources";
@@ -379,6 +386,8 @@
     const { project, list } = sourcesHere();
     const st = pickedStyle;
     const insert = (t) => {
+      // While New Horizon is rewriting the canvas, its new version would land on top of this.
+      if (textarea.readOnly || canvas?.busy) { setToast?.("Wait until New Horizon has finished changing the writing, then cite.", 5000); return; }
       textarea.focus();
       const plain = asPlain(t);
       if (!document.execCommand?.("insertText", false, plain)) textarea.setRangeText(plain, textarea.selectionStart, textarea.selectionEnd, "end");

@@ -9,7 +9,9 @@
   if (!text || !quick) return;
   const KEY = "nh-rubric";
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
-  const project = () => (current?.project ? projects.find((p) => p.id === current.project) : null) || null;
+  const projectNow = () => current?.project || null;
+  let openedFor = null; // the chat's project when the panel opened: its rubric is the one shown and kept
+  const project = () => (openedFor ? projects.find((p) => p.id === openedFor) : null) || null;
   const savedRubric = () => { const p = project(); if (p) return p.rubric || ""; try { return localStorage.getItem(KEY) || ""; } catch { return ""; } };
   const keepRubric = (r) => {
     const p = project();
@@ -27,7 +29,10 @@
 
   /** The parts of a model's answer that can be shown, or null. */
   function read(answer) {
-    const root = typeof studyParseJSON === "function" ? studyParseJSON(answer) : null;
+    let root = null;
+    const whole = String(answer).match(/\{[\s\S]*\}/);
+    try { root = whole ? JSON.parse(whole[0]) : null; } catch { /* below: the forgiving reader */ }
+    if (!root && typeof studyParseJSON === "function") root = studyParseJSON(answer);
     const list = typeof studyList === "function" ? studyList(root, ["criteria", "rubric", "items", "rows"]) : [];
     const s = (v) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "").replace(/\s+/g, " ").trim();
     const rows = list.map((x) => ({ name: s(x?.name || x?.criterion || x?.category), score: s(x?.score ?? x?.level ?? x?.grade), evidence: s(x?.evidence || x?.quote).replace(/^["“”']+|["“”']+$/g, ""), fix: s(x?.fix || x?.suggestion || x?.improve) }))
@@ -57,10 +62,15 @@
     return null;
   }
 
-  let panel = null;
-  function close() { panel?.remove(); panel = null; }
+  let panel = null, running = false;
+  function close() {
+    if (running) abort?.abort(); // closing stops a check that's still reading
+    panel?.remove();
+    panel = null;
+  }
   function open() {
     if (panel) { panel.querySelector("textarea")?.focus(); return; }
+    openedFor = projectNow();
     panel = el("section", "rubric-panel");
     panel.setAttribute("aria-label", "Check against a rubric");
     const head = el("div", "rubric-head");
@@ -85,6 +95,15 @@
   }
 
   async function check(box, go, note, out) {
+    // Another chat (another project) is open in the canvas now: show its rubric instead of saving over it.
+    if (projectNow() !== openedFor) {
+      if (box.value.trim()) keepRubric(box.value.trim());
+      openedFor = projectNow();
+      box.value = savedRubric();
+      out.replaceChildren();
+      note.textContent = "This chat belongs to another project, so its rubric is shown now. Press Check again.";
+      return;
+    }
     const rubric = box.value.trim();
     const writing = text.value;
     if (!rubric) { note.textContent = "Paste the rubric first."; box.focus(); return; }
@@ -108,6 +127,7 @@
     const msgs = engine.tools ? [{ role: "system", content: CHAT_SYSTEM }, { role: "user", content: prompt }] : [{ role: "user", content: prompt }];
     canvas.busy = true;
     busy = true;
+    running = true;
     abort = new AbortController();
     updateSend();
     canvasButtons();
@@ -124,6 +144,7 @@
     }
     canvas.busy = false;
     busy = false;
+    running = false;
     updateSend();
     canvasButtons();
     go.disabled = false;

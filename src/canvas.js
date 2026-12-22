@@ -112,7 +112,7 @@ function canvasButtons() {
   const word = $("canvas-docx");
   if (word) word.hidden = !canvas || !!canvas.code || !window.NHDocx || !invoke || WEB; // 0.8: text, not code
   const cite = $("canvas-cite");
-  if (cite) cite.hidden = !canvas || !!canvas.code || !window.NHCite; // 0.8: citations (cite.js)
+  if (cite) { cite.hidden = !canvas || !!canvas.code || !window.NHCite; cite.disabled = !!canvas?.busy; } // 0.8: citations (cite.js)
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
   cv.go.disabled = !!canvas?.busy;
   cv.ask.disabled = !!canvas?.busy;

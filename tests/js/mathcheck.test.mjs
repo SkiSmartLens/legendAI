@@ -52,3 +52,18 @@ test("notes in words are left out, and what can't be read says so", () => {
   // one answer of many (sin x = 1/2) isn't called wrong
   assert.equal(M.check("sin(x) = 0.5\nx = pi/6")[1].status, "unknown");
 });
+
+test("what students write: sin 2x, sin^-1, 1,000, rounded answers, big answers, a leading minus", () => {
+  assert.equal(statuses("sin 2x\n= 2 sin x cos x"), "start ok");
+  assert.equal(statuses("sin^-1(0.5)\n= pi/6"), "start ok");
+  assert.equal(statuses("x/10 = 100\nx = 1,000"), "start ok");
+  assert.equal(statuses("3x = 1\nx = 0.33"), "start ok");
+  assert.equal(statuses("x^2 = 2\nx = ±1.41"), "start ok");
+  assert.equal(statuses("3x = 1\nx = 0.4"), "start wrong");
+  assert.equal(statuses("x^2 = 4900\nx = ±70"), "start ok");
+  assert.equal(statuses("- x = 3\nx = -3"), "start ok");
+  assert.equal(statuses("x^2 - 6x + 4 = 0\nx = (6 ± sqrt(20))/2"), "start ok");
+  assert.equal(statuses("xyz = 6"), "unread");
+  // cancelling (x - 2) brings in x = 2, where the first line has no value
+  assert.match(M.check("(x^2 - 4)/(x - 2) = 4\nx + 2 = 4")[1].note, /added.*x = 2/);
+});
