@@ -102,7 +102,7 @@
         { type: "ask", title: "Read each document", model: "auto", each: true, prompt: "From the document below, take these values: {{input}}.\nAnswer with one CSV line only (no header, no other words), the values in that order. Put quotes around a value that contains a comma. Leave a value empty when the document doesn't say.\n\nDocument \"{{name}}\":\n{{file}}" },
         { type: "text", title: "Add the header row", text: "{{input}}\n{{previous}}" },
         { type: "approve", title: "Check the table" },
-        { type: "save", title: "Save as a spreadsheet", to: "file", name: "table.csv" },
+        { type: "save", title: "Save as a spreadsheet", to: "file", name: "table.xlsx" },
       ],
     },
     {
@@ -493,7 +493,8 @@
     const wf = flows.find((f) => f.id === run.flow);
     switch (step.to) {
       case "file": {
-        const name = fill(step.name || `${wf?.name || "result"}.txt`, run, i).replace(/[\\/:*?"<>|]+/g, " ").trim() || "result.txt";
+        let name = fill(step.name || `${wf?.name || "result"}.txt`, run, i).replace(/[\\/:*?"<>|]+/g, " ").trim() || "result.txt";
+        if (/\.xlsx$/i.test(name) && (!T?.invoke || window.NH_WEB)) name = name.replace(/\.xlsx$/i, ".csv"); // the browser version: CSV
         if (/\.xlsx$/i.test(name)) { // 0.8: an Excel file from the result's tables, or its CSV (docx.js)
           if (!window.NHDocx) throw new Error("Excel files can be saved in the New Horizon app.");
           const tables = NHDocx.tablesIn(text);

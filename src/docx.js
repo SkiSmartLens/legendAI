@@ -157,7 +157,7 @@
     }
     return out;
   }
-  /** Comma- or tab-separated text (every line with the same number of fields, two or more). */
+  /** Comma- or tab-separated text (two or more fields in the first row and in most others). */
   function csvRows(text) {
     const t = String(text || "").replace(/^```[a-z]*\n?|\n?```\s*$/gim, "").trim();
     if (!t) return null;
@@ -173,8 +173,10 @@
       else if (ch !== "\r") cell += ch;
     }
     row.push(cell.trim()); rows.push(row);
-    const n = rows[0].length;
-    return n >= 2 && rows.every((r) => r.length === n) ? rows : null;
+    // A row with fewer fields (a value the model left out) is filled with empty cells.
+    const n = Math.max(...rows.map((r) => r.length));
+    if (rows[0].length < 2 || rows.filter((r) => r.length >= 2).length < rows.length / 2) return null;
+    return rows.map((r) => (r.length < n ? [...r, ...Array(n - r.length).fill("")] : r));
   }
   const colName = (c) => { let s = ""; for (c++; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s; return s; };
   /** A number as Excel should keep it ("1,234.5", "$12", "45%" count; "007" and long codes stay text). */
