@@ -181,7 +181,8 @@ Extensions, each a full page.
   7 days, with how many days in a row you've studied. Counted on this computer only.
 - **Study a function** (Go anywhere): type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out its domain, zeros,
   y-intercept, holes, vertical, horizontal and slant asymptotes, end behaviour, turning points, where it goes up
-  and down, and whether it's even or odd, with a graph. Found numerically on this computer, without a model; Ask
+  and down, and whether it's even or odd, with a graph. When it's a parent function moved and stretched
+  (y = 2(x - 3)^2 + 1, √x, |x|, 1/x, bˣ, sine and cosine), it names the parent and each change in words. Found numerically on this computer, without a model; Ask
   how to find these asks the model to show the steps by hand. A question in the chat about one function's
   asymptotes, domain, zeros or turning points carries these facts to the model, so even a small one gets them right.
 - **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out
