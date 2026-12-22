@@ -8,19 +8,45 @@
   const ok = Number.isFinite;
   const small = (v) => Math.abs(v) < 1e-9;
   const nice = (v) => (small(v) ? "0" : window.NHFunc?.nice ? window.NHFunc.nice(v) : String(Number(v.toPrecision(6))));
-  const plain = (v) => String(Number(v.toPrecision(12)));
+  // Plain digits for the graph's reader, never 1e-18 (it reads e as 2.718…); leftovers of rounding are 0.
+  const plain = (v) => { if (Math.abs(v) < 1e-9) return "0"; const t = Number(v.toPrecision(12)); return /e/i.test(String(t)) ? t.toFixed(12).replace(/\.?0+$/, "") : String(t); };
   /** "(x - 2)", "(x + 1)", "x" */
   const shift = (v, h) => (small(h) ? v : `(${v} ${h > 0 ? "-" : "+"} ${nice(Math.abs(h))})`);
   const pt = (x, y) => `(${nice(x)}, ${nice(y)})`;
   /** A number in front of something: none for 1, "-" for -1. */
   const cf = (v) => { if (Math.abs(v - 1) < 1e-12) return ""; if (Math.abs(v + 1) < 1e-12) return "-"; const t = nice(v); return /[\/√]/.test(t) ? `(${t})` : t; }; // (4/3)x, not 4/3x
-  /** "/9", or nothing for /1. */
-  const over = (v) => (Math.abs(v - 1) < 1e-12 ? "" : `/${nice(v)}`);
+  /** "/9", "/(36/5)", or nothing for /1. */
+  const over = (v) => { if (Math.abs(v - 1) < 1e-12) return ""; const t = nice(v); return /[\/√]/.test(t) ? `/(${t})` : `/${t}`; };
+  /** An exact length where there is one: 2√7 (not √28), √13, √(14/3); else the rounded number. */
+  const exact = (v) => {
+    if (small(v)) return "0";
+    const sign = v < 0 ? "-" : "", q = v * v;
+    for (let d = 1; d <= 12; d++) {
+      const n = Math.round(q * d);
+      if (n > 0 && Math.abs(q - n / d) < 1e-9 * (1 + q)) {
+        // √(n/d) = √(n·d)/d, with the square factor taken out: k√m/d
+        let m = n * d, k = 1;
+        for (let f = 2; f * f <= m; f++) while (m % (f * f) === 0) { m /= f * f; k *= f; }
+        const g = (function gcd(a, b) { return b ? gcd(b, a % b) : a; })(k, d);
+        const kk = k / g, dd = d / g;
+        const top = m === 1 ? String(kk) : `${kk === 1 ? "" : kk}√${m}`;
+        return sign + (dd === 1 ? top : m === 1 ? `${kk}/${dd}` : `${top}/${dd}`);
+      }
+    }
+    return nice(v);
+  };
+  /** Two points either side of the centre: "(-1 ± √13, 2)" (or "(2, -1 ± 3)" upright), worked out when that's whole. */
+  const pair = (h, k, off, level) => {
+    const o = exact(off);
+    if (!/[√\/]/.test(o)) return level ? `${pt(h - off, k)} and ${pt(h + off, k)}` : `${pt(h, k - off)} and ${pt(h, k + off)}`;
+    const c = (z) => (small(z) ? "" : `${nice(z)} `);
+    return level ? `(${c(h)}± ${o}, ${nice(k)})`.replace("( ±", "(±").replace("(± ", "(±") : `(${nice(h)}, ${c(k)}± ${o})`.replace(", ± ", ", ±");
+  };
 
   /** The equation as A x² + B xy + C y² + D x + E y + F = 0, read from its values at a few points and then
    *  checked at others (so anything that isn't of degree 2 in x and y is turned down). */
   function coefficients(src) {
-    const s = String(src || "").replace(/[−–]/g, "-").replace(/²/g, "^2");
+    const s = String(src || "").replace(/[−–]/g, "-").replace(/²/g, "^2").replace(/X/g, "x").replace(/Y/g, "y");
     const parts = s.split("=");
     if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) throw new Error("Write one equation in x and y with one = sign, like x^2 + y^2 = 25.");
     const L = NHMath.parse(parts[0]), R = NHMath.parse(parts[1]);
@@ -51,31 +77,31 @@
       const h = -D / (2 * A), k = -E / (2 * C), Rr = A * h * h + C * k * k - F;
       if (A * C > 0) {
         const a2 = Rr / A, b2 = Rr / C; // (x - h)²/a2 + (y - k)²/b2 = 1
-        if (small(Rr)) return { kind: "a point (a degenerate ellipse)", standard: `${shift("x", h)}² + ${shift("y", k)}² = 0`, facts: [["The only point", pt(h, k)]], graph: [], range: null };
-        if (a2 < 0) return { kind: "no points (nothing satisfies it)", standard: `${cf(A)}${shift("x", h)}² + ${cf(C)}${shift("y", k)}² = ${nice(Rr)}`, facts: [["Why", "A sum of squares can't equal a negative number."]], graph: [], range: null };
+        if (small(Rr)) return { kind: "a point (a degenerate ellipse)", standard: `${cf(A / Math.abs(A))}${cf(Math.abs(A))}${shift("x", h)}² + ${cf(Math.abs(C))}${shift("y", k)}² = 0`.replace(/^-/, ""), facts: [["The only point", pt(h, k)]], graph: [], range: null };
+        if (a2 < 0) return { kind: "no points (nothing satisfies it)", standard: (A < 0 ? `${cf(-A)}${shift("x", h)}² + ${cf(-C)}${shift("y", k)}² = ${nice(-Rr)}` : `${cf(A)}${shift("x", h)}² + ${cf(C)}${shift("y", k)}² = ${nice(Rr)}`), facts: [["Why", "A sum of squares can't equal a negative number."]], graph: [], range: null };
         if (Math.abs(a2 - b2) < 1e-9 * Math.max(a2, b2)) {
           const r = Math.sqrt(a2);
-          facts.push(["Centre", pt(h, k)], ["Radius", nice(r)]);
+          facts.push(["Centre", pt(h, k)], ["Radius", exact(r)]);
           return { kind: "a circle", standard: `${shift("x", h)}² + ${shift("y", k)}² = ${nice(a2)}`, facts, graph: [`y = ${plain(k)} + sqrt(${plain(a2)} - (x - ${plain(h)})^2)`, `y = ${plain(k)} - sqrt(${plain(a2)} - (x - ${plain(h)})^2)`], range: [h - r, h + r, k - r, k + r] };
         }
         const a = Math.sqrt(a2), b = Math.sqrt(b2), wide = a2 > b2, cc = Math.sqrt(Math.abs(a2 - b2));
         facts.push(["Centre", pt(h, k)]);
-        if (wide) facts.push(["Vertices", `${pt(h - a, k)} and ${pt(h + a, k)}`], ["Co-vertices", `${pt(h, k - b)} and ${pt(h, k + b)}`], ["Foci", `${pt(h - cc, k)} and ${pt(h + cc, k)}`], ["Major axis", `level, length ${nice(2 * a)}`], ["Minor axis", `length ${nice(2 * b)}`]);
-        else facts.push(["Vertices", `${pt(h, k - b)} and ${pt(h, k + b)}`], ["Co-vertices", `${pt(h - a, k)} and ${pt(h + a, k)}`], ["Foci", `${pt(h, k - cc)} and ${pt(h, k + cc)}`], ["Major axis", `upright, length ${nice(2 * b)}`], ["Minor axis", `length ${nice(2 * a)}`]);
+        if (wide) facts.push(["Vertices", pair(h, k, a, true)], ["Co-vertices", pair(h, k, b, false)], ["Foci", pair(h, k, cc, true)], ["Major axis", `level, length ${exact(2 * a)}`], ["Minor axis", `length ${exact(2 * b)}`]);
+        else facts.push(["Vertices", pair(h, k, b, false)], ["Co-vertices", pair(h, k, a, true)], ["Foci", pair(h, k, cc, false)], ["Major axis", `upright, length ${exact(2 * b)}`], ["Minor axis", `length ${exact(2 * a)}`]);
         return { kind: "an ellipse", standard: `${shift("x", h)}²${over(a2)} + ${shift("y", k)}²${over(b2)} = 1`, facts, graph: [`y = ${plain(k)} + ${plain(b)}*sqrt(1 - (x - ${plain(h)})^2/${plain(a2)})`, `y = ${plain(k)} - ${plain(b)}*sqrt(1 - (x - ${plain(h)})^2/${plain(a2)})`], range: [h - a, h + a, k - b, k + b] };
       }
       // A and C of opposite signs: a hyperbola (or two crossing lines when R = 0).
       if (small(Rr)) {
         const m = Math.sqrt(-A / C);
-        return { kind: "two crossing lines (a degenerate hyperbola)", standard: `${shift("y", k)} = ±${cf(m)}${shift("x", h)}`, facts: [["Crossing at", pt(h, k)]], graph: [`y = ${plain(k)} + ${plain(m)}*(x - ${plain(h)})`, `y = ${plain(k)} - ${plain(m)}*(x - ${plain(h)})`], range: [h - 5, h + 5, k - 5, k + 5] };
+        return { kind: "two crossing lines (a degenerate hyperbola)", standard: `${small(k) ? "y" : `y ${k > 0 ? "-" : "+"} ${nice(Math.abs(k))}`} = ±${cf(m)}${shift("x", h)}`, facts: [["Crossing at", pt(h, k)]], graph: [`y = ${plain(k)} + ${plain(m)}*(x - ${plain(h)})`, `y = ${plain(k)} - ${plain(m)}*(x - ${plain(h)})`], range: [h - 5, h + 5, k - 5, k + 5] };
       }
       const xFirst = Rr / A > 0; // opens left and right
       const a2 = Math.abs(xFirst ? Rr / A : Rr / C), b2 = Math.abs(xFirst ? Rr / C : Rr / A);
       const a = Math.sqrt(a2), b = Math.sqrt(b2), cc = Math.sqrt(a2 + b2);
       const slope = xFirst ? b / a : a / b;
       facts.push(["Centre", pt(h, k)], ["Opens", xFirst ? "left and right" : "up and down"]);
-      if (xFirst) facts.push(["Vertices", `${pt(h - a, k)} and ${pt(h + a, k)}`], ["Foci", `${pt(h - cc, k)} and ${pt(h + cc, k)}`]);
-      else facts.push(["Vertices", `${pt(h, k - a)} and ${pt(h, k + a)}`], ["Foci", `${pt(h, k - cc)} and ${pt(h, k + cc)}`]);
+      if (xFirst) facts.push(["Vertices", pair(h, k, a, true)], ["Foci", pair(h, k, cc, true)]);
+      else facts.push(["Vertices", pair(h, k, a, false)], ["Foci", pair(h, k, cc, false)]);
       facts.push(["Asymptotes", `y ${small(k) ? "" : `${k > 0 ? "-" : "+"} ${nice(Math.abs(k))} `}= ±${cf(slope)}${shift("x", h)}`]);
       const standard = xFirst ? `${shift("x", h)}²${over(a2)} - ${shift("y", k)}²${over(b2)} = 1` : `${shift("y", k)}²${over(a2)} - ${shift("x", h)}²${over(b2)} = 1`;
       const graph = xFirst
@@ -87,12 +113,18 @@
     }
     // One squared: a parabola. y² term: (y - k)² = 4p(x - h), opening left or right.
     if (!small(C)) {
-      if (small(D)) throw new Error("Only y is squared and there's no x term: that's one or two level lines, not a parabola.");
+      if (small(D)) { // C y² + E y + F = 0: how many y values?
+        const disc = E * E - 4 * C * F;
+        throw new Error(disc < -1e-12 ? "Only y is squared and there's no x term, and no y works: it has no points." : small(disc) ? "Only y is squared and there's no x term: that's one level line, not a parabola." : "Only y is squared and there's no x term: that's two level lines, not a parabola.");
+      }
       const k = -E / (2 * C), h = (C * k * k - F) / D, p = -D / (4 * C);
       facts.push(["Vertex", pt(h, k)], ["Opens", p > 0 ? "right" : "left"], ["Focus", pt(h + p, k)], ["Directrix", `x = ${nice(h - p)}`], ["Axis of symmetry", `y = ${nice(k)}`]);
       return { kind: "a parabola", standard: `${shift("y", k)}² = ${cf(4 * p)}${shift("x", h)}`, facts, graph: [`y = ${plain(k)} + sqrt(${plain(4 * p)}*(x - ${plain(h)}))`, `y = ${plain(k)} - sqrt(${plain(4 * p)}*(x - ${plain(h)}))`], range: [h - 6 * Math.abs(p) - 2, h + 6 * Math.abs(p) + 2, k - 6 * Math.abs(p) - 2, k + 6 * Math.abs(p) + 2] };
     }
-    if (small(E)) throw new Error("Only x is squared and there's no y term: that's one or two upright lines, not a parabola.");
+    if (small(E)) {
+      const disc = D * D - 4 * A * F;
+      throw new Error(disc < -1e-12 ? "Only x is squared and there's no y term, and no x works: it has no points." : small(disc) ? "Only x is squared and there's no y term: that's one upright line, not a parabola." : "Only x is squared and there's no y term: that's two upright lines, not a parabola.");
+    }
     const h = -D / (2 * A), k = (A * h * h - F) / E, p = -E / (4 * A);
     facts.push(["Vertex", pt(h, k)], ["Opens", p > 0 ? "up" : "down"], ["Focus", pt(h, k + p)], ["Directrix", `y = ${nice(k - p)}`], ["Axis of symmetry", `x = ${nice(h)}`]);
     return { kind: "a parabola", standard: `${shift("x", h)}² = ${cf(4 * p)}${shift("y", k)}`, facts, graph: [`y = ${plain(k)} + (x - ${plain(h)})^2/${plain(4 * p)}`], range: [h - 4 * Math.abs(p) - 3, h + 4 * Math.abs(p) + 3, k - 4 * Math.abs(p) - 3, k + 4 * Math.abs(p) + 3] };
