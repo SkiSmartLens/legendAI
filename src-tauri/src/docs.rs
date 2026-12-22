@@ -390,14 +390,19 @@ pub fn rtf_to_text(bytes: &[u8]) -> String {
 pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
     use std::io::Write;
     const OK: &[&str] = &["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/_rels/document.xml.rels", "docProps/core.xml",
-        "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml"];
-    // An Excel file's sheets: xl/worksheets/sheet1.xml .. sheet50.xml
-    let sheet = |p: &str| p.strip_prefix("xl/worksheets/sheet").and_then(|r| r.strip_suffix(".xml")).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..=50).contains(&n));
+        "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml",
+        "ppt/presentation.xml", "ppt/_rels/presentation.xml.rels", "ppt/slideMasters/slideMaster1.xml", "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+        "ppt/slideLayouts/slideLayout1.xml", "ppt/slideLayouts/_rels/slideLayout1.xml.rels", "ppt/theme/theme1.xml"];
+    // Numbered parts: an Excel file's sheets (1..50), a deck's slides and their links (1..100).
+    let numbered = |p: &str, pre: &str, post: &str, max: u32| {
+        p.strip_prefix(pre).and_then(|r| r.strip_suffix(post)).filter(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.starts_with('0')).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..=max).contains(&n))
+    };
+    let sheet = |p: &str| numbered(p, "xl/worksheets/sheet", ".xml", 50) || numbered(p, "ppt/slides/slide", ".xml", 100) || numbered(p, "ppt/slides/_rels/slide", ".xml.rels", 100);
     if parts.is_empty() {
         return Err("Nothing to save.".into());
     }
-    if parts.len() > OK.len() + 50 {
-        return Err("Too many parts for one file (50 sheets at most).".into());
+    if parts.len() > OK.len() + 250 {
+        return Err("Too many parts for one file (50 sheets or 100 slides at most).".into());
     }
     let mut buf = std::io::Cursor::new(Vec::new());
     {
@@ -405,7 +410,7 @@ pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (path, text) in parts {
             if !OK.contains(&path.as_str()) && !sheet(path) {
-                return Err(format!("`{path}` isn't part of a Word or Excel file."));
+                return Err(format!("`{path}` isn't part of a Word, Excel or PowerPoint file."));
             }
             z.start_file(path.as_str(), opts).map_err(|e| e.to_string())?;
             z.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
@@ -432,6 +437,9 @@ mod tests {
         assert!(office_zip(&[("xl/worksheets/sheet3.xml".into(), "<x/>".into())]).is_ok());
         assert!(office_zip(&[("xl/worksheets/sheet99.xml".into(), "<x/>".into())]).is_err());
         assert!(office_zip(&[("xl/worksheets/../../evil.xml".into(), "<x/>".into())]).is_err());
+        assert!(office_zip(&[("ppt/slides/slide7.xml".into(), "<x/>".into()), ("ppt/slides/_rels/slide7.xml.rels".into(), "<x/>".into())]).is_ok());
+        assert!(office_zip(&[("ppt/slides/slide07.xml".into(), "<x/>".into())]).is_err());
+        assert!(office_zip(&[("ppt/slides/slide+7.xml".into(), "<x/>".into())]).is_err());
         assert!(office_zip(&[]).is_err());
     }
 

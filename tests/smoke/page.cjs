@@ -1332,6 +1332,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const bad = parts.filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
       check(!bad.length && parts.some(([n]) => n === "xl/worksheets/sheet2.xml"), "an Excel file's parts are well-formed XML: " + (bad.join(", ") || "all"));
       fs.writeFileSync("/tmp/nh-xlsx-parts.json", JSON.stringify(parts));
+      const sl = w.NHPptx.slidesFrom("Intro line\n\n## Why plants need light\n\n- Photosynthesis\n  - makes sugar\n- Growth\n\n### Blue light\n\nIt helps leaves.\n\n## Results\n\n| Light | Height |\n|---|---|\n| Blue | 12 cm |", "Plants");
+      check(sl.length === 3 && sl[0].title === "Plants" && sl[1].title === "Why plants need light" && sl[1].points.length === 5 && sl[2].points[1].text.includes("Blue"), "an answer becomes slides: " + JSON.stringify(sl.map((s) => [s.title, s.points.length])));
+      const dk = w.NHPptx.deck("Plants & light", sl);
+      const badP = dk.parts().filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
+      check(dk.count === 4 && !badP.length, "a deck's parts are well-formed XML: " + (badP.join(", ") || "all"));
+      fs.writeFileSync("/tmp/nh-pptx-parts.json", JSON.stringify(dk.parts()));
       check(w.NHDocx.csvRows("name,total\n\"Smith, J\",12\nLee,3").length === 3, "CSV text becomes rows");
     }
     $("#cm-export-docx").click();

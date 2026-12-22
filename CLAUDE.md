@@ -121,6 +121,9 @@ models. See README.md for features and build steps.
   NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
   csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
+- Slides: pptx.js (NHPptx.slidesFrom(md, title) -> [{title, points}], deck(title, slides).parts(); # and ## start a
+  slide, 8 points a slide; blank layout with explicit text boxes; office_zip allows ppt parts and slide1..100).
+  Checked with python-pptx and LibreOffice (/tmp/pptxcheck.py, /tmp/nh-pptx-parts.json from the page test).
 - main.js: copyRich (text/html + text/plain), per-chat unsent text (drafts Map, swapDraft in openChat/newChat),
   #cm-outline Go to a question, chatCost/#cm-cost. prompts.js fills {{today}}/{{time}}.
 - Chat menu "Name it from the chat" (#cm-title; askOnce on the first 12 items; local when the chat or its project

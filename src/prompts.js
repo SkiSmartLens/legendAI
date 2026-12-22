@@ -13,6 +13,7 @@
     { name: "translate", text: "Translate this into English, keeping the tone:\n\n" },
     { name: "plan", text: "Make a step-by-step plan for this, with what to do first and what could go wrong: " },
     { name: "pros-cons", text: "List the pros and cons of this, then say which way you'd lean and why: " },
+    { name: "slides", text: "Make a slide deck about this. Start each slide with a ## title, then 3 to 5 short bullet points (no full paragraphs). Then pick More, Save as slides under the answer: " },
     { name: "study", text: "Quiz me on this topic with 5 questions, one at a time, and tell me after each answer what I got right or wrong: " },
   ];
   let mine = (() => { try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v.filter((p) => p && p.name && typeof p.text === "string") : []; } catch { return []; } })();

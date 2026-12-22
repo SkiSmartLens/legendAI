@@ -109,6 +109,9 @@ Extensions, each a full page.
   project can keep a web page as a reference file and read it again later.
 - **Word documents:** save an answer (More), a whole chat (chat menu), the canvas (Word) or a workflow's result
   (a save step with a .docx name) as a .docx with headings, lists, tables, links and code.
+- **Slides:** More → Save as slides turns an answer into a PowerPoint deck (each heading starts a slide); the
+  built-in /slides prompt asks for an answer shaped that way.
+- **Excel:** an answer's tables (More → Save the table as Excel) and workflow results (a save step named .xlsx).
 - **Small things:** Copy keeps an answer's formatting for Word and email; each chat keeps its own unsent message;
   Go to a question (chat menu) jumps around a long chat; the chat menu shows what its cloud answers cost; saved
   prompts fill in {{today}} and {{time}}.
