@@ -701,8 +701,10 @@ mod tests {
         // the file says it was last changed in 2001
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         std::fs::File::options().write(true).open(&src).unwrap().set_modified(old).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 - 5;
+        // File times come from a coarse clock that can trail the real one by a few ms (a "jiffy"), so the gap
+        // between the old change and the move is made wide and the line drawn in its middle.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let since = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 - 100;
         std::fs::rename(&src, d.join("old.md")).unwrap(); // moved in now
         let got = fresh(&d, since, &[], None, u64::MAX, 10);
         assert_eq!(got.len(), 1, "a moved-in file with an old modified time still counts");
