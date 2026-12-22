@@ -94,6 +94,15 @@ models. See README.md for features and build steps.
   chat being answered (swaps `current` around chatMessages).
 - Chat export as a web page (main.js chatAsHtml; answers through markdown(), so escaped). Workflows: Duplicate,
   starter templates offered one by one.
+- Chat: `chat.model` (chat menu "Model for this chat"; router.js decide, before the project's model; privacy
+  wins), message times (`ts` set where items are pushed; main.js msgTime; rowKey has the day), Ask about this
+  (quote.js: picked words in an answer go to the message box as a quote).
+- Knowledge: earlier questions (localStorage `nh-knowledge-asks`, showAnswer/openRef), Knowledge → Chats bulk
+  move / keep here / delete (manageChats). Saved answers live in db kv "saved".
+- Workflows: `eachLine` ask steps ({{item}}, list lines of the step before, 30 at most), {{week}} (this week's
+  chats; private chats, other Local only projects and other projects that ask first are left out), Weekly review.
+- Projects: once-a-day toast for tasks due today or late (localStorage `nh-due-told`).
+- Models: Routing "Try a question" (decide for the open chat, nothing sent), Cloud providers "Test all".
 - Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool
   call index capped (MAX_TOOL_CALLS); input estimated from the request when a provider sends no counts.
 - Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app

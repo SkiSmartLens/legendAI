@@ -92,6 +92,13 @@ Extensions, each a full page.
 - **Projects:** "Bring in earlier chats" (each question brings the matching parts of the project's other chats),
   Save a report, sort and find, and drop files on a project's page to add them.
 - **Export a chat as a web page** that opens in any browser, and Duplicate for workflows.
+- **A model for one chat** (its menu), **Ask about this** (pick words in an answer to ask about them), and the
+  time each message arrived.
+- **Knowledge** keeps your earlier questions, and Knowledge → Chats moves, keeps here or deletes many chats at once.
+- **Workflows:** a step can run once for each line of the one before ({{item}}), {{week}} lists this week's chats,
+  and a Weekly review template.
+- **Routing:** try a question to see which model would answer it (nothing is sent). **Test all** checks every
+  cloud provider at once. A daily word when project tasks are due.
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
