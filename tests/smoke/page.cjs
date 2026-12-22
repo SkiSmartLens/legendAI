@@ -99,6 +99,7 @@ const invoke = async (cmd, args = {}) => {
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
     case "folder_new_files": return calls.newFiles ? calls.newFiles.splice(0) : [];
     case "save_office_file": calls.office = args; return true;
+    case "gpu_info": return { name: "NVIDIA GeForce RTX 3060", kind: "nvidia", dedicated: true };
     case "voice_info": return { available: true, installed: true, downloading: false, size: 148000000 };
     case "voice_transcribe": calls.heard = (calls.heard || 0) + 1; return `piece ${calls.heard} said`;
     case "autobackup_get": return calls.ab || { dir: null, last: 0 };
@@ -544,6 +545,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(100);
     check(w.NHWorkflows.runs.length === before, "no new files, no run");
     flows.shift();
+  }
+  // On this computer: the graphics card, and what a dedicated one makes possible
+  {
+    w.NHShell.go("models", "computer");
+    await sleep(60);
+    const body = w.document.querySelector(".page-body")?.textContent || "";
+    check(/GraphicsNVIDIA GeForce RTX 3060/.test(body) && /install Ollama or LM Studio/.test(body), "the graphics card is shown with what it makes possible");
   }
   // Usage: chart and a monthly budget for all cloud models
   {

@@ -9,6 +9,7 @@
 
 mod agent;
 mod autobackup;
+mod gpu;
 mod crashlog;
 mod api;
 mod armpack;
@@ -1485,6 +1486,7 @@ pub fn run() {
             browser_new_key,
             save_text_file,
             save_office_file,
+            gpu::gpu_info,
             autobackup::autobackup_get,
             autobackup::autobackup_pick,
             autobackup::autobackup_off,

@@ -71,6 +71,19 @@
     const rec = (typeof models !== "undefined" ? models : []).find((m) => m.id === window.nhRecommended);
     if (rec) card("Best fit for this computer", rec.name);
     if (hw.children.length) pane.appendChild(hw);
+    // 0.8: the graphics card (gpu.rs), and what a dedicated one makes possible.
+    const T = window.__TAURI__?.core;
+    if (T?.invoke) {
+      const tip = el("p", "msg-line");
+      hw.after(tip);
+      T.invoke("gpu_info").then((g) => {
+        if (!g) return;
+        card("Graphics", g.name);
+        if (!hw.parentNode) { pane.firstChild.after(hw); hw.after(tip); }
+        if (g.dedicated) tip.textContent = `New Horizon's own models run on the processor. To run bigger models faster on your ${g.kind === "nvidia" ? "NVIDIA" : "AMD"} card, install Ollama or LM Studio: New Horizon finds them and adds their models under Cloud providers, and they still run on this computer.`;
+        else if (g.kind === "apple") tip.textContent = "Apple chips share memory with the graphics, so the Memory above is what models can use.";
+      }).catch(() => {});
+    }
     const list = (typeof models !== "undefined" ? models : []).filter((m) => m.installed);
     const rows = el("div", "row-list");
     if (!list.length) rows.appendChild(el("p", "empty-note", "No model is downloaded yet."));
