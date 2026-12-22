@@ -82,11 +82,19 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<DocText, String> {
         Err(_) => return Err("I couldn't read this file. It may be damaged.".into()),
     };
     let text = tidy(&text);
-    let words = text.split_whitespace().count() as u32;
+    // Counted without the page markers (read_pdf), which aren't the document's own words.
+    let own: String = text.lines().filter(|l| !is_page_marker(l)).collect::<Vec<_>>().join("\n");
+    let words = own.split_whitespace().count() as u32;
     // Scanned pages are pictures: the PDF has pages but next to no letters on them.
-    let letters = text.chars().filter(|c| c.is_alphanumeric()).count() as u32;
+    let letters = own.chars().filter(|c| c.is_alphanumeric()).count() as u32;
     let scanned = kind == "pdf" && pages.unwrap_or(0) > 0 && letters < 5 * pages.unwrap_or(0);
     Ok(DocText { text, pages, words, kind, scanned })
+}
+
+/// A "[Page 12]" line that read_pdf puts before each page.
+fn is_page_marker(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("[Page ") && t.ends_with(']') && t[6..t.len() - 1].chars().all(|c| c.is_ascii_digit()) && t.len() > 7
 }
 
 /// Collapse runs of blank lines and trailing spaces, which PDFs and Word files produce a lot of.
@@ -131,6 +139,10 @@ fn read_pdf(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
         }))
         .unwrap_or(false);
         if ok {
+            // 0.8: a page marker before each page of a longer PDF, so answers can say which page.
+            if pages > 1 && s.trim().len() > 0 {
+                text.push_str(&format!("[Page {page}]\n"));
+            }
             text.push_str(&s);
             text.push_str("\n\n");
         }
@@ -860,6 +872,11 @@ mod tests {
         assert!(d.text.contains("Hello PDF"), "{:?}", d.text);
         assert!(!d.scanned);
         assert_eq!(d.words, 2);
+    }
+
+    #[test]
+    fn page_markers_are_not_words() {
+        assert!(is_page_marker("[Page 12]") && is_page_marker(" [Page 1] ") && !is_page_marker("[Page ]") && !is_page_marker("[Page one]"));
     }
 
     #[test]
