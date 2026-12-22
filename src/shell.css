@@ -492,6 +492,12 @@
 .mathtools-group { display: grid; gap: 6px; }
 .mathtools-item[hidden], .mathtools-group[hidden] { display: none; }
 
+/* Binomial theorem (binomial.js) */
+.binom-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.binom-answer { margin: 10px 0 6px; overflow-wrap: anywhere; }
+.binom-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.binom-table th, .binom-table td { padding: 2px 14px 2px 0; text-align: left; }
+
 /* Limits (limits.js) */
 .lim-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .lim-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }

@@ -2018,6 +2018,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Binomial theorem
+    {
+      const B = (t) => w.NHBinom.expand(t).text;
+      check(B("(2x - 3)^5") === "32x⁵ − 240x⁴ + 720x³ − 1080x² + 810x − 243" && B("(x/2 + 1)^3") === "(1/8)x³ + (3/4)x² + (3/2)x + 1" && B("(x + x^2)^2") === "x² + 2x³ + x⁴" && B("(-2x + 3)^2") === "4x² − 12x + 9", "binomials expanded exactly: " + B("(-2x + 3)^2"));
+      const bp = w.NHBinom.open("(x + y)^4");
+      check(bp && /x⁴ \+ 4x³y \+ 6x²y² \+ 4xy³ \+ y⁴/.test(bp.out.textContent) && /1, 4, 6, 4, 1/.test(bp.out.textContent) && bp.out.querySelectorAll(".binom-table tr").length === 6, "the binomial panel: " + bp?.out.textContent.slice(0, 150));
+      bp.box.value = "(x + 1)^"; bp.go.click();
+      check(/Write it like/.test(bp.out.textContent), "a bad binomial is explained");
+      bp.close();
+    }
     // Limits: from values ever closer
     {
       const L = (f, a, d) => w.NHLimit.limit(f, a, d).text;
@@ -2119,7 +2129,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 18 && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 19 && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));
