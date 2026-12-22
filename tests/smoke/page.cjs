@@ -1344,6 +1344,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(50);
     check(calls.office && /\.docx$/.test(calls.office.name) && calls.office.parts.some(([n, x]) => n === "word/document.xml" && /<w:t xml:space="preserve">You<\/w:t>/.test(x)), "the chat menu exports the chat as a Word document: " + (calls.office?.name || "none"));
   }
+  // Study sets go elsewhere: flashcards for Anki or Quizlet, a quiz as a worksheet
+  {
+    const cards = run("studyKeep")({ kind: "cards", items: [{ front: "Light\tcolour", back: "Blue" }, { front: "Sun", back: "Star" }] });
+    const saved = calls.saved;
+    cards.querySelector("button").click();
+    await sleep(30);
+    check(calls.saved !== saved && calls.saved.text === "Light colour\tBlue\nSun\tStar\n", "flashcards save as tab-separated text: " + JSON.stringify(calls.saved?.text));
+    const quiz = run("studyKeep")({ kind: "quiz", items: [{ q: "Which light?", choices: ["Red", "Blue"], answer: 1, why: "Leaves take it up." }] });
+    quiz.querySelector("button").click();
+    await sleep(30);
+    const doc = calls.office?.parts.find(([n]) => n === "word/document.xml")?.[1] || "";
+    check(/worksheet\.docx$/.test(calls.office?.name || "") && /Answer key/.test(doc) && /B: Leaves take it up/.test(doc), "a quiz prints as a worksheet with an answer key: " + calls.office?.name);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

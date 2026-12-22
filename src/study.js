@@ -311,9 +311,36 @@ function studyView(s) {
     else box.appendChild(s.kind === "quiz" ? studyQuestion(s, save) : studyCard(s, save));
     if (s.note) box.appendChild(studyEl("p", "study-note", s.note));
     box.appendChild(studyEl("p", "study-note", "Made by New Horizon, which can make mistakes. Check anything that looks wrong against your notes."));
+    box.appendChild(studyKeep(s));
   };
   draw();
   return box;
+}
+
+/** 0.8: take a study set elsewhere: flashcards for Anki or Quizlet (tab-separated), a quiz as a printable worksheet. */
+function studyKeep(s) {
+  const row = studyEl("div", "study-keep");
+  const title = (typeof current === "object" && current?.title) || (s.kind === "quiz" ? "Quiz" : "Flashcards");
+  const clean = (t) => String(t ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  if (s.kind === "cards") {
+    row.appendChild(studyBtn("Save for Anki or Quizlet", "link-btn", () => {
+      const text = s.items.map((x) => `${clean(x.front)}\t${clean(x.back)}`).join("\n") + "\n";
+      saveText(fileNameFor(`${title} flashcards`, "txt"), text).then((ok) => { if (ok !== false) setToast("Saved. In Anki: File, Import. In Quizlet: Create, Import, then pick Tab between term and definition.", 9000); }).catch((e) => alert(e));
+    }));
+  } else if (window.NHDocx && invoke && !WEB) {
+    row.appendChild(studyBtn("Print as a worksheet", "link-btn", () => {
+      const md = [`# ${title}`, "", "Name: ____________________   Date: ____________", ""];
+      s.items.forEach((x, i) => {
+        md.push(`**${i + 1}. ${x.q}**`, "");
+        x.choices.forEach((c, j) => md.push(`- ${"ABCDEF"[j]}) ${c}`));
+        md.push("");
+      });
+      md.push("## Answer key", "");
+      s.items.forEach((x, i) => md.push(`${i + 1}. ${"ABCDEF"[x.answer]}${x.why ? `: ${x.why}` : ""}`));
+      NHDocx.save(fileNameFor(`${title} worksheet`, "docx"), NHDocx.doc(`${title} worksheet`).markdown(md.join("\n")));
+    }));
+  }
+  return row;
 }
 
 function studyQuestion(s, save) {
