@@ -486,6 +486,14 @@ pub const PAGE_JS: &str = r#"(() => {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn browser_steps_open_only_public_addresses() {
+        for bad in ["http://127.0.0.1:8789/", "http://localhost/", "http://192.168.1.1/admin", "http://router/", "https://nas.local./", "http://[::1]/", "http://169.254.169.254/latest"] {
+            assert!(public_address(bad).is_err(), "{bad}");
+        }
+        assert!(public_address("https://example.com/page").is_ok());
+    }
+
+    #[test]
     fn knows_each_browsers_extensions_page() {
         use std::path::Path;
         assert_eq!(browser_kind(Path::new(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")), ("Edge", "edge://extensions/"));
@@ -565,15 +573,3 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn browser_steps_open_only_public_addresses() {
-        for bad in ["http://127.0.0.1:8789/", "http://localhost/", "http://192.168.1.1/admin", "http://router/", "https://nas.local./", "http://[::1]/", "http://169.254.169.254/latest"] {
-            assert!(public_address(bad).is_err(), "{bad}");
-        }
-        assert!(public_address("https://example.com/page").is_ok());
-    }
-}
