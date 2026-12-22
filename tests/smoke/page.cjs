@@ -1314,6 +1314,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fs.writeFileSync("/tmp/nh-docx-parts.json", JSON.stringify(parts));
     $("#cm-export-docx").click();
     await sleep(50);
+    {
+      const wf = { id: "wf-docx", name: "Docx test", steps: [{ type: "text", title: "T", text: "# Report\n\n- a" }, { type: "save", title: "S", to: "file", name: "report.docx" }] };
+      w.NHWorkflows.flows.push(wf);
+      await w.NHWorkflows.start(wf, "");
+      await sleep(300);
+      check(calls.office?.name === "report.docx" && w.NHWorkflows.runs[0].steps[1].output === "Saved as report.docx.", "a workflow saves a Word document: " + w.NHWorkflows.runs[0].steps[1].output);
+      w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
+      w.NHShell.go("chat");
+      await sleep(30);
+    }
+    $("#cm-export-docx").click();
+    await sleep(50);
     check(calls.office && /\.docx$/.test(calls.office.name) && calls.office.parts.some(([n, x]) => n === "word/document.xml" && /<w:t xml:space="preserve">You<\/w:t>/.test(x)), "the chat menu exports the chat as a Word document: " + (calls.office?.name || "none"));
   }
   // Ctrl 1-6 open the sections

@@ -494,6 +494,11 @@
     switch (step.to) {
       case "file": {
         const name = fill(step.name || `${wf?.name || "result"}.txt`, run, i).replace(/[\\/:*?"<>|]+/g, " ").trim() || "result.txt";
+        if (/\.docx$/i.test(name)) { // 0.8: a Word document (docx.js)
+          if (!window.NHDocx) throw new Error("Word files can be saved in the New Horizon app.");
+          const ok = await NHDocx.save(name, NHDocx.doc(name.replace(/\.docx$/i, "")).markdown(text));
+          return ok === false ? "Not saved." : `Saved as ${name}.`;
+        }
         const body = /\.csv$/i.test(name) ? text.replace(/^```[a-z]*\n?|\n?```$/gim, "").trim() + "\n" : text;
         const ok = await saveText(name, body);
         return ok === false ? "Not saved." : `Saved as ${name}.`;
@@ -993,7 +998,7 @@
       for (const [v, t] of [["chat", "A new chat"], ["file", "A file"], ["tasks", "The project's tasks (one per list line)"], ["memory", "The project's memory (proposed)"], ["clipboard", "The clipboard"]]) { const o = el("option", null, t); o.value = v; if ((s.to || "chat") === v) o.selected = true; sel.appendChild(o); }
       sel.onchange = () => { s.to = sel.value; redraw(); };
       c.appendChild(sel);
-      if (s.to === "file") text("name", "File name, e.g. summary.md or table.csv");
+      if (s.to === "file") text("name", "File name, e.g. summary.md, table.csv or report.docx (a Word document)");
     }
     return c;
   }
