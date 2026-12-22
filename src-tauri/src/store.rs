@@ -169,6 +169,17 @@ pub fn write_file(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<(
     Ok(())
 }
 
+/// Removes the last good copy (`<file>.bak`) and a leftover `.tmp` of a settings file: after keys were moved
+/// out of it into the password store, the older copy would still hold them in plain text.
+pub fn drop_copies(path: &Path) {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let _guard = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    for ext in ["bak", "tmp"] {
+        let _ = fs::remove_file(dir.join(format!("{name}.{ext}")));
+    }
+}
+
 /// A settings file written by `write_file`: the file itself when it is whole JSON, else a complete
 /// `.tmp` (a crash between the renames), else the `.bak`, else whatever the file holds (None when
 /// there is none: the caller uses its defaults).

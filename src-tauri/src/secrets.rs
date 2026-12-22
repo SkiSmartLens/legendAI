@@ -121,12 +121,10 @@ impl Vault for File {
     }
 }
 
-/// Keys in memory only (tests).
-#[cfg(test)]
+/// Keys in memory only (tests, and a Linux start before the data folder is known: kept for this run only).
 #[derive(Default)]
 pub struct Memory(Mutex<HashMap<String, String>>);
 
-#[cfg(test)]
 impl Vault for Memory {
     fn get(&self, account: &str) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().get(account).cloned())
@@ -161,11 +159,16 @@ pub fn init(data_dir: PathBuf) {
 pub fn vault() -> &'static dyn Vault {
     VAULT
         .get_or_init(|| {
-            if system_works() {
+            // Windows and Mac always have a password store: a failed test there (a locked keychain, Deny) must
+            // not send keys to a file that the next launch doesn't look in. The file is for Linux without one.
+            if !cfg!(target_os = "linux") || system_works() {
                 Box::new(System)
             } else {
-                let path = FALLBACK.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("new-horizon-secrets.json"));
-                Box::new(File::new(path))
+                match FALLBACK.get().cloned() {
+                    Some(path) => Box::new(File::new(path)),
+                    // No data folder known yet: not the shared temporary folder, where another account could read it.
+                    None => Box::new(Memory::default()),
+                }
             }
         })
         .as_ref()
@@ -277,15 +280,27 @@ pub fn sweep(text: &str, also: &[String]) -> Result<(String, usize), String> {
 
 /// Turns the markers in a plugin's environment back into its keys, just before it starts.
 /// Only accounts under `plugin/` are read. A missing key gives a plain message.
-pub fn resolve_env(env: &mut HashMap<String, String>) -> Result<(), String> {
-    resolve_with(env, &|a| read(a))
+pub fn resolve_env(env: &mut HashMap<String, String>, server: Option<&str>) -> Result<(), String> {
+    resolve_for(env, server, &|a| read(a))
 }
 
+#[cfg(test)]
 pub fn resolve_with(env: &mut HashMap<String, String>, get: &dyn Fn(&str) -> Result<Option<String>, String>) -> Result<(), String> {
+    resolve_for(env, None, get)
+}
+
+/// With `server`: only that plugin's own keys (plugin/<server>/…), so one plugin's settings can't name
+/// another plugin's key and be handed it.
+pub fn resolve_for(env: &mut HashMap<String, String>, server: Option<&str>, get: &dyn Fn(&str) -> Result<Option<String>, String>) -> Result<(), String> {
     for (name, val) in env.iter_mut() {
         let Some(account) = account_of(val).map(String::from) else { continue };
         if !account.starts_with("plugin/") {
             return Err(format!("The plugin setting {name} names a key New Horizon doesn't keep."));
+        }
+        if let Some(s) = server {
+            if !account.starts_with(&format!("plugin/{s}/")) {
+                return Err(format!("The plugin setting {name} names another plugin's key, so it wasn't given. Add the key to this plugin itself."));
+            }
         }
         match get(&account)? {
             Some(k) => *val = k,
@@ -310,6 +325,8 @@ pub fn sweep_saved(path: &std::path::Path) {
         Ok((next, n)) if n > 0 => {
             if let Err(e) = crate::store::write_file(path, next.as_bytes(), false) {
                 eprintln!("plugin keys were stored but the settings file couldn't be saved: {e}");
+            } else {
+                crate::store::drop_copies(path); // the older copy still has the keys in plain text
             }
         }
         Ok(_) => {}

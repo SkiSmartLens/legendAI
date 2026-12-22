@@ -385,6 +385,11 @@ pub fn npm_plugin(base: &Path, spec: &str) -> Result<PathBuf, String> {
         .and_then(|t| serde_json::from_str(&t).ok())
         .ok_or_else(|| format!("{name} didn't install properly."))?;
     let bin = pick_bin(&pkg, name).ok_or_else(|| format!("{name} has no program to start."))?;
+    // The program it names must be inside its own package folder.
+    let bp = std::path::Path::new(&bin);
+    if bp.is_absolute() || bp.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::Prefix(_) | std::path::Component::RootDir)) {
+        return Err(format!("{name} names a program outside its own folder, so it wasn't started."));
+    }
     Ok(pd.join(bin))
 }
 

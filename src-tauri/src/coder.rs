@@ -1399,6 +1399,7 @@ pub fn change(root: &Path, path: &str, content: Option<String>, edits: Option<Ve
     change_with(root, path, how, apply, allow_outside)
 }
 
+#[cfg(test)]
 pub fn change_with(root: &Path, path: &str, how: How, apply: bool, allow_outside: Option<&str>) -> Result<Change, String> {
     change_checked(root, path, how, apply, allow_outside, None)
 }

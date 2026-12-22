@@ -132,7 +132,9 @@ pub fn move_token<R: Runtime>(app: &AppHandle<R>) {
     if crate::secrets::write(TOKEN_ACCOUNT, t).is_ok() {
         let s = Settings { token: crate::secrets::marker(TOKEN_ACCOUNT), ..s };
         if let (Ok(text), Ok(path)) = (serde_json::to_string_pretty(&s), settings_path(app)) {
-            let _ = crate::api::write_private(&path, text.as_bytes());
+            if crate::api::write_private(&path, text.as_bytes()).is_ok() {
+                crate::store::drop_copies(&path); // the older copy still has the token
+            }
         }
     }
 }

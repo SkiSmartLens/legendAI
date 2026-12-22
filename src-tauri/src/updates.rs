@@ -127,13 +127,17 @@ async fn check_and_download(app: &AppHandle) -> Result<(), String> {
     if !file.exists() {
         download_to(app, &update, &file).await?;
     }
-    // Check the signature now, so a damaged file is fetched again instead of failing at install.
-    let bytes = tokio::fs::read(&file).await.map_err(|e| format!("Couldn't read the update: {e}"))?;
-    let verified = update.verify(&bytes);
-    drop(bytes);
-    if let Err(e) = verified {
-        let _ = std::fs::remove_file(&file);
-        return Err(check_error(&format!("signature: {e}")));
+    // Check the signature now, so a damaged file is fetched again instead of failing at install. The check
+    // reads the whole file into memory: on a computer with little memory (a model may be loaded now) it is
+    // left to the install, when the model is stopped.
+    if crate::models::ram_gb() >= 12 {
+        let bytes = tokio::fs::read(&file).await.map_err(|e| format!("Couldn't read the update: {e}"))?;
+        let verified = update.verify(&bytes);
+        drop(bytes);
+        if let Err(e) = verified {
+            let _ = std::fs::remove_file(&file);
+            return Err(check_error(&format!("signature: {e}")));
+        }
     }
     *app.state::<Updates>().ready.lock().unwrap() = Some((update, file));
     set_status(app, json!({ "state": "ready", "version": version }));
@@ -209,9 +213,22 @@ async fn download_to(app: &AppHandle, update: &Update, file: &Path) -> Result<()
                 continue;
             }
         };
-        let append = res.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        let mut append = res.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        // A part that doesn't start where ours ends (the file changed on the server): start over.
+        if append {
+            let start = res.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("bytes ")).and_then(|v| v.split('-').next()).and_then(|v| v.trim().parse::<u64>().ok());
+            if start != Some(have) {
+                let _ = tokio::fs::remove_file(&part).await;
+                tries += 1;
+                if tries > 3 {
+                    return Err(check_error("download"));
+                }
+                continue;
+            }
+        }
         if !append {
             have = 0; // the server sent the whole file: start over
+            append = false;
         }
         let total = res.content_length().map(|n| n + have);
         let mut out = tokio::fs::OpenOptions::new()

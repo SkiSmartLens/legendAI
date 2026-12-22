@@ -141,6 +141,11 @@ struct Conn {
 
 impl Server {
     pub fn start(cfg: &ServerConfig) -> Result<Server, String> {
+        Self::start_named(None, cfg)
+    }
+
+    /// `name`: the server's name in the settings, so it is given only its own keys.
+    pub fn start_named(name: Option<&str>, cfg: &ServerConfig) -> Result<Server, String> {
         if cfg.command == crate::builtin::COMMAND {
             let id = cfg.args.first().cloned().unwrap_or_default();
             let tools = crate::builtin::tools(&id).ok_or_else(|| format!("There's no built-in plugin called `{id}`."))?;
@@ -155,7 +160,7 @@ impl Server {
         let mut env: HashMap<String, String> = cfg.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
         // Keys are in the password store; the settings only name them (secrets.rs, 0.7.1).
         let named = env.clone();
-        crate::secrets::resolve_env(&mut env)?;
+        crate::secrets::resolve_env(&mut env, name)?;
         // The keys just taken from the password store (kept out of any error message below).
         let secret_values: Vec<String> = env.iter().filter(|(k, v)| named.get(*k) != Some(*v)).map(|(_, v)| v.clone()).collect();
         // npx, node and uvx: the app's own copies, fetched the first time (runtimes.rs).
@@ -410,7 +415,7 @@ pub fn ensure(servers: &Servers, cfg: &Config, only: Option<&[String]>) -> HashM
             .collect()
     };
     let started: Vec<(String, Result<Server, String>)> = std::thread::scope(|scope| {
-        let jobs: Vec<_> = wanted.iter().map(|(n, c)| (n.clone(), scope.spawn(move || Server::start(c)))).collect();
+        let jobs: Vec<_> = wanted.iter().map(|(n, c)| (n.clone(), scope.spawn(move || Server::start_named(Some(n.as_str()), c)))).collect();
         jobs.into_iter().map(|(n, j)| (n, j.join().unwrap_or_else(|_| Err("The plugin crashed while starting.".into())))).collect()
     });
     let mut errors = HashMap::new();

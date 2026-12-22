@@ -184,8 +184,13 @@ fn write_saved(list: &[Saved]) -> Result<(), String> {
 /// At start: the models added earlier come back into Models.
 pub fn init(data_dir: &Path) {
     let _ = DIR.set(data_dir.to_path_buf());
+    // Every part of a saved entry that becomes a file name or an address is checked again (the list is a
+    // file on disk that could have been changed): an id or second part with ../ would reach outside models/.
+    let hex = |t: &str, n: usize| t.len() == n && t.chars().all(|c| c.is_ascii_hexdigit());
+    let ok_id = |id: &str| id.starts_with("hf-") && id.len() <= 120 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     for s in read_saved() {
-        if s.id.starts_with("hf-") && ok_repo(&s.repo) && ok_path(&s.path) {
+        let part_ok = s.part2.as_ref().is_none_or(|p| ok_path(&p.path) && !p.path.contains(':') && hex(&p.sha256, 64));
+        if ok_id(&s.id) && ok_repo(&s.repo) && ok_path(&s.path) && !s.path.contains(':') && hex(&s.revision, 40) && hex(&s.sha256, 64) && part_ok {
             models::add_custom(spec_of(&s));
         }
     }
@@ -321,7 +326,7 @@ pub async fn hf_files(repo: String) -> Result<Value, String> {
 /// Adds one file. Everything is read from Hugging Face again here (nothing from the page is trusted but
 /// the names), at the revision the page saw.
 #[tauri::command]
-pub async fn hf_add(repo: String, revision: String, path: String) -> Result<String, String> {
+pub async fn hf_add<R: Runtime>(app: AppHandle<R>, repo: String, revision: String, path: String) -> Result<String, String> {
     if !ok_repo(&repo) || !ok_path(&path) || revision.len() != 40 || !revision.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("That model can't be added.".into());
     }
@@ -344,6 +349,13 @@ pub async fn hf_add(repo: String, revision: String, path: String) -> Result<Stri
             part2,
         };
         let mut list = read_saved();
+        // The same file at a newer revision: a copy already downloaded stays as it is (its check is for the
+        // revision it came from), rather than being taken as damaged and removed.
+        if let Some(old) = list.iter().find(|s| s.id == id) {
+            if old.sha256 != saved.sha256 && models::spec(&id).is_some_and(|m| models::installed(&app, m)) {
+                return Ok(id);
+            }
+        }
         list.retain(|s| s.id != id);
         list.push(saved.clone());
         write_saved(&list)?;
