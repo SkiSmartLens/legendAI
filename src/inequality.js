@@ -194,7 +194,6 @@
     if (r.period || !r.runs.length || r.runs.length > 8) return null;
     const ends = [];
     for (const u of r.runs) for (const x of [u.lo, u.hi]) if (Number.isFinite(x)) ends.push(x);
-    for (const pt of r.points) if (!pt.yes) ends.push(pt.x); // points left out inside a stretch (x ≠ 2) show too
     if (!ends.length) ends.push(0);
     let lo = Math.min(...ends), hi = Math.max(...ends);
     const pad = Math.max(1, (hi - lo) * 0.2);
@@ -214,17 +213,21 @@
       const a = Number.isFinite(u.lo) ? sx(u.lo) : L - 12, b = Number.isFinite(u.hi) ? sx(u.hi) : Rt + 12;
       if (u.lo !== u.hi) mk("line", { x1: a, y1: Y, x2: b, y2: Y, class: "nl-on" });
     }
-    const labelled = new Set();
+    // Each end once (x ≠ 2 ends two stretches), and a label that would sit on the one before goes above the line.
+    const drawn = new Set(), labels = [];
     const dot = (x, filled) => {
-      mk("circle", { cx: sx(x), cy: Y, r: 5.5, class: filled ? "nl-dot" : "nl-open" });
       const t = r.nice(x);
-      if (!labelled.has(t)) { labelled.add(t); mk("text", { x: sx(x), y: Y + 24, class: "nl-label", "text-anchor": "middle" }, t); }
+      if (drawn.has(t)) return;
+      drawn.add(t);
+      mk("circle", { cx: sx(x), cy: Y, r: 5.5, class: filled ? "nl-dot" : "nl-open" });
+      const close = labels.some((q) => Math.abs(q - sx(x)) < 34 + t.length * 3);
+      mk("text", { x: sx(x), y: close ? Y - 12 : Y + 24, class: "nl-label", "text-anchor": "middle" }, t);
+      if (!close) labels.push(sx(x));
     };
     for (const u of r.runs) {
       if (Number.isFinite(u.lo)) dot(u.lo, u.loIn);
       if (Number.isFinite(u.hi) && u.hi !== u.lo) dot(u.hi, u.hiIn);
     }
-    for (const pt of r.points) if (!pt.yes && r.runs.some((u) => u.lo < pt.x && pt.x < u.hi)) dot(pt.x, false);
     return svg;
   }
 
@@ -269,9 +272,10 @@
       ans.append(el("strong", null, "Answer: "), document.createTextNode(r.answer));
       out.append(ans);
       if (r.words && r.answer !== "no solution" && r.answer !== "all real numbers") out.append(el("p", "ineq-words", `That is, ${r.words}.`));
-      // The sign chart: each piece with its test point, and the points between them.
+      // The answer on a number line.
       const line = numberLine(r);
       if (line) out.append(line);
+      // The sign chart: each piece with its test point, and the points between them.
       if (r.rounded) out.append(el("p", "msg-line", "Some endpoints are rounded decimals: the exact values are the zeros of the expression."));
       if (r.same) out.append(el("p", "msg-line", "Both sides are equal for every x where they're defined."));
       if (r.period && r.op !== "=") out.append(el("p", "msg-line", `The pattern repeats every ${r.period}; the answer lists it between -60 and 60.`));

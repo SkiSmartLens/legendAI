@@ -2111,7 +2111,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       d2.box.value = p2.answers.map(String).join(", "); d2.check.click();
       check(/^Right/.test(d2.out.textContent) && p2.answers.every(Number.isFinite), `${k}: its own answer is marked right (${p2.q})`);
       d2.close();
+      // Every branch, many times: each made-up problem's own answer reads back as right.
+      const bad = [];
+      for (let i = 0; i < 60; i++) { const pr = w.NHDrill.KINDS[k].make(); if (w.NHDrill.mark(pr, pr.answers.map(String).join(", ")) !== "right" || !pr.answers.every(Number.isInteger)) bad.push(pr.q); }
+      check(!bad.length, `${k}: 60 problems all whole-number answers that check: ` + bad.slice(0, 2).join(" | "));
     }
+    check(w.NHDrill.mark({ answers: [37] }, "a8 = 37") === "right" && w.NHDrill.mark({ answers: [155] }, "S₁₀ = 155") === "right", "aₙ = and Sₙ = labels are read");
     w.localStorage.removeItem("nh-week");
   }
   // Study a function: domain, zeros, asymptotes and turning points, found on this computer, with a graph

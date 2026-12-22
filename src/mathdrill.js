@@ -107,14 +107,14 @@
     remainder: { name: "Remainder Theorem", make() {
       const a = nz(-3, 3), b = ri(-6, 6), c = ri(-9, 9), d = ri(-9, 9), k = nz(-4, 4);
       const v = a * k ** 3 + b * k * k + c * k + d;
-      return { q: `What is the remainder when ${coef(a, "x^3")}${plusTerm(b, "x^2")}${plusTerm(c, "x")}${lin(d)} is divided by x${lin(-k)}?`, answers: [v], shown: String(v), how: `By the Remainder Theorem it's f(${k}): put ${k} in for x (or use synthetic division with ${k}).`, single: true };
+      return { q: `f(x) = ${coef(a, "x^3")}${plusTerm(b, "x^2")}${plusTerm(c, "x")}${lin(d)}. What is the remainder when f(x) is divided by x${lin(-k)}?`, answers: [v], shown: String(v), how: `By the Remainder Theorem it's f(${k}): put ${k} in for x (or use synthetic division with ${k}).`, single: true };
     } },
     ratzeros: { name: "Rational zeros", make() {
-      const rs = new Set(); while (rs.size < 3) rs.add(ri(-5, 5));
+      const rs = new Set(); while (rs.size < 3) rs.add(nz(-5, 5)); // no zero at 0: the last number then gives no candidates
       const [p, q, r] = [...rs].sort((x, y) => x - y);
       // (x - p)(x - q)(x - r) = x^3 - (p+q+r)x^2 + (pq+pr+qr)x - pqr
       const b = -(p + q + r), c = p * q + p * r + q * r, d = -p * q * r;
-      return { q: `Find all the zeros of f(x) = x^3${plusTerm(b, "x^2")}${plusTerm(c, "x")}${lin(d)}. (They're whole numbers.)`, answers: [p, q, r], shown: `x = ${p}, ${q} and ${r}`, how: "Try the factors of the last number (±p) in f until one gives 0, divide it out with synthetic division, then factor the quadratic left." };
+      return { q: `Find all the zeros of f(x) = x^3${plusTerm(b, "x^2")}${plusTerm(c, "x")}${lin(d)}. (They're integers.)`, answers: [p, q, r], shown: `x = ${p}, ${q} and ${r}`, how: "Try the factors of the last number (±p) in f until one gives 0, divide it out with synthetic division, then factor the quadratic left." };
     } },
     arithmetic: { name: "Arithmetic sequences", make() {
       const a1 = ri(-10, 12), d = nz(-6, 7), n = ri(8, 30);
@@ -137,7 +137,7 @@
     const s = String(text || "").trim().toLowerCase();
     if (!s) return null;
     if (/^(none|no solution|no asymptote|there (is|are) none|dne|∅|no|undefined|undef)\.?$/.test(s)) return { values: [], none: true };
-    const parts = s.replace(/°|\bdeg(?:rees?)?\b|\brad(?:ians?)?\b/g, "").replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b[a-z]\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+    const parts = s.replace(/°|\bdeg(?:rees?)?\b|\brad(?:ians?)?\b/g, "").replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b[a-z][_\d₀-₉]*\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
     const values = [];
     for (const p of parts) {
       try {
