@@ -389,8 +389,11 @@ pub fn rtf_to_text(bytes: &[u8]) -> String {
 /// builds them (docx.js). Only the parts an Office file has are taken, so nothing else can be packed in.
 pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
     use std::io::Write;
-    const OK: &[&str] = &["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/_rels/document.xml.rels", "docProps/core.xml"];
-    if parts.is_empty() || parts.len() > OK.len() {
+    const OK: &[&str] = &["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/_rels/document.xml.rels", "docProps/core.xml",
+        "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml"];
+    // An Excel file's sheets: xl/worksheets/sheet1.xml .. sheet50.xml
+    let sheet = |p: &str| p.strip_prefix("xl/worksheets/sheet").and_then(|r| r.strip_suffix(".xml")).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..=50).contains(&n));
+    if parts.is_empty() || parts.len() > OK.len() + 50 {
         return Err("Nothing to save.".into());
     }
     let mut buf = std::io::Cursor::new(Vec::new());
@@ -398,8 +401,8 @@ pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
         let mut z = zip::ZipWriter::new(&mut buf);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (path, text) in parts {
-            if !OK.contains(&path.as_str()) {
-                return Err(format!("`{path}` isn't part of a Word file."));
+            if !OK.contains(&path.as_str()) && !sheet(path) {
+                return Err(format!("`{path}` isn't part of a Word or Excel file."));
             }
             z.start_file(path.as_str(), opts).map_err(|e| e.to_string())?;
             z.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
@@ -423,6 +426,9 @@ mod tests {
         assert!(got.text.contains("Plants & light"), "{}", got.text);
         assert!(got.text.contains("Blue works best"), "{}", got.text);
         assert!(office_zip(&[("word/evil.exe".into(), "x".into())]).is_err());
+        assert!(office_zip(&[("xl/worksheets/sheet3.xml".into(), "<x/>".into())]).is_ok());
+        assert!(office_zip(&[("xl/worksheets/sheet99.xml".into(), "<x/>".into())]).is_err());
+        assert!(office_zip(&[("xl/worksheets/../../evil.xml".into(), "<x/>".into())]).is_err());
         assert!(office_zip(&[]).is_err());
     }
 

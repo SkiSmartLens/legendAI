@@ -494,6 +494,14 @@
     switch (step.to) {
       case "file": {
         const name = fill(step.name || `${wf?.name || "result"}.txt`, run, i).replace(/[\\/:*?"<>|]+/g, " ").trim() || "result.txt";
+        if (/\.xlsx$/i.test(name)) { // 0.8: an Excel file from the result's tables, or its CSV (docx.js)
+          if (!window.NHDocx) throw new Error("Excel files can be saved in the New Horizon app.");
+          const tables = NHDocx.tablesIn(text);
+          const csv = tables.length ? null : NHDocx.csvRows(text);
+          if (!tables.length && !csv) throw new Error("The step before gave no table to save. Ask it for a Markdown table or CSV.");
+          const ok = await NHDocx.save(name, NHDocx.xlsx(tables.length ? tables.map((rows, k) => ({ name: `Table ${k + 1}`, rows })) : [{ name: "Sheet1", rows: csv }]));
+          return ok === false ? "Not saved." : `Saved as ${name}.`;
+        }
         if (/\.docx$/i.test(name)) { // 0.8: a Word document (docx.js)
           if (!window.NHDocx) throw new Error("Word files can be saved in the New Horizon app.");
           const ok = await NHDocx.save(name, NHDocx.doc(name.replace(/\.docx$/i, "")).markdown(text));
@@ -998,7 +1006,7 @@
       for (const [v, t] of [["chat", "A new chat"], ["file", "A file"], ["tasks", "The project's tasks (one per list line)"], ["memory", "The project's memory (proposed)"], ["clipboard", "The clipboard"]]) { const o = el("option", null, t); o.value = v; if ((s.to || "chat") === v) o.selected = true; sel.appendChild(o); }
       sel.onchange = () => { s.to = sel.value; redraw(); };
       c.appendChild(sel);
-      if (s.to === "file") text("name", "File name, e.g. summary.md, table.csv or report.docx (a Word document)");
+      if (s.to === "file") text("name", "File name, e.g. summary.md, table.csv, table.xlsx (Excel) or report.docx (Word)");
     }
     return c;
   }

@@ -141,11 +141,93 @@
     return api;
   }
 
+  // ---------------- Excel (.xlsx) ----------------
+  /** The tables in Markdown text (| a | b | with a --- line under the first row), as lists of rows. */
+  function tablesIn(md) {
+    const lines = String(md || "").replace(/\r\n?/g, "\n").split("\n");
+    const out = [];
+    const cells = (l) => l.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim().replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1"));
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^\s*\|.*\|\s*$/.test(lines[i]) || !/^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) continue;
+      const rows = [cells(lines[i])];
+      let k = i + 2;
+      while (k < lines.length && /^\s*\|.*\|\s*$/.test(lines[k])) rows.push(cells(lines[k++]));
+      out.push(rows);
+      i = k - 1;
+    }
+    return out;
+  }
+  /** Comma- or tab-separated text (every line with the same number of fields, two or more). */
+  function csvRows(text) {
+    const t = String(text || "").replace(/^```[a-z]*\n?|\n?```\s*$/gim, "").trim();
+    if (!t) return null;
+    const sep = t.split("\n")[0].includes("\t") ? "\t" : ",";
+    const rows = [];
+    let row = [], cell = "", q = false;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (q) { if (ch === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; continue; }
+      if (ch === '"' && !cell) q = true;
+      else if (ch === sep) { row.push(cell.trim()); cell = ""; }
+      else if (ch === "\n") { row.push(cell.trim()); rows.push(row); row = []; cell = ""; }
+      else if (ch !== "\r") cell += ch;
+    }
+    row.push(cell.trim()); rows.push(row);
+    const n = rows[0].length;
+    return n >= 2 && rows.every((r) => r.length === n) ? rows : null;
+  }
+  const colName = (c) => { let s = ""; for (c++; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s; return s; };
+  /** A number as Excel should keep it ("1,234.5", "$12", "45%" count; "007" and long codes stay text). */
+  function num(v) {
+    const t = String(v).trim();
+    if (!/^[-+]?[$€£]?\s?\d{1,3}(,\d{3})*(\.\d+)?%?$|^[-+]?[$€£]?\s?\d+(\.\d+)?%?$/.test(t)) return null;
+    if (/^0\d/.test(t.replace(/^[-+$€£\s]+/, "")) || t.replace(/\D/g, "").length > 15) return null;
+    let n = Number(t.replace(/[$€£,\s%]/g, ""));
+    if (!Number.isFinite(n)) return null;
+    if (t.endsWith("%")) n /= 100;
+    return { n, pct: t.endsWith("%") };
+  }
+  /** An Excel workbook from sheets [{name, rows}]; the first row of each is bold. */
+  function xlsx(sheets) {
+    const used = new Set();
+    const names = sheets.map((sh, i) => {
+      let n = String(sh.name || `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || `Sheet${i + 1}`;
+      while (used.has(n.toLowerCase())) n = `${n.slice(0, 28)} ${i + 1}`;
+      used.add(n.toLowerCase());
+      return n;
+    });
+    const parts = [];
+    const ws = sheets.slice(0, 50).map((sh, si) => {
+      const rows = sh.rows || [];
+      const width = Math.max(1, ...rows.map((r) => r.length));
+      const cols = Array.from({ length: width }, (_, c) => Math.min(60, Math.max(8, ...rows.map((r) => String(r[c] ?? "").length + 2))));
+      let x = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0">${rows.length > 1 ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : ""}</sheetView></sheetViews><cols>${cols.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>`;
+      rows.forEach((r, ri) => {
+        x += `<row r="${ri + 1}">`;
+        r.forEach((v, c) => {
+          const ref = `${colName(c)}${ri + 1}`;
+          const nv = ri > 0 ? num(v) : null;
+          if (nv) x += `<c r="${ref}"${nv.pct ? ' s="2"' : ""}><v>${nv.n}</v></c>`;
+          else if (String(v ?? "") !== "") x += `<c r="${ref}" t="inlineStr"${ri === 0 ? ' s="1"' : ""}><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+        });
+        x += "</row>";
+      });
+      return [`xl/worksheets/sheet${si + 1}.xml`, x + "</sheetData></worksheet>"];
+    });
+    const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${ws.map(([p]) => `<Override PartName="/${p}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`;
+    const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+    const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${RNS}"><sheets>${ws.map((_, i) => `<sheet name="${esc(names[i])}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`;
+    const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${ws.map(([p], i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${p.slice(3)}"/>`).join("")}<Relationship Id="rId${ws.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    parts.push(["[Content_Types].xml", ct], ["_rels/.rels", rels], ["xl/workbook.xml", wb], ["xl/_rels/workbook.xml.rels", wbRels], ["xl/styles.xml", styles], ...ws);
+    return { parts: () => parts };
+  }
+
   async function save(name, d) {
     if (!call || window.NH_WEB) { setToast("Word files can be saved in the New Horizon app."); return false; }
     try {
       const ok = await call("save_office_file", { name, parts: d.parts() });
-      if (ok) setToast("Saved the Word document.", 3000);
+      if (ok) setToast(/\.xlsx$/i.test(name) ? "Saved the spreadsheet." : "Saved the Word document.", 3000);
       return ok;
     } catch (e) { setToast(String(e?.message || e), 7000); return false; }
   }
@@ -167,7 +249,17 @@
 
   function answerItems(bubble) {
     if (!call || window.NH_WEB) return [];
-    return [{
+    const raw = bubble.dataset.raw || "";
+    const tables = tablesIn(raw);
+    const xl = tables.length ? [{
+      name: tables.length > 1 ? `Save the ${tables.length} tables as Excel` : "Save the table as Excel",
+      sub: "An .xlsx file, numbers kept as numbers",
+      run: () => {
+        const c = typeof current === "object" ? current : null;
+        save(typeof fileNameFor === "function" ? fileNameFor(c?.title || "Table", "xlsx") : "Table.xlsx", xlsx(tables.map((rows, i) => ({ name: `Table ${i + 1}`, rows }))));
+      },
+    }] : [];
+    return [...xl, {
       name: "Save as a Word document",
       sub: "A .docx file with its headings, lists and tables",
       run: () => {
@@ -179,5 +271,5 @@
     }];
   }
 
-  window.NHDocx = { doc, save, fromChat, answerItems };
+  window.NHDocx = { doc, save, fromChat, answerItems, xlsx, tablesIn, csvRows };
 })();

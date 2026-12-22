@@ -1324,6 +1324,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       w.NHShell.go("chat");
       await sleep(30);
     }
+    {
+      const md = "Here:\n\n| Item | Price | Share | Code |\n|---|---|---|---|\n| Apples & pears | $1,234.50 | 45% | 007 |\n| Kiwi | 12 | 5% | A-1 |\n\nAnd:\n\n| A | B |\n|--|--|\n| 1 | 2 |";
+      const t = w.NHDocx.tablesIn(md);
+      check(t.length === 2 && t[0][1][1] === "$1,234.50", "tables are found in an answer: " + t.length);
+      const parts = w.NHDocx.xlsx(t.map((rows, i) => ({ name: `Table ${i + 1}`, rows }))).parts();
+      const bad = parts.filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
+      check(!bad.length && parts.some(([n]) => n === "xl/worksheets/sheet2.xml"), "an Excel file's parts are well-formed XML: " + (bad.join(", ") || "all"));
+      fs.writeFileSync("/tmp/nh-xlsx-parts.json", JSON.stringify(parts));
+      check(w.NHDocx.csvRows("name,total\n\"Smith, J\",12\nLee,3").length === 3, "CSV text becomes rows");
+    }
     $("#cm-export-docx").click();
     await sleep(50);
     check(calls.office && /\.docx$/.test(calls.office.name) && calls.office.parts.some(([n, x]) => n === "word/document.xml" && /<w:t xml:space="preserve">You<\/w:t>/.test(x)), "the chat menu exports the chat as a Word document: " + (calls.office?.name || "none"));
