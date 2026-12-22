@@ -37,6 +37,8 @@ pub struct Key {
     /// Where to get one (the service's own page).
     pub url: &'static str,
     pub optional: bool,
+    /// Put before what the person types ("Bearer " for a token that goes in an Authorization header).
+    pub prefix: &'static str,
 }
 
 pub struct Entry {
@@ -95,13 +97,13 @@ pub const CATALOG: &[Entry] = &[
     Entry {
         internet: true,
         mb: 15,
-        keys: &[Key { env: "BRAVE_API_KEY", label: "Brave Search API key", url: "https://brave.com/search/api/", optional: false }],
+        keys: &[Key { env: "BRAVE_API_KEY", label: "Brave Search API key", url: "https://brave.com/search/api/", optional: false, prefix: "" }],
         ..e("brave", "Brave web search", "Web, news and image search with Brave (free key from Brave).", RESEARCH, "🦁", Kind::Npm("@brave/brave-search-mcp-server@2.2.0"))
     },
     Entry {
         internet: true,
         mb: 15,
-        keys: &[Key { env: "TAVILY_API_KEY", label: "Tavily API key", url: "https://app.tavily.com/", optional: false }],
+        keys: &[Key { env: "TAVILY_API_KEY", label: "Tavily API key", url: "https://app.tavily.com/", optional: false, prefix: "" }],
         ..e("tavily", "Tavily search", "Web search made for AI, with page extracts (free key from Tavily).", RESEARCH, "🔎", Kind::Npm("tavily-mcp@0.2.22"))
     },
     Entry { mb: 10, args: &["{folder}"], ..e("filesystem", "Files in another folder", "Reads and changes files in one more folder you choose.", FILES, "📁", Kind::Npm("@modelcontextprotocol/server-filesystem@2.4.3")) },
@@ -113,8 +115,18 @@ pub const CATALOG: &[Entry] = &[
     Entry {
         internet: true,
         mb: 15,
-        keys: &[Key { env: "CONTEXT7_API_KEY", label: "Context7 API key (optional, for higher limits)", url: "https://context7.com/dashboard", optional: true }],
+        keys: &[Key { env: "CONTEXT7_API_KEY", label: "Context7 API key (optional, for higher limits)", url: "https://context7.com/dashboard", optional: true, prefix: "" }],
         ..e("context7", "Coding docs (Context7)", "Up-to-date documentation and examples for code libraries.", DEV, "📚", Kind::Npm("@upstash/context7-mcp@4.9.9"))
+    },
+    // GitHub's own online server, with a token the person makes on GitHub (it has no sign-in for other apps).
+    // mcp-remote sends the header and fills ${…} from the plugin's environment; no spaces in the argument
+    // (Windows passes them on badly), so "Bearer " is part of the kept value instead.
+    Entry {
+        internet: true,
+        mb: 20,
+        args: &["--header", "Authorization:${GITHUB_AUTH_HEADER}"],
+        keys: &[Key { env: "GITHUB_AUTH_HEADER", label: "GitHub personal access token", url: "https://github.com/settings/personal-access-tokens/new", optional: false, prefix: "Bearer " }],
+        ..e("github", "GitHub", "Reads your repositories, issues and pull requests on GitHub, and can open issues and comment (with a token you make on GitHub).", DEV, "🐙", Kind::Remote("https://api.githubcopilot.com/mcp/"))
     },
     Entry { internet: true, mb: 20, ..e("huggingface", "Hugging Face", "Searches models, datasets, papers and Spaces on Hugging Face.", DEV, "🤗", Kind::Remote("https://huggingface.co/mcp")) },
     // Sign in once in the browser.
@@ -143,7 +155,7 @@ impl Entry {
     }
 
     pub fn sign_in(&self) -> bool {
-        matches!(self.kind, Kind::Remote(_)) && self.id != "huggingface"
+        matches!(self.kind, Kind::Remote(_)) && self.id != "huggingface" && self.keys.is_empty()
     }
 
     pub fn source(&self) -> &'static str {
@@ -190,7 +202,9 @@ impl Entry {
         for k in self.keys {
             match keys.get(k.env).map(|v| v.trim()).filter(|v| !v.is_empty()) {
                 Some(v) => {
-                    env.insert(k.env.to_string(), v.to_string());
+                    // A token pasted with "Bearer " already in front keeps one.
+                    let bare = if k.prefix.is_empty() { v } else { v.strip_prefix(k.prefix.trim_end()).map(str::trim_start).unwrap_or(v) };
+                    env.insert(k.env.to_string(), format!("{}{}", k.prefix, bare));
                 }
                 None if k.optional => {}
                 None => return Err(format!("{} needs a {} first.", self.name, k.label)),
@@ -462,6 +476,17 @@ mod tests {
         let c: crate::mcp::Config = serde_json::from_str(&t).unwrap();
         assert_eq!(c.servers["youtube"].command, "uvx");
         assert_eq!(c.servers["youtube"].args, ["--with", "mcp==1.30.0", "mcp-youtube-transcript@0.3.5"]);
+        // GitHub: the token goes in the Authorization header, with Bearer once, and no browser sign-in
+        let mut gk = HashMap::new();
+        gk.insert("GITHUB_AUTH_HEADER".to_string(), "Bearer ghp_abc".to_string());
+        let g = add(&t, "github", None, &gk).unwrap();
+        let gc: crate::mcp::Config = serde_json::from_str(&g).unwrap();
+        assert_eq!(gc.servers["github"].env["GITHUB_AUTH_HEADER"], "Bearer ghp_abc");
+        assert_eq!(gc.servers["github"].args, ["-y", MCP_REMOTE, "https://api.githubcopilot.com/mcp/", "--header", "Authorization:${GITHUB_AUTH_HEADER}"]);
+        assert!(!entry("github").unwrap().sign_in());
+        gk.insert("GITHUB_AUTH_HEADER".to_string(), "ghp_abc".to_string());
+        let g2: crate::mcp::Config = serde_json::from_str(&add(&t, "github", None, &gk).unwrap()).unwrap();
+        assert_eq!(g2.servers["github"].env["GITHUB_AUTH_HEADER"], "Bearer ghp_abc");
         let t = remove_server(&t, "brave").unwrap();
         let v: Value = serde_json::from_str(&t).unwrap();
         assert!(v["servers"].get("brave").is_none() && v["plugins"].get("brave").is_none());

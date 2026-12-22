@@ -211,7 +211,7 @@ fits (and says so once), and an answer that hits its length limit says so.
   or Settings → Tools and plugins): search by name, see what you have under **Yours**, switch each on or off.
   10 are built in (calculator, units, time zones, weather, currency, dictionary, notes, Wikipedia, read a web page,
   Plugin Maker), 17 more come from the catalog (files, git, memory, web search, YouTube transcripts,
-  documents, Excel, papers, stocks, Notion, Linear...) and **Search online** finds more in the official MCP
+  documents, Excel, papers, stocks, Notion, Linear, GitHub with a token you make on GitHub...) and **Search online** finds more in the official MCP
   Registry. Nothing to install: the app fetches its own Node.js and uv (pinned, SHA-256 checked) the first
   time a plugin needs one. **Plugin Maker** writes a new plugin from a sentence. Plugins work with every model
   that can use tools, models added from Hugging Face included.
