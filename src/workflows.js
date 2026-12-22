@@ -641,18 +641,39 @@
         const { id, created, project, ...rest } = wf;
         saveText(`${wf.name.replace(/[\\/:*?"<>|]+/g, " ")}.nhworkflow.json`, JSON.stringify({ newHorizonWorkflow: 1, ...rest }, null, 2)).catch((e) => alert(e));
       };
-      b.append(run, edit, exp);
+      const dup = el("button", "btn-outline small", "Duplicate"); dup.type = "button";
+      dup.title = "A copy to change, without its schedule or watched folder";
+      dup.onclick = () => {
+        const { id, created, schedule, watch, updated, ...rest } = clone(wf); // eslint-disable-line no-unused-vars
+        const copy = { ...rest, name: `${wf.name} (copy)`.slice(0, 80), id: uid(), created: Date.now() };
+        flows.splice(flows.indexOf(wf) + 1, 0, copy);
+        saveFlows();
+        goView({ kind: "edit", id: copy.id });
+      };
+      b.append(run, edit, dup, exp);
       c.appendChild(b);
       grid.appendChild(c);
     }
     body.appendChild(grid);
-    if (!flows.length || !flows.some((f) => TEMPLATES.some((t) => t.name === f.name))) {
-      const t = el("div", "btn-row");
-      t.style.marginTop = "10px";
-      const b = el("button", "btn-outline small", "Add the starter templates"); b.type = "button";
-      b.onclick = () => { flows.push(...TEMPLATES.map((x) => ({ ...clone(x), id: uid(), created: Date.now() }))); saveFlows(); NHShell.redraw(); };
-      t.appendChild(b);
-      body.appendChild(t);
+    // Starter templates not added yet, one by one (new ones show up after an update too).
+    const missing = TEMPLATES.filter((t) => !flows.some((f) => f.name === t.name));
+    if (missing.length) {
+      body.appendChild(el("h2", "section-title", "Starter templates"));
+      const tg = el("div", "card-grid");
+      for (const t of missing) {
+        const c = el("div", "x-card");
+        c.append(el("h3", null, t.name), el("p", null, t.description));
+        const b = el("button", "btn-outline small", "Add"); b.type = "button";
+        b.onclick = () => { flows.push({ ...clone(t), id: uid(), created: Date.now() }); saveFlows(); NHShell.redraw(); };
+        c.appendChild(b);
+        tg.appendChild(c);
+      }
+      body.appendChild(tg);
+      if (missing.length > 1) {
+        const all = el("button", "btn-outline small", "Add them all"); all.type = "button"; all.style.marginTop = "8px";
+        all.onclick = () => { flows.push(...missing.map((x) => ({ ...clone(x), id: uid(), created: Date.now() }))); saveFlows(); NHShell.redraw(); };
+        body.appendChild(all);
+      }
     }
 
     body.appendChild(el("h2", "section-title", "History"));

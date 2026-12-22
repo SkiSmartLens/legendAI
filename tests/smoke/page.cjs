@@ -896,6 +896,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       run(`delete projects.find((p) => p.id === ${JSON.stringify(pid)}).recall; activeProject = null`);
     } else check(false, "the blue light chat is in a project");
   }
+  // Workflows: duplicate one; starter templates not added yet are offered one by one
+  {
+    w.NHShell.go("workflows", { kind: "list" });
+    await sleep(60);
+    const n0 = w.NHWorkflows.flows.length;
+    const dup = [...w.document.querySelectorAll(".card-grid .x-card button")].find((x) => x.textContent === "Duplicate");
+    if (dup) {
+      dup.click();
+      await sleep(60);
+      check(w.NHWorkflows.flows.length === n0 + 1 && w.NHWorkflows.flows.some((f) => / \(copy\)$/.test(f.name) && !f.schedule && !f.watch), "Duplicate makes a copy without schedule or folder");
+      w.NHWorkflows.flows.splice(w.NHWorkflows.flows.findIndex((f) => / \(copy\)$/.test(f.name)), 1);
+    } else check(false, "a workflow card has Duplicate");
+    w.NHShell.go("workflows", { kind: "list" });
+    await sleep(60);
+    const missing = w.NHWorkflows.TEMPLATES.filter((t) => !w.NHWorkflows.flows.some((f) => f.name === t.name));
+    check(!missing.length || [...w.document.querySelectorAll(".section-title")].some((h) => h.textContent === "Starter templates"), "missing starter templates are offered: " + missing.map((t) => t.name).join(", "));
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
