@@ -127,9 +127,11 @@
     updateSend();
     canvasButtons();
     go.disabled = false;
-    if (!panel) return;
-    note.textContent = msg || "This is New Horizon's reading of your work, not your teacher's grade.";
-    if (got) show(got, out);
+    if (panel && out.isConnected) {
+      note.textContent = msg || "This is New Horizon's reading of your work, not your teacher's grade.";
+      if (got) show(got, out);
+    }
+    // A chat, model or mode picked while it was reading (whenIdle in main.js stopped it): do that now.
     const next = afterStop;
     afterStop = null;
     next?.();
