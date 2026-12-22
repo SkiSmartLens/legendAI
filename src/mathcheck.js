@@ -394,7 +394,10 @@
   function check(text) {
     const out = [];
     let prev = null;
-    for (const raw of String(text).split("\n")) {
+    let lines = String(text).split("\n");
+    // "- x^2 - 4 = 0" over "- x = 2 or x = -2": a list with dashes, not minus signs (one line alone is a minus)
+    if (lines.filter((l) => /^\s*-\s+\S/.test(l)).length >= 2) lines = lines.map((l) => l.replace(/^(\s*)-\s+/, "$1"));
+    for (const raw of lines) {
       const line = readLine(raw);
       if (!line) continue;
       if (line.kind === "unread") { out.push({ text: raw.trim(), status: "unread", note: `New Horizon couldn't read this line (${line.why}).` }); continue; }
@@ -488,9 +491,16 @@
    * with the question, so a small model doesn't miss a wrong step or call a right one wrong. "" when there's
    * nothing to say.
    */
+  const CODE = /```|^\s*(?:for|while|if|elif|else|def|let|const|var|function|return|print|import|from|class|int|float|double|string|bool|public|private|static|void|#include)\b|[{};]\s*$|[+\-*/]=|==|!=|\+\+|--\s*$|\w\[\w*\]\s*=|[A-Za-z_]\w*\.[A-Za-z_]\w*\s*=|^\s{2,}\S/m;
+  const ONE_PIECE_OF_WORK = /\b(?:steps?|my work|worked|solv(?:e|ed|ing) it|where did i|mistake|went wrong|check (?:my|this|it)|is (?:this|it) right|correct\?)/i;
   function noteFor(text) {
-    const lines = String(text || "").split("\n").filter((l) => l.trim());
+    const t = String(text || "");
+    const lines = t.split("\n").filter((l) => l.trim());
     if (lines.length < 2 || lines.length > 40 || lines.filter((l) => l.includes("=")).length < 2) return "";
+    // Code (x = x + 1 is a step in a loop, not in algebra) gets no note.
+    if (CODE.test(t)) return "";
+    // "1. 2x + 3 = 7" / "2. x^2 - 4 = 0": separate problems, unless the question says it's one piece of work.
+    if (lines.filter((l) => /^\s*(?:\d+|[a-h])\s*[.)]\s/i.test(l)).length >= 2 && !ONE_PIECE_OF_WORK.test(t)) return "";
     let res;
     try { res = check(lines.join("\n")); } catch { return ""; }
     const judged = res.filter((r) => r.status === "ok" || r.status === "wrong");

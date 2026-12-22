@@ -67,3 +67,12 @@ test("what students write: sin 2x, sin^-1, 1,000, rounded answers, big answers, 
   // cancelling (x - 2) brings in x = 2, where the first line has no value
   assert.match(M.check("(x^2 - 4)/(x - 2) = 4\nx + 2 = 4")[1].note, /added.*x = 2/);
 });
+
+test("the note for a chat question: math work only, not code or a list of separate problems", () => {
+  assert.match(M.noteFor("Is this right?\n2(x + 3) = 10\n2x + 3 = 10"), /first line that doesn't follow is "2x \+ 3 = 10"/);
+  assert.equal(M.noteFor("why does this loop never end?\nx = 0\nwhile x < 10:\n    x = x + 1"), "");
+  assert.equal(M.noteFor("Solve these:\n1. 2x + 3 = 7\n2. x^2 - 4 = 0"), "");
+  assert.match(M.noteFor("Where did I go wrong?\n1. 2(x + 3) = 10\n2. 2x + 3 = 10"), /doesn't follow/);
+  assert.match(M.noteFor("- x^2 - 4 = 0\n- x = 2 or x = -2"), /each one it could check follows/);
+  assert.equal(M.noteFor("What's the capital of France?"), "");
+});

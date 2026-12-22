@@ -39,6 +39,8 @@
   function start() {
     if (!available()) return;
     if (canvas?.busy) return;
+    // A chat answer being read stops first (its own stop doesn't then cancel this reading).
+    window.NHVoice?.stop?.();
     const t = text.value;
     const a = text.selectionStart ?? 0, b = text.selectionEnd ?? 0;
     // A selection is read by itself; a cursor at the very end (or nowhere) reads from the top.
@@ -58,7 +60,8 @@
     let i = 0;
     const next = () => {
       if (run !== me) return;
-      if (i >= list.length) { stop(); return; }
+      // Undo, another canvas or a new version changed the text: what's left would be the old words.
+      if (i >= list.length || text.value !== t) { stop(); return; }
       const s = list[i++];
       const u = new SpeechSynthesisUtterance(s.say);
       if (voice) { u.voice = voice; u.lang = voice.lang; }
@@ -68,20 +71,26 @@
         // Show where it is (the selection shows only while the box has the focus).
         // Not while you're typing somewhere else (the ask box): that would take your focus away.
         const here = document.activeElement;
-        if (text.value === t && (here === text || here === btn || here === document.body || !here)) {
+        if (text.value === t && (here === text || here === btn)) {
           text.focus({ preventScroll: true });
           text.setSelectionRange(s.start, s.end);
         }
       };
       u.onend = () => next();
-      u.onerror = (e) => { if (run === me && e?.error !== "interrupted" && e?.error !== "canceled") stop(); };
+      // Any error, a cancel by other speech in the app included, ends this reading (Read aloud shows again).
+      u.onerror = () => { if (run === me) stop(); };
       synth().speak(u);
     };
     next();
   }
 
   btn.onclick = () => (run ? stop() : start());
-  // Typing changes the text under the reading: stop rather than select the wrong words.
+  // A key while reading: stop first, and let go of the sentence's selection so typing doesn't replace it.
+  text.addEventListener("keydown", (e) => {
+    if (!run || ["Shift", "Control", "Alt", "Meta", "Tab"].includes(e.key)) return;
+    stop();
+    if (text.selectionStart !== text.selectionEnd && !e.ctrlKey && !e.metaKey) text.setSelectionRange(text.selectionEnd, text.selectionEnd);
+  });
   text.addEventListener("input", () => { if (run) stop(); });
   const panel = document.getElementById("canvas-panel");
   if (panel) new MutationObserver(() => { if (panel.hidden) stop(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });

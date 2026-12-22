@@ -9,14 +9,14 @@
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); return v && typeof v.end === "number" ? v : null; } catch { return null; } };
   const write = (v) => { try { if (v) localStorage.setItem(KEY, JSON.stringify(v)); else localStorage.removeItem(KEY); } catch { /* full */ } };
-  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const today = (d = new Date()) => { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   function minutesToday() {
     try { const l = JSON.parse(localStorage.getItem(LOG) || "{}"); return Number(l[today()]) || 0; } catch { return 0; }
   }
-  function addMinutes(n) {
+  function addMinutes(n, when = Date.now()) {
     try {
       const l = JSON.parse(localStorage.getItem(LOG) || "{}");
-      const k = today();
+      const k = today(new Date(when));
       l[k] = (Number(l[k]) || 0) + n;
       // keep the last 60 days
       for (const d of Object.keys(l).sort().slice(0, -60)) delete l[d];
@@ -41,6 +41,12 @@
 
   /** Start working (or a break) for `minutes`; `on` is {project, task} or nothing. */
   function start(minutes = 25, on = {}, kind = "focus") {
+    // A session still running is counted up to now, not dropped.
+    const was = read();
+    if (was && was.kind === "focus" && !was.finished && was.end > Date.now()) {
+      const done = Math.floor((Date.now() - was.start) / 60000);
+      if (done >= 1) record(was, done, Date.now());
+    }
     const m = Math.max(1, Math.min(180, Math.round(Number(minutes) || 25)));
     const t = on.task ? taskOf({ project: on.project, task: on.task }) : null;
     const s = { kind, start: Date.now(), end: Date.now() + m * 60000, minutes: m, project: on.project || null, task: t ? t.id : null, label: t ? t.text : on.label || "" };
@@ -49,18 +55,18 @@
   }
   function stop(early = true) {
     const s = read();
-    if (s && s.kind === "focus" && early) {
-      const done = Math.floor((Date.now() - s.start) / 60000);
-      if (done >= 1) record(s, done);
+    if (s && s.kind === "focus" && early && !s.finished) {
+      const done = Math.floor((Math.min(Date.now(), s.end) - s.start) / 60000);
+      if (done >= 1) record(s, done, Date.now());
     }
     write(null);
     draw();
   }
-  function record(s, minutes) {
-    addMinutes(minutes);
+  function record(s, minutes, when) {
+    addMinutes(minutes, when);
     const p = projectOfId(s.project);
     if (p) {
-      p.activity = [{ ts: Date.now(), text: `Focused ${minutes} min${s.label ? `: ${s.label.slice(0, 60)}` : ""}` }, ...(p.activity || [])].slice(0, 100);
+      p.activity = [{ ts: when, text: `Focused ${minutes} min${s.label ? `: ${s.label.slice(0, 60)}` : ""}` }, ...(p.activity || [])].slice(0, 100);
       if (typeof saveProjects === "function") saveProjects();
     }
   }
@@ -86,11 +92,15 @@
   }
 
   /** The time is up: record it once, sound once (not when it ended while the app was closed). */
+  const ME = Math.random().toString(36).slice(2);
   function finish(s, live) {
-    if (s.finished) return;
-    s.finished = true;
+    // Once, by one window: another window of the app may be finishing the same session this moment.
+    const now = read();
+    if (!now || now.start !== s.start || now.finished) { s.finished = true; return; }
+    s.finished = ME;
     write(s);
-    if (s.kind === "focus") record(s, s.minutes);
+    if (read()?.finished !== ME) return;
+    if (s.kind === "focus") record(s, s.minutes, s.end);
     if (live) {
       chime();
       window.NHAttend?.done();
@@ -107,6 +117,8 @@
     if (!s) { b.hidden = true; b.replaceChildren(); return; }
     b.hidden = false;
     const left = s.end - Date.now();
+    // A session that ended while the app was closed waits for the projects to load (its line goes in one).
+    if (left <= 0 && !s.finished && typeof projectStore !== "undefined" && projectStore === "loading") { setTimeout(draw, 300); return; }
     if (left <= 0) {
       finish(s, watching === s.start);
       watching = null;

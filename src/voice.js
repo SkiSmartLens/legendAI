@@ -543,5 +543,5 @@
 
   loadVoices();
   renderSettings();
-  window.NHVoice = { speakable, pieces, toPcm16k, addReadButtons, startTalk, endTalk, voice: chosenVoice, get talking() { return talk; } };
+  window.NHVoice = { speakable, pieces, toPcm16k, addReadButtons, startTalk, endTalk, voice: chosenVoice, stop: stopReading, get talking() { return talk; } };
 })();
