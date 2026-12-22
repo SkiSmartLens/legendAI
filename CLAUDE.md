@@ -82,6 +82,18 @@ models. See README.md for features and build steps.
   (`chat.ts`, chatTime/ageBucket), Ctrl 1-6 sections.
 - Extensions: plugins running now and what plugins did lately (activity.js, localStorage
   `nh-plugin-activity`: plugin, tool, outcome, chat id only; logged in runToolCall and workflow tool steps).
+- Ask my knowledge in a chat (kchat.js: Tools menu mode `knowledge`; knowledge.js `gather(question, room, only,
+  route, skip)` parts carry `ref` {chat|project|folder+rel|memory|run|saved}; sources only when the answer cites
+  [n]). Knowledge also searches finished workflow results (last step's output; local-only runs never for a cloud
+  route) and saved answers (saved.js, localStorage `nh-saved`, Knowledge → Saved, More → Save to Knowledge, in
+  backups).
+- Message box: `/workflow-name input` runs a workflow (prompts.js workflowItems + capture-phase submit).
+- Projects: Bring in earlier chats (`p.recall`; projectspage.js `NHWorking.recall` sets `chat._recall`, never
+  saved; chatMessages adds it to the last user message only in the room left); Save a report (Markdown);
+  sort/find; files dropped on a project's page join it (NHProjects.dropFiles). sendChat builds messages from the
+  chat being answered (swaps `current` around chatMessages).
+- Chat export as a web page (main.js chatAsHtml; answers through markdown(), so escaped). Workflows: Duplicate,
+  starter templates offered one by one.
 - Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool
   call index capped (MAX_TOOL_CALLS); input estimated from the request when a provider sends no counts.
 - Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app

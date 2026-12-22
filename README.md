@@ -85,6 +85,13 @@ Extensions, each a full page.
 - **Extensions:** the plugins running now and what plugins did lately (which plugin, when, and whether you
   allowed it; never what it was sent).
 - **Usage by project**, and a "Get started" list on the start screen.
+- **Ask my knowledge in a chat** (Tools menu): the answer comes from your other chats, memory, files, folders,
+  saved answers and workflow results, with the sources it used listed under it.
+- **Saved answers:** More → Save to Knowledge keeps a whole answer under Knowledge → Saved.
+- **Run a workflow from the message box:** type `/` and its name, then what it starts with.
+- **Projects:** "Bring in earlier chats" (each question brings the matching parts of the project's other chats),
+  Save a report, sort and find, and drop files on a project's page to add them.
+- **Export a chat as a web page** that opens in any browser, and Duplicate for workflows.
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
