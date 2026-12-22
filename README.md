@@ -196,8 +196,9 @@ Extensions, each a full page.
   (y = 2(x - 3)^2 + 1, √x, |x|, 1/x, bˣ, sine and cosine), it names the parent and each change in words. Found numerically on this computer, without a model; Ask
   how to find these asks the model to show the steps by hand. A question in the chat about one function's
   asymptotes, domain, zeros or turning points carries these facts to the model, so even a small one gets them right.
-- **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out For an essay of four or more paragraphs it takes the introduction's last sentence as the thesis and points out a body paragraph whose first sentence shares no idea word with it, and a conclusion that doesn't come back to it.
+- **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out
   on this computer. Very long and one-sentence paragraphs are pointed out; pick one to jump there.
+  For an essay of four or more paragraphs it takes the introduction's last sentence as the thesis and points out a body paragraph whose first sentence shares no idea word with it, and a conclusion that doesn't come back to it.
 - **Style** (canvas): wordy phrases with the shorter way ("due to the fact that" → "because"), filler words,
   maybe-passive verbs, sentences over 40 words, a word used again close by, three sentences in a row that start
   the same way, and contractions in a long essay. In an essay that cites sources, a quote with no citation after
