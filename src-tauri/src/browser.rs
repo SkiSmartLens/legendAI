@@ -128,7 +128,8 @@ pub struct Status {
 #[derive(Default)]
 pub struct Browser {
     server: Mutex<Option<Arc<tiny_http::Server>>>,
-    stop: Arc<AtomicBool>,
+    /// The running server's own stop flag (a new one for each start, so old threads see their stop).
+    stop: Mutex<Arc<AtomicBool>>,
     requests: Arc<AtomicU64>,
     key: Arc<Mutex<String>>,
     status: Mutex<Status>,
@@ -329,7 +330,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, info: Info) -> Result<(), String> {
             return Err(msg);
         }
     };
-    b.stop.store(false, Ordering::Relaxed);
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    *b.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop_flag.clone();
     let ctx = Arc::new(crate::api::Ctx {
         key: b.key.clone(),
         engine_port: info.engine_port.clone(),
@@ -337,7 +339,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, info: Info) -> Result<(), String> {
         requests: b.requests.clone(),
         online: Arc::new(AtomicBool::new(false)),
     });
-    serve(server.clone(), settings.port, b.stop.clone(), b.key.clone(), ctx, Arc::new(info));
+    serve(server.clone(), settings.port, stop_flag, b.key.clone(), ctx, Arc::new(info));
     *b.server.lock().unwrap() = Some(server);
     *b.status.lock().unwrap() = Status { running: true, ..Default::default() };
     Ok(())
@@ -345,7 +347,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, info: Info) -> Result<(), String> {
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     let b = app.state::<Browser>();
-    b.stop.store(true, Ordering::Relaxed);
+    b.stop.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Relaxed);
     if let Some(server) = b.server.lock().unwrap().take() {
         server.unblock();
     }

@@ -31,7 +31,7 @@
     try {
       const r = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
       const d = await r.json();
-      if (r.ok && d.key) { store.set(KEY, d.key); pairedNow = true; }
+      if (r.ok && d.key) { store.set(KEY, d.key); if (d.tabs) store.set(KEY + "-tabs", d.tabs); pairedNow = true; }
       else pairError = d.error || "That link was already used.";
     } catch { pairError = "Couldn't reach New Horizon."; }
   }
@@ -70,7 +70,7 @@
   chat.headExtra.appendChild(btn);
   const connect = () => {
     btn.textContent = "Connecting the extension…";
-    window.postMessage({ type: "nh-connect-extension", base, key: store.get(KEY) }, location.origin);
+    window.postMessage({ type: "nh-connect-extension", base, key: store.get(KEY), tabs: store.get(KEY + "-tabs") || "" }, location.origin);
   };
   const offer = () => {
     if (!store.get(KEY)) return;

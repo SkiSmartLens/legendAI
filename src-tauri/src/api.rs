@@ -28,12 +28,23 @@ pub struct Settings {
     pub key: String,
     /// Also answer on the Share online address (…/v1).
     pub online: bool,
+    /// The browser extension's own secret for doing steps in your browser (/nh/tabs/*), handed over only
+    /// when it is paired: a program given the API key can't take those steps over. New with every new key.
+    #[serde(default)]
+    pub tabs: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { enabled: false, port: 8788, key: new_key(), online: false }
+        Settings { enabled: false, port: 8788, key: new_key(), online: false, tabs: new_key() }
     }
+}
+
+/// The extension's secret now in use (Settings.tabs).
+static TABS: Mutex<String> = Mutex::new(String::new());
+fn tabs_ok(req: &tiny_http::Request) -> bool {
+    let want = TABS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    !want.is_empty() && header_value(req, "X-NH-Tabs").is_some_and(|got| same(got.trim(), &want))
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -57,7 +68,8 @@ pub struct Ctx {
 #[derive(Default)]
 pub struct Api {
     server: Mutex<Option<Arc<tiny_http::Server>>>,
-    stop: Arc<AtomicBool>,
+    /// The running server's own stop flag (a new one for each start, so old threads see their stop).
+    stop: Mutex<Arc<AtomicBool>>,
     pub requests: Arc<AtomicU64>,
     /// The current key, shared with running servers so a new key takes effect at once.
     pub key: Arc<Mutex<String>>,
@@ -88,7 +100,16 @@ pub fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
         .and_then(|p| crate::store::read_file(&p))
         .and_then(|t| serde_json::from_str(&t).ok());
     match loaded {
-        Some(s) if s.key.len() >= 20 => s,
+        Some(s) if s.key.len() >= 20 && s.tabs.len() >= 20 => {
+            *TABS.lock().unwrap_or_else(|e| e.into_inner()) = s.tabs.clone();
+            s
+        }
+        Some(s) if s.key.len() >= 20 => {
+            // From before the extension had its own secret: one is made and kept.
+            let s = Settings { tabs: new_key(), ..s };
+            let _ = save_settings(app, &s);
+            s
+        }
         other => {
             // First use (or a damaged file): make a key and keep it.
             let s = Settings { key: new_key(), ..other.unwrap_or_default() };
@@ -105,6 +126,19 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
     // Spaces pasted around the key would make it never match (the header is read trimmed).
     let mut s = s.clone();
     s.key = s.key.trim().to_string();
+    // A new key (or none kept yet) also makes a new extension secret: the extension connects again.
+    let before: Option<Settings> = settings_path(app).ok().and_then(|p| crate::store::read_file(&p)).and_then(|t| serde_json::from_str(&t).ok());
+    match before {
+        // Same key: the extension's secret stays (settings saved from the page don't carry it).
+        Some(b) if b.key == s.key && b.tabs.len() >= 20 => {
+            if s.tabs.len() < 20 {
+                s.tabs = b.tabs;
+            }
+        }
+        Some(b) if b.key != s.key => s.tabs = new_key(),
+        _ if s.tabs.len() < 20 => s.tabs = new_key(),
+        _ => {}
+    }
     let s = &s;
     if s.key.len() < 20 {
         return Err("The API key is too short. Press New key to make one.".into());
@@ -120,6 +154,7 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
         *api.key.lock().unwrap() = s.key.clone();
         api.online.store(s.enabled && s.online, Ordering::Relaxed);
     }
+    *TABS.lock().unwrap_or_else(|e| e.into_inner()) = s.tabs.clone();
     Ok(())
 }
 
@@ -347,7 +382,7 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
             let code = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["code"].as_str().map(String::from));
             match code {
                 Some(c) if json_type && origin_ok && pairing.take(&c) => {
-                    plain(200, json!({ "key": ctx.key.lock().unwrap().clone() }))
+                    plain(200, json!({ "key": ctx.key.lock().unwrap().clone(), "tabs": TABS.lock().unwrap_or_else(|e| e.into_inner()).clone() }))
                 }
                 _ => plain(403, json!({ "error": "That link has expired or was already used." })),
             }
@@ -356,7 +391,7 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
             // What the side panel needs: the model, whether it can use tools, its context size,
             // and the extension build this app carries (so an older extension can reload itself).
             Some(k) if same(&k, &ctx.key.lock().unwrap()) => {
-                if header_value(&req, "X-NH-Extension").is_some() {
+                if header_value(&req, "X-NH-Extension").is_some() && tabs_ok(&req) {
                     pairing.mark_seen();
                 }
                 plain(200, info(ctx))
@@ -365,7 +400,7 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
         },
         // 0.6 (tabsbridge.rs): the extension asks for steps to do in your browser, and sends back what happened.
         (tiny_http::Method::Get, "/nh/tabs/next") => match key_from(&req) {
-            Some(k) if same(&k, &ctx.key.lock().unwrap()) && header_value(&req, "X-NH-Extension").is_some() => {
+            Some(k) if same(&k, &ctx.key.lock().unwrap()) && header_value(&req, "X-NH-Extension").is_some() && tabs_ok(&req) => {
                 pairing.mark_seen();
                 let b = crate::tabsbridge::bridge();
                 match b.next(crate::tabsbridge::POLL) {
@@ -376,7 +411,7 @@ pub fn serve_local(mut req: tiny_http::Request, ctx: &Ctx, pairing: &crate::exte
             _ => plain(401, json!({ "error": "Connect again from the New Horizon app: Use in browser." })),
         },
         (tiny_http::Method::Post, "/nh/tabs/result") => match key_from(&req) {
-            Some(k) if same(&k, &ctx.key.lock().unwrap()) && header_value(&req, "X-NH-Extension").is_some() => {
+            Some(k) if same(&k, &ctx.key.lock().unwrap()) && header_value(&req, "X-NH-Extension").is_some() && tabs_ok(&req) => {
                 let mut body = String::new();
                 let _ = req.as_reader().take(2_000_000).read_to_string(&mut body);
                 let v: Value = serde_json::from_str(&body).unwrap_or_default();
@@ -440,11 +475,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
             return Err(msg);
         }
     };
-    api.stop.store(false, Ordering::Relaxed);
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    *api.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop_flag.clone();
     let ctx = Arc::new(ctx);
     let port = settings.port;
     for _ in 0..8 {
-        let (server, stop, ctx, pairing) = (server.clone(), api.stop.clone(), ctx.clone(), api.pairing.clone());
+        let (server, stop, ctx, pairing) = (server.clone(), stop_flag.clone(), ctx.clone(), api.pairing.clone());
         std::thread::spawn(move || loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -465,7 +501,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     let api = app.state::<Api>();
-    api.stop.store(true, Ordering::Relaxed);
+    api.stop.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Relaxed);
     if let Some(server) = api.server.lock().unwrap().take() {
         server.unblock();
     }
@@ -671,9 +707,18 @@ mod tests {
         // Connection info: key needed; the extension checking in is remembered.
         assert!(matches!(ureq::get(&format!("{base}/nh/info")).call(), Err(ureq::Error::Status(401, _))));
         assert!(pairing.last_seen().is_none());
+        // With the API key alone (a program the key was given to), it isn't taken for the extension.
+        ureq::get(&format!("{base}/nh/info")).set("Authorization", "Bearer lgd-testkeytestkeytestkey").set("X-NH-Extension", "0.5.4").call().unwrap();
+        assert!(pairing.last_seen().is_none());
+        assert!(matches!(
+            ureq::get(&format!("{base}/nh/tabs/next")).set("Authorization", "Bearer lgd-testkeytestkeytestkey").set("X-NH-Extension", "0.5.4").call(),
+            Err(ureq::Error::Status(401, _))
+        ));
+        *TABS.lock().unwrap() = "tabs-secret-tabs-secret-1".into();
         let i: Value = ureq::get(&format!("{base}/nh/info"))
             .set("Authorization", "Bearer lgd-testkeytestkeytestkey")
             .set("X-NH-Extension", "0.5.4")
+            .set("X-NH-Tabs", "tabs-secret-tabs-secret-1")
             .call()
             .unwrap()
             .into_json()

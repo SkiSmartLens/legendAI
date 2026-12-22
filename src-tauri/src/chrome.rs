@@ -102,9 +102,20 @@ fn local_agent() -> ureq::Agent {
     ureq::AgentBuilder::new().try_proxy_from_env(false).timeout(Duration::from_secs(3)).build()
 }
 
-fn free_port() -> Result<u16, String> {
-    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
-    Ok(l.local_addr().map_err(|e| e.to_string())?.port())
+/// An address the AI's browser steps may open: on the public internet, not this computer or the local
+/// network (a page it read could otherwise send it to a router's or the app's own local pages).
+pub fn public_address(url: &str) -> Result<(), String> {
+    let u = url::Url::parse(url).map_err(|_| "That isn't a web address.".to_string())?;
+    let host = u.host_str().unwrap_or("").trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase();
+    let local = host.is_empty()
+        || host == "localhost"
+        || [".localhost", ".local", ".internal", ".lan", ".home.arpa"].iter().any(|s| host.ends_with(s))
+        || (!host.contains('.') && host.parse::<std::net::IpAddr>().is_err())
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| !crate::websearch::public_ip(ip));
+    if local {
+        return Err(format!("Browser steps open only addresses on the public internet, not ones on this computer or your local network ({host}). Open it yourself if you meant to."));
+    }
+    Ok(())
 }
 
 /// Connect to the first normal tab of a browser listening on `port`.
@@ -140,10 +151,13 @@ fn launch<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
     let exe = find_browser().ok_or("I couldn't find Chrome, Edge or Chromium on this computer. Install Google Chrome, then try again.")?;
     let profile = app.path().app_data_dir().map_err(|e| e.to_string())?.join("chrome-profile");
     std::fs::create_dir_all(&profile).map_err(|e| e.to_string())?;
-    let port = free_port()?;
+    // Chrome picks its own free port and writes it in the profile (DevToolsActivePort): no gap between
+    // finding a port and Chrome taking it, in which another program could take it and pose as Chrome.
+    let active = profile.join("DevToolsActivePort");
+    let _ = std::fs::remove_file(&active);
     let mut cmd = Command::new(&exe);
     cmd.args([
-        format!("--remote-debugging-port={port}"),
+        "--remote-debugging-port=0".to_string(),
         format!("--user-data-dir={}", profile.display()),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
@@ -154,7 +168,18 @@ fn launch<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null());
-    let child = cmd.spawn().map_err(|e| format!("Couldn't open {}: {e}", exe.display()))?;
+    let mut child = cmd.spawn().map_err(|e| format!("Couldn't open {}: {e}", exe.display()))?;
+    let start = Instant::now();
+    let port = loop {
+        if let Some(p) = std::fs::read_to_string(&active).ok().and_then(|t| t.lines().next().and_then(|l| l.trim().parse::<u16>().ok())) {
+            break p;
+        }
+        if start.elapsed() > Duration::from_secs(20) || matches!(child.try_wait(), Ok(Some(_))) {
+            let _ = child.kill();
+            return Err("Chrome opened but didn't let New Horizon connect. Close any Chrome window New Horizon opened, then try again.".into());
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    };
     attach(port, Some(child))
 }
 
@@ -243,6 +268,9 @@ impl Session {
         let url = if url.contains("://") || url.starts_with("about:") { url.to_string() } else { format!("https://{url}") };
         if !(url.starts_with("http://") || url.starts_with("https://") || url == "about:blank") {
             return Err("Only http and https addresses can be opened.".into());
+        }
+        if url != "about:blank" {
+            public_address(&url)?;
         }
         let r = self.send("Page.navigate", json!({ "url": url }))?;
         if let Some(e) = r["errorText"].as_str() {
@@ -370,6 +398,7 @@ fn in_your_browser(tool: &str, args: &Value) -> Result<String, String> {
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return Err("Only http and https addresses can be opened.".into());
             }
+            public_address(&url)?;
             json!({ "tool": "open", "url": url })
         }
         "browser_read" => json!({ "tool": "snapshot" }),
@@ -533,5 +562,18 @@ mod tests {
         assert!(s.click(1).unwrap().contains("Page: Example"));
         assert!(s.click(99).unwrap_err().contains("no item 99"));
         assert!(s.open("file:///etc/passwd").unwrap_err().contains("Only http"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_steps_open_only_public_addresses() {
+        for bad in ["http://127.0.0.1:8789/", "http://localhost/", "http://192.168.1.1/admin", "http://router/", "https://nas.local./", "http://[::1]/", "http://169.254.169.254/latest"] {
+            assert!(public_address(bad).is_err(), "{bad}");
+        }
+        assert!(public_address("https://example.com/page").is_ok());
     }
 }

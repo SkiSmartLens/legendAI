@@ -173,7 +173,11 @@ const env = {
   load: async (k) => (await chrome.storage.local.get(k))[k],
   save: (k, v) => chrome.storage.local.set({ [k]: v }),
   getConnection: async () => (await chrome.storage.local.get("nh-connection"))["nh-connection"] || null,
-  saveConnection: (c) => chrome.storage.local.set({ "nh-connection": c }),
+  // The secret for browser steps stays when the same key is saved again (only pairing hands it over).
+  saveConnection: async (c) => {
+    const was = (await chrome.storage.local.get("nh-connection"))["nh-connection"];
+    return chrome.storage.local.set({ "nh-connection": { ...c, tabs: c?.tabs || (was?.key === c?.key ? was?.tabs : "") || "" } });
+  },
 };
 
 (async () => {

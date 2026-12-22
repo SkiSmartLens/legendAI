@@ -357,9 +357,14 @@ pub fn preview_open<R: Runtime>(app: AppHandle<R>, name: String, html: String) -
     if html.len() > 40 << 20 {
         return Err("This page is too big to open.".into());
     }
-    let dir = std::env::temp_dir().join("New Horizon previews");
+    // The app's own folder for this user, not the shared temporary folder (where another account could put a
+    // link in the page's place, or swap the page before the browser opens it).
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("previews");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(safe_name(&name, "html"));
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        let _ = std::fs::remove_file(&path);
+    }
     std::fs::write(&path, html).map_err(|e| format!("Couldn't write the page: {e}"))?;
     use tauri_plugin_shell::ShellExt;
     #[allow(deprecated)]

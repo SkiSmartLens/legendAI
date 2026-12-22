@@ -16,12 +16,14 @@ use std::time::{Duration, Instant};
 /// How long the extension's request waits for work before it asks again.
 pub const POLL: Duration = Duration::from_secs(20);
 /// The extension counts as connected while it asked for work this recently.
-const ALIVE: Duration = Duration::from_secs(45);
+const ALIVE: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
 struct State {
     queue: VecDeque<(u64, Value)>,
     results: HashMap<u64, Result<String, String>>,
+    /// Steps someone is still waiting for (only their answers are kept).
+    pending: std::collections::HashSet<u64>,
     next_id: u64,
     seen: Option<Instant>,
 }
@@ -51,6 +53,7 @@ impl Bridge {
             s.next_id += 1;
             let id = s.next_id;
             s.queue.push_back((id, step));
+            s.pending.insert(id);
             id
         };
         self.work.notify_all();
@@ -58,11 +61,13 @@ impl Bridge {
         let mut s = self.state.lock().unwrap();
         loop {
             if let Some(r) = s.results.remove(&id) {
+                s.pending.remove(&id);
                 return r;
             }
             let now = Instant::now();
             if now >= until {
                 s.queue.retain(|(i, _)| *i != id);
+                s.pending.remove(&id); // a late answer is dropped
                 return Err("Your browser didn't answer. Check that it's open with the New Horizon extension, then try again.".into());
             }
             s = self.done.wait_timeout(s, until - now).unwrap().0;
@@ -87,8 +92,13 @@ impl Bridge {
     }
 
     /// The extension's answer to step `id`.
+    /// Keeps the answer to a step that is still waited for; any other answer is dropped.
     pub fn answer(&self, id: u64, result: Result<String, String>) {
-        self.state.lock().unwrap().results.insert(id, result);
+        let mut s = self.state.lock().unwrap();
+        if s.pending.contains(&id) {
+            s.results.insert(id, result);
+        }
+        drop(s);
         self.done.notify_all();
     }
 

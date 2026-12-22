@@ -67,11 +67,11 @@ async function checkIn() {
   for (const base of [...new Set([c.base, DEFAULT_BASE])]) {
     try {
       const r = await fetch(base.replace(/\/v1$/, "/nh/info"), {
-        headers: { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version },
+        headers: { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version, "X-NH-Tabs": c.tabs || "" },
       });
       if (!r.ok) continue;
       const info = await r.json();
-      if (base !== c.base) await chrome.storage.local.set({ "nh-connection": { base, key: c.key } });
+      if (base !== c.base) await chrome.storage.local.set({ "nh-connection": { ...c, base } });
       await maybeReload(info.extension);
       return;
     } catch { /* the app isn't running; the side panel keeps trying while it's open */ }
@@ -97,7 +97,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reply({ ok: false });
     return;
   }
-  chrome.storage.local.set({ "nh-connection": { base: msg.base, key: msg.key } }, () => { reply({ ok: true }); checkIn(); });
+  chrome.storage.local.set({ "nh-connection": { base: msg.base, key: msg.key, tabs: typeof msg.tabs === "string" ? msg.tabs : "" } }, () => { reply({ ok: true }); checkIn(); });
   return true;
 });
 
@@ -181,7 +181,7 @@ async function workLoop() {
       const c = (await chrome.storage.local.get("nh-connection"))["nh-connection"];
       if (!c?.key) return;
       const root = c.base.replace(/\/v1$/, "");
-      const headers = { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version };
+      const headers = { Authorization: `Bearer ${c.key}`, "X-NH-Extension": chrome.runtime.getManifest().version, "X-NH-Tabs": c.tabs || "" };
       let job;
       try {
         const r = await fetch(`${root}/nh/tabs/next`, { headers });
