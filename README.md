@@ -140,6 +140,9 @@ Extensions, each a full page.
 - **PDF pages:** longer PDFs are read with their page numbers, so answers can say which page.
 - **Graphics card:** Models → On this computer shows it; with a dedicated card, Ollama or LM Studio can run bigger
   models on it, and New Horizon adds them.
+- **Learn something new** (Projects or Go anywhere): pick a topic, a number of days and a level, and New Horizon
+  plans a lesson a day as a project, each lesson a task on its day with Start lesson. Any task has Work on it.
+- **Coming up** (Projects): the next 7 days of due tasks across projects, ticked off in place.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
