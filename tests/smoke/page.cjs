@@ -1246,6 +1246,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(calls.pages === pagesBefore + 1 && q.files?.[0]?.name === "Page: example.org/whales" && /largest animals/.test(q.files[0].text), "the linked page goes with the question: " + JSON.stringify(q.files?.map((f) => f.name)));
     run("wsOn = false");
   }
+  // Copy keeps an answer's formatting (text/html) and its Markdown (text/plain)
+  {
+    const wrote = [];
+    w.ClipboardItem = class { constructor(o) { this.o = o; } };
+    Object.defineProperty(w.navigator, "clipboard", { configurable: true, value: { write: async (items) => wrote.push(items[0].o), writeText: async () => {} } });
+    const b = [...w.document.querySelectorAll("#messages .msg.ai .bubble")].pop();
+    const ok = await run("copyRich")("**Bold** answer", b);
+    const html = wrote[0] && await new Promise((r) => { const fr = new w.FileReader(); fr.onload = () => r(fr.result); fr.readAsText(wrote[0]["text/html"]); });
+    check(ok && wrote.length === 1 && /<meta charset/.test(html || "") && !/<button/.test(html || ""), "an answer is copied with its formatting");
+    delete w.ClipboardItem;
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

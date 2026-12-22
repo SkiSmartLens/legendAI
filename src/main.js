@@ -109,6 +109,20 @@ async function copyText(text) {
   t.remove();
   return ok;
 }
+/**
+ * 0.8: an answer copied with its formatting: pasted into Word, Google Docs or an email it keeps its headings,
+ * lists, tables and bold; pasted into a plain text box it is the Markdown, as before.
+ */
+async function copyRich(text, bubble) {
+  try {
+    if (!bubble || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) throw new Error("no rich copy");
+    const c = bubble.cloneNode(true);
+    c.querySelectorAll("button, .check-note, .msg-time, .think, .file-chip, [aria-hidden=true], script, style").forEach((n) => n.remove());
+    const html = `<meta charset="utf-8">${c.innerHTML}`;
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]);
+    return true;
+  } catch { return copyText(text); }
+}
 function flash(btn, ok, label = "Copy") {
   btn.textContent = ok ? "Copied" : "Couldn't copy";
   btn.classList.toggle("done", ok);
@@ -1074,7 +1088,7 @@ function addBubble(role, text, file, opts = {}) {
     copy.type = "button";
     copy.textContent = "Copy";
     copy.onclick = async () => {
-      flash(copy, await copyText(bubble.dataset.raw || bubble.textContent));
+      flash(copy, await copyRich(bubble.dataset.raw || bubble.textContent, bubble));
     };
     actions.appendChild(copy);
     // Long answers can be read and saved in the side panel.
