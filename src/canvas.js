@@ -70,6 +70,8 @@ window.closeCanvas = () => {
   if ($("doc-panel").hidden && $("term-panel").hidden) els.app.classList.remove("doc-open");
 };
 function canvasButtons() {
+  const word = $("canvas-docx");
+  if (word) word.hidden = !canvas || !!canvas.code || !window.NHDocx || !invoke || WEB; // 0.8: text, not code
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
   cv.go.disabled = !!canvas?.busy;
   cv.ask.disabled = !!canvas?.busy;
@@ -165,6 +167,10 @@ $("canvas-save").onclick = async (e) => {
     ? `${(current.title || "code").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "code"}.${EXT[canvas.lang] || "txt"}`
     : fileNameFor(current.title, "md");
   try { await saveText(name, cv.text.value); } catch (err) { alert("Couldn't save: " + err); }
+};
+$("canvas-docx").onclick = () => {
+  if (!canvas || !window.NHDocx) return;
+  NHDocx.save(fileNameFor(current.title, "docx"), NHDocx.doc(current.title).markdown(cv.text.value));
 };
 $("canvas-close").onclick = window.closeCanvas;
 $("canvas-back").onclick = window.closeCanvas;

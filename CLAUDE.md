@@ -115,6 +115,12 @@ models. See README.md for features and build steps.
   links of a question into item.files ({name "Page: …", url, text}) after sendChat's live row exists; workflows
   `page` step (pageStep; `onlyChanged` ends the run early when run.pageSeen matches wf.pageSeen, saved only on
   done; Watch a page template); project files with `url` (Read again).
+- Word export: docx.js (NHDocx.doc(title).markdown()/text()/heading(); parts() = the .docx's XML parts), the app's
+  `save_office_file` packs them (docs.rs office_zip allows only Word part names). Used by the answer More menu,
+  chat menu #cm-export-docx, canvas #canvas-docx and workflow save steps named *.docx. No lookbehind regexes in
+  page code (older Mac web views can't parse them).
+- main.js: copyRich (text/html + text/plain), per-chat unsent text (drafts Map, swapDraft in openChat/newChat),
+  #cm-outline Go to a question, chatCost/#cm-cost. prompts.js fills {{today}}/{{time}}.
 - Chat menu "Name it from the chat" (#cm-title; askOnce on the first 12 items; local when the chat or its project
   keeps to this computer).
 - Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool

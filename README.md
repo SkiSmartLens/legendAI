@@ -107,6 +107,11 @@ Extensions, each a full page.
 - **Links are read:** with web search on, a question with a link brings the page's text (up to 2 public pages).
   A workflow can read a page too (Read a web page step; Watch a page sums it up only when it changed), and a
   project can keep a web page as a reference file and read it again later.
+- **Word documents:** save an answer (More), a whole chat (chat menu), the canvas (Word) or a workflow's result
+  (a save step with a .docx name) as a .docx with headings, lists, tables, links and code.
+- **Small things:** Copy keeps an answer's formatting for Word and email; each chat keeps its own unsent message;
+  Go to a question (chat menu) jumps around a long chat; the chat menu shows what its cloud answers cost; saved
+  prompts fill in {{today}} and {{time}}.
 - **Let me know when it's done:** when an answer or a workflow finishes while you're in another window, the
   taskbar button or Dock icon asks for attention (Settings → General can turn it off).
 - **A cloud model while the first model downloads:** a new install offers to add a cloud key, and routing (or a
