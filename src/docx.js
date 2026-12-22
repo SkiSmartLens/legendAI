@@ -235,6 +235,8 @@
       markdown(md) { markdown(md); return api; },
       text(t) { for (const p of String(t || "").replace(/\r\n?/g, "\n").split(/\n{2,}/)) para(run(p)); return api; },
       note(t) { para(run(t, { italic: true }), style("Subtle")); return api; },
+      /** A works-cited entry: *italic* kept, the lines after the first indented half an inch. */
+      hanging(md) { para(inline(md), '<w:ind w:left="720" w:hanging="720"/>'); return api; },
       pageBreak() { body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return api; },
       parts() {
         const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");

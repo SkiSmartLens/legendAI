@@ -108,6 +108,160 @@ pub async fn web_page(app: AppHandle, url: String, chars: Option<usize>) -> Resu
     tauri::async_runtime::spawn_blocking(move || page_text(&url, chars)).await.map_err(|e| e.to_string())?
 }
 
+/// 0.8 (cite.js): what a citation needs from a web page: its title, authors, site, date and address, read
+/// from the page's own tags (citation_*, Open Graph, article:*, JSON-LD), not guessed by a model.
+#[tauri::command]
+pub async fn web_meta(app: AppHandle, url: String) -> Result<Value, String> {
+    if !load(&app).enabled {
+        return Err("Reading web pages is off. Turn on web search in Settings first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || page_meta(&url)).await.map_err(|e| e.to_string())?
+}
+
+/// The page's HTML (up to PAGE_BYTES) and its final address, through the same checks as `page_text`.
+fn page_html(url: &str) -> Result<(String, Url), String> {
+    let agent = public_agent(Duration::from_secs(8), Duration::from_secs(10), 0);
+    let mut current = safe_url(url)?;
+    for _ in 0..4 {
+        let resp = match agent.get(current.as_str()).set("User-Agent", UA).set("Accept", "text/html,application/xhtml+xml").call() {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, _)) => return Err(format!("the page answered with an error ({code})")),
+            Err(ureq::Error::Transport(t)) if t.to_string().contains("not a public address") => return Err("not a public address".into()),
+            Err(e) => return Err(net_error(e)),
+        };
+        if (300..400).contains(&resp.status()) {
+            let loc = resp.header("Location").ok_or("redirect without an address")?;
+            let next = current.join(loc).map_err(|e| e.to_string())?;
+            current = safe_url(next.as_str())?;
+            continue;
+        }
+        let ct = resp.content_type().to_ascii_lowercase();
+        if ct != "text/html" && ct != "application/xhtml+xml" {
+            return Err("not a web page".into());
+        }
+        return Ok((read_capped(resp, PAGE_BYTES)?, current));
+    }
+    Err("too many redirects".into())
+}
+
+pub fn page_meta(url: &str) -> Result<Value, String> {
+    let (html, at) = page_html(url)?;
+    Ok(meta_from_html(&html, &at))
+}
+
+/// The citation details in a page's HTML (tested on its own).
+pub fn meta_from_html(html: &str, at: &Url) -> Value {
+    let head = &html[..html.len().min(400_000)];
+    let attr = |tag: &str, name: &str| -> Option<String> {
+        let re = regex::Regex::new(&format!(r#"(?is)\b{name}\s*=\s*("([^"]*)"|'([^']*)')"#)).ok()?;
+        re.captures(tag).and_then(|c| c.get(2).or_else(|| c.get(3))).map(|m| decode_entities(m.as_str()).trim().to_string())
+    };
+    // Every <meta …> tag: (its name or property, its content).
+    let metas: Vec<(String, String)> = regex::Regex::new(r"(?is)<meta\b[^>]*>")
+        .map(|re| {
+            re.find_iter(head)
+                .filter_map(|m| {
+                    let t = m.as_str();
+                    let key = attr(t, "name").or_else(|| attr(t, "property")).or_else(|| attr(t, "itemprop"))?.to_ascii_lowercase();
+                    let val = attr(t, "content")?;
+                    (!val.is_empty()).then_some((key, val))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let first = |keys: &[&str]| keys.iter().find_map(|k| metas.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()));
+    let all = |key: &str| metas.iter().filter(|(n, _)| n == key).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+    // JSON-LD: an article's headline, authors, publisher and date.
+    let mut ld_title = None;
+    let mut ld_authors: Vec<String> = vec![];
+    let mut ld_site = None;
+    let mut ld_date = None;
+    if let Ok(re) = regex::Regex::new(r#"(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>"#) {
+        for c in re.captures_iter(head) {
+            let Ok(v) = serde_json::from_str::<Value>(c[1].trim()) else { continue };
+            let items: Vec<Value> = match &v {
+                Value::Array(a) => a.clone(),
+                Value::Object(o) if o.contains_key("@graph") => o["@graph"].as_array().cloned().unwrap_or_default(),
+                _ => vec![v.clone()],
+            };
+            for it in items {
+                let kind = it["@type"].to_string().to_ascii_lowercase();
+                if !(kind.contains("article") || kind.contains("posting") || kind.contains("webpage") || kind.contains("report")) {
+                    continue;
+                }
+                if ld_title.is_none() {
+                    ld_title = it["headline"].as_str().or_else(|| it["name"].as_str()).map(String::from);
+                }
+                if ld_authors.is_empty() {
+                    let a = &it["author"];
+                    let list: Vec<Value> = if a.is_array() { a.as_array().cloned().unwrap_or_default() } else { vec![a.clone()] };
+                    for x in list {
+                        if let Some(n) = x["name"].as_str().or_else(|| x.as_str()) {
+                            ld_authors.push(n.to_string());
+                        }
+                    }
+                }
+                if ld_site.is_none() {
+                    ld_site = it["publisher"]["name"].as_str().map(String::from);
+                }
+                if ld_date.is_none() {
+                    ld_date = it["datePublished"].as_str().or_else(|| it["dateCreated"].as_str()).map(String::from);
+                }
+            }
+        }
+    }
+    let title_tag = regex::Regex::new(r"(?is)<title[^>]*>(.*?)</title>").ok().and_then(|re| re.captures(head).map(|c| decode_entities(c[1].trim())));
+    let title = first(&["citation_title", "dc.title"]).or(ld_title).or_else(|| first(&["og:title", "twitter:title"])).or(title_tag).unwrap_or_default();
+    let mut authors = all("citation_author");
+    if authors.is_empty() {
+        authors = ld_authors;
+    }
+    if authors.is_empty() {
+        authors = all("author").into_iter().chain(all("article:author")).chain(all("dc.creator")).collect();
+    }
+    // Profile links and handles aren't names.
+    let mut seen = std::collections::HashSet::new();
+    let authors: Vec<String> = authors
+        .into_iter()
+        .flat_map(|a| if a.contains(" and ") && !a.contains(',') { a.split(" and ").map(str::to_string).collect::<Vec<_>>() } else { vec![a] })
+        .map(|a| a.trim().trim_start_matches("By ").trim_start_matches("by ").trim().to_string())
+        .filter(|a| !a.is_empty() && !a.starts_with("http") && !a.starts_with('@') && a.len() <= 80)
+        .filter(|a| seen.insert(a.to_lowercase()))
+        .take(20)
+        .collect();
+    let host = at.host_str().unwrap_or("").trim_start_matches("www.").to_string();
+    let site = first(&["og:site_name", "citation_journal_title", "application-name"]).or(ld_site).unwrap_or_else(|| host.clone());
+    let date = first(&["citation_publication_date", "citation_date", "article:published_time", "dc.date", "date", "pubdate", "publish-date", "og:published_time"]).or(ld_date).unwrap_or_default();
+    // "Title | Site" and "Title - Site": the site's name taken off the title.
+    let mut title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    for sep in [" | ", " - ", " — ", " – ", " :: "] {
+        if let Some(i) = title.rfind(sep) {
+            let tail = title[i + sep.len()..].trim().to_lowercase();
+            if !site.is_empty() && (tail == site.to_lowercase() || site.to_lowercase().contains(&tail) || tail.contains(&host.split('.').next().unwrap_or("").to_lowercase())) {
+                title = title[..i].trim().to_string();
+                break;
+            }
+        }
+    }
+    json!({
+        "title": title.chars().take(300).collect::<String>(),
+        "authors": authors,
+        "site": site.chars().take(120).collect::<String>(),
+        "date": date.chars().take(40).collect::<String>(),
+        "url": at.as_str(),
+        "doi": first(&["citation_doi", "dc.identifier"]).filter(|d| d.contains("10.")).unwrap_or_default(),
+        "journal": first(&["citation_journal_title"]).unwrap_or_default(),
+        "volume": first(&["citation_volume"]).unwrap_or_default(),
+        "issue": first(&["citation_issue"]).unwrap_or_default(),
+        "pages": match (first(&["citation_firstpage"]), first(&["citation_lastpage"])) {
+            (Some(a), Some(b)) => format!("{a}-{b}"),
+            (Some(a), None) => a,
+            _ => String::new(),
+        },
+    })
+}
+
+
 /// Opens a source link in the person's own browser (never inside the app window).
 #[tauri::command]
 pub fn web_open(app: AppHandle, url: String) -> Result<(), String> {
@@ -517,6 +671,25 @@ mod tests {
         assert_eq!(hits[1].snippet, "Second result.");
         assert_eq!(parse_results(PAGE, 1).len(), 1);
         assert!(parse_results("<html>no results</html>", 5).is_empty());
+    }
+
+    #[test]
+    fn citation_details_come_from_the_page() {
+        let html = r#"<html><head><title>Why leaves change color | Science Weekly</title>
+<meta property="og:site_name" content="Science Weekly">
+<meta name="author" content="Jane Q. Doe">
+<meta property="article:published_time" content="2024-10-03T08:00:00Z">
+<meta property="og:title" content="Why leaves change color">
+<script type="application/ld+json">{"@type":"NewsArticle","headline":"Why Leaves Change Color","author":[{"@type":"Person","name":"Jane Q. Doe"},{"name":"Sam Lee"}],"publisher":{"name":"Science Weekly"},"datePublished":"2024-10-03"}</script>
+</head><body>x</body></html>"#;
+        let m = meta_from_html(html, &Url::parse("https://www.scienceweekly.example/leaves").unwrap());
+        assert_eq!(m["title"], "Why Leaves Change Color");
+        assert_eq!(m["authors"], json!(["Jane Q. Doe", "Sam Lee"]));
+        assert_eq!(m["site"], "Science Weekly");
+        assert_eq!(m["date"], "2024-10-03T08:00:00Z");
+        let bare = meta_from_html("<title>Notes &amp; things - example</title>", &Url::parse("https://example.org/a").unwrap());
+        assert_eq!(bare["title"], "Notes & things");
+        assert_eq!(bare["site"], "example.org");
     }
 
     #[test]

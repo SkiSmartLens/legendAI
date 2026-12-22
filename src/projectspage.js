@@ -702,6 +702,16 @@
     }
     body.appendChild(tl);
 
+    // Sources (cite.js): the pages and articles this project cites, as a works-cited list
+    if (window.NHCite) {
+      body.appendChild(el("h2", "section-title", "Sources"));
+      const n = (p.sources || []).length;
+      body.appendChild(el("p", "page-sub", n ? `${n} source${n > 1 ? "s" : ""} kept for citing. Open them to copy the list in MLA, APA or Chicago, or save it as Word.` : "Keep the pages and articles you use, and get the works-cited list in MLA, APA or Chicago."));
+      const sb = el("button", "btn-outline small", n ? "Open the sources" : "Add sources"); sb.type = "button";
+      sb.onclick = () => { NHCite.open(p); const watch = new MutationObserver(() => { if (!document.querySelector(".cite-panel")) { watch.disconnect(); NHShell.redraw(); } }); watch.observe(document.body, { childList: true }); };
+      body.appendChild(sb);
+    }
+
     // Files
     body.appendChild(el("h2", "section-title", "Reference files"));
     body.appendChild(el("p", "page-sub", `Text from these goes with every chat in the project (up to ${MAX_PROJECT_CHARS.toLocaleString()} characters in all, so small models can read it).`));

@@ -329,3 +329,12 @@
 .check-note .md { margin: 6px 0; }
 .msg.flash-row .bubble { box-shadow: 0 0 0 3px var(--brand); transition: box-shadow 0.3s; }
 @media (prefers-reduced-motion: reduce) { .msg.flash-row .bubble { transition: none; } }
+
+/* Citations (cite.js) */
+.cite-panel { max-width: 760px; }
+.cite-list .row-item { align-items: flex-start; }
+.cite-text { line-height: 1.45; padding-left: 1.5em; text-indent: -1.5em; }
+.cite-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 10px; border: 1px solid var(--border, #333); border-radius: 10px; margin: 8px 0; }
+.cite-edit .btn-row { grid-column: 1 / -1; }
+.cite-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.cite-field .text-in { width: 100%; }

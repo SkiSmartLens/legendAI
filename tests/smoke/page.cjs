@@ -99,6 +99,7 @@ const invoke = async (cmd, args = {}) => {
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
     case "folder_new_files": calls.known = args.known; return calls.newFiles ? calls.newFiles.splice(0) : [];
     case "folder_names": return ["old.md"];
+    case "web_meta": return { title: "Why Leaves Change Color", authors: ["Jane Q. Doe"], site: "Science Weekly", date: "2024-10-03", url: args.url, doi: "", journal: "", volume: "", issue: "", pages: "" };
     case "save_office_file": calls.office = args; return true;
     case "gpu_info": return { name: "NVIDIA GeForce RTX 3060", kind: "nvidia", dedicated: true };
     case "voice_info": return { available: true, installed: true, downloading: false, size: 148000000 };
@@ -1825,6 +1826,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await w.NHAsk.read(res, (j) => got.push(j));
     check(got.length === 2 && got[1].choices[0].finish_reason === "length", "the last stream line is read: " + got.length);
     run("newChat()");
+  }
+  // Citations: a project's sources, read from the page and written in MLA, APA or Chicago
+  {
+    run("projects.push({ id: 'pcite', name: 'Essay', files: [], memory: [], tasks: [] })");
+    const p = run("projects.find((x) => x.id === 'pcite')");
+    w.NHCite.open(p);
+    await sleep(30);
+    const panel = w.document.querySelector(".cite-panel");
+    panel.querySelector("textarea").value = "https://www.scienceweekly.example/leaves";
+    [...panel.querySelectorAll("button")].find((b) => b.textContent === "Add").click();
+    await sleep(120);
+    const shown = panel.querySelector(".cite-text")?.textContent || "";
+    check(/^Doe, Jane Q\. “Why Leaves Change Color\.” Science Weekly, 3 Oct\. 2024, www\.scienceweekly\.example\/leaves\.$/.test(shown), "a page becomes an MLA citation: " + shown);
+    const sel = panel.querySelector("select");
+    sel.value = "apa"; sel.dispatchEvent(new w.Event("change"));
+    check(/^Doe, J\. Q\. \(2024, October 3\)\. Why leaves change color\. Science Weekly\. https:/.test(panel.querySelector(".cite-text").textContent), "and APA: " + panel.querySelector(".cite-text").textContent);
+    check(run("projects.find((x) => x.id === 'pcite').sources.length") === 1 && [...panel.querySelectorAll("button")].some((b) => b.textContent === "Copy the References list"), "the project keeps its sources");
+    sel.value = "mla"; sel.dispatchEvent(new w.Event("change"));
+    panel.querySelector(".close").click();
+    run("projects = projects.filter((x) => x.id !== 'pcite')");
   }
   // Weekly backups to a folder
   {
