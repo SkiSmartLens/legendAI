@@ -4,7 +4,7 @@
 // is no app to read them, so we say so instead.
 (() => {
   const invoke = window.__TAURI__?.core?.invoke;
-  const DOC_EXT = /\.(pdf|docx|odt|rtf|doc)$/i;
+  const DOC_EXT = /\.(pdf|docx|odt|rtf|doc|xlsx|pptx)$/i;
   const MAX_BYTES = 20 * 1024 * 1024; // the same limit as text files
   const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 

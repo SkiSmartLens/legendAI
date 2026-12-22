@@ -111,6 +111,8 @@ Extensions, each a full page.
   (a save step with a .docx name) as a .docx with headings, lists, tables, links and code.
 - **Slides:** More → Save as slides turns an answer into a PowerPoint deck (each heading starts a slide); the
   built-in /slides prompt asks for an answer shaped that way.
+- **Excel and PowerPoint files can be read:** attach a .xlsx or .pptx (or add one to a project, a workflow or a
+  folder) and New Horizon reads its sheets or slides (with speaker notes).
 - **Excel:** an answer's tables (More → Save the table as Excel) and workflow results (a save step named .xlsx).
 - **Small things:** Copy keeps an answer's formatting for Word and email; each chat keeps its own unsent message;
   Go to a question (chat menu) jumps around a long chat; the chat menu shows what its cloud answers cost; saved

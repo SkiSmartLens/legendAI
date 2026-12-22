@@ -121,6 +121,9 @@ models. See README.md for features and build steps.
   NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
   csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
+- Reading .xlsx (docs.rs read_xlsx: shared strings, inline strings, cells placed by reference, "Sheet: name" then
+  tab-separated rows) and .pptx (read_pptx: "Slide N:" text plus notes). folders.rs DOC_EXT has them (no longer
+  in BINARY_EXT; codeindex still skips them). `doc_check` (ignored test) reads real files named in NH_DOC_CHECK.
 - Slides: pptx.js (NHPptx.slidesFrom(md, title) -> [{title, points}], deck(title, slides).parts(); # and ## start a
   slide, 8 points a slide; blank layout with explicit text boxes; office_zip allows ppt parts and slide1..100).
   Checked with python-pptx and LibreOffice (/tmp/pptxcheck.py, /tmp/nh-pptx-parts.json from the page test).

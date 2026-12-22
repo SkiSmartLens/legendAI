@@ -35,6 +35,10 @@ fn kind_of(name: &str, bytes: &[u8]) -> Option<&'static str> {
         Some("docx")
     } else if lower.ends_with(".odt") {
         Some("odt")
+    } else if lower.ends_with(".xlsx") {
+        Some("xlsx")
+    } else if lower.ends_with(".pptx") {
+        Some("pptx")
     } else if bytes.starts_with(b"{\\rtf") || lower.ends_with(".rtf") {
         Some("rtf")
     } else {
@@ -69,6 +73,8 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<DocText, String> {
         "pdf" => read_pdf(bytes),
         "docx" => read_docx(bytes),
         "odt" => read_odt(bytes),
+        "xlsx" => read_xlsx(bytes),
+        "pptx" => read_pptx(bytes),
         _ => Ok((rtf_to_text(bytes), None)),
     }));
     let (text, pages) = match res {
@@ -225,6 +231,126 @@ fn read_docx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
     let text = xml_text(&xml, &["t"], &["p"], &["tab"], &["br", "cr"], None);
     // Word's own page count (docProps/app.xml) is often out of date, so we count words instead.
     Ok((text, None))
+}
+
+/// 0.8: an Excel file's sheets as text: each sheet under its name, one row a line, cells split by tabs.
+fn read_xlsx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
+    let wb = zip_file(bytes, "xl/workbook.xml")?.ok_or("This doesn't look like an Excel file.")?;
+    // The shared strings: <si> holds one string, maybe in several <t> runs.
+    let mut shared: Vec<String> = Vec::new();
+    if let Some(xml) = zip_file(bytes, "xl/sharedStrings.xml")? {
+        let mut r = Reader::from_str(&xml);
+        let (mut cur, mut in_si, mut in_t, mut in_rph) = (String::new(), false, false, false);
+        loop {
+            match r.read_event() {
+                Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                    "si" => { in_si = true; cur.clear(); }
+                    "t" => in_t = true,
+                    "rPh" => in_rph = true, // phonetic hints, not part of the text
+                    _ => {}
+                },
+                Ok(Event::Empty(e)) if e.local_name().as_ref() == "si" => shared.push(String::new()),
+                Ok(Event::End(e)) => match e.local_name().as_ref() {
+                    "si" => { in_si = false; shared.push(std::mem::take(&mut cur)); }
+                    "t" => in_t = false,
+                    "rPh" => in_rph = false,
+                    _ => {}
+                },
+                Ok(Event::Text(t)) if in_si && in_t && !in_rph => cur.push_str(&unescape(&t)),
+                Ok(Event::GeneralRef(g)) if in_si && in_t && !in_rph => cur.push_str(&unescape(&format!("&{};", &*g))),
+                Ok(Event::Eof) | Err(_) => break,
+                _ => {}
+            }
+            if shared.len() > 1_000_000 { break; }
+        }
+    }
+    // Sheet names in workbook order; their files are sheet1.xml, sheet2.xml ... in nearly every file.
+    let mut names: Vec<String> = Vec::new();
+    {
+        let mut r = Reader::from_str(&wb);
+        loop {
+            match r.read_event() {
+                Ok(Event::Empty(e)) | Ok(Event::Start(e)) if e.local_name().as_ref() == "sheet" => {
+                    let n = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "name").map(|a| unescape(&a.value)).unwrap_or_default();
+                    names.push(n);
+                }
+                Ok(Event::Eof) | Err(_) => break,
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    for (k, name) in names.iter().enumerate().take(50) {
+        let Some(xml) = zip_file(bytes, &format!("xl/worksheets/sheet{}.xml", k + 1))? else { continue };
+        out.push_str(&format!("Sheet: {}\n", if name.is_empty() { format!("Sheet {}", k + 1) } else { name.clone() }));
+        let mut r = Reader::from_str(&xml);
+        let (mut row, mut cell, mut kind) = (Vec::<String>::new(), String::new(), String::new());
+        let (mut in_v, mut in_t, mut col) = (false, false, 0usize);
+        let mut rows = 0usize;
+        loop {
+            match r.read_event() {
+                Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                    "row" => { row.clear(); }
+                    "c" => {
+                        kind = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "t").map(|a| a.value.to_string()).unwrap_or_default();
+                        // The cell's column from its reference (C7 -> 2), so empty cells keep their place.
+                        col = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "r").map(|a| {
+                            a.value.bytes().take_while(|b| b.is_ascii_alphabetic()).fold(0usize, |n, b| n * 26 + (b.to_ascii_uppercase() - b'A' + 1) as usize).saturating_sub(1)
+                        }).unwrap_or(row.len());
+                        cell.clear();
+                    }
+                    "v" => in_v = true,
+                    "t" => in_t = true,
+                    _ => {}
+                },
+                Ok(Event::End(e)) => match e.local_name().as_ref() {
+                    "v" => in_v = false,
+                    "t" => in_t = false,
+                    "c" => {
+                        let v = if kind == "s" { cell.trim().parse::<usize>().ok().and_then(|i| shared.get(i).cloned()).unwrap_or_default() } else { cell.clone() };
+                        if col < 1000 {
+                            while row.len() < col { row.push(String::new()); }
+                            row.push(v.replace(['\t', '\n', '\r'], " "));
+                        }
+                    }
+                    "row" => {
+                        while row.last().is_some_and(|c| c.is_empty()) { row.pop(); }
+                        if !row.is_empty() { out.push_str(&row.join("\t")); out.push('\n'); rows += 1; }
+                    }
+                    _ => {}
+                },
+                Ok(Event::Text(t)) if in_v || in_t => cell.push_str(&unescape(&t)),
+                Ok(Event::GeneralRef(g)) if in_v || in_t => cell.push_str(&unescape(&format!("&{};", &*g))),
+                Ok(Event::Eof) | Err(_) => break,
+                _ => {}
+            }
+            if out.len() > MAX_TEXT || rows > 20_000 { break; }
+        }
+        out.push('\n');
+    }
+    if out.trim().is_empty() { return Err("This Excel file has no text in it.".into()); }
+    Ok((out, None))
+}
+
+/// 0.8: a PowerPoint deck's text, slide by slide.
+fn read_pptx(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
+    zip_file(bytes, "ppt/presentation.xml")?.ok_or("This doesn't look like a PowerPoint file.")?;
+    let mut out = String::new();
+    let mut n = 0u32;
+    for k in 1..=500 {
+        let Some(xml) = zip_file(bytes, &format!("ppt/slides/slide{k}.xml"))? else { break };
+        n = k;
+        let text = xml_text(&xml, &["t"], &["p"], &[], &["br"], None);
+        out.push_str(&format!("Slide {k}:\n{}\n\n", text.trim()));
+        if let Some(notes) = zip_file(bytes, &format!("ppt/notesSlides/notesSlide{k}.xml"))? {
+            let t = xml_text(&notes, &["t"], &["p"], &[], &["br"], None);
+            let t = t.trim();
+            if !t.is_empty() && !t.chars().all(|c| c.is_ascii_digit()) { out.push_str(&format!("Notes: {t}\n\n")); }
+        }
+        if out.len() > MAX_TEXT { break; }
+    }
+    if n == 0 { return Err("This PowerPoint file has no slides.".into()); }
+    Ok((out, Some(n)))
 }
 
 fn read_odt(bytes: &[u8]) -> Result<(String, Option<u32>), String> {
@@ -424,6 +550,33 @@ pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// Reads real files named in NH_DOC_CHECK (comma-separated paths): `NH_DOC_CHECK=a.xlsx cargo test -- --ignored doc_check --nocapture`.
+    #[test]
+    #[ignore]
+    fn doc_check() {
+        for p in std::env::var("NH_DOC_CHECK").unwrap_or_default().split(',').filter(|p| !p.is_empty()) {
+            let got = read(p, &std::fs::read(p).unwrap());
+            println!("== {p}: {:?}", got.as_ref().map(|d| (&d.text, d.pages)));
+        }
+    }
+
+    #[test]
+    fn excel_and_powerpoint_text() {
+        let wb = r#"<workbook xmlns="x"><sheets><sheet name="Costs &amp; totals" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+        let ss = r#"<sst><si><t>Item</t></si><si><r><t>Apples</t></r><r><t xml:space="preserve"> &amp; pears</t></r></si></sst>"#;
+        let sh = r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="inlineStr"><is><t>Price</t></is></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="C2"><v>12.5</v></c></row></sheetData></worksheet>"#;
+        let x = make_zip(&[("xl/workbook.xml", wb), ("xl/sharedStrings.xml", ss), ("xl/worksheets/sheet1.xml", sh)]);
+        let got = read("t.xlsx", &x).unwrap();
+        assert!(got.text.contains("Sheet: Costs & totals"), "{}", got.text);
+        assert!(got.text.contains("Item\t\tPrice"), "{}", got.text);
+        assert!(got.text.contains("Apples & pears\t\t12.5"), "{}", got.text);
+        let s1 = r#"<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Why light</a:t></a:r></a:p><a:p><a:r><a:t>Blue helps</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#;
+        let p = make_zip(&[("ppt/presentation.xml", "<p:presentation/>"), ("ppt/slides/slide1.xml", s1), ("ppt/slides/slide2.xml", "<p:sld/>")]);
+        let got = read("d.pptx", &p).unwrap();
+        assert_eq!(got.pages, Some(2));
+        assert!(got.text.contains("Slide 1:\nWhy light\nBlue helps"), "{}", got.text);
+    }
 
     #[test]
     fn office_zip_reads_back_as_a_word_file() {

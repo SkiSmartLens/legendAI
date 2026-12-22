@@ -79,7 +79,7 @@ pub fn text_files(root: &Path, under: &str) -> Result<Vec<TextFile>, String> {
             }
             let lower = name.to_lowercase();
             let x = ext(&lower);
-            if BINARY_EXT.contains(&x.as_str()) || SKIP_FILES.contains(&name.as_str()) || lower.contains(".min.") || matches!(x.as_str(), "pdf" | "docx" | "odt" | "rtf") {
+            if BINARY_EXT.contains(&x.as_str()) || SKIP_FILES.contains(&name.as_str()) || lower.contains(".min.") || matches!(x.as_str(), "pdf" | "docx" | "odt" | "rtf" | "xlsx" | "pptx") {
                 continue;
             }
             let Ok(md) = e.metadata() else { continue };

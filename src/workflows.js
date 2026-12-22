@@ -367,7 +367,7 @@
       const inp = document.createElement("input");
       inp.type = "file";
       inp.multiple = true;
-      inp.accept = ".txt,.md,.csv,.json,.html,.htm,.xml,.pdf,.docx,.odt,.rtf,.log,.yml,.yaml";
+      inp.accept = ".txt,.md,.csv,.json,.html,.htm,.xml,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.log,.yml,.yaml";
       inp.onchange = () => resolve([...inp.files]);
       window.addEventListener("focus", () => setTimeout(() => { if (!inp.files?.length) resolve([]); }, 800), { once: true });
       inp.click();

@@ -29,11 +29,11 @@ const TEXT_EXT: &[&str] = &[
     "cc", "cpp", "hpp", "cs", "php", "swift", "m", "scala", "dart", "lua", "r", "sh", "bash", "zsh", "ps1", "bat", "sql", "srt", "vtt",
     "ex", "exs", "zig", "pl", "jl", "gradle", "properties", "env.example", "adoc", "wiki", "log",
 ];
-const DOC_EXT: &[&str] = &["pdf", "docx", "odt", "rtf"];
+const DOC_EXT: &[&str] = &["pdf", "docx", "odt", "rtf", "xlsx", "pptx"];
 pub(crate) const BINARY_EXT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "icns", "tiff", "psd", "zip", "gz", "tgz", "xz", "7z", "rar", "tar", "exe", "dll", "so",
     "dylib", "bin", "o", "a", "lib", "class", "jar", "wasm", "mp3", "mp4", "mov", "avi", "mkv", "wav", "flac", "ogg", "woff", "woff2", "ttf",
-    "otf", "eot", "gguf", "safetensors", "onnx", "pt", "db", "sqlite", "doc", "xls", "xlsx", "ppt", "pptx", "dmg", "iso", "msi", "pyc", "map",
+    "otf", "eot", "gguf", "safetensors", "onnx", "pt", "db", "sqlite", "doc", "xls", "ppt", "dmg", "iso", "msi", "pyc", "map",
 ];
 pub(crate) const SKIP_FILES: &[&str] = &["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock", "composer.lock", "Gemfile.lock"];
 const STOP: &[&str] = &[
@@ -320,6 +320,8 @@ fn walk(root: &Path) -> (Vec<Found>, usize) {
                     "pdf" => "pdf",
                     "docx" => "docx",
                     "odt" => "odt",
+                    "xlsx" => "xlsx",
+                    "pptx" => "pptx",
                     _ => "rtf",
                 }
             } else if TEXT_EXT.contains(&ext.as_str()) || ext.is_empty() || md.len() < 256 * 1024 {
