@@ -5,21 +5,37 @@
 // computer, without a model.
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
+  /** A chance to 4 significant figures; just under 1 reads "> 0.9999", not 1. */
+  const pf = (v) => {
+    if (!Number.isFinite(v)) return "?";
+    if (v <= 0) return "0";
+    if (v >= 1) return "1";
+    if (v < 1e-4) return v.toExponential(3);
+    const t = Number(v.toPrecision(4));
+    return t >= 1 ? "> 0.9999" : String(t);
+  };
+  const ordinal = (v) => {
+    const s = sig(v);
+    if (!/^\d+$/.test(s)) return `${s}th`;
+    const n = Number(s) % 100, d = n % 10;
+    return s + (n >= 11 && n <= 13 ? "th" : d === 1 ? "st" : d === 2 ? "nd" : d === 3 ? "rd" : "th");
+  };
   const p4 = (v) => (Number.isFinite(v) ? (v !== 0 && Math.abs(v) < 1e-4 ? v.toExponential(3) : String(Number(v.toFixed(4)))) : "?");
   const sig = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(7))) : "?");
   /** A big whole number with thousands commas, cut short past 60 digits. */
   const big = (b) => { const s = b.toString(); const c = s.replace(/\B(?=(\d{3})+$)/g, ","); return s.length > 60 ? `${s.slice(0, 6)}… (${s.length} digits)` : c; };
 
   const whole = (v, name, max) => {
-    const n = Number(String(v ?? "").trim());
-    if (String(v ?? "").trim() === "" || !Number.isInteger(n) || n < 0) throw new Error(`${name} has to be a whole number, 0 or more.`);
+    const s = String(v ?? "").trim(), n = Number(s);
+    if (!/^\d+$/.test(s) || !Number.isSafeInteger(n)) throw new Error(`${name} has to be a whole number, 0 or more.`);
     if (n > max) throw new Error(`${name} can be ${max.toLocaleString("en-US")} at most here.`);
     return n;
   };
-  const num = (v, name, opt) => {
+  const num = (v, name, opt, pctOk) => {
     const s = String(v ?? "").trim().replace(/[−–]/g, "-");
     if (!s) { if (opt) return null; throw new Error(`Fill in ${name}.`); }
     const pct = /%$/.test(s), n = Number(s.replace(/%$/, ""));
+    if (pct && !pctOk) throw new Error(`${name} is a value, not a percentage: leave out the % sign.`);
     if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i.test(s) || !Number.isFinite(n)) throw new Error(`New Horizon can't read ${name} = "${s.slice(0, 20)}".`);
     return pct ? n / 100 : n;
   };
@@ -54,11 +70,13 @@
   function binomial(n, p, k) {
     if (!(p >= 0 && p <= 1)) throw new Error("p is a probability: between 0 and 1 (or 0% to 100%).");
     if (k > n) throw new Error(`k can't be more than n = ${n}.`);
-    let below = 0;
+    // Both tails summed term by term (not 1 minus the other), so a tiny tail keeps its digits.
+    let below = 0, above = 0;
     for (let i = 0; i < k; i++) below += binomPmf(n, p, i);
+    for (let i = k + 1; i <= n; i++) above += binomPmf(n, p, i);
     const exact = binomPmf(n, p, k);
-    const atMost = Math.min(1, below + exact);
-    return { n, p, k, exact, atMost, atLeast: Math.min(1, Math.max(0, 1 - below)), less: below, more: Math.max(0, 1 - atMost), mean: n * p, sd: Math.sqrt(n * p * (1 - p)) };
+    const c = (v) => Math.min(1, Math.max(0, v));
+    return { n, p, k, exact, atMost: c(below + exact), atLeast: c(above + exact), less: c(below), more: c(above), mean: n * p, sd: Math.sqrt(n * p * (1 - p)) };
   }
 
   // Normal: Φ from erfc (Numerical Recipes' Chebyshev fit, relative error under 1.2e-7).
@@ -79,7 +97,9 @@
     if (!(sd > 0)) throw new Error("The standard deviation has to be more than 0.");
     if (a != null && b != null && a > b) throw new Error("The first value has to be the smaller one.");
     const za = a == null ? -Infinity : (a - mu) / sd, zb = b == null ? Infinity : (b - mu) / sd;
-    return { mu, sd, a, b, za, zb, p: Math.max(0, phi(zb) - phi(za)) };
+    // Above the mean, Φ is close to 1 and a difference of two of them loses its digits: use the other tail.
+    const p = za > 0 ? phi(-za) - phi(-zb) : phi(zb) - phi(za);
+    return { mu, sd, a, b, za, zb, p: Math.max(0, p) };
   }
 
   function open(mode) {
@@ -96,10 +116,14 @@
     h.append(ti, x);
     const tabs = el("div", "prob-tabs");
     tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", "Kind of problem");
     const KINDS = [["count", "Counting"], ["binom", "Binomial"], ["normal", "Normal"]];
     let saved = {};
-    try { saved = JSON.parse(localStorage.getItem("nh-prob") || "{}") || {}; } catch { saved = {}; }
+    try { saved = JSON.parse(localStorage.getItem("nh-prob") || "{}"); } catch { saved = {}; }
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+    if (!KINDS.some(([k]) => k === saved.kind)) delete saved.kind;
     const fields = el("div", "prob-fields");
+    fields.setAttribute("role", "tabpanel"); fields.id = "prob-fields";
     const go = el("button", "btn-primary small", "Work it out"); go.type = "button";
     const row = el("div", "btn-row"); row.append(go);
     const out = el("div", "prob-out");
@@ -125,9 +149,17 @@
     let kind = KINDS.some(([k]) => k === mode) ? mode : saved.kind || "count";
     const boxes = {};
     const tabBtns = {};
+    const keep = () => {
+      if (!Object.keys(boxes).length) return;
+      saved[kind] = Object.fromEntries(Object.entries(boxes).map(([id, b]) => [id, b.value.trim().slice(0, 40)]));
+      saved.kind = kind;
+      try { localStorage.setItem("nh-prob", JSON.stringify(saved)); } catch { /* full */ }
+    };
     const show = (k) => {
+      keep();
       kind = k;
       for (const [id, b] of Object.entries(tabBtns)) { b.setAttribute("aria-selected", String(id === k)); b.classList.toggle("on", id === k); b.tabIndex = id === k ? 0 : -1; }
+      fields.setAttribute("aria-labelledby", `prob-tab-${k}`);
       fields.replaceChildren(); out.replaceChildren(); foot.replaceChildren();
       for (const key of Object.keys(boxes)) delete boxes[key];
       for (const [id, label] of SPEC[k]) {
@@ -142,12 +174,14 @@
     };
     for (const [k, label] of KINDS) {
       const b = el("button", "prob-tab", label); b.type = "button"; b.setAttribute("role", "tab");
+      b.id = `prob-tab-${k}`; b.setAttribute("aria-controls", "prob-fields");
       b.onclick = () => { show(k); boxes[SPEC[k][0][0]].focus(); };
       tabBtns[k] = b; tabs.append(b);
     }
     tabs.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-      const i = KINDS.findIndex(([k]) => k === kind), j = (i + (e.key === "ArrowRight" ? 1 : KINDS.length - 1)) % KINDS.length;
+      if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+      const i = KINDS.findIndex(([k]) => k === kind);
+      const j = e.key === "Home" ? 0 : e.key === "End" ? KINDS.length - 1 : (i + (e.key === "ArrowRight" ? 1 : KINDS.length - 1)) % KINDS.length;
       show(KINDS[j][0]); tabBtns[KINDS[j][0]].focus(); e.preventDefault();
     });
     show(kind);
@@ -155,9 +189,8 @@
     const line = (label, value) => { const r = el("p", "prob-line"); r.append(el("strong", null, `${label}: `), document.createTextNode(value)); out.append(r); return r; };
     go.onclick = () => {
       out.replaceChildren(); foot.replaceChildren();
-      const raw = Object.fromEntries(Object.entries(boxes).map(([id, b]) => [id, b.value.trim().slice(0, 40)]));
-      saved[kind] = raw; saved.kind = kind;
-      try { localStorage.setItem("nh-prob", JSON.stringify(saved)); } catch { /* full */ }
+      keep();
+      const raw = saved[kind];
       let said;
       try {
         if (kind === "count") {
@@ -169,32 +202,33 @@
           line(`${n}!`, big(c.nFact));
           said = `${n}C${r} = ${big(c.nCr)}, ${n}P${r} = ${big(c.nPr)}`;
         } else if (kind === "binom") {
-          const n = whole(raw.n, "n", 100000), pr = num(raw.p, "p"), k = whole(raw.k, "k", 100000);
+          const n = whole(raw.n, "n", 100000), pr = num(raw.p, "p", false, true), k = whole(raw.k, "k", 100000);
           const b = binomial(n, pr, k);
-          line(`P(X = ${k})`, p4(b.exact));
-          line(`P(X ≤ ${k})`, p4(b.atMost));
-          line(`P(X ≥ ${k})`, p4(b.atLeast));
-          line(`P(X < ${k}) and P(X > ${k})`, `${p4(b.less)} and ${p4(b.more)}`);
+          line(`P(X = ${k})`, pf(b.exact));
+          line(`P(X ≤ ${k})`, pf(b.atMost));
+          line(`P(X ≥ ${k})`, pf(b.atLeast));
+          line(`P(X < ${k}) and P(X > ${k})`, `${pf(b.less)} and ${pf(b.more)}`);
           line("Mean and standard deviation", `np = ${sig(b.mean)}, √(np(1 − p)) = ${sig(b.sd)}`);
-          said = `P(X = ${k}) = ${p4(b.exact)}, P(X ≤ ${k}) = ${p4(b.atMost)}, P(X ≥ ${k}) = ${p4(b.atLeast)}`;
+          said = `P(X = ${k}) = ${pf(b.exact)}, P(X ≤ ${k}) = ${pf(b.atMost)}, P(X ≥ ${k}) = ${pf(b.atLeast)}`;
         } else {
           const mu = num(raw.mu, "the mean"), sd = num(raw.sd, "the standard deviation");
-          const pct = num(raw.pct, "the percentile", true);
+          const pct = num(raw.pct, "the percentile", true, true);
           if (pct != null) {
             const q = /%$/.test(raw.pct) ? pct : pct / 100;
             if (!(sd > 0)) throw new Error("The standard deviation has to be more than 0.");
             const z = invPhi(q), v = mu + z * sd;
-            line(`Value at the ${sig(q * 100)}th percentile`, `${sig(v)} (z = ${p4(z)})`);
-            said = `the ${sig(q * 100)}th percentile is ${sig(v)} (z = ${p4(z)})`;
+            line(`Value at the ${ordinal(q * 100)} percentile`, `${sig(v)} (z = ${p4(z)})`);
+            if (!/%$/.test(raw.pct) && pct < 1) out.append(el("p", "msg-line", `That's the ${ordinal(q * 100)} percentile, near the very bottom. For the ${ordinal(pct * 100)}, type ${sig(pct * 100)}.`));
+            said = `the ${ordinal(q * 100)} percentile is ${sig(v)} (z = ${p4(z)})`;
           }
           const a = num(raw.a, "From", true), b = num(raw.b, "To", true);
           if (a != null || b != null || pct == null) {
             if (a == null && b == null) throw new Error("Fill in From, To, or both (or a percentile).");
             const r = normal(mu, sd, a, b);
             const what = a != null && b != null ? `P(${sig(a)} < X < ${sig(b)})` : a != null ? `P(X > ${sig(a)})` : `P(X < ${sig(b)})`;
-            line(what, `${p4(r.p)} (${sig(r.p * 100)}%)`);
+            line(what, `${pf(r.p)} (${sig(r.p * 100)}%)`);
             line("z-scores", [a != null ? `${sig(a)} is z = ${p4(r.za)}` : "", b != null ? `${sig(b)} is z = ${p4(r.zb)}` : ""].filter(Boolean).join(", "));
-            said = (said ? said + "; " : "") + `${what} = ${p4(r.p)}`;
+            said = (said ? said + "; " : "") + `${what} = ${pf(r.p)}`;
           }
         }
       } catch (e) { out.replaceChildren(el("p", "msg-line", `New Horizon couldn't work it out: ${e?.message || e}`)); return; }
