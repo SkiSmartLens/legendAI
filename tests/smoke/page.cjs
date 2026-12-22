@@ -1974,6 +1974,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(tf("2(x-3)^2+1") === "The parent function y = x², stretched vertically by 2, shifted right 3 and shifted up 1" && tf("-2/(x+3)") === "The parent function y = 1/x, reflected over the x-axis, stretched vertically by 2 and shifted left 3", "parent functions moved and stretched are named");
       check(tf("x^2+x^3") === "-" && /^A sine wave: amplitude 2, period 2π, midline y = 1$/.test(tf("2sin(x)+1")) && /cosine wave/.test(tf("cos(x)")), "a look-alike gets nothing; waves get amplitude, period and midline: " + tf("2sin(x)+1"));
     }
+    // Systems of equations: exact elimination
+    {
+      const S = w.NHSys;
+      const one = S.solve("2x + 3y = 7\nx - y = 1"), three = S.solve("x + y + z = 6\n2x - y + z = 3\nx + 2y - z = 2");
+      check(one.kind === "one" && one.values.x === "2" && one.values.y === "1" && three.values.z === "3", "systems solved exactly");
+      check(S.solve("x + y = 2\n2x + 2y = 5").kind === "none" && S.solve("x + y = 2\n2x + 2y = 4").general[0] === "x = 2 - y", "no solution and infinitely many are told apart");
+      const ui = S.open("1/2x + 0.5y = 3\nx = 2y");
+      check(/x = 4, y = 2/.test(ui.out.textContent) && /\(4, 2\)/.test(ui.out.textContent), "the panel shows the answer and the point");
+      ui.close();
+    }
     // Fit a line or curve: least squares
     {
       const R = w.NHReg;
@@ -2001,8 +2011,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 8 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
-      mt.list.querySelectorAll("button")[3].click();
+      check(names.length === 9 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      mt.list.querySelectorAll("button")[4].click();
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();
     }

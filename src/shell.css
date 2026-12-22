@@ -468,3 +468,7 @@
 .reg-table tr.best td { font-weight: 600; color: var(--accent-text); }
 .reg-line { margin: 6px 0; }
 .reg-graph .nh-graph { margin: 8px 0 0; }
+
+/* Systems of equations (systems.js) */
+.sys-text { width: 100%; box-sizing: border-box; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sys-answer { margin: 10px 0 4px; }
