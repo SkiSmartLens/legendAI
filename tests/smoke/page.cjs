@@ -1039,6 +1039,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Read a web page step: the second run of an unchanged page stops early
+  {
+    const wf = { id: "wf-page", name: "Page test", steps: [
+      { type: "page", title: "Read", url: "{{input}}", onlyChanged: true },
+      { type: "text", title: "After", text: "got: {{previous}}" },
+    ] };
+    w.NHWorkflows.flows.push(wf);
+    await w.NHWorkflows.start(wf, "https://example.org/news");
+    await sleep(600);
+    let r = w.NHWorkflows.runs[0];
+    check(r.state === "done" && /largest animals/.test(r.steps[0].output || "") && r.steps[1].state === "done", "a page step reads the page: " + r.state + " " + r.steps.map((x) => x.state).join(","));
+    await w.NHWorkflows.start(wf, "https://example.org/news");
+    await sleep(600);
+    r = w.NHWorkflows.runs[0];
+    check(r.endedEarly && r.steps[1].state === "skipped", "an unchanged page stops the run: " + r.steps.map((x) => x.state).join(","));
+    check(w.NHWorkflows.TEMPLATES.some((t) => t.name === "Watch a page"), "Watch a page is offered");
+    w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Once a day, a word about tasks due today or late
   {
     run("localStorage.removeItem('nh-due-told')");
@@ -1197,18 +1217,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHRoute.setMode("manual");
     w.NHRoute.choose(null);
     run("wsOn = false");
+    const pagesBefore = calls.pages || 0;
     $("#prompt").value = "What does https://example.org/whales say?";
     run("updateSend()");
     $("#send").click();
     await sleep(400);
-    check(!calls.pages && !run("current.items[0].files"), "with web search off, no page is read");
+    check((calls.pages || 0) === pagesBefore && !run("current.items[0].files"), "with web search off, no page is read");
     run("wsOn = true");
     $("#prompt").value = "And https://example.org/whales. Sum it up.";
     run("updateSend()");
     $("#send").click();
     await sleep(500);
     const q = run("current.items.filter((it) => it.role === 'user').pop()");
-    check(calls.pages === 1 && q.files?.[0]?.name === "Page: example.org/whales" && /largest animals/.test(q.files[0].text), "the linked page goes with the question: " + JSON.stringify(q.files?.map((f) => f.name)));
+    check(calls.pages === pagesBefore + 1 && q.files?.[0]?.name === "Page: example.org/whales" && /largest animals/.test(q.files[0].text), "the linked page goes with the question: " + JSON.stringify(q.files?.map((f) => f.name)));
     run("wsOn = false");
   }
   // Ctrl 1-6 open the sections

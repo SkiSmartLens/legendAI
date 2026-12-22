@@ -29,6 +29,7 @@
     ask: "Ask a model",
     text: "Write text",
     web: "Search the web",
+    page: "Read a web page",
     knowledge: "Ask my knowledge",
     files: "Read files",
     tool: "Use a plugin",
@@ -127,6 +128,14 @@
         { type: "files", title: "Pick your notes", source: "pick" },
         { type: "ask", title: "Read each one", model: "auto", each: true, prompt: "From the notes below, list the main ideas, the key terms with one-line meanings, and anything likely to be tested. Be brief.\n\nNotes \"{{name}}\":\n{{file}}" },
         { type: "ask", title: "Write the study guide", model: "auto", prompt: "Make one study guide from these notes (the test topic, if given: {{input}}). Start with a short summary, then the key terms, then 8 practice questions of mixed kinds. Put the answers at the very end, under \"Answers\".\n\n{{previous}}" },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
+      name: "Watch a page", description: "Reads a web page and, when it changed since the last run, sums up what it says now. Give it a schedule in Edit to check it every day.", inputLabel: "The page's address (https://…)",
+      steps: [
+        { type: "page", title: "Read the page", url: "{{input}}", onlyChanged: true },
+        { type: "ask", title: "Sum it up", model: "auto", prompt: "Here is the text of a web page as it is now. Sum up what it says in a few short lines, starting with anything that looks new or time-sensitive (dates, prices, announcements).\n\n{{previous}}" },
         { type: "save", title: "Save as a chat", to: "chat" },
       ],
     },
@@ -325,6 +334,31 @@
     const list = d?.results || [];
     if (!list.length) return "No results.";
     return list.map((r, k) => `[${k + 1}] ${r.title || ""} (${r.url || ""})\n${(r.text || r.snippet || "").trim()}`).join("\n\n");
+  }
+
+  /** A short fingerprint of a page's text, to see whether it changed since the last run. */
+  function stamp(t) {
+    let h = 2166136261;
+    const s = String(t).replace(/\s+/g, " ").trim();
+    for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36) + ":" + s.length;
+  }
+  /** 0.8: one public https page's text (websearch.rs web_page). With `changed`, it also says whether the
+   *  page changed since this workflow last read it ({text, same}). */
+  async function pageStep(step, run, i) {
+    if (!T?.invoke) throw new Error("Reading web pages works in the New Horizon app.");
+    const st = await T.invoke("web_search_get").catch(() => null);
+    if (!st?.enabled) throw new Error("Web search is off. Turn it on in Settings (Tools and plugins), then retry this step.");
+    const url = fill(step.url || "{{input}}", run, i).trim().split(/\s+/)[0] || "";
+    if (!/^https:\/\//i.test(url)) throw new Error("Give the page's address, starting with https://");
+    const text = String(await T.invoke("web_page", { url, chars: 12000 }) || "").trim();
+    if (text.length < 40) throw new Error("That page has no text New Horizon can read (it may need a sign-in or run in a browser only).");
+    const wf = flows.find((f) => f.id === run.flow);
+    const key = `${i}|${url}`;
+    const now = stamp(text);
+    const before = wf?.pageSeen?.[key];
+    if (wf) { wf.pageSeen = { ...(wf.pageSeen || {}), [key]: now }; saveFlows(); }
+    return { text: `${url}\n\n${text}`, same: before === now, first: !before };
   }
 
   function pickFiles() {
@@ -546,6 +580,18 @@
         try {
           if (def.type === "ask") s.output = await askStep(def, run, i, abort.signal);
           else if (def.type === "web") s.output = await webStep(def, run, i);
+          else if (def.type === "page") {
+            const r = await pageStep(def, run, i, abort.signal);
+            s.output = r.text;
+            if (def.onlyChanged && r.same) {
+              // Unchanged since the last run: the run ends here as done, like a check that didn't pass.
+              s.output = "The page hasn't changed since the last run, so the workflow stopped here.";
+              s.state = "done";
+              for (let k = i + 1; k < run.steps.length; k++) run.steps[k].state = "skipped";
+              run.endedEarly = true;
+              break;
+            }
+          }
           else if (def.type === "knowledge") {
             // Your chats, memory, project files and folders (knowledge.js), answered with sources.
             if (!window.NHKnowledge?.answerText) throw new Error("Knowledge isn't available here.");
@@ -801,7 +847,7 @@
     const addSel = el("select", "text-in");
     for (const [k, t] of Object.entries(TYPES)) { const o = el("option", null, t); o.value = k; addSel.appendChild(o); }
     const addBtn = el("button", "btn-outline small", "Add step"); addBtn.type = "button";
-    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : type === "knowledge" ? { question: "{{input}}" } : type === "text" ? { text: "{{previous}}" } : {}) }); drawSteps(); };
+    addBtn.onclick = () => { const type = addSel.value; wf.steps.push({ type, title: TYPES[type], ...(type === "ask" ? { model: "auto", prompt: "{{previous}}" } : type === "save" ? { to: "chat" } : type === "files" ? { source: "pick" } : type === "web" ? { query: "{{input}}" } : type === "page" ? { url: "{{input}}" } : type === "knowledge" ? { question: "{{input}}" } : type === "text" ? { text: "{{previous}}" } : {}) }); drawSteps(); };
     addBar.append(addSel, addBtn);
     body.appendChild(addBar);
     const msg = el("p", "msg-line");
@@ -874,6 +920,14 @@
       text("text", "Text, e.g. {{input}}\n{{previous}}", true);
     } else if (s.type === "web") {
       text("query", "What to search for, e.g. {{input}}");
+    } else if (s.type === "page") {
+      text("url", "The page's address, e.g. https://example.com/news or {{input}}");
+      const l3 = el("label", "switch-row");
+      const cb3 = el("input"); cb3.type = "checkbox"; cb3.checked = !!s.onlyChanged;
+      cb3.onchange = () => { s.onlyChanged = cb3.checked || undefined; };
+      const t3 = el("div"); t3.append(el("b", null, "Go on only when it changed"), el("span", null, "On a schedule, the steps after this run only when the page is different from the last run. Public https pages only; web search must be on."));
+      l3.append(cb3, t3);
+      c.appendChild(l3);
     } else if (s.type === "knowledge") {
       text("question", "The question, e.g. {{input}} or What did we decide about {{input}}?");
       c.appendChild(el("p", "hint-text", "Answered from your chats, memory, project files and folders, with the sources it used. The model that answers is the one picked in the chat."));
