@@ -79,9 +79,16 @@
 
   async function refresh() {
     if (!T?.invoke) return overview;
-    try { overview = await T.invoke("providers_get"); } catch (e) { console.error(e); }
-    // A picked model that went away (provider removed, key forgotten) falls back to this computer.
-    if (state.pick && !byKey(state.pick)) { state.pick = null; save(); }
+    let read = false;
+    try { overview = await T.invoke("providers_get"); read = true; } catch (e) { console.error(e); }
+    // A picked model whose provider or model is gone from the list (removed, not just switched off) falls back
+    // to this computer. Not after a failed read: that list is empty for a moment, not for good.
+    const gone = (key) => {
+      const m = /^cloud:([^/]+)\/(.+)$/.exec(key);
+      const p = m && (overview.providers || []).find((x) => x.id === m[1]);
+      return !p || !(p.models || []).some((x) => x.id === m[2]);
+    };
+    if (read && state.pick && gone(state.pick)) { state.pick = null; save(); }
     changed();
     return overview;
   }
@@ -122,6 +129,8 @@
    * Picks the model for one question. `q`: {text, images, history (characters of chat so far), project,
    * tools (needs tools)}. Returns {key: "cloud:..." or null for this computer, why}.
    */
+  /** Can this model take this question: pictures, tools, and the chat's length? */
+  const able = (m, q) => (!q.images || m.vision) && (!q.tools || m.tools) && sizeOf(q) < m.context * 0.8;
   function decide(q) {
     const all = cloudModels();
     const private_ = localOnly(q.project, q.chat);
@@ -129,14 +138,14 @@
     if (q.chat?.model && !private_) {
       if (q.chat.model === "local") return { key: null, why: "This chat uses the model on this computer", forced: true };
       const cm = byKey(q.chat.model);
-      if (cm && (!q.images || cm.vision)) return { key: cm.key, why: `This chat uses ${cm.name}`, forced: true };
+      if (cm && able(cm, q)) return { key: cm.key, why: `This chat uses ${cm.name}`, forced: true };
     }
     // A project can name its own model (its page, Privacy and model): it wins over the app's choice.
     const proj = typeof projects !== "undefined" ? projects.find((x) => x.id === q.project) : null;
     if (proj?.model && !private_) {
       if (proj.model === "local") return { key: null, why: `${proj.name} uses the model on this computer`, forced: true };
       const pm = byKey(proj.model);
-      if (pm && (!q.images || pm.vision)) return { key: pm.key, why: `${proj.name} uses ${pm.name}`, forced: true }; // a model that can't see pictures leaves them to the mode
+      if (pm && able(pm, q)) return { key: pm.key, why: `${proj.name} uses ${pm.name}`, forced: true }; // a model that can't see pictures leaves them to the mode
     }
     if (state.mode === "manual") {
       const m = state.pick ? byKey(state.pick) : null;

@@ -97,7 +97,11 @@
       else {
         const use = el("button", "btn-outline small", "Use");
         use.type = "button";
-        use.onclick = () => { if (typeof useModel === "function") { NHShell.go("chat"); useModel(m.id); } };
+        use.onclick = () => {
+          // Already loaded (a cloud model was picked): back to it, without starting it again.
+          if (engine.cloud && local.model === m.id && window.NHRoute?.localPicked) { NHShell.go("chat"); NHRoute.localPicked(); return; }
+          if (typeof useModel === "function") { NHShell.go("chat"); useModel(m.id); }
+        };
         r.appendChild(use);
       }
       rows.appendChild(r);

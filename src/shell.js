@@ -83,9 +83,18 @@
     }
     redraw();
   }
+  let before = [];
+  /** Run once before the page is drawn again (a text box's unsaved words). */
+  const beforeRedraw = (fn) => { before.push(fn); };
+  /** A way to find the same control after a redraw: its label, or its text, with its tag. */
+  const keyOf = (n) => n && host.contains(n) && n !== host ? `${n.tagName}|${n.getAttribute("aria-label") || n.getAttribute("placeholder") || (n.tagName === "BUTTON" ? n.textContent.trim() : "")}` : null;
   function redraw() {
     if (shown === "chat") return;
     const p = pages[shown];
+    const runs = before;
+    before = [];
+    for (const fn of runs) { try { fn(); } catch (e) { console.error(e); } }
+    const had = keyOf(document.activeElement);
     host.innerHTML = "";
     const head = document.createElement("header");
     head.className = "page-head";
@@ -108,6 +117,11 @@
     // Keyboard and screen reader users land on the page's title (not when a page redraws itself).
     h.tabIndex = -1;
     if (focusNext) { focusNext = false; h.focus({ preventScroll: true }); }
+    else if (had && !had.endsWith("|")) {
+      // The page drew itself again under the keyboard (a box ticked, a fact kept): back to the same control.
+      const same = [...host.querySelectorAll("button, input, select, textarea")].find((n) => keyOf(n) === had);
+      same?.focus({ preventScroll: true });
+    }
   }
   let focusNext = false;
 
@@ -160,7 +174,7 @@
       words = ready ? "Local AI ready" : st?.classList.contains("error") ? "Local AI stopped" : "Local AI starting";
     }
     if (R?.overview?.local_only) words += " · Local only";
-    else if (typeof current === "object" && current?.private && shown === "chat") { kind = "local"; words = `${typeof modelName === "function" ? modelName(e.local || e) : (e.local || e).name || "This computer"} · this chat stays here`; }
+    else if (typeof current === "object" && shown === "chat" && (current?.private || R?.localOnly?.(current?.project, current))) { kind = "local"; words = `${typeof modelName === "function" ? modelName(e.local || e) : (e.local || e).name || "This computer"} · this chat stays here`; }
     badge.dataset.kind = kind;
     if (text.textContent !== words) text.textContent = words;
   }
@@ -363,6 +377,6 @@
     return m;
   }
 
-  window.NHShell = { go, register, redraw, popMenu, get shown() { return shown; }, el: (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; } };
+  window.NHShell = { go, register, redraw, popMenu, beforeRedraw, get shown() { return shown; }, el: (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; } };
   mark();
 })();

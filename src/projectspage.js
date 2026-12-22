@@ -567,7 +567,8 @@
       const ml = el("label", "field");
       ml.style.marginTop = "10px";
       const sel = el("select");
-      const opts = [["", "The app's choice (model menu and routing)"], ["local", "The model on this computer"], ...NHRoute.cloudModels().map((m) => [m.key, `${m.name} · ${m.providerName}`])];
+      const usable = new Set(NHRoute.cloudModels().map((m) => m.key));
+      const opts = [["", "The app's choice (model menu and routing)"], ["local", "The model on this computer"], ...NHRoute.cloudModels(true).map((m) => [m.key, `${m.name} · ${m.providerName}${usable.has(m.key) ? "" : " (at its spending limit)"}`])];
       for (const [v, t] of opts) { const o = el("option", null, t); o.value = v; if ((p.model || "") === v) o.selected = true; sel.appendChild(o); }
       sel.onchange = () => { p.model = sel.value || undefined; log(p, `Model: ${sel.options[sel.selectedIndex].textContent}`); persist(); };
       ml.append("Model for this project", sel, el("span", "hint-text", "Every chat in the project uses it, whatever is picked elsewhere."));
@@ -617,6 +618,7 @@
     };
     // Kept while typing too: the page can be drawn again (suggestions, a folder read) before the box loses focus.
     ins.oninput = () => { clearTimeout(insTimer); insTimer = setTimeout(() => keepIns(false), 600); };
+    NHShell.beforeRedraw(() => { if (insTimer) { clearTimeout(insTimer); insTimer = null; keepIns(false); } });
     ins.onchange = () => keepIns(true);
     body.append(ins, insMsg);
 
@@ -674,7 +676,9 @@
       // Saved as it's typed, without drawing the page again (that would take the focus out of the box).
       let moved = false;
       due.onchange = () => { t.due = due.value || undefined; persist(); showDue(); moved = true; };
-      due.onblur = () => { if (moved) { moved = false; NHShell.redraw(); } }; // the list's order and the project's next date
+      // The list's order follows the next time the page is drawn: drawing it now, as the click that moved the
+      // focus lands, would lose that click (and the keyboard's place).
+      due.onblur = () => { moved = false; };
       const x = el("button", "btn-outline small", "×"); x.type = "button"; x.setAttribute("aria-label", `Remove ${t.text}`);
       x.onclick = (e) => { e.preventDefault(); p.tasks = p.tasks.filter((y) => y !== t); persist(); NHShell.redraw(); };
       // 0.8: start on a task: a new chat in the project with the task in the message box.

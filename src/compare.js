@@ -43,6 +43,9 @@
     return b;
   }
 
+  // Whether the open chat goes with the questions ("Include this chat"): only then is it named to the app,
+  // so a project's privacy and its files' consent are asked about only when something of the project is sent.
+  let chatIncluded = () => false;
   async function ask(pane, v, b) {
     const out = pane.querySelector(".cp-body");
     const foot = pane.querySelector(".cp-foot");
@@ -54,7 +57,7 @@
     let text = "", thought = "";
     try {
       if (v === "local" && !baseUrl) throw new Error("The model on this computer isn't ready yet.");
-      const res = await NHAsk.post(b, ctl.signal, { route: routeOf(v), purpose: "compare", quiet: true, chat: typeof current === "object" ? current : null });
+      const res = await NHAsk.post(b, ctl.signal, { route: routeOf(v), purpose: "compare", quiet: true, chat: chatIncluded() && typeof current === "object" ? current : null });
       if (!res.ok || !res.body) throw await engineError(res);
       const paint = window.NHChat?.painter(() => setAnswer(out, text || (thought ? "(thinking…)" : ""))) || { schedule: () => setAnswer(out, text), flush() {} };
       await NHAsk.read(res, (j) => {
@@ -97,6 +100,7 @@
     const withChat = el("label", "switch-row");
     withChat.style.margin = "10px 0";
     const wc = el("input"); wc.type = "checkbox"; wc.checked = !!current?.items.length;
+    chatIncluded = () => wc.checked;
     const wt = el("div"); wt.append(el("b", null, "Include this chat"), el("span", null, "Both models read the open chat first, as if it continued."));
     withChat.append(wc, wt);
     if (current?.items.length) panel.appendChild(withChat);
@@ -174,7 +178,13 @@
       const prompt = `Question: ${asked}\n\nAnother assistant answered:\n\n${answers[1]}\n\nReview that answer: what is right, what is wrong or missing, and how you would improve it. Be specific and brief.`;
       const b = body(prompt, used[0], []);
       const r = await ask(A.p, used[0], b);
-      if (r) A.p.querySelector(".cp-foot").textContent = `Review of B by ${nameFor(A.sel, used[0])}`;
+      if (r) {
+        A.p.querySelector(".cp-foot").textContent = `Review of B by ${nameFor(A.sel, used[0])}`;
+        // Pane A shows the review now: Keep keeps that, and Combine (which needs A's own answer) goes.
+        answers[0] = r;
+        keepA.textContent = "Keep the review in the chat";
+        merge.hidden = true;
+      }
       crit.disabled = false;
     };
     const keep = (k, sel) => () => {
@@ -220,8 +230,8 @@
 
   // The model menu offers it under the cloud models.
   const prevMenu = NHRoute.menu;
-  NHRoute.menu = (box) => {
-    prevMenu(box);
+  NHRoute.menu = (box, ...rest) => {
+    prevMenu(box, ...rest);
     const b = el("button", "menu-item");
     b.type = "button";
     b.innerHTML = '<span class="check"></span><span class="mi-text"><p class="mi-name">Compare two models…</p><p class="mi-sub">Ask two models the same question, side by side</p></span>';
