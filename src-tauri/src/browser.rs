@@ -484,7 +484,9 @@ mod tests {
         for must in ["/main.js", "/theme.js", "/styles.css", "/fonts/figtree.woff2", "/fonts/bricolage.woff2", "/store.js"] {
             assert!(files.contains(must), "{must} missing from {files:?}");
         }
-        assert!(!files.iter().any(|f| f.ends_with(".html") || f.contains("vendor")), "{files:?}");
+        // KaTeX (answers' math) is the one vendor/ file the page itself loads; the preview frame's stay out.
+        assert!(files.contains("/vendor/katex.min.js"), "{files:?}");
+        assert!(!files.iter().any(|f| f.ends_with(".html") || (f.contains("vendor") && f != "/vendor/katex.min.js")), "{files:?}");
         // Without the bundled page nothing but the small built-in answers is served.
         let none: PageFiles = Arc::new(|_: &str| None);
         let allowed = OnceLock::new();

@@ -80,11 +80,16 @@ function canvasCount() {
   const mins = Math.max(1, Math.round(words / 230));
   el.textContent = words ? `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${mins} min read` : "";
 }
-cv.text.addEventListener("input", canvasCount);
+cv.text.addEventListener("input", () => {
+  canvasCount();
+  const quick = $("canvas-quick");
+  if (quick && canvas && !canvas.code) quick.hidden = !cv.text.value.trim();
+});
 function canvasButtons() {
   canvasCount();
   const quick = $("canvas-quick");
-  if (quick) { quick.hidden = !canvas || !!canvas.code; for (const b of quick.children) b.disabled = !!canvas?.busy; } // writing only
+  // Writing only, and only once there is something to change (on a blank page they'd be read as what to write).
+  if (quick) { quick.hidden = !canvas || !!canvas.code || !cv.text.value.trim(); for (const b of quick.children) b.disabled = !!canvas?.busy; }
   const word = $("canvas-docx");
   if (word) word.hidden = !canvas || !!canvas.code || !window.NHDocx || !invoke || WEB; // 0.8: text, not code
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
@@ -120,7 +125,9 @@ async function canvasChange(request) {
     canvasNote(`This is too long for ${modelName()} to change in one go. Try a shorter piece, or switch to New Horizon Pro or Ultra, which can see more.`);
     return;
   }
-  const prompt = fresh
+  const prompt = fresh && canvas.code
+    ? `Write this ${canvas.lang || "code"}: ${request}\n\nReply with only the complete code. No explanation and no \`\`\` fences.`
+    : fresh
     ? `Write this: ${request}\n\nReply with only the writing itself, in Markdown, with nothing before or after it.`
     : canvas.code
     ? `Here is some ${canvas.lang || "code"}:\n\n${before}\n\nChange it like this: ${request}\n\nReply with only the complete new code. No explanation and no \`\`\` fences.`
@@ -182,19 +189,27 @@ async function canvasChange(request) {
     b.type = "button";
     b.className = "chip-action";
     b.textContent = label;
-    b.onclick = () => { if (canvas && !canvas.busy) canvasChange(ask); };
+    b.onclick = () => { if (canvas && !canvas.busy && cv.text.value.trim()) canvasChange(ask); };
     row.appendChild(b);
   }
   form.before(row);
 })();
 // 0.8: the canvas without an answer: a blank page, or a document from this computer to edit (then Word or Save).
+// A change still being written would land in the newly opened page, so neither opens while one runs.
+const canvasFree = () => {
+  if (!canvas?.busy && !busy) return true;
+  setToast("Wait until New Horizon has finished writing, or press Stop, then try again.", 5000);
+  return false;
+};
 window.NHCanvas = {
   blank() {
+    if (!canvasFree()) return;
     if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
     openCanvas({ text: "", code: false });
     canvasNote("Write here, or ask New Horizon below what to write (like: a cover letter for a summer job).");
   },
   openFile() {
+    if (!canvasFree()) return;
     const inp = document.createElement("input");
     inp.type = "file";
     inp.accept = ".docx,.odt,.rtf,.txt,.md,.markdown";
@@ -203,6 +218,7 @@ window.NHCanvas = {
       if (!f) return;
       const { files, note } = await readTextFiles([f], 200000);
       if (!files.length) { setToast(note || "That file couldn't be read.", 6000); return; }
+      if (!canvasFree()) return;
       if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
       openCanvas({ text: files[0].text, code: false });
       canvasNote(`${f.name} is open as plain text. Save it as a Word document when you're done.${note ? " " + note : ""}`);

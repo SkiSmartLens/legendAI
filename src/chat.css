@@ -20,6 +20,10 @@
 .msg.ai .bubble .math-drawn math { font-size: 1.15em; max-width: 100%; }
 .msg.ai .bubble .math-boxed { border: 1.5px solid var(--brand); border-radius: 5px; padding: 2px 5px; }
 .msg.ai .bubble .math-struck { text-decoration: line-through; }
+.msg.ai .bubble .math-btop { border-top: 1px solid currentColor; }
+.msg.ai .bubble .math-bbottom { border-bottom: 1px solid currentColor; }
+.msg.ai .bubble .math-bleft { border-left: 1px solid currentColor; }
+.msg.ai .bubble .math-bright { border-right: 1px solid currentColor; }
 .msg.ai .bubble .katex annotation { display: none; }
 .msg.ai .bubble .nh-graph { margin: 6px 0 12px; max-width: 620px; }
 .nh-graph-svg { display: block; border-radius: 10px; background: var(--surface-2); }

@@ -46,7 +46,16 @@
       }
       case "munder": return `<m:limLow><m:e>${arg(0)}</m:e><m:lim>${arg(1)}</m:lim></m:limLow>`;
       case "munderover": return `<m:limUpp><m:e><m:limLow><m:e>${arg(0)}</m:e><m:lim>${arg(1)}</m:lim></m:limLow></m:e><m:lim>${arg(2)}</m:lim></m:limUpp>`;
-      case "menclose": return `<m:borderBox><m:e>${all()}</m:e></m:borderBox>`;
+      case "menclose": {
+        // \boxed: a box; \cancel and friends: a strike with no box; an array's \hline: the sides it names.
+        const ns = (el.getAttribute("notation") || "box").split(/\s+/);
+        if (ns.includes("box") || ns.includes("roundedbox")) return `<m:borderBox><m:e>${all()}</m:e></m:borderBox>`;
+        const sides = ["top", "bottom", "left", "right"].filter((s) => ns.includes(s));
+        const strikes = [["horizontalstrike", "strikeH"], ["verticalstrike", "strikeV"], ["updiagonalstrike", "strikeBLTR"], ["downdiagonalstrike", "strikeTLBR"]].filter(([n]) => ns.includes(n));
+        if (!sides.length && !strikes.length) return all();
+        const hide = [["top", "hideTop"], ["bottom", "hideBot"], ["left", "hideLeft"], ["right", "hideRight"]].filter(([s]) => !sides.includes(s)).map(([, t]) => `<m:${t} m:val="1"/>`).join("");
+        return `<m:borderBox><m:borderBoxPr>${hide}${strikes.map(([, t]) => `<m:${t} m:val="1"/>`).join("")}</m:borderBoxPr><m:e>${all()}</m:e></m:borderBox>`;
+      }
       case "mtable": {
         const rows = kids.filter((k) => k.localName === "mtr" || k.localName === "mlabeledtr");
         const cols = Math.max(1, ...rows.map((tr) => tr.children.length));
@@ -102,7 +111,7 @@
       return parts.map((t, k) => `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ""}${k ? "<w:br/>" : ""}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`).join("");
     }
     // Groups: 1 code, 2 \(…\), 3 $…$ (only with TeX in it, so "$5 and $10" stays money), 4-5 bold, 6 strike, 7-8 link, 9 italic.
-    const INLINE = /(`[^`\n]+`)|(\\\(.+?\\\))|(\$\$[^$\n]+?\$\$|\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$(?![\w$]))|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(\*[^*\s][^*\n]*?\*)/g;
+    const INLINE = /(`[^`\n]+`)|(\\\(.+?\\\))|(\$\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$\$|\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$(?![\w$]))|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(\*[^*\s][^*\n]*?\*)/g;
     function inline(text, f = {}) {
       let out = "", at = 0;
       for (const m of String(text).matchAll(INLINE)) {
@@ -171,9 +180,13 @@
           if (at >= 0) {
             const rest = tex.slice(at + endTok.length).trim();
             const math = texToOmml(tex.slice(0, at), true);
-            flush(); numId = 0;
-            if (math) para(`<m:oMathPara>${math}</m:oMathPara>`);
-            else para(run(tex.slice(0, at).trim(), { code: true }));
+            // Under a list item (indented): it belongs to the item, and the numbering carries on after it.
+            const underItem = inList && /^(\s{2,}|\t)/.test(line);
+            flush();
+            if (!underItem) { numId = 0; inList = false; }
+            const ind = underItem ? '<w:ind w:left="720"/>' : "";
+            if (math) para(`<m:oMathPara>${math}</m:oMathPara>`, ind);
+            else para(run(tex.slice(0, at).trim(), { code: true }), ind);
             if (rest) buf.push(rest);
             i = j + 1;
             continue;

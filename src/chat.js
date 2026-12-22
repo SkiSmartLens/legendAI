@@ -137,8 +137,17 @@
     for (const t of tries) {
       try { html = k.renderToString(t, opts); break; } catch { /* next try, then the readable text */ }
     }
-    // <menclose> (\boxed, \cancel) is not drawn by every web view: a plain row with a class does the same job.
-    if (html) html = html.replace(/<menclose notation="([a-z ]*)">/g, (_, n) => `<mrow class="math-enclose ${n.split(" ")[0] === "box" ? "math-boxed" : "math-struck"}">`).replace(/<\/menclose>/g, "</mrow>");
+    // <menclose> (\boxed, \cancel, an array's \hline) is not drawn by every web view: a plain row with a class
+    // does the same job (a box, a strike, or the borders it names).
+    if (html) {
+      html = html.replace(/<menclose notation="([^"]*)">/g, (_, n) => {
+        const ns = n.split(/\s+/);
+        const cls = ns.includes("box") || ns.includes("roundedbox") ? "math-boxed"
+          : ns.some((x) => /strike$/.test(x)) ? "math-struck"
+          : ns.filter((x) => /^(top|bottom|left|right)$/.test(x)).map((x) => "math-b" + x).join(" ");
+        return `<mrow class="math-enclose${cls ? " " + cls : ""}">`;
+      }).replace(/<\/menclose>/g, "</mrow>");
+    }
     if (texMade.size > 600) texMade.clear();
     texMade.set(key, html);
     return html;
@@ -167,7 +176,8 @@
     t = t.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, _f, code) => hold(`<code>${esc(code.replace(/^ (.*) $/, "$1"))}</code>`));
     // Math: \( … \), and $ … $ only when it holds TeX (so "$5 and $10" stays money).
     t = t.replace(/\\\((.+?)\\\)/g, (_, m) => hold(mathInline(m)));
-    t = t.replace(/(^|[^\\$\w])\$\$([^$\n]+?)\$\$/g, (_, pre, m) => pre + hold(mathInline(m))); // $$ … $$ inside a line
+    // $$ … $$ inside a line, only with TeX in it ("($$) or ($$$)" price tiers stay text)
+    t = t.replace(/(^|[^\\$\w])\$\$(?![\s$])([^$\n]*?[\\^_{][^$\n]*?[^\s$])\$\$/g, (_, pre, m) => pre + hold(mathInline(m)));
     t = t.replace(/(^|[^\\$\w])\$(?![\s$])([^$\n]*?[\\^_{][^$\n]*?)\$(?![\w$])/g, (all, pre, m) =>
       /\s$/.test(m) ? all : pre + hold(mathInline(m)));
     // Links: [words](https://…) and bare https:// addresses.
@@ -218,9 +228,9 @@
     return out;
   };
 
-  function codeBlock(lang, body) {
+  function codeBlock(lang, body, closed = true) {
     const l = String(lang || "").toLowerCase().replace(/[^\w+#.-]/g, "").slice(0, 20);
-    if ((l === "graph" || l === "plot") && window.NHGraph) { // graph.js: a drawn graph of the equations
+    if ((l === "graph" || l === "plot") && window.NHGraph && closed) { // graph.js: drawn once the block is complete
       const g = window.NHGraph.block(body);
       if (g) return g;
     }
@@ -259,7 +269,7 @@
           if (close && close[1][0] === marker[0] && close[1].length >= marker.length) break;
           body.push(indent ? lines[j].replace(new RegExp(`^ {0,${indent}}`), "") : lines[j]);
         }
-        out.push(codeBlock(m[3], body.join("\n")));
+        out.push(codeBlock(m[3], body.join("\n"), j < lines.length));
         i = j;
         blankInList = false;
         continue;

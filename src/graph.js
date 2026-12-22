@@ -64,18 +64,23 @@
         else return null; // an unknown letter (y, t, a…): not something we can draw
       }
     }
-    // Implicit multiplication: 2x, 3(x+1), x(x-1), (x+1)(x-1), 2sin(x), x pi.
+    // Implicit multiplication ("*i"): 2x, 3(x+1), x(x-1), (x+1)(x-1), 2sin(x), x pi, 2|x-3|.
+    // A | opens an absolute value unless it comes right after a value inside one ("|(" and "|)" below).
     const t2 = [];
-    const ends = (w) => w && (/^[\d.]/.test(w) || w === "x" || w === ")" || w in CONST || w === "!");
-    const starts = (w) => w && (/^[\d.]/.test(w) || w === "x" || w === "(" || w in CONST || w in FN);
-    for (const w of words) {
+    const ends = (w) => w && (/^[\d.]/.test(w) || w === "x" || w === ")" || w === "|)" || w in CONST || w === "!");
+    const starts = (w) => w && (/^[\d.]/.test(w) || w === "x" || w === "(" || w === "|(" || w in CONST || w in FN);
+    let absDepth = 0;
+    for (let w of words) {
+      if (w === "|") {
+        if (absDepth > 0 && ends(t2[t2.length - 1])) { w = "|)"; absDepth--; } else { w = "|("; absDepth++; }
+      }
       const powerOfFn = t2[t2.length - 2] === "^" && t2[t2.length - 3] in FN; // sin^2(x): no * before the bracket
-      if (ends(t2[t2.length - 1]) && starts(w) && !powerOfFn) t2.push("*");
+      if (ends(t2[t2.length - 1]) && starts(w) && !powerOfFn) t2.push("*i");
       t2.push(w);
     }
     let i = 0;
     const peek = () => t2[i];
-    const PREC = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 };
+    const PREC = { "+": 1, "-": 1, "*": 2, "*i": 2, "/": 2, "^": 4 };
     function primary() {
       const w = t2[i++];
       if (w === undefined) throw 0;
@@ -85,12 +90,16 @@
       if (w === "-") { const a = expr(3); return (x) => -a(x); }
       if (w === "+") return expr(3);
       if (w === "(") { const a = expr(0); if (t2[i++] !== ")") throw 0; return a; }
-      if (w === "|") { const a = expr(0); if (t2[i++] !== "|") throw 0; return (x) => Math.abs(a(x)); }
+      if (w === "|(") { const a = expr(0); if (t2[i++] !== "|)") throw 0; return (x) => Math.abs(a(x)); }
       if (w in FN) {
         const f = FN[w];
         let power = null; // sin^2(x)
         if (peek() === "^" && /^[\d.]/.test(t2[i + 1] || "")) { power = Number(t2[i + 1]); i += 2; }
-        const a = peek() === "(" ? primary() : expr(3);
+        // sin(x), or without brackets: sin x, sin 2x (one term: 2x, but not the cos in "sin x cos x").
+        let a = peek() === "(" ? primary() : expr(3);
+        if (t2[i - 1] !== ")") {
+          while (peek() === "*i" && !(t2[i + 1] in FN)) { i++; const l = a, b = expr(3); a = (x) => l(x) * b(x); }
+        }
         return power === null ? (x) => f(a(x)) : (x) => Math.pow(f(a(x)), power);
       }
       throw 0;
@@ -109,7 +118,7 @@
         const right = op === "^" ? expr(4) : expr(PREC[op] + 1);
         const l = left;
         left = op === "+" ? (x) => l(x) + right(x) : op === "-" ? (x) => l(x) - right(x)
-          : op === "*" ? (x) => l(x) * right(x) : op === "/" ? (x) => l(x) / right(x) : (x) => powReal(l(x), right(x));
+          : op === "*" || op === "*i" ? (x) => l(x) * right(x) : op === "/" ? (x) => l(x) / right(x) : (x) => powReal(l(x), right(x));
       }
     }
     try {
@@ -174,6 +183,7 @@
   };
 
   const W = 560, H = 360, PAD = 34;
+  let graphs = 0; // each graph's clip area has an id of its own
   const COLORS = ["#4f8cff", "#e8590c", "#2f9e44", "#ae3ec9", "#f08c00", "#e64980"];
 
   /** Pick the x range: around where things happen (zeros, turning points, crossings, the points given,
@@ -210,7 +220,7 @@
     if (!vals.length) return [-10, 10];
     vals.sort((a, b) => a - b);
     let lo = vals[Math.floor(vals.length * 0.03)], hi = vals[Math.ceil(vals.length * 0.97) - 1];
-    if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+    if (hi - lo < Math.max(1e-9, Math.abs(hi) * 1e-9)) { const w = Math.max(1, Math.abs(hi) * 0.1); lo -= w; hi += w; }
     const pad = (hi - lo) * 0.12;
     lo -= pad; hi += pad;
     if (lo > 0 && lo < (hi - lo) * 0.6) lo = -(hi - lo) * 0.06; // keep the x axis in view when it's close
@@ -227,17 +237,19 @@
     let out = `<svg class="nh-graph-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc("Graph of " + g.eqs.map((e) => e.label + " = " + e.text).join(", "))}" data-x0="${xr[0]}" data-x1="${xr[1]}" data-y0="${yr[0]}" data-y1="${yr[1]}">`;
     out += `<rect x="${PAD}" y="10" width="${W - PAD - 10}" height="${H - PAD - 10}" class="g-bg" fill="none"/>`;
     const gx = nice(xr[1] - xr[0]), gy = nice(yr[1] - yr[0]);
-    for (let v = Math.ceil(xr[0] / gx) * gx; v <= xr[1] + 1e-9; v += gx) {
+    // (At most 60 lines each way: a range too narrow for its size can't make the loop run on.)
+    for (let v = Math.ceil(xr[0] / gx) * gx, n = 0; v <= xr[1] + 1e-9 && n < 60; v += gx, n++) {
       const X = sx(v).toFixed(1);
       out += `<line x1="${X}" y1="10" x2="${X}" y2="${H - PAD}" class="${Math.abs(v) < gx / 2 ? "g-axis" : "g-grid"}" stroke="#8a94a6" stroke-opacity="${Math.abs(v) < gx / 2 ? 1 : 0.3}"/>`;
       out += `<text x="${X}" y="${H - PAD + 15}" class="g-tick" fill="#8a94a6" font-size="11" text-anchor="middle">${num(v)}</text>`;
     }
-    for (let v = Math.ceil(yr[0] / gy) * gy; v <= yr[1] + 1e-9; v += gy) {
+    for (let v = Math.ceil(yr[0] / gy) * gy, n = 0; v <= yr[1] + 1e-9 && n < 60; v += gy, n++) {
       const Y = sy(v).toFixed(1);
       out += `<line x1="${PAD}" y1="${Y}" x2="${W - 10}" y2="${Y}" class="${Math.abs(v) < gy / 2 ? "g-axis" : "g-grid"}" stroke="#8a94a6" stroke-opacity="${Math.abs(v) < gy / 2 ? 1 : 0.3}"/>`;
       out += `<text x="${PAD - 5}" y="${(+Y + 4).toFixed(1)}" class="g-tick" fill="#8a94a6" font-size="11" text-anchor="end">${num(v)}</text>`;
     }
-    out += `<clipPath id="gclip"><rect x="${PAD}" y="10" width="${W - PAD - 10}" height="${H - PAD - 10}"/></clipPath><g clip-path="url(#gclip)">`;
+    const clip = "gclip" + (++graphs);
+    out += `<clipPath id="${clip}"><rect x="${PAD}" y="10" width="${W - PAD - 10}" height="${H - PAD - 10}"/></clipPath><g clip-path="url(#${clip})">`;
     const span = yr[1] - yr[0];
     g.eqs.forEach((e, n) => {
       let d = "", pen = false, lastY = null;
@@ -305,8 +317,8 @@
     const parts = [`x = ${num(x)}`];
     fnsOf(fig).forEach((f, n) => {
       const y = f ? f(x) : NaN;
+      parts.push(Number.isFinite(y) ? num(y) : "–"); // keeps each value in its function's place
       if (!Number.isFinite(y)) return;
-      parts.push(`${num(y)}`);
       if (y < y0 || y > y1) return;
       const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       c.setAttribute("cx", px.toFixed(1));

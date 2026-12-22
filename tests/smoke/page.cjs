@@ -904,6 +904,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/<figure class="nh-graph"/.test(g) && (g.match(/class="g-line"/g) || []).length === 2 && /<circle[^>]*g-point/.test(g) && /Not drawn: x\^2 \+ y\^2 = 1/.test(g) && !/NaN|Infinity/.test(g), "a graph block is drawn: " + g.slice(0, 100));
       const c = (e, x) => run(`(() => { const f = NHGraph.compile(${JSON.stringify(e)}); return f ? Math.round(f(${x}) * 1e6) / 1e6 : null; })()`);
       check(c("2x^2-3x+1", 2) === 3 && c("-x^2", 3) === -9 && c("2^-x", 1) === 0.5 && c("(x+1)(x-1)", 3) === 8 && c("x^(1/3)", -8) === -2 && c("sin^2(x)+cos^2(x)", 0.7) === 1 && c("|x-3|", 1) === 2, "the graph reader does the maths students write");
+      check(c("2|x-3|+1", 1) === 5 && c("x|x|", -2) === -4 && c("sin 2x", Math.PI / 4) === 1 && c("sin x cos x", 1) === 0.454649, "absolute values with a number before them, and sin 2x, read as students mean");
+      check(/<svg/.test(run(`NHGraph.block("y = 4503599627370496")`)), "a graph of a huge constant doesn't hang");
+      const mdq = (t) => run("NHChat.markdown(" + JSON.stringify(t) + ")");
+      check(!/<figure/.test(mdq("```graph\ny = x^2 - 3")), "a graph block still being written isn't drawn yet");
+      check(!/<math/.test(mdq("Mid-range ($$) or upscale ($$$) places")), "price tiers like ($$) stay text");
+      const arr = mdq("$$\\begin{array}{c|c} \\hline 1 & 2 \\\\ \\hline \\end{array}$$");
+      check(!/math-struck/.test(arr), "array lines are not drawn as strikes");
       check(c("alert(1)", 0) === null && c("x.constructor", 0) === null && c("xy", 1) === null, "anything but maths in x is not drawn");
       check(!/<figure/.test(run(`NHChat.markdown("\`\`\`graph\\nhello there\\n\`\`\`")`)), "a graph block with no equations stays code");
       const box = $("#messages") || w.document.body;
@@ -1383,6 +1390,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ok = !new w.DOMParser().parseFromString(dx, "application/xml").getElementsByTagName("parsererror").length;
       check(ok && (dx.match(/<m:oMath>/g) || []).length === 3 && /<m:oMathPara><m:oMath><m:eqArr>/.test(dx) && /<m:f><m:num>/.test(dx) && /<m:m><m:mPr>/.test(dx) && /\$5 and \$10/.test(dx) && /\$\\frac\{a\}\{\$/.test(dx), "math in Word files becomes equations: " + (dx.match(/<m:oMath>/g) || []).length);
       fs.writeFileSync("/tmp/nh-docx-math-parts.json", JSON.stringify(mp));
+      const lp = w.NHDocx.doc("Steps").markdown("1. Factor:\n   $$x^2-3x+2=(x-1)(x-2)$$\n2. Solve:\n   $$x=1,2$$\n3. Check\n\nCheap ($$) or dear ($$$).\n\n$$\\frac{\\cancel{x}}{\\cancel{x}}$$").parts();
+      const lx = lp.find(([n]) => n === "word/document.xml")[1];
+      const nums = [...lx.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => m[1]);
+      check(nums.length === 3 && new Set(nums).size === 1 && (lx.match(/<m:oMathPara>/g) || []).length === 3 && /Cheap \(\$\$\) or dear/.test(lx) && /<m:strikeBLTR m:val="1"\/>/.test(lx), "numbered steps keep counting past their equations: " + nums.join(","));
     }
     $("#cm-export-docx").click();
     await sleep(50);
@@ -1477,7 +1488,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/^\d+ words? · 1 min read$/.test($("#canvas-count").textContent), "the canvas counts words: " + $("#canvas-count").textContent);
     w.NHCanvas.blank();
     check(!$("#canvas-panel").hidden && $("#canvas-text").value === "", "a blank canvas opens from Go anywhere");
+    check($("#canvas-quick").hidden, "a blank canvas has no quick changes (nothing to change yet)");
+    $("#canvas-text").value = "Some writing to change.";
+    $("#canvas-text").dispatchEvent(new w.Event("input"));
     check(!$("#canvas-quick").hidden && [...$("#canvas-quick").children].map((b) => b.textContent).includes("Fix spelling and grammar"), "the canvas offers quick changes for writing");
+    $("#canvas-text").value = "";
+    $("#canvas-text").dispatchEvent(new w.Event("input"));
     run("closeCanvas()");
   }
   // Weekly backups to a folder

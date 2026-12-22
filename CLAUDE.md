@@ -924,7 +924,8 @@ The app opens in dark mode (deep dark blues). The theme button cycles Dark → L
 - browser.rs page files: from `app.asset_resolver()` (lib.rs `browser_info().page`; it checks the name exists,
   because the resolver answers index.html for unknown names), no more include_bytes copies. Served: index.html,
   the local scripts/styles it names and the fonts those styles name (`page_files`), nothing else (not
-  preview-frame.html or vendor/). A new `<script>` in index.html is served without listing it anywhere.
+  preview-frame.html or vendor/, except vendor/katex.min.js, which index.html loads for math in answers).
+  A new `<script>` in index.html is served without listing it anywhere.
   Tests read src/ from the disk.
 - Tests: jsdom harness /home/claude/jsd-n-data/n-data (outside the repo); `cargo test --lib store mcp extension browser`.
 ## Tidy window (branch n-polish, after 0.5.5)
