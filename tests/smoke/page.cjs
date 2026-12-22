@@ -1569,6 +1569,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run(`openChat(${JSON.stringify(two[1])})`);
     check($("#prompt").value === "for the second\n\ntyped in a new chat", "text typed in an empty new chat goes along, after that chat's own unsent text: " + JSON.stringify($("#prompt").value));
     $("#prompt").value = "";
+    // What's kept on disk follows the chat it was typed in, and comes back after a restart
+    run(`openChat(${JSON.stringify(two[0])})`);
+    $("#prompt").value = "only for the first"; $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
+    run(`drafts.delete(chats.find((c) => c.id === ${JSON.stringify(two[1])})); keepDraft(chats.find((c) => c.id === ${JSON.stringify(two[1])}), "the second's own", false)`);
+    run(`openChat(${JSON.stringify(two[1])}); writeDrafts()`);
+    const sd = JSON.parse(w.localStorage.getItem("nh-drafts") || "{}");
+    check($("#prompt").value === "the second's own" && sd[two[0]]?.t === "only for the first", "switching chats saves each one's text under its own chat: " + JSON.stringify(sd[two[0]]));
+    run("drafts.clear(); newChat()");
+    run(`openChat(${JSON.stringify(two[0])})`);
+    check($("#prompt").value === "only for the first", "a chat opened from a new empty chat gets back its text kept on disk: " + JSON.stringify($("#prompt").value));
+    run(`keepDraft(current, "", false)`); $("#prompt").value = "";
+    run(`openChat(${JSON.stringify(two[1])})`); // the chat the tests after this one expect to be open
   }
   // Word documents: an answer and a whole chat
   {

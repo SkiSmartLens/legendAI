@@ -435,7 +435,7 @@ async function loadStored() {
     NHStore.onError = (what, err) => setToast(`Couldn't save your ${what}: ${err}`, 9000);
     if (c) NHStore.note?.().then((n) => n && setToast(n, 12000));
     if (c?.damaged || p?.damaged) window.NH_STORE_DAMAGED = true;
-    if (c?.damaged || p?.damaged) setToast("Your saved chats couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.", 12000);
+    if (c?.damaged || p?.damaged) setToast(`Your saved ${c?.damaged && p?.damaged ? "chats and projects" : c?.damaged ? "chats" : "projects"} couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.`, 12000);
   }
   if (storeWaiting.chats) saveChats();
   if (storeWaiting.projects) saveProjects();
@@ -499,7 +499,7 @@ function newChat() {
   if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat"); // 0.8: back to the Chat section
   const left = current;
   current = { id: Date.now().toString(36), title: "New chat", mode, items: [], context: [], project: activeProject || undefined };
-  if (left) swapDraft(left, current);
+  if (left) swapDraft(left, current); // current is already the new chat, so the box's text is saved under it
   closeDrawer();
   render();
   playHero();
@@ -564,27 +564,39 @@ function swapAttachments(from, to) {
   renderAttachments();
   updateSend();
 }
+let draftSwapping = false; // the box changes for another chat: its input event mustn't save under the chat left
+function putDraft(text) {
+  draftSwapping = true;
+  try { els.prompt.value = text; els.prompt.dispatchEvent(new Event("input", { bubbles: true })); }
+  finally { draftSwapping = false; }
+}
 function swapDraft(from, to) {
   if (!els.prompt || from === to) return;
-  // A new, empty chat takes its attachments along with its text (it was never a chat of its own).
-  if (from?.items?.length) swapAttachments(from, to);
   const typed = els.prompt.value;
-  if (!from?.items?.length) { // a new, empty chat: the text goes along (after the chat's own unsent text, if it has some)
-    if (drafts.has(to)) {
-      const own = drafts.get(to);
-      drafts.delete(to);
-      els.prompt.value = typed.trim() ? `${own}\n\n${typed}` : own;
-      els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+  if (!from?.items?.length) { // a new, empty chat: its text and files go along (it was never a chat of its own)
+    // The chat's own files, kept when it was left, come back too, with what the empty chat had.
+    const back = attachDrafts.get(to);
+    if (back) {
+      attachDrafts.delete(to);
+      attachments = [...back.files, ...attachments].slice(0, MAX_FILES);
+      if (back.pics && !window.NHVision?.count?.()) window.NHVision?.unstash(back.pics);
+      renderAttachments();
+      updateSend();
     }
+    // Its own unsent text: from this session, or kept on disk from before the app last closed.
+    const own = drafts.has(to) ? drafts.get(to) : (!to?.private && savedDrafts[to?.id]?.t) || "";
+    drafts.delete(to);
+    if (own) putDraft(typed.trim() ? `${own}\n\n${typed}` : own);
+    if (to) keepDraft(to, els.prompt.value);
     return;
   }
+  swapAttachments(from, to);
   if (typed.trim()) drafts.set(from, typed); else drafts.delete(from);
   keepDraft(from, typed);
   const next = drafts.get(to) || (!to?.private && savedDrafts[to?.id]?.t) || "";
   drafts.delete(to);
   if (next === typed) return;
-  els.prompt.value = next;
-  els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+  putDraft(next);
 }
 function canLeaveChat() {
   if (!busy || live) return true;
@@ -596,8 +608,9 @@ function openChat(id) {
   const c = chats.find((x) => x.id === id);
   if (!c || (c !== current && !canLeaveChat())) return;
   if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat"); // 0.8: back to the Chat section
-  swapDraft(current, c);
-  current = c;
+  const left = current;
+  current = c; // before the box changes: its text is saved under the chat it belongs to
+  swapDraft(left, c);
   current.context = current.context || [];
   if (activeProject && c.project !== activeProject) activeProject = null;
   closeDrawer();
@@ -613,6 +626,9 @@ function closeDrawer() { els.app.classList.remove("drawer"); }
 
 function deleteChat(id) {
   const c = chats.find((x) => x.id === id);
+  // A tool, Study or Coder answer writes into the open chat: deleting it then would leave the next chat to
+  // open after the stop, taking what was typed along with the deleted one.
+  if (c && c === current && !canLeaveChat()) return;
   const bin = !!window.NHTrash;
   if (!c || !confirm(bin ? `Delete "${c.title}"? You can put it back from Knowledge → Recently deleted for ${NHTrash.DAYS} days.` : `Delete "${c.title}"?`)) return;
   chats = chats.filter((x) => x.id !== id);
@@ -3194,14 +3210,12 @@ document.addEventListener("drop", (e) => {
   e.preventDefault();
   dragDepth = 0;
   $("drop-hint").hidden = true;
-  if (mode === "work") return;
   const target = $("projects-panel").hidden ? null : $("project-form");
   if (target && !target.hidden) { addProjectFiles(e.dataTransfer.files); return; }
-  // 0.8: on a project's page the files become the project's; on another page they go to the chat, shown.
-  if (window.NHShell && NHShell.shown !== "chat") {
-    if (NHShell.shown === "projects" && window.NHProjects?.shownId) { NHProjects.dropFiles(e.dataTransfer.files); return; }
-    NHShell.go("chat");
-  }
+  // 0.8: on a project's page the files become the project's (in either mode); elsewhere they go to the chat.
+  if (window.NHShell && NHShell.shown === "projects" && window.NHProjects?.shownId) { NHProjects.dropFiles(e.dataTransfer.files); return; }
+  if (mode === "work") return; // Workspace mode reads files from its folder, not attachments
+  if (window.NHShell && NHShell.shown !== "chat") NHShell.go("chat");
   addAttachments(e.dataTransfer.files);
 });
 
@@ -3341,10 +3355,12 @@ function renderProjectFiles() {
 }
 async function addProjectFiles(list) {
   if (!editing) return;
-  editing.files = editing.files || [];
-  const used = editing.files.reduce((t, f) => t + f.text.length, 0);
+  const ed = editing; // reading can take minutes: the files belong to the project they were added to
+  ed.files = ed.files || [];
+  const used = ed.files.reduce((t, f) => t + f.text.length, 0);
   const { files, note } = await readTextFiles([...list].slice(0, 10), MAX_PROJECT_CHARS - used);
-  editing.files.push(...files);
+  if (editing !== ed) return; // the form was closed or another project opened meanwhile
+  ed.files.push(...files);
   $("pf-msg").textContent = note;
   renderProjectFiles();
 }
@@ -3581,7 +3597,7 @@ function renderChatModel() {
 // 0.8: a chat kept on this computer: no cloud model answers it, whatever is picked (router.js, ask.js).
 $("cm-private").onclick = () => {
   closeChatMenu();
-  if (current.private) delete current.private; else current.private = true;
+  if (current.private) delete current.private; else { current.private = true; keepDraft(current, "", false); } // private: no text kept on disk
   saveChats();
   setToast(current.private ? "This chat stays on this computer: only models here answer it." : "This chat can use cloud models again.", 5000);
   routeChanged();
@@ -3648,13 +3664,14 @@ function openShortcuts() {
   for (const [keys, what] of SHORTCUTS) {
     const tr = document.createElement("tr");
     const k = document.createElement("td");
+    // Keys in boxes; plain words ("at the start", "to", "in an empty box") as words.
     keys.split(" ").forEach((part, i) => {
       if (i) k.append(" ");
+      if (/^[a-z]{2,}$/.test(part)) { k.append(part); return; }
       const kbd = document.createElement("kbd");
-      kbd.textContent = part.replace("↑ in an empty box", "↑");
+      kbd.textContent = part;
       k.appendChild(kbd);
     });
-    if (keys.startsWith("↑")) { k.innerHTML = ""; const kbd = document.createElement("kbd"); kbd.textContent = "↑"; k.append(kbd, " in an empty box"); }
     const w = document.createElement("td");
     w.textContent = what;
     tr.append(k, w);
@@ -3804,6 +3821,7 @@ let manualUpdate = false;
 function renderUpdate(u) {
   const box = $("update-box"), text = $("update-text"), btn = $("update-btn");
   if (u.state === "downloading") {
+    manualUpdate = false; // the automatic update took over
     const pct = u.total ? ` · ${Math.round((u.received / u.total) * 100)}%` : "";
     $("update-title").textContent = "Updating";
     text.textContent = `Downloading New Horizon ${u.version}${pct}`;
@@ -3826,7 +3844,8 @@ async function checkUpdate() {
   if (!invoke) return;
   try {
     const st = await invoke("update_status");
-    if (["downloading", "ready"].includes(st.state)) return;
+    // Only when automatic updates failed or never started: otherwise the update comes by itself.
+    if (!["error", "idle"].includes(st.state)) return;
     const u = await invoke("check_update");
     if (!u.newer) return;
     manualUpdate = true;
@@ -3868,7 +3887,7 @@ els.form.addEventListener("submit", async (e) => {
   send(text);
 });
 els.prompt.addEventListener("input", () => {
-  keepDraft(current, els.prompt.value);
+  if (!draftSwapping) keepDraft(current, els.prompt.value); // swapDraft saves for the right chat itself
   const acts = els.attachment.querySelector(".attach-actions"); // 0.8: only while the box is empty
   if (acts) acts.hidden = !!els.prompt.value.trim();
   if (els.prompt.value.trim()) wakeEngine();
