@@ -2208,10 +2208,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const ta = $("#canvas-text");
     check(ta.value.slice(ta.selectionStart, ta.selectionEnd) === "was lost", "picking one selects it");
     {
-      const essay = "Gatsby's parties hide his loneliness.\n\nIn chapter one, Nick is new to West Egg. He has no friends.\n\nThe parties are loud and full of strangers who never knew Gatsby.\n\nThe weather that summer was hot.";
-      const ps = w.NHOutline.parts("Intro sentence. Fitzgerald shows that wealth cannot buy belonging or love.\n\nGatsby buys a mansion to win belonging in Daisy's world.\n\nThe weather that summer was hot and dry.\n\nIn the end, wealth fails Gatsby and love stays out of reach.").filter((p) => p.kind === "para");
+      const ps = w.NHOutline.parts("Jane Doe\nMs. Smith\nEnglish 10\n\nThe Green Light\n\nIntro sentence. Fitzgerald shows that wealth cannot buy belonging or love.\n\nGatsby buys a mansion to win belonging in Daisy's world.\n\nThe weather that summer was hot and dry.\n\nIn the end, wealth fails Gatsby and love stays out of reach.\n\nWorks Cited\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.");
       const tl = w.NHOutline.thesisLinks(ps);
+      check(w.NHOutline.parts("Dr. T. J. Eckleburg watches. He waits.")[0].first === "Dr. T. J. Eckleburg watches.", "an abbreviation doesn't end a sentence");
       check(tl && /wealth cannot buy/.test(tl.thesis) && tl.off.size === 1 && [...tl.off][0].first.startsWith("The weather") && !tl.endOff, "Outline checks each body paragraph against the thesis");
+      const essay2 = "Fitzgerald shows in many ways that wealth cannot buy belonging or love. This is the thesis here.\n\nWealth buys Gatsby a mansion but no belonging.\n\nThe weather that summer was hot and dry.\n\nIn the end, wealth fails Gatsby and love stays out of reach.";
+      const e2 = essay2.replace("This is the thesis here.", "Yet the novel argues that wealth cannot buy belonging.");
+      run(`openCanvas({ text: ${JSON.stringify(e2)}, code: false })`);
+      $("#canvas-outline").click();
+      const nm = [...w.document.querySelectorAll(".pop-menu .mi-name")].map((x) => x.textContent);
+      const sb = [...w.document.querySelectorAll(".pop-menu .mi-sub")].map((x) => x.textContent);
+      check(/^Thesis: Yet the novel/.test(nm[0]) && /doesn't share an idea word/.test(sb[3]) && !/doesn't share/.test(sb[2]), "the outline menu shows the thesis first and the off-thesis paragraph: " + nm.join(" | ") + " / " + sb.join(" | "));
+      w.document.querySelectorAll(".pop-menu .menu-item")[0].click();
+      check($("#canvas-text").selectionStart === e2.indexOf("Yet the novel"), "picking the thesis puts the cursor at it");
+      run("closeCanvas()");
     }
     check(w.NHStyle.check("He is open to it. She was seen by many.").map((f) => f.kind).join() === "passive", "open isn't a participle; seen is");
     {
