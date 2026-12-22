@@ -105,6 +105,7 @@
     if (ref.chat) { if (chats.some((c) => c.id === ref.chat)) openChat(ref.chat); else setToast("That chat isn't here any more."); }
     else if (ref.project) NHShell.go("projects", ref.project);
     else if (ref.memory) window.NHKnowledge?.filter("memory");
+    else if (ref.run) NHShell.go("workflows", { kind: "run", id: ref.run });
     else if (ref.folder && invoke) invoke("folder_open_file", { path: ref.folder, rel: ref.rel }).catch((e) => setToast(String(e)));
   }
 

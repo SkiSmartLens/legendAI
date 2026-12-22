@@ -915,6 +915,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Knowledge finds workflow results
+  {
+    w.NHWorkflows.runs.unshift({ id: "run-k", flow: "x", name: "Research", input: "solar panels", started: Date.now(), state: "done", steps: [{ type: "web", output: "results" }, { type: "ask", output: "Solar panels pay back in about 8 years in Boston." }, { type: "save", output: "Saved as a chat." }] });
+    w.NHKnowledge.search("pay back");
+    await sleep(150);
+    check([...w.document.querySelectorAll(".k-hit")].some((h) => /Workflow result/.test(h.textContent) && /Research/.test(h.textContent)), "Knowledge search finds a workflow's result");
+    const parts = await w.NHKnowledge.gather("how long do solar panels take to pay back", 4000, null, "local");
+    check(parts.some((x) => x.ref?.run === "run-k"), "and Ask can use it");
+    w.NHWorkflows.runs.splice(w.NHWorkflows.runs.findIndex((r) => r.id === "run-k"), 1);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

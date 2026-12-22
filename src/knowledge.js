@@ -229,6 +229,14 @@
       }
       if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
     }
+    // Workflow results (the last step's, of finished runs): what a research run found last week.
+    for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
+      if (r.state !== "done" || (only && r.project !== only)) continue;
+      const rp = r.project ? projects.find((x) => x.id === r.project) : null;
+      if (rp && !only && !projOk(rp)) continue;
+      const out = [...(r.steps || [])].reverse().find((st) => typeof st.output === "string" && st.output.trim() && st.type !== "save" && st.type !== "check")?.output;
+      if (out) docs.push({ name: `Workflow "${r.name}" (${new Date(r.started).toLocaleDateString()})`, text: out.slice(0, 6000), ref: { run: r.id }, open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
+    }
     if (!only && typeof memory === "object" && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), ref: { memory: true }, open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
     for (const p of projects) {
       if (only ? p.id !== only : !projOk(p)) continue;
@@ -408,6 +416,15 @@
     if (filter === "all" || filter === "projects") {
       for (const p of projects) if (p.name.toLowerCase().includes(q) || (p.instructions || "").toLowerCase().includes(q) || (p.tasks || []).some((t) => t.text.toLowerCase().includes(q))) {
         hits.push({ kind: "Project", title: p.name, html: snippet(p.instructions || (p.tasks || []).map((t) => t.text).join(" · "), query), open: () => NHShell.go("projects", p.id) });
+      }
+    }
+    if (filter === "all") {
+      for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
+        if (r.state !== "done") continue;
+        const out = [...(r.steps || [])].reverse().find((st) => typeof st.output === "string" && st.output.trim() && st.type !== "save" && st.type !== "check")?.output || "";
+        if (r.name.toLowerCase().includes(q) || (r.input || "").toLowerCase().includes(q) || out.toLowerCase().includes(q)) {
+          hits.push({ kind: "Workflow result", title: `${r.name}${r.input ? `: ${r.input.slice(0, 50)}` : ""}`, sub: new Date(r.started).toLocaleString(), html: out ? snippet(out, query) : "", open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
+        }
       }
     }
     if (filter === "all" || filter === "prompts") {
