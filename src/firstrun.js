@@ -62,6 +62,7 @@
       const pct = Math.min(99, Math.floor(((d.received || 0) * 100) / total));
       return show(`Downloading New Horizon's AI: ${pct}% of ${fmtGB(total)}`);
     }
+    if (d.stage === "done") return show("Getting ready…"); // finished: the model list is being read again
     // Stopped: paused from the sidebar, or an error (a lost connection resumes by itself, setup.js).
     const msg = String(d.message || "").replace(/^Error:\s*/, "");
     if (/paused/i.test(msg)) return show("The download is paused. It carries on from where it stopped.", "Continue");
@@ -69,6 +70,9 @@
   }
 
   window.NHFirstRun = {
+    /** A first download is being followed (recommend.js waits until it's done). */
+    get active() { return timer != null; },
+    get starter() { return STARTER; },
     /** Called with engine_info when the engine reports an error: true if this is a new install. */
     handle(info) {
       if (!info?.needs_model) return false;

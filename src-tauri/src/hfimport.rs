@@ -316,7 +316,12 @@ pub async fn hf_files(repo: String) -> Result<Value, String> {
     }
     tauri::async_runtime::spawn_blocking(move || {
         let rev = revision(&repo)?;
-        let files = file_items(&tree(&repo, &rev)?, models::ram_gb());
+        let mut files = file_items(&tree(&repo, &rev)?, models::ram_gb());
+        for f in files.iter_mut() {
+            if let Some(p) = f["path"].as_str().map(String::from) {
+                f["id"] = json!(make_id(&repo, &p));
+            }
+        }
         Ok(json!({ "repo": repo, "revision": rev, "files": files, "ram_gb": models::ram_gb() }))
     })
     .await

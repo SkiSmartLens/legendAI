@@ -895,8 +895,9 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
         return Err("The built-in model can't be removed.".into());
     }
     // The starter model is a download since 0.5.7 too, but the app always keeps one model to answer with.
+    // Keeping the last model is about a finished one: a paused first download can still be thrown away.
     let others = models::all().into_iter().any(|o| o.file != m.file && models::installed(&app, o));
-    if !others {
+    if !others && models::installed(&app, m) {
         return Err(format!("{} is the only model on this computer, so New Horizon keeps it. Download another model first.", m.name));
     }
     // Not while it (or a model sharing its file) downloads: the download would fail or bring it back.

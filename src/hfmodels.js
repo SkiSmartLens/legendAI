@@ -61,15 +61,18 @@
     if (!files.length) { box.appendChild(el("p", "m-sub", "This model has no GGUF files New Horizon can run. Look for a repository whose name ends in GGUF.")); return; }
     const ram = st.files.ram_gb;
     const good = files.filter((f) => f.ok && f.fits);
-    // The biggest size that fits is usually the best pick: the least compressed this computer can hold.
-    const pick = good.length ? good[good.length - 1].path : null;
+    // The biggest size that fits is usually the best pick: the least compressed this computer can hold. Not
+    // F32, BF16 or F16: they're several times slower here than Q8_0 for about the same answers.
+    const quantized = good.filter((f) => !/^(F32|BF16|F16|FP16)$/i.test(f.quant));
+    const pool = quantized.length ? quantized : good;
+    const pick = pool.length ? pool[pool.length - 1].path : null;
     box.appendChild(el("p", "m-sub", ram ? `This computer has ${ram} GB of memory. Smaller sizes are more compressed: lighter, a little less sharp.` : "Smaller sizes are more compressed: lighter, a little less sharp."));
     const list = el("div", "hf-list");
     for (const f of files) {
       const row = el("div", "hf-row hf-file" + (f.path === pick ? " best" : ""));
       const txt = el("span", "hf-row-text");
       txt.append(el("strong", "", f.quant + (f.path === pick ? " · best fit" : "")));
-      const already = models.find((m) => m.custom && m.base === st.repo && m.name.endsWith(`(${f.quant})`));
+      const already = f.id ? models.find((m) => m.id === f.id) : models.find((m) => m.custom && m.base === st.repo && m.name.endsWith(`(${f.quant})`));
       const sub = !f.ok ? f.why : `${fmtGB(f.size)} download · needs about ${Number(f.uses_gb).toFixed(1)} GB of memory${f.fits ? "" : ` (this computer has ${ram} GB, so it may be very slow or not start)`}`;
       txt.appendChild(el("small", f.ok && !f.fits ? "warn" : "", sub));
       row.appendChild(txt);
@@ -96,7 +99,10 @@
 
   async function openRepo(repo) {
     st.repo = repo; st.files = null; st.error = ""; render();
-    try { st.files = await invoke("hf_files", { repo }); } catch (e) { st.error = String(e); st.repo = null; }
+    let files = null, error = "";
+    try { files = await invoke("hf_files", { repo }); } catch (e) { error = String(e); }
+    if (st.repo !== repo) return; // Back, then another model, while this one was read: that one shows
+    if (error) { st.error = error; st.repo = null; } else st.files = files;
     render();
   }
 

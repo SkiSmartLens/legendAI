@@ -220,7 +220,7 @@ async function followEngine() {
   try {
     for (let i = 0; i < 1500; i++) {
       await refreshEngine();
-      if (engine.cloud) { cloudReady(); return; }
+      if (engine.cloud) { if (engine.local?.needs_model) window.NHFirstRun?.handle(engine.local); cloudReady(); return; }
       if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; }
       if (engine.asleep) { baseUrl = ASLEEP_URL; setStatus("ready", ASLEEP_TEXT); updateSend(); return; }
       if (engine.port) {
@@ -286,7 +286,8 @@ async function waitForEngine() {
     if (tries === 10 && invoke) setStatus("starting", window.NHSetup?.loadingText() || "Starting the AI…"); // setup.js
     try {
       await refreshEngine();
-      if (engine.cloud) { cloudReady(); updateMode(); return; } // 0.8: a cloud model answers; nothing to load here
+      // 0.8: a cloud model answers; nothing to load here, but a first download still goes on (firstrun.js)
+      if (engine.cloud) { if (engine.local?.needs_model) window.NHFirstRun?.handle(engine.local); cloudReady(); updateMode(); return; }
       if (engine.error) { if (!window.NHFirstRun?.handle(engine)) setStatus("error", engine.error); return; } // firstrun.js: a new install downloads its model
       if (engine.asleep && !WEB) {
         baseUrl = ASLEEP_URL;

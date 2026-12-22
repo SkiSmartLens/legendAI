@@ -22,12 +22,13 @@
   /** Shows or hides the first-run card. Returns true while it is showing. */
   function render() {
     const m = pick();
-    const inUse = engine.model || "legend";
-    const show = !!invoke && !WEB && !seen() && mode === "chat" && !!m && m.id !== inUse && !useWhenReady;
+    // The model on this computer (a cloud model may be answering), or the one the first start is downloading.
+    const inUse = (engine.local || engine).model || window.NHFirstRun?.starter || "legend";
+    const show = !!invoke && !WEB && !seen() && mode === "chat" && !!m && m.id !== inUse && !useWhenReady && !window.NHFirstRun?.active;
     if (!show) {
       if (card) card.hidden = true;
       // Already using the best model for this computer: nothing to suggest, now or later.
-      if (m && engine.model && m.id === engine.model) markSeen();
+      if (m && (engine.local || engine).model && m.id === (engine.local || engine).model) markSeen();
       return false;
     }
     if (!card) {

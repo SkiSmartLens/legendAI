@@ -12,6 +12,7 @@
 // modelName, manualUpdate, checkUpdate, isMac). main.js calls window.NHSetup.
 (() => {
   let stop = null;           // { id, message }: the last download that stopped with an error
+  const offline = new Set(); // every download that stopped for lack of internet: all resume when it's back
   const getMoreHTML = $("get-more")?.innerHTML || "";
 
   /** Fits this computer's memory (unknown memory: everything counts as fitting). */
@@ -22,6 +23,7 @@
   /** Remembered by main.js runQueue when a download fails (not when it is paused). */
   function stopped(id, message) {
     stop = { id, message: String(message).replace(/^Error:\s*/, "") };
+    if (/internet connection|download server/i.test(stop.message)) offline.add(id);
     renderDownloadBox();
   }
 
@@ -52,12 +54,13 @@
   // Back online: a download that stopped for lack of internet carries on, and updates are checked again.
   window.addEventListener("online", () => {
     if (!invoke || WEB) return;
-    if (stop && /internet connection|download server/i.test(stop.message)) {
-      const id = stop.id;
+    if (offline.size) {
+      const ids = [...offline].filter((id) => !models.find((m) => m.id === id)?.installed);
+      offline.clear();
       stop = null;
       const bar = $("dl-box")?.querySelector(".bar");
       if (bar) bar.hidden = false;
-      queueDownloads([id]);
+      if (ids.length) queueDownloads(ids);
     }
     invoke("update_check_now").catch(() => {});
   });
@@ -66,8 +69,9 @@
   async function discard(m) {
     const got = m.partial ? ` (${fmtGB(m.partial)} downloaded so far)` : "";
     if (!confirm(`Throw away the unfinished download of ${m.name}${got}? This frees the space. You can download it again later.`)) return;
-    try { await invoke("delete_model", { id: m.id }); } catch (err) { alert(String(err)); }
+    try { await invoke("delete_model", { id: m.id }); } catch (err) { alert(String(err)); await loadModels(); refreshModelViews(); return; }
     if (stop?.id === m.id) stop = null;
+    offline.delete(m.id);
     await loadModels();
     refreshModelViews();
   }

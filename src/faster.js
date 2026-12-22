@@ -58,9 +58,11 @@
   async function setOn(m, on) {
     try {
       const restart = await invoke("faster_set", { model: m.id, on });
+      delete failed[m.id];
       if (restart) restartWhenIdle();
     } catch (err) {
       failed[m.id] = String(err);
+      if (typeof setToast === "function") setToast(`Faster answers couldn't be turned ${on ? "on" : "off"}: ${String(err).replace(/^Error:\s*/, "")}`, 8000);
     }
     await loadModels();
     refreshModelViews();

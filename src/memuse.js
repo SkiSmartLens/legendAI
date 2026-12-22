@@ -16,10 +16,12 @@
     if (loaded) text.textContent = `The AI is loaded and using ${gb(mem.bytes)}.`;
     else if (info?.port) text.textContent = "The AI is loading.";
     else text.textContent = "The AI isn't loaded, so it uses no memory. It loads when you start typing.";
-    free.disabled = !info?.port;
+    free.disabled = !info?.port || (typeof busy !== "undefined" && busy);
   }
 
   free.addEventListener("click", async () => {
+    // Freeing the memory stops the engine: an answer being written would be cut off.
+    if (typeof busy !== "undefined" && busy) { text.textContent = "Wait until the answer is finished, then free the memory."; return; }
     free.disabled = true;
     try { await invoke("engine_sleep"); } catch { /* shown below */ }
     await show();
