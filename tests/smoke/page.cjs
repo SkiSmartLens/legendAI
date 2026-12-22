@@ -2030,6 +2030,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const I = (s) => w.NHIdentity.check(s);
       check(I("sin(x)^2 + cos(x)^2 = 1").same && I("(1 - cos(2x))/2 = sin(x)^2").same && I("1 + tan(x)^2 = 1/cos(x)^2").same && !I("sin(2x) = 2sin(x)").same && I("sqrt(x^2) = x").counter.x === -1 && I("ln(x^2) = 2ln(x)").onlyLeft.length > 0, "identities and counterexamples");
+      check(I("cosh(x)^2 - sinh(x)^2 = 1").same && I("ln(exp(x^2)) = x^2").onlyRight.length === 0 && I("(x^2-1)/(x-1) = x+1").onlyRight.includes(1) && I("tan(x) = sin(x)/cos(x)").neither.length > 0 && !I("x = x + 0.0000000001").same, "big values far out, where a side is undefined, and tiny differences");
       const ip = w.NHIdentity.open("tan(θ) = sin(θ)/cos(θ)");
       check(ip && /Yes, very likely/.test(ip.out.textContent), "the identity panel: " + ip?.out.textContent);
       ip.box.value = "sin(x)"; ip.go.click();
