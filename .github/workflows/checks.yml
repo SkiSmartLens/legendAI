@@ -57,3 +57,7 @@ jobs:
         working-directory: src-tauri
         shell: bash
         run: cargo test --lib --no-default-features -- --test-threads=4
+      - name: Builds with speech to text (the feature the tests leave out)
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo check --lib
