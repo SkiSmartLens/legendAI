@@ -1433,14 +1433,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   {
     const cards = run("studyKeep")({ kind: "cards", items: [{ front: "Light\tcolour", back: "Blue" }, { front: "Sun", back: "Star" }] });
     const saved = calls.saved;
-    cards.querySelector("button").click();
+    const btn = (root, t) => [...root.querySelectorAll("button")].find((b) => b.textContent.startsWith(t));
+    btn(cards, "Save for Anki").click();
     await sleep(30);
     check(calls.saved !== saved && calls.saved.text === "Light colour\tBlue\nSun\tStar\n", "flashcards save as tab-separated text: " + JSON.stringify(calls.saved?.text));
     const quiz = run("studyKeep")({ kind: "quiz", items: [{ q: "Which light?", choices: ["Red", "Blue"], answer: 1, why: "Leaves take it up." }] });
-    quiz.querySelector("button").click();
+    btn(quiz, "Print as a worksheet").click();
     await sleep(30);
     const doc = calls.office?.parts.find(([n]) => n === "word/document.xml")?.[1] || "";
     check(/worksheet\.docx$/.test(calls.office?.name || "") && /Answer key/.test(doc) && /B: Leaves take it up/.test(doc), "a quiz prints as a worksheet with an answer key: " + calls.office?.name);
+    // Review cards: kept, due now, graded, back on later days
+    await w.NHReview.ready;
+    const before = w.NHReview.cards.length;
+    btn(cards, "Add to my review cards").click();
+    await sleep(30);
+    check(w.NHReview.cards.length === before + 2 && w.NHReview.dueCount() >= 2 && btn(cards, "In your review cards"), "flashcards become review cards");
+    btn(quiz, "Add to my review cards").click();
+    await sleep(30);
+    check(w.NHReview.cards.some((c) => c.front === "Which light?" && /^Blue/.test(c.back)), "a quiz question becomes a card with its right answer");
+    btn(cards, "In your review cards").click();
+    await sleep(30);
+    check(w.NHReview.cards.length === before + 3, "the same cards aren't added twice");
+    w.NHReview.open();
+    await sleep(20);
+    const rv = () => w.document.querySelector(".panel.review");
+    check(!w.document.querySelector(".review-overlay").hidden && /Light colour|Sun|Which light/.test(rv().querySelector(".review-front").textContent) && !rv().querySelector(".review-back"), "review shows a card's front first");
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    check(!!rv().querySelector(".review-back") && rv().querySelectorAll(".review-grade").length === 4, "Space shows the answer and four choices");
+    const first = rv().querySelector(".review-front").textContent;
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "3", bubbles: true }));
+    const c1 = w.NHReview.cards.find((c) => c.front === first);
+    check(c1.box === 1 && c1.due > Date.now() + 0.9 * 86400000, "Good sends the card to tomorrow");
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    const second = rv().querySelector(".review-front").textContent;
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "1", bubbles: true }));
+    check(/to go/.test(rv().querySelector(".review-left").textContent) && w.NHReview.cards.find((c) => c.front === second).due < Date.now() + 11 * 60000, "Again keeps the card in this sitting");
+    for (let k = 0; k < 6 && rv().querySelector(".review-front"); k++) {
+      w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", bubbles: true }));
+    }
+    check(/Done for now/.test(rv().textContent) && /Next cards: (tomorrow|in \d+ days)/.test(rv().textContent) && /Your decks/.test(rv().textContent), "the sitting ends with when the next cards are due: " + rv().querySelector(".review-sub")?.textContent);
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check(w.document.querySelector(".review-overlay").hidden, "Esc closes the review");
+    const bk = await w.NHBackup.make();
+    check(Array.isArray(bk.cards) && bk.cards.length === w.NHReview.cards.length, "backups keep the review cards");
   }
   // A recording becomes a transcript, in pieces of under 3 minutes
   {

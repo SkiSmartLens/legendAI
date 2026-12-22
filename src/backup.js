@@ -22,6 +22,7 @@
       workflows: (window.NHWorkflows?.flows || []).map((w) => JSON.parse(JSON.stringify(w))),
       prompts: (window.NHPrompts?.all() || []).filter((p) => p.own).map(({ name, text }) => ({ name, text })),
       saved: (window.NHSaved?.list || []).map((x) => ({ ...x })), // saved answers (saved.js)
+      cards: window.NHReview ? (await NHReview.ready, NHReview.forBackup(!!opts.auto)) : [], // review cards (review.js)
     };
   }
 
@@ -69,13 +70,14 @@
         if (r === "saved") got.saved++; else if (r === "already") got.skipped++;
       }
     }
+    if (Array.isArray(d.cards) && window.NHReview) got.cards = await NHReview.restore(d.cards);
     return got;
   }
 
   function say(got) {
     const bits = [];
     const n = (k, one, many) => { if (got[k]) bits.push(`${got[k]} ${got[k] === 1 ? one : many}`); };
-    n("chats", "chat", "chats"); n("projects", "project", "projects"); n("facts", "memory item", "memory items"); n("workflows", "workflow", "workflows"); n("prompts", "prompt", "prompts"); n("saved", "saved answer", "saved answers");
+    n("chats", "chat", "chats"); n("projects", "project", "projects"); n("facts", "memory item", "memory items"); n("workflows", "workflow", "workflows"); n("prompts", "prompt", "prompts"); n("saved", "saved answer", "saved answers"); n("cards", "review card", "review cards");
     const added = bits.length ? `Added ${bits.join(", ")}.` : "Nothing new to add: it's all here already.";
     if (!got.skipped) return added;
     return got.skipped === 1 ? `${added} 1 thing already here was left as it is.` : `${added} ${got.skipped} things already here were left as they are.`;

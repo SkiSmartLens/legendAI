@@ -321,6 +321,20 @@ function studyView(s) {
 function studyKeep(s) {
   const row = studyEl("div", "study-keep");
   const title = (typeof current === "object" && current?.title) || (s.kind === "quiz" ? "Quiz" : "Flashcards");
+  // 0.8 (review.js): keep the cards to review over the coming days. A quiz gives its question and right answer.
+  if (window.NHReview) {
+    const b = studyBtn(s.addedToReview ? "In your review cards" : "Add to my review cards", "link-btn", async () => {
+      const items = s.kind === "cards" ? s.items.map((x) => ({ front: x.front, back: x.back }))
+        : s.items.map((x) => ({ front: x.q, back: `${x.choices[x.answer]}${x.why ? `\n\n${x.why}` : ""}` }));
+      const n = await NHReview.add(items, title, { chat: current?.id, private: current?.private });
+      if (n < 0) { setToast("The cards couldn't be kept just now.", 5000); return; }
+      s.addedToReview = true;
+      saveChats();
+      b.textContent = "In your review cards";
+      setToast(n ? `${n} card${n === 1 ? "" : "s"} added. Review them from Go anywhere (Ctrl K) or Knowledge: they come back over the next days.` : "These cards are in your review cards already.", 7000);
+    });
+    row.appendChild(b);
+  }
   const clean = (t) => String(t ?? "").replace(/[\t\r\n]+/g, " ").trim();
   if (s.kind === "cards") {
     row.appendChild(studyBtn("Save for Anki or Quizlet", "link-btn", () => {

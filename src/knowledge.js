@@ -179,6 +179,13 @@
       const im = el("p", "msg-line");
       ib.onclick = () => pickImport(im);
       imp.append(ib);
+      // 0.8 (review.js): flashcards to review over the days.
+      if (window.NHReview?.cards.length) {
+        const due = NHReview.dueCount();
+        const rv = el("button", "btn-outline small", due ? `Review flashcards (${due} due)` : "Review flashcards"); rv.type = "button";
+        rv.onclick = () => NHReview.open();
+        imp.append(rv);
+      }
       // 0.8 (backup.js): everything in one file, and back.
       if (window.NHBackup) {
         const bk = el("button", "btn-outline small", "Back up everything"); bk.type = "button";

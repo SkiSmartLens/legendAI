@@ -17,6 +17,7 @@
     add("Action", "New project", () => { NHShell.go("projects"); setTimeout(() => [...document.querySelectorAll(".page-body button")].find((b) => b.textContent === "New project")?.click(), 0); }, "", 2);
     add("Action", "New workflow", () => { NHShell.go("workflows", { kind: "edit", id: null }); }, "", 2);
     if (window.NHCompare) add("Action", "Compare two models", () => NHCompare.open(), "Same question, two answers side by side", 2);
+    if (window.NHReview) { const due = NHReview.dueCount(); add("Action", "Review flashcards", () => NHReview.open(), due ? `${due} card${due === 1 ? "" : "s"} to review now` : "Cards come back over the days", due ? 3 : 1); }
     if (typeof openSettings === "function") add("Action", "Settings", () => openSettings(), "", 2);
     if (typeof openShortcuts === "function") add("Action", "Keyboard shortcuts", () => openShortcuts(), "", 1);
     add("Action", "Add a cloud provider", () => NHShell.go("models", "providers"), "OpenAI, Anthropic, Gemini, OpenRouter and more", 1);
