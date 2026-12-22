@@ -289,7 +289,8 @@
   function block(body) {
     const g = read(body);
     if (!g.eqs.length && !g.points.length) return null;
-    const key = g.eqs.map((e, n) => `<span class="g-key"><i style="background:${COLORS[n % COLORS.length]}"></i>${esc(e.label)} = ${esc(e.text)}</span>`).join("");
+    // "Study" opens Study a function on it (funcstudy.js; shown only where that is loaded).
+    const key = g.eqs.map((e, n) => `<span class="g-key"><i style="background:${COLORS[n % COLORS.length]}"></i>${esc(e.label)} = ${esc(e.text)}<button type="button" class="g-study" data-eq="${esc(e.text)}" title="Domain, zeros, asymptotes and turning points">Study</button></span>`).join("");
     const skipped = g.skipped.length ? `<span class="g-skipped">Not drawn: ${esc(g.skipped.slice(0, 3).join("; "))}</span>` : "";
     return `<figure class="nh-graph" data-eqs="${esc(JSON.stringify(g.eqs.map((e) => e.text)))}">${svg(g)}<figcaption>${key}<span class="g-read" aria-live="off"></span>${skipped}</figcaption></figure>`;
   }

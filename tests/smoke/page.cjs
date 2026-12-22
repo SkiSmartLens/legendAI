@@ -1922,6 +1922,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(!w.document.querySelector(".func-panel") && /f\(x\) = \(x\^2 - 1\)\/\(x - 2\)/.test($("#prompt").value) && /Vertical asymptotes: x = 2/.test($("#prompt").value), "Ask how puts the function and what was found in the message box");
     $("#prompt").value = ""; $("#prompt").dispatchEvent(new w.Event("input"));
     void ui;
+    const fig = w.document.createElement("div");
+    fig.innerHTML = w.NHGraph.block("y = 1/(x - 3)");
+    w.document.body.appendChild(fig);
+    fig.querySelector(".g-study").click();
+    check(/Vertical asymptotes\s*x = 3/.test(w.document.querySelector(".func-out")?.textContent || ""), "Study under a graph in an answer opens it: " + w.document.querySelector(".func-out")?.textContent);
+    w.document.querySelector(".func-panel .close").click();
+    fig.remove();
   }
   // Outline in the canvas: headings and topic sentences, long and one-sentence paragraphs pointed out
   {

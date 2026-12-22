@@ -306,5 +306,14 @@
     return { box, go, out, close };
   }
 
+  // "Study" under a graph in an answer (graph.js) opens it here.
+  document.body.classList.add("nh-func");
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.(".g-study");
+    if (!b || b.closest(".func-panel")) return;
+    e.preventDefault();
+    open(`f(x) = ${b.getAttribute("data-eq") || ""}`);
+  });
+
   window.NHFunc = { study, open };
 })();

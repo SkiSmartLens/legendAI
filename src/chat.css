@@ -40,6 +40,9 @@
 .nh-graph .g-key i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .nh-graph .g-read { margin-left: auto; font-variant-numeric: tabular-nums; }
 .nh-graph .g-skipped { flex-basis: 100%; }
+.nh-graph .g-study { display: none; margin-left: 4px; padding: 0 6px; font-size: 11.5px; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 6px; background: none; color: var(--faint); cursor: pointer; }
+body.nh-func .nh-graph .g-study { display: inline-block; }
+body.nh-func .func-graph .g-study { display: none; }
 .msg-actions .rate-btn { display: inline-flex; align-items: center; padding-inline: 7px; color: var(--muted); }
 .msg-actions .rate-btn.on { color: var(--brand); }
 .msg.ai .bubble .nh-chart { margin: 6px 0 12px; max-width: 640px; }
