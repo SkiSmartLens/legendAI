@@ -15,6 +15,7 @@
     for (const [id, name] of SECTIONS) add("Section", name, () => NHShell.go(id), "", 3);
     add("Action", "New chat", () => { NHShell.go("chat"); if (typeof newChat === "function") newChat(); document.getElementById("prompt")?.focus(); }, "Ctrl K, then Enter", 4);
     add("Action", "New project", () => { NHShell.go("projects"); setTimeout(() => [...document.querySelectorAll(".page-body button")].find((b) => b.textContent === "New project")?.click(), 0); }, "", 2);
+    add("Action", "Learn something new", () => { NHShell.go("projects"); setTimeout(() => [...document.querySelectorAll(".page-body button")].find((b) => b.textContent === "Learn something new")?.click(), 0); }, "A lesson a day, planned as a project", 2);
     add("Action", "New workflow", () => { NHShell.go("workflows", { kind: "edit", id: null }); }, "", 2);
     if (window.NHCompare) add("Action", "Compare two models", () => NHCompare.open(), "Same question, two answers side by side", 2);
     if (window.NHVoice?.startTalk && document.getElementById("mic-btn") && !document.getElementById("mic-btn").hidden) add("Action", "Talk mode (hands-free)", () => { NHShell.go("chat"); NHVoice.startTalk(); }, "Speak, pause, hear the answer, and keep talking", 2);
