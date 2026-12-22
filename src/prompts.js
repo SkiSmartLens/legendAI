@@ -39,11 +39,25 @@
   const composer = document.getElementById("composer");
   let pop = null, shown = [], active = 0;
 
+  /** 0.8: your workflows are in the list too ("/plan-my-day", then what it starts with, then Enter runs it). */
+  function workflowItems() {
+    if (typeof WEB !== "undefined" && WEB) return [];
+    const seen = new Set();
+    const out = [];
+    for (const wf of window.NHWorkflows?.flows || []) {
+      const n = clean(wf.name);
+      if (!n || seen.has(n)) continue;
+      seen.add(n);
+      out.push({ name: n, text: wf.description || "Runs this workflow", workflow: wf });
+    }
+    return out;
+  }
   function matches() {
     const m = promptBox?.value.match(/^\/([\p{L}\p{N}_-]*)$/u);
     if (!m) return null;
     const q = m[1].toLowerCase();
-    return all().filter((p) => p.name.startsWith(q) || (q.length > 1 && p.name.includes(q))).slice(0, 8);
+    const fit = (p) => p.name.startsWith(q) || (q.length > 1 && p.name.includes(q));
+    return [...all().filter(fit).slice(0, 8), ...workflowItems().filter(fit).slice(0, 4)];
   }
   function close() { if (pop) pop.hidden = true; shown = []; promptBox?.removeAttribute("aria-activedescendant"); promptBox?.setAttribute("aria-expanded", "false"); }
   function draw() {
@@ -68,7 +82,7 @@
       li.id = `pp-${i}`;
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === active));
-      li.append(el("b", null, `/${p.name}`), el("span", null, p.text.replace(/\s+/g, " ").trim().slice(0, 90)));
+      li.append(el("b", null, `/${p.name}`), el("span", null, (p.workflow ? "Workflow: " : "") + p.text.replace(/\s+/g, " ").trim().slice(0, 90)));
       li.onmousedown = (e) => { e.preventDefault(); use(i); };
       pop.appendChild(li);
     });
@@ -80,6 +94,15 @@
     const p = shown[i];
     if (!p) return;
     close();
+    if (p.workflow) {
+      // The box keeps "/name ", then what the workflow starts with; Enter runs it (the submit below).
+      promptBox.value = `/${p.name} `;
+      promptBox.dispatchEvent(new Event("input", { bubbles: true }));
+      promptBox.focus();
+      promptBox.setSelectionRange(promptBox.value.length, promptBox.value.length);
+      if (typeof setToast === "function") setToast(p.workflow.inputLabel ? `${p.workflow.inputLabel} Then press Enter to run "${p.workflow.name}".` : `Press Enter to run "${p.workflow.name}".`, 6000);
+      return;
+    }
     promptBox.value = p.text;
     promptBox.dispatchEvent(new Event("input", { bubbles: true }));
     promptBox.focus();
@@ -111,10 +134,27 @@
     }, true);
   }
 
+  // "/workflow-name what it starts with" sent from the message box runs that workflow instead of asking.
+  if (composer && promptBox) {
+    composer.addEventListener("submit", (e) => {
+      const m = promptBox.value.match(/^\/([\p{L}\p{N}_-]+)(?:\s+([\s\S]*))?$/u);
+      if (!m || all().some((p) => p.name === m[1].toLowerCase())) return;
+      const wf = workflowItems().find((x) => x.name === m[1].toLowerCase())?.workflow;
+      if (!wf) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const run = window.NHWorkflows.start(wf, (m[2] || "").trim());
+      if (run) {
+        promptBox.value = "";
+        promptBox.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }, true);
+  }
+
   // ---------------- Knowledge → Prompts ----------------
   function manage(out) {
     out.appendChild(el("h2", "section-title", "Prompts"));
-    out.appendChild(el("p", "page-sub", "Type / at the start of the message box to use one. Words in [square brackets] are selected, so you can type over them."));
+    out.appendChild(el("p", "page-sub", "Type / at the start of the message box to use one. Words in [square brackets] are selected, so you can type over them. Your workflows are in that list too: pick one, type what it starts with, and press Enter to run it."));
     const form = el("form", "x-card prompt-form");
     const name = el("input", "text-in"); name.placeholder = "Name, e.g. weekly-report"; name.maxLength = 40;
     const text = el("textarea", "text-in"); text.placeholder = "The words that go in the message box, e.g. Write my weekly report from these notes: [notes]"; text.rows = 3;

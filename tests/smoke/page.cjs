@@ -791,6 +791,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(run("chats.length") === n0 + 1 && nc.id !== old.id && /continued/.test(nc.title) && /Carried over/.test(nc.notes || "") && !nc.items.length, "Continue in a new chat starts one with a summary in its notes: " + JSON.stringify([nc.title, (nc.notes || "").slice(0, 60)]));
     check(!$(".chat-notes").hidden, "and its notes show at the top");
   }
+  // A workflow from the message box: "/name what it starts with" runs it
+  {
+    w.NHShell.go("chat");
+    await sleep(30);
+    const wf = { id: "wf-slash", name: "Echo test", description: "Says it back", steps: [{ type: "text", title: "Echo", text: "Got: {{input}}" }] };
+    w.NHWorkflows.flows.push(wf);
+    prompt.value = "/echo";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await sleep(20);
+    check([...w.document.querySelectorAll(".pp-item")].some((li) => /\/echo-test/.test(li.textContent) && /Workflow/.test(li.textContent)), "workflows are in the / list");
+    prompt.value = "/echo-test hello there";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
+    const n0 = run("current.items.length");
+    $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(300);
+    check(w.NHWorkflows.runs[0]?.flow === "wf-slash" && w.NHWorkflows.runs[0].steps[0].output === "Got: hello there" && run("current.items.length") === n0, "Enter runs the workflow instead of asking: " + w.NHWorkflows.runs[0]?.steps?.[0]?.output);
+    w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
