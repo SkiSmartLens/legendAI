@@ -882,6 +882,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(html.startsWith("<!DOCTYPE html>") && html.includes("<h1>") && !html.includes("<script>alert") && html.includes("&lt;script&gt;"), "a chat exports as a safe web page");
     run(`chats.find((x) => x.id === ${JSON.stringify(c.id)}).items.pop()`);
     check(!run("markdown('<script>alert(1)</script> <img src=x onerror=alert(1)>')").match(/<script|<img[^>]*onerror/i), "answers in the web page are escaped too");
+    // Math is drawn as MathML by KaTeX; a formula KaTeX can't read stays readable text
+    {
+      const md = (t) => run(`NHChat.markdown(${JSON.stringify(t)})`);
+      const a = md("So $\\frac{1}{2} + x^2$ is it, and $5 and $10 stay money.");
+      check(/<math[^>]*><semantics><mrow><mfrac>/.test(a) && /\$5 and \$10/.test(a), "inline math is drawn as a formula, money stays text: " + a.slice(0, 120));
+      const b = md("$$\nx &= 1 \\\\\ny &= 2\n$$");
+      check(/<math[^>]*display="block"/.test(b) && /<mtable/.test(b) && /math-drawn/.test(b), "display math with rows is lined up");
+      const c = md("$$\\boxed{x = 5}$$");
+      check(/class="math-enclose math-boxed"/.test(c) && !/menclose/.test(c), "a boxed answer gets a box every web view draws");
+      const d = md("$$\\frac{a}{");
+      check(/class="math-block"/.test(d) && !/<math/.test(d), "a formula still streaming in stays readable text");
+      const e = md("\\(\\href{javascript:alert(1)}{x}\\) $\\htmlClass{x}{y}$");
+      check(!/href=|javascript:|class="x"/.test(e.replace(/<annotation[\s\S]*?<\/annotation>/g, "")), "links and classes in math are not made: " + e.slice(0, 200));
+      const f = md("\\(<img src=x onerror=alert(1)>\\)");
+      check(!/<img/i.test(f), "html in math stays text");
+    }
   }
   // Projects list: sorting once there are a few
   {

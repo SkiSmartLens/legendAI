@@ -15,6 +15,12 @@
 .msg.ai .bubble .math { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 1.05em; white-space: nowrap; }
 .msg.ai .bubble .math-block { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 1.1em; text-align: center;
   margin: 4px 0 12px; overflow-x: auto; }
+.msg.ai .bubble .katex math { font-size: 1.12em; }
+.msg.ai .bubble .math-drawn { font-family: inherit; }
+.msg.ai .bubble .math-drawn math { font-size: 1.15em; max-width: 100%; }
+.msg.ai .bubble .math-boxed { border: 1.5px solid var(--brand); border-radius: 5px; padding: 2px 5px; }
+.msg.ai .bubble .math-struck { text-decoration: line-through; }
+.msg.ai .bubble .katex annotation { display: none; }
 .msg.ai .bubble .math-box { border: 1.5px solid var(--brand); border-radius: 6px; padding: 0 6px; font-weight: 600; }
 .msg.ai .bubble pre.code-block.wrap code { white-space: pre-wrap; word-break: break-word; }
 .code-tools .code-wrap[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }

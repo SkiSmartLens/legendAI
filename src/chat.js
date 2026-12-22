@@ -1,6 +1,7 @@
 // New Horizon: how answers look and how they stream in (branch f-aud-chat).
 // - A fuller, still safe Markdown: tables, nested lists, quotes, dividers, links, ~~ ~~, ~~~ fences, and
-//   common LaTeX turned into readable text (no math library). Everything is escaped first; the only tags
+//   math drawn as real formulas by KaTeX (vendor/katex.min.js, MathML output, no fonts needed), with
+//   common LaTeX turned into readable text when KaTeX is missing or the formula is still being written. Everything is escaped first; the only tags
 //   made are a fixed list, and links only for http(s) addresses.
 // - Light code colouring and a Wrap button on code blocks.
 // - Links open in the computer's own browser, never inside the app window.
@@ -117,6 +118,33 @@
     return out;
   }
 
+  // ---------------- LaTeX, as real formulas ----------------
+  // KaTeX writes MathML, which Windows (WebView2), Mac and Linux web views all draw. It is asked for no
+  // links, classes or styles of its own (trust off), so what it makes is plain MathML markup. A formula
+  // KaTeX can't read (often one still streaming in) falls back to the readable text above.
+  const texMade = new Map();
+  function texHtml(src, display) {
+    const k = window.katex;
+    src = String(src).trim();
+    if (!k || !src || src.length > 6000) return null;
+    const key = (display ? "D" : "I") + src;
+    if (texMade.has(key)) return texMade.get(key);
+    const opts = { output: "mathml", displayMode: display, throwOnError: true, strict: "ignore", trust: false, maxSize: 20, maxExpand: 300 };
+    let html = null;
+    const tries = [src];
+    // Lines (\\) or columns (&) outside any \begin…\end: show them as lined-up rows.
+    if (display && /\\\\|&/.test(src) && !/\\begin\s*\{/.test(src)) tries.unshift(`\\begin{${/&/.test(src) ? "aligned" : "gathered"}}${src}\\end{${/&/.test(src) ? "aligned" : "gathered"}}`);
+    for (const t of tries) {
+      try { html = k.renderToString(t, opts); break; } catch { /* next try, then the readable text */ }
+    }
+    // <menclose> (\boxed, \cancel) is not drawn by every web view: a plain row with a class does the same job.
+    if (html) html = html.replace(/<menclose notation="([a-z ]*)">/g, (_, n) => `<mrow class="math-enclose ${n.split(" ")[0] === "box" ? "math-boxed" : "math-struck"}">`).replace(/<\/menclose>/g, "</mrow>");
+    if (texMade.size > 600) texMade.clear();
+    texMade.set(key, html);
+    return html;
+  }
+  const mathInline = (m) => texHtml(m, false) || `<span class="math">${mathHtml(m)}</span>`;
+
   // ---------------- inline Markdown ----------------
   const SAFE_URL = /^(https?:\/\/[^\s<>"'`]+)$/i;
   function linkHtml(text, url, textIsHtml) {
@@ -138,9 +166,9 @@
     // Code first: nothing inside it is touched.
     t = t.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, _f, code) => hold(`<code>${esc(code.replace(/^ (.*) $/, "$1"))}</code>`));
     // Math: \( … \), and $ … $ only when it holds TeX (so "$5 and $10" stays money).
-    t = t.replace(/\\\((.+?)\\\)/g, (_, m) => hold(`<span class="math">${mathHtml(m)}</span>`));
+    t = t.replace(/\\\((.+?)\\\)/g, (_, m) => hold(mathInline(m)));
     t = t.replace(/(^|[^\\$\w])\$(?![\s$])([^$\n]*?[\\^_{][^$\n]*?)\$(?![\w$])/g, (all, pre, m) =>
-      /\s$/.test(m) ? all : pre + hold(`<span class="math">${mathHtml(m)}</span>`));
+      /\s$/.test(m) ? all : pre + hold(mathInline(m)));
     // Links: [words](https://…) and bare https:// addresses.
     t = t.replace(/\[([^\]\n]+)\]\(\s*<?([^()\s<>]+(?:\([^()\s]*\)[^()\s<>]*)?)>?(?:\s+"[^"]*")?\s*\)/g, (all, text, url) => {
       const h = linkHtml(fmt(text), url, true);
@@ -241,7 +269,9 @@
         const rest = at >= 0 ? body.slice(at + endTok.length).trim() : "";
         if (at >= 0) body = body.slice(0, at);
         flush(); if (!lists.length || blankInList) closeLists();
-        out.push(`<div class="math-block">${mathHtml(body.replace(/\\\\\s*/g, "\n").trim()).replace(/\n/g, "<br>")}</div>`);
+        const drawn = at >= 0 ? texHtml(body, true) : null; // a formula still streaming in stays text until it ends
+        out.push(drawn ? `<div class="math-block math-drawn">${drawn}</div>`
+          : `<div class="math-block">${mathHtml(body.replace(/\\\\\s*/g, "\n").trim()).replace(/\n/g, "<br>")}</div>`);
         if (rest) para.push(rest);
         i = j;
         continue;
@@ -468,5 +498,5 @@
     return `Thought for ${m} minute${m === 1 ? "" : "s"}`;
   }
 
-  window.NHChat = { markdown, inline, mathHtml, highlight, painter, cutNote, thoughtLabel, CUT_ANSWER, CUT_THINKING };
+  window.NHChat = { markdown, inline, mathHtml, texHtml, highlight, painter, cutNote, thoughtLabel, CUT_ANSWER, CUT_THINKING };
 })();

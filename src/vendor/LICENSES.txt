@@ -2,6 +2,11 @@ Libraries used by New Horizon's preview panel (src/vendor). They run only inside
 locked preview frame, and only when an answer needs them. Unchanged builds from npm,
 except that the source map comment was removed from babel.min.js.
 
+  katex.min.js                   KaTeX 0.16.47 (npm "katex", dist/)          MIT
+                                 Used by the app page itself, not the preview frame: it draws the
+                                 math in answers as MathML. Copyright (c) 2013-2020 Khan Academy
+                                 and other contributors.
+
   react.production.min.js        React 18.3.1 (npm "react", umd/)          MIT
   react-dom.production.min.js    ReactDOM 18.3.1 (npm "react-dom", umd/)   MIT
   babel.min.js                   Babel standalone 7.29.18 (npm "@babel/standalone")  MIT
