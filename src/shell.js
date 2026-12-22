@@ -222,7 +222,7 @@
       ["Research", "Search the web and get a sourced answer", "knowledge", () => { if (typeof nhArm === "function") nhArm({ id: "web", label: "Search the web", placeholder: "Ask a question to search the web for…" }); }],
       ["Coding", "Read, change and test code in a folder", "models", () => { if (typeof setMode === "function") setMode("work"); }],
       ["Workflows", "Run saved steps: research, documents, code", "workflows", () => go("workflows")],
-      ["Knowledge", "Search your chats, files and memory", "knowledge", () => go("knowledge")],
+      ["Ask my knowledge", "Answers from your chats, files and memory, with sources", "knowledge", () => { if (window.NHKChat) NHKChat.arm(); else go("knowledge"); }],
     ];
     const lab = document.createElement("p");
     lab.className = "ai-tools-label";
