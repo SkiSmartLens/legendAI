@@ -52,7 +52,7 @@
       $("firstrun-retry")?.remove();
       $("firstrun-cloud")?.remove();
       if (saved != null && $("empty-text")) $("empty-text").textContent = saved;
-      useModel(m.id); // starts the engine and waits for it (main.js)
+      useModel(m.id, { first: true }); // starts the engine and waits for it (main.js); a cloud answer finishes first
       return;
     }
     const d = downloads[STARTER] || {};

@@ -1,29 +1,27 @@
 // 0.8: Recently deleted. A deleted chat isn't gone at once: it waits under Knowledge → Recently deleted for
 // 30 days, where it can be put back or deleted for good. So does a deleted project (with which chats were in it). Kept on this computer: in the app's database
-// (list "trash", db.rs), in the browser version in localStorage ("nh-trash", up to about 1 MB). Up to 100
-// chats; the oldest go first. A deleted chat is out of every list, search and answer (it isn't in `chats`).
+// (list "trash", db.rs). Not in the browser version, where it would take the chats' own room. Up to 1000
+// entries; the oldest go first, and a delete that would push some out says so first (knowledge.js). A deleted
+// chat is out of every list, search and answer (it isn't in `chats`).
 (() => {
   "use strict";
   const DAYS = 30;
-  const MAX = 100;
+  const MAX = 1000;
   const LS = "nh-trash";
-  const LOCAL_MAX = 1_000_000;
   const DAY = 86_400_000;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = window.NHStore;
   const file = !!store?.file;
+  if (!file) return;
   let list = []; // newest first: { id, deletedAt, chat } or { id, deletedAt, project, chatIds }
   const thing = (x) => x.chat || x.project;
   const fresh = (x) => x && typeof x === "object" && thing(x) && typeof thing(x).id === "string" && Number.isFinite(x.deletedAt) && Date.now() - x.deletedAt < DAYS * DAY;
 
   function write() {
     list = list.filter(fresh).slice(0, MAX);
-    if (file) { store.save("trash", () => JSON.stringify(list)); return; }
-    let text = JSON.stringify(list);
-    while (text.length > LOCAL_MAX && list.length > 1) { list.pop(); text = JSON.stringify(list); }
-    try { localStorage.setItem(LS, text); } catch { /* full: the newest stay in memory until a restart */ }
+    store.save("trash", () => ({ list: list.slice(), each: (x) => x }));
   }
-  if (file) {
+  {
     store.load("trash", LS).then((r) => {
       const have = new Set(list.map((x) => x.id)); // deleted before the database answered
       const got = (r?.list || []).filter((x) => fresh(x) && !have.has(x.id));
@@ -31,8 +29,6 @@
       list = [...list, ...got].sort((a, b) => b.deletedAt - a.deletedAt).slice(0, MAX);
       if (got.length !== before || have.size) write(); // drop what is past 30 days
     }).catch((e) => console.error("Recently deleted couldn't be read", e));
-  } else {
-    try { list = JSON.parse(localStorage.getItem(LS) || "[]").filter(fresh); } catch { list = []; }
   }
 
   /** Keeps chats that were just taken out of `chats`. */
@@ -67,9 +63,9 @@
   function restoreProject(id) {
     const x = list.find((y) => y.id === id && y.project);
     if (!x || typeof projects === "undefined") return false;
-    const p = { ...x.project };
-    if (projects.some((y) => y.id === p.id)) return false; // already back
-    projects.push(p);
+    const there = projects.find((y) => y.id === x.project.id); // back already (a backup brought it in)
+    const p = there || { ...x.project };
+    if (!there) projects.push(p);
     let n = 0;
     for (const c of chats) if (x.chatIds.includes(c.id) && !c.project) { c.project = p.id; n++; }
     list = list.filter((y) => y !== x);
@@ -79,7 +75,7 @@
     if (typeof renderProjectList === "function") renderProjectList();
     if (typeof renderList === "function") renderList();
     if (typeof routeChanged === "function" && n && chats.some((c) => c === current && c.project === p.id)) routeChanged(); // its privacy counts again
-    return { project: p, chats: n };
+    return { project: p, chats: n, already: !!there };
   }
 
   function forget(id) { list = list.filter((y) => y.id !== id); write(); }
@@ -102,7 +98,7 @@
       back.onclick = () => {
         if (x.project) {
           const r = restoreProject(x.id);
-          if (!r) { setToast("A project like it is already back.", 4000); return; }
+          if (!r) return;
           setToast(`"${r.project.name}" is back${r.chats ? `, with ${r.chats} chat${r.chats === 1 ? "" : "s"}` : ""}.`, 4000);
         } else {
           const c = restore(x.id);
@@ -124,5 +120,5 @@
     out.appendChild(row);
   }
 
-  window.NHTrash = { put, restore, putProject, restoreProject, forget, empty, manage, DAYS, get list() { return list; } };
+  window.NHTrash = { put, restore, putProject, restoreProject, forget, empty, manage, DAYS, MAX, get list() { return list; } };
 })();

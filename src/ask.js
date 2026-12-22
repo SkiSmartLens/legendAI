@@ -89,6 +89,7 @@
     const e = typeof engine === "object" && engine ? engine : {};
     const here = e.local;
     if (opts.route || !here?.model || here.error || window.NHRoute?.state.fallback === false) throw err;
+    if (typeof baseUrl !== "undefined" && !baseUrl) throw err; // the model here is still starting
     const name = route.providerName || route.provider;
     const b = fitLocal(body, here);
     if (!b) throw err;

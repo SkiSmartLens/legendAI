@@ -427,7 +427,11 @@
     };
     del.onclick = () => {
       const bin = !!window.NHTrash;
-      if (!confirm(`Delete ${picked.size} chat${picked.size > 1 ? "s" : ""}? ${bin ? `You can put ${picked.size > 1 ? "them" : "it"} back from Recently deleted for ${NHTrash.DAYS} days.` : "This can't be undone."}`)) return;
+      const room = bin ? NHTrash.MAX - picked.size : 0; // what stays of the older deleted chats
+      const back = !bin ? "This can't be undone."
+        : picked.size > NHTrash.MAX ? `Only ${NHTrash.MAX} of them can wait in Recently deleted: the rest are gone for good.`
+        : `You can put ${picked.size > 1 ? "them" : "it"} back from Recently deleted for ${NHTrash.DAYS} days.${NHTrash.list.length > room ? ` ${NHTrash.list.length - room} older ${NHTrash.list.length - room === 1 ? "entry" : "entries"} there will be gone for good.` : ""}`;
+      if (!confirm(`Delete ${picked.size} chat${picked.size > 1 ? "s" : ""}? ${back}`)) return;
       const gone = chats.filter((c) => picked.has(c.id));
       chats = chats.filter((c) => !picked.has(c.id));
       window.NHTrash?.put(gone);

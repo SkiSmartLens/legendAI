@@ -1947,13 +1947,21 @@ function cloudCanAnswer() {
   if (!window.NHRoute || WEB || !invoke || typeof current !== "object" || !current) return false;
   if (engine.cloud) return true;
   try {
-    const t = NHRoute.decide({ text: els.prompt.value || "", images: window.NHVision?.count() || 0, history: 0, project: current.project, chat: current, tools: mode === "work" });
+    const history = current.items.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0);
+    const t = NHRoute.decide({ text: els.prompt.value || "", images: window.NHVision?.count() || 0, history, project: current.project, chat: current, tools: mode === "work" });
     return !!t?.key;
   } catch { return false; }
 }
+/** Whether picking a cloud model in the model menu would answer this chat (no chat or project model of its own). */
+function menuPickWouldAnswer() {
+  if (WEB || !invoke || !window.NHRoute?.cloudModels().length || typeof current !== "object" || !current) return false;
+  if (NHRoute.localOnly(current.project, current) || current.model) return false;
+  const pr = projects.find((p) => p.id === current.project);
+  return !pr?.model;
+}
 function sendBlocker() {
   if (busy || !(els.prompt.value.trim() || window.nhCanSendEmpty?.())) return "";
-  if (!baseUrl && !cloudCanAnswer() && !WEB && window.NHRoute?.cloudModels().length && !NHRoute.localOnly(current?.project, current)) return `${modelName()} is still starting. To ask now, pick one of your cloud models in the model menu below.`;
+  if (!baseUrl && !engine.error && !cloudCanAnswer() && menuPickWouldAnswer()) return `${modelName()} is still starting. To ask now, pick one of your cloud models in the model menu below.`;
   if (!baseUrl && !cloudCanAnswer()) return engine.error ? "Send is off because the AI isn't running." : `Send turns on when ${modelName()} has finished starting. Big models take a minute.`;
   if (window.NHVision?.blocks()) return `${modelName()} can't read pictures. Remove the picture, or pick a model that can.`;
   if (mode === "work" && !folder) return "Choose a folder to work in. Pressing Send asks for one first.";
@@ -1987,6 +1995,8 @@ async function send(text, opts = {}) {
     els.modelName.textContent = modelName();
   }
   try {
+    // 0.8: the routing choice is the model here, but it is still starting (Send was on for a cloud model).
+    if (invoke && !WEB && !baseUrl && !engine.cloud) throw new Error(`${modelName()} is still starting, and no cloud model can take this question. Try again in a moment.`);
     const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
     if (mode !== "work" || !special) await ensurePlugins(); // plugins start when first used
     if (special) await special();
@@ -2390,13 +2400,16 @@ function pauseDownloads() {
   if (activeDownload) invoke("cancel_download", { id: activeDownload });
 }
 
-async function useModel(id) {
-  if (whenIdle(() => useModel(id))) return; // switching now would stop the engine mid-answer
+async function useModel(id, opts = {}) {
+  // 0.8: the first model, ready after its download (firstrun.js): nothing runs here yet, so a cloud answer
+  // being written is left to finish, and a cloud model picked meanwhile stays picked.
+  if (opts.first) { while (busy) await new Promise((r) => setTimeout(r, 300)); }
+  else if (whenIdle(() => useModel(id))) return; // switching now would stop the engine mid-answer
   els.modelsPanel.hidden = true;
   closeMenu();
   if (busy) { abort?.abort(); for (let i = 0; busy && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); } // finish the answer first
   setStatus("starting", "Switching model…");
-  window.NHRoute?.localPicked(true); // 0.8: a model on this computer picked by hand answers from now on
+  if (!opts.first) window.NHRoute?.localPicked(true); // 0.8: a model on this computer picked by hand answers from now on
   try {
     await invoke("switch_model", { id });
   } catch (err) {
@@ -3142,17 +3155,22 @@ $("cm-export-html").onclick = () => { closeChatMenu(); exportChatHtml(); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 $("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js
-// 0.8: a short name for the chat, from what it's about (the model answering now reads its start).
+// 0.8: a short name for the chat, from what it's about (read from its start). A chat or project that keeps
+// to the model on this computer is named there.
 $("cm-title").onclick = async () => {
   closeChatMenu();
   const c = current;
-  if (!c.items.length || !window.NHProjects?.askOnce) return;
+  if (!window.NHProjects?.askOnce) return;
+  if (!c.items.length) { setToast("Ask something first, then the chat can be named from it."); return; }
   if (busy) { setToast("Wait for the answer to finish, then name the chat."); return; }
-  const text = NHProjects.transcript(c, 3000);
+  const pr = projects.find((p) => p.id === c.project);
+  const here = !!window.NHRoute?.localOnly(c.project, c) || c.model === "local" || (!c.model && pr?.model === "local");
+  if ((here || !engine.cloud) && !baseUrl) { setToast(`${modelName()} is still starting. Try again in a moment.`); return; }
+  const text = NHProjects.transcript({ items: c.items.slice(0, 12) }, 3000);
   setToast("Finding a name…", 4000);
   try {
     const name = await NHProjects.askOnce("Give this conversation a short, specific title of 3 to 6 words. Answer with the title only: no quotes, no full stop.", text, 30, "summary", undefined,
-      { chat: c, project: c.project || null, route: window.NHRoute?.localOnly(c.project, c) ? "local" : undefined });
+      { chat: c, project: c.project || null, route: here ? "local" : undefined });
     const t = String(name || "").split("\n")[0].replace(/^["'“”*#\s]+|["'“”*.\s]+$/g, "").slice(0, 60);
     if (!t) { setToast("The model gave no name. Try again, or rename it in the chat list."); return; }
     c.title = t;
