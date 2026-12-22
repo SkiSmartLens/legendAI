@@ -36,7 +36,7 @@
     const say = (msg) => {
       nhEndAnswer(a);
       setAnswer(a.bubble, msg);
-      current.items.push({ role: "assistant", content: msg, model: a.who });
+      current.items.push({ ts: Date.now(), role: "assistant", content: msg, model: a.who });
     };
     // The route the answer takes now (routing has already picked it for this question): the passages are
     // chosen for that route only.
@@ -93,6 +93,7 @@
     const cited = new Set([...reply.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]) - 1).filter((i) => parts[i]));
     const keep = [...cited].sort((x, y) => x - y);
     current.items.push({
+      ts: Date.now(),
       role: "assistant", content: reply, model: a.who, thinking: thought || undefined, looped: looped || undefined, failed: failed || undefined,
       ksources: failed || !keep.length ? undefined : keep.map((i) => ({ n: i + 1, name: parts[i].name, ref: parts[i].ref || null })),
     });

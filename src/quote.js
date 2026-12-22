@@ -12,6 +12,7 @@
   function show() {
     const sel = window.getSelection?.();
     const text = String(sel || "").trim();
+    if (!onChat()) { hide(); return; }
     if (!sel || sel.rangeCount === 0 || text.length < 3 || text.length > 4000) { hide(); return; }
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
@@ -38,11 +39,13 @@
     btn.hidden = false;
   }
 
+  const onChat = () => !window.NHShell || NHShell.shown === "chat";
   function use() {
-    if (!picked) return;
+    if (!picked || !onChat()) { hide(); return; }
     const quote = picked.split("\n").map((l) => `> ${l}`).join("\n");
     const had = promptBox.value.trim();
-    promptBox.value = `${quote}\n\n${had}`;
+    // A /command stays at the start (prompts.js reads it there); the quote goes after it.
+    promptBox.value = had.startsWith("/") ? `${had}\n\n${quote}\n\n` : `${quote}\n\n${had}`;
     promptBox.dispatchEvent(new Event("input", { bubbles: true }));
     promptBox.focus();
     promptBox.setSelectionRange(promptBox.value.length, promptBox.value.length);
@@ -55,6 +58,9 @@
   box.addEventListener("scroll", hide, { passive: true });
   document.addEventListener("mousedown", (e) => { if (btn && e.target !== btn) setTimeout(() => { if (!String(window.getSelection?.() || "").trim()) hide(); }, 0); });
   document.addEventListener("nh:rendered", hide);
+  // Another section (Ctrl 1-6, Go anywhere): the button doesn't stay over that page.
+  document.addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey) hide(); });
+  window.NHRoute?.onChange?.(() => { if (!onChat()) hide(); });
 
   window.NHQuote = { show, use, hide, get text() { return picked; } };
 })();

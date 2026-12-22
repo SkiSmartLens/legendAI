@@ -164,8 +164,17 @@
       const said = el("span", "msg-line");
       all.onclick = async () => {
         all.disabled = true;
-        let ok = 0;
-        for (const [n, c] of testable.entries()) { said.textContent = `Testing ${n + 1} of ${testable.length}…`; if (await c._test()) ok++; }
+        const own = [...list.querySelectorAll(".provider-card button")].filter((b) => b.textContent === "Test");
+        own.forEach((b) => { b.disabled = true; });
+        let ok = 0, done = 0;
+        for (const [n, c] of testable.entries()) {
+          if (!all.isConnected) return; // the page was drawn again: the rest isn't tested
+          said.textContent = `Testing ${n + 1} of ${testable.length}…`;
+          if (await c._test()) ok++;
+          done++;
+        }
+        own.forEach((b) => { b.disabled = false; });
+        if (done < testable.length) return;
         said.textContent = ok === testable.length ? `All ${ok} answered.` : `${ok} of ${testable.length} answered. The others say why on their card.`;
         said.className = "msg-line " + (ok === testable.length ? "ok" : "bad");
         all.disabled = false;
@@ -478,7 +487,7 @@
   function tryIt(pane) {
     const f = el("form", "btn-row route-try");
     f.style.marginTop = "12px";
-    const q = el("input", "text-in"); q.type = "text"; q.placeholder = "Try a question, e.g. Fix this Python error…"; q.style.flex = "1";
+    const q = el("input", "text-in"); q.type = "text"; q.placeholder = "Try a question for the open chat, e.g. Fix this Python error…"; q.style.flex = "1";
     q.setAttribute("aria-label", "A question to try routing with");
     const pics = el("label", "check-row"); const pc = el("input"); pc.type = "checkbox"; pics.append(pc, el("span", null, "with a picture"));
     const b = el("button", "btn-outline small", "Which model?"); b.type = "submit";
@@ -489,10 +498,12 @@
       e.preventDefault();
       const text = q.value.trim();
       if (!text) { q.focus(); return; }
-      const d = NHRoute.decide({ text, images: pc.checked ? 1 : 0, history: 0, project: null, chat: null });
+      // As for the open chat: its own model, its project and its privacy count, as when it's sent.
+      const cur = typeof current === "object" ? current : null;
+      const d = NHRoute.decide({ text, images: pc.checked ? 1 : 0, history: 0, project: cur?.project || null, chat: cur });
       const m = d.key ? NHRoute.byKey(d.key) : null;
       const who = m ? `${m.name} (${m.providerName})` : "the model on this computer";
-      const why = (d.why || "").replace(/^[^:]*:\s*/, "");
+      const why = (d.why || "").replace(/^[^:]*:\s*/, "").replace(/this computer answered/, "this computer would answer");
       out.textContent = `${who} would answer it${why ? ` (${why})` : ""}. Nothing was sent.`;
       out.className = "msg-line ok";
     };

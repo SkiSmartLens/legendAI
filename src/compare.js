@@ -184,7 +184,7 @@
         NHRoute.recordPick(used[k], used[1 - k]);
         startTurn(asked);
         const nm = nameFor(sel, used[k]);
-        current.items.push({ role: "assistant", content: answers[k], model: nm.split(" · ")[0], route: { cloud: used[k] !== "local", provider: nm.split(" · ")[1], why: "Kept from a comparison" } });
+        current.items.push({ ts: Date.now(), role: "assistant", content: answers[k], model: nm.split(" · ")[0], route: { cloud: used[k] !== "local", provider: nm.split(" · ")[1], why: "Kept from a comparison" } });
         saveChats();
         render();
         close();
@@ -206,7 +206,7 @@
       if (!combined || !current || typeof startTurn !== "function" || busy) return;
       startTurn(asked);
       const nm = nameFor(A.sel, combiner);
-      current.items.push({ role: "assistant", content: combined, model: `${nm.split(" · ")[0]} (combined)`, route: { cloud: combiner !== "local", provider: nm.split(" · ")[1], why: "Combined from two models' answers" } });
+      current.items.push({ ts: Date.now(), role: "assistant", content: combined, model: `${nm.split(" · ")[0]} (combined)`, route: { cloud: combiner !== "local", provider: nm.split(" · ")[1], why: "Combined from two models' answers" } });
       saveChats();
       render();
       close();

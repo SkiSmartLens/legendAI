@@ -283,7 +283,7 @@ async function fdSend(text, opts, path) {
   const say = (msg) => {
     nhEndAnswer(a);
     setAnswer(a.bubble, msg);
-    current.items.push({ role: "assistant", content: msg, model: a.who });
+    current.items.push({ ts: Date.now(), role: "assistant", content: msg, model: a.who });
   };
   try { await fdFresh(path); } catch { /* answer from what was read before */ }
   // Room for passages: what the model sees, less the answer and the chat so far.
@@ -342,7 +342,7 @@ async function fdSend(text, opts, path) {
   nhEndAnswer(a);
   reply = reply.trim() || "(stopped)";
   setAnswer(a.bubble, reply);
-  current.items.push({ role: "assistant", content: reply, model: a.who, thinking: thought || undefined, folder: path, folderSources: sources, failed: failed || undefined });
+  current.items.push({ ts: Date.now(), role: "assistant", content: reply, model: a.who, thinking: thought || undefined, folder: path, folderSources: sources, failed: failed || undefined });
 }
 
 // Files under the answer, numbered like the [n] in it; a click opens the file.

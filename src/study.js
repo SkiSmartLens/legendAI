@@ -262,7 +262,7 @@ async function studySend(text, { kind, n, fresh, files }) {
     const msg = failed || `I couldn't turn that into ${K.what} this time. Try again, use shorter notes, or switch to a bigger model in the menu below.`;
     setAnswer(a.bubble, msg);
     if (broke) a.bubble.classList.add("error");
-    current.items.push({ role: "assistant", content: msg, model: a.who, failed: broke || undefined }); // an engine error, like main.js sendChat
+    current.items.push({ ts: Date.now(), role: "assistant", content: msg, model: a.who, failed: broke || undefined }); // an engine error, like main.js sendChat
     return;
   }
   const item = { role: "assistant", content: studyMarkdown(kind, items), model: a.who, study: { kind, items, pos: 0, picks: [], known: [], done: false } };

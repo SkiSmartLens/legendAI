@@ -235,14 +235,18 @@
     if (step.eachLine) {
       let prev = "";
       for (let k = i - 1; k >= 0; k--) if (run.steps[k].output != null && run.def?.[k]?.type !== "check") { prev = String(run.steps[k].output); break; }
-      const items = prev.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter((l) => l.length > 1).slice(0, 30);
+      // A list's lines when it has some (an intro line or a heading isn't an item); else every line with words.
+      const lines = prev.split("\n");
+      const listed = lines.filter((l) => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(l));
+      const items = (listed.length ? listed : lines.filter((l) => l.trim() && !/^\s*#/.test(l) && !/:\s*$/.test(l)))
+        .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean).slice(0, 30);
       if (!items.length) throw new Error("\"Once for each line\" needs a list in the step before it, one item per line.");
       const outs = [];
       for (const [n, item] of items.entries()) {
         if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
         run.steps[i].note = `Line ${n + 1} of ${items.length}: ${item.slice(0, 60)}`;
         redrawRun();
-        const one = { ...step, eachLine: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*item\s*\}\}/gi, () => item) };
+        const one = { ...step, eachLine: false, each: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*item\s*\}\}/gi, () => item) };
         outs.push(await askStep(one, run, i, signal));
       }
       run.steps[i].note = `${items.length} line${items.length > 1 ? "s" : ""}`;
@@ -259,7 +263,7 @@
         run.steps[i].note = `File ${n + 1} of ${files.length}: ${f.name}`;
         redrawRun();
         // Fill {{input}} and the rest first, so text inside a file is never read as a placeholder.
-        const one = { ...step, each: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*file\s*\}\}/gi, () => f.text).replace(/\{\{\s*name\s*\}\}/gi, () => f.name) };
+        const one = { ...step, each: false, eachLine: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*file\s*\}\}/gi, () => f.text).replace(/\{\{\s*name\s*\}\}/gi, () => f.name) };
         outs.push(await askStep(one, run, i, signal));
       }
       run.steps[i].note = `${files.length} file${files.length > 1 ? "s" : ""}`;
@@ -484,8 +488,8 @@
         return (await copyText(text)) ? "Copied." : "Couldn't copy.";
       default: {
         const c = { id: Date.now().toString(36), title: `${run.name}: ${(run.input || "").slice(0, 36)}`.trim(), mode: "chat", items: [], context: [], project: run.project || undefined };
-        if (run.input) c.items.push({ role: "user", content: run.input });
-        c.items.push({ role: "assistant", content: text, model: `Workflow: ${run.name}` });
+        if (run.input) c.items.push({ ts: Date.now(), role: "user", content: run.input });
+        c.items.push({ ts: Date.now(), role: "assistant", content: text, model: `Workflow: ${run.name}` });
         c.ts = Date.now(); // the chat list's Today
         chats.unshift(c);
         saveChats();

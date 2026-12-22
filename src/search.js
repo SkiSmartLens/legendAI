@@ -120,7 +120,7 @@ async function wsSend(text, fresh) {
   const say = (msg) => {
     nhEndAnswer(a);
     setAnswer(a.bubble, msg);
-    current.items.push({ role: "assistant", content: msg, model: a.who });
+    current.items.push({ ts: Date.now(), role: "assistant", content: msg, model: a.who });
   };
   if (!wsOn) { say("Web search is off. Turn it on in Settings, then try again."); return; }
   const size = wsSizes();
@@ -170,6 +170,7 @@ async function wsSend(text, fresh) {
   reply = reply.trim() || "(stopped)";
   setAnswer(a.bubble, reply);
   current.items.push({
+    ts: Date.now(),
     role: "assistant", content: reply, model: a.who, thinking: thought || undefined, looped: looped || undefined,
     sources: results.map((r) => ({ title: r.title, url: r.url })), failed: failed || undefined,
   });

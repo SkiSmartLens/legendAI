@@ -524,7 +524,7 @@ let shownChat = null; // the chat shownRows belongs to (chatcache.js keeps the l
 function rowKey(it, i, n) {
   const json = JSON.stringify(it, (k, v) => (k === "alts" && Array.isArray(v) ? v.length
     : k === "files" && Array.isArray(v) ? v.map((f) => [f?.name, f?.text?.length]) : v));
-  return `${json}|${i}|${current.mode}|${(it.cut || it.looped) && i === n - 1 ? "last" : ""}`;
+  return `${json}|${i}|${current.mode}|${(it.cut || it.looped) && i === n - 1 ? "last" : ""}${it.ts ? `|${new Date().toDateString()}` : ""}`;
 }
 /** The row's own parts, to see that nothing replaced them since it was made (Edit, Save to memory). */
 function rowShape(row) {
@@ -573,10 +573,6 @@ function render() {
   }
   els.title.textContent = current.title;
   els.empty.hidden = current.items.length > 0;
-  // 0.8: messages added since the chat was opened get the time they arrived (shown on hover, and in exports).
-  if (current._seen == null) current._seen = current.items.length;
-  for (let k = current._seen; k < current.items.length; k++) if (!current.items[k].ts) current.items[k].ts = Date.now();
-  current._seen = current.items.length;
   const n = current.items.length;
   const rows = [];
   const kept = new Map();
@@ -706,7 +702,7 @@ function branchAt(i, question) {
   items.splice(i);
   if (current.summary?.count > i) delete current.summary; // it summarized messages that changed
   current.dropped = 0; // the conversation changed: measure again what fits
-  items.push({ ...question, alts, alt: alts.length - 1 });
+  items.push({ ...question, ts: Date.now(), alts, alt: alts.length - 1 }); // asked again now
 }
 /** Show another version of the chat from message i on. */
 function showVersion(i, to) {
@@ -1189,7 +1185,7 @@ function startTurn(text, files) {
   current.ts = Date.now(); // last used: the chat list's Today, Yesterday... (renderList)
   current.mode = mode;
   if (!chats.includes(current)) { chats.unshift(current); renderList(); } // in the list now: another chat can be opened while it answers
-  const item = { role: "user", content: text };
+  const item = { role: "user", content: text, ts: Date.now() };
   if (!current.items.length && current.project) window.NHProjects?.log(projectOf(current), `Chat started: ${current.title}`); // 0.8: project activity
   if (files?.length) { item.files = files; item.file = files.map((f) => f.name).join(", "); }
   window.NHVision?.attach(item); // attached pictures go with the question (vision.js)
@@ -1455,7 +1451,7 @@ async function sendChat(text, opts = {}) {
       reply = reply || await explainFailure(err);
       setAnswer(bubble, reply);
       addRestart(bubble, text);
-      chat.items.push({ role: "assistant", content: reply, model: who, failed: true, route });
+      chat.items.push({ ts: Date.now(), role: "assistant", content: reply, model: who, failed: true, route });
       finishLive(row, bubble);
       return;
     }
@@ -1473,6 +1469,7 @@ async function sendChat(text, opts = {}) {
   finishLive(row, bubble);
   if (!reply.trim()) setAnswer(bubble, cut === "thinking" ? "(no answer yet)" : "(stopped)");
   chat.items.push({
+    ts: Date.now(),
     role: "assistant", content: reply.trim() || (cut === "thinking" ? "(no answer yet)" : "(stopped)"), thinking: thought || undefined,
     thinkSecs: thought ? thinkSecs : undefined, model: who, looped: looped || undefined, cut, route,
   });
@@ -1642,7 +1639,7 @@ async function runToolCall(name, args) {
     if (answer === "no") {
       card.classList.add("denied");
       if (plugin) window.NHActivity?.log({ server: plugin.server, tool: plugin.tool, outcome: "denied", chat: current.id }); // 0.8: Extensions (activity.js)
-      current.items.push({ kind: "tool", label, detail, result: "Denied by you", denied: true });
+      current.items.push({ ts: Date.now(), kind: "tool", label, detail, result: "Denied by you", denied: true });
       return "The user denied this action. Ask them what they would like instead.";
     }
     if (answer === "always") alwaysAllow.add(name);
@@ -1675,7 +1672,7 @@ async function runToolCall(name, args) {
   const pre = document.createElement("pre");
   pre.textContent = String(result).slice(0, 4000);
   card.appendChild(pre);
-  current.items.push({ kind: "tool", label, detail, result: String(result).slice(0, 4000) });
+  current.items.push({ ts: Date.now(), kind: "tool", label, detail, result: String(result).slice(0, 4000) });
   scrollDown();
   return String(result);
 }
@@ -1753,7 +1750,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
         const route = window.NHRoute?.stamp();
         if (route && fellBack) { route.fellBack = fellBack; who = engine.local ? modelName(engine.local) : who; }
         addBubble("assistant", answer, null, { enter: true, model: who, route });
-        current.items.push({ role: "assistant", content: answer, model: who, looped: looped || undefined, route });
+        current.items.push({ ts: Date.now(), role: "assistant", content: answer, model: who, looped: looped || undefined, route });
         return;
       }
       for (const call of calls) {
@@ -1770,7 +1767,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
     thinkingRow.remove();
     const stopped = "I stopped after " + MAX_STEPS + " steps. Tell me how to continue.";
     addBubble("assistant", stopped, null, { model: who });
-    current.items.push({ role: "assistant", content: stopped, model: who });
+    current.items.push({ ts: Date.now(), role: "assistant", content: stopped, model: who });
     context.push({ role: "assistant", content: stopped });
   } catch (err) {
     thinkingRow.remove();
@@ -1780,7 +1777,7 @@ async function toolLoop(context, defs, maxResult, retryText) {
       const b = addBubble("assistant", why);
       b.classList.add("error");
       addRestart(b, retryText);
-      current.items.push({ role: "assistant", content: why, model: who, failed: true }); // kept after the turn
+      current.items.push({ ts: Date.now(), role: "assistant", content: why, model: who, failed: true }); // kept after the turn
     }
   }
 }

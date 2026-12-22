@@ -920,7 +920,7 @@ function coderStopped(turn, a) {
   a.row.remove();
   const text = NHCoderFix.stopText(s);
   addBubble("assistant", text, null, { enter: true, model: a.who });
-  current.items.push({ role: "assistant", content: text, model: a.who });
+  current.items.push({ ts: Date.now(), role: "assistant", content: text, model: a.who });
   scrollDown();
   return true;
 }
@@ -960,7 +960,7 @@ async function coderLoop(context, turn) {
         a.row.remove();
         const answer = content || "(no answer)";
         addBubble("assistant", answer, null, { enter: true, model: a.who });
-        current.items.push({ role: "assistant", content: answer, model: a.who });
+        current.items.push({ ts: Date.now(), role: "assistant", content: answer, model: a.who });
         return answer;
       }
       a.row.remove();
@@ -984,7 +984,7 @@ async function coderLoop(context, turn) {
     a.row.remove();
     const stopped = `I stopped after ${CODER_MAX_STEPS} steps. Tell me how to carry on.`;
     addBubble("assistant", stopped, null, { model: a.who });
-    current.items.push({ role: "assistant", content: stopped, model: a.who });
+    current.items.push({ ts: Date.now(), role: "assistant", content: stopped, model: a.who });
     return null;
   } catch (err) {
     a.row.remove();
@@ -993,7 +993,7 @@ async function coderLoop(context, turn) {
       const text = await explainFailure(err);
       const b = addBubble("assistant", text);
       b.classList.add("error");
-      current.items.push({ role: "assistant", content: text, model: a.who, failed: true }); // keeps its look when the chat is drawn again
+      current.items.push({ ts: Date.now(), role: "assistant", content: text, model: a.who, failed: true }); // keeps its look when the chat is drawn again
     }
     return null;
   }
@@ -1042,7 +1042,7 @@ async function coderPlan(context, text) {
 function coderVerdict(text, bad) {
   const b = addBubble("assistant", text, null, { enter: true, model: "Check" });
   if (bad) b.classList.add("error");
-  current.items.push({ role: "assistant", content: text, model: "Check", failed: bad || undefined });
+  current.items.push({ ts: Date.now(), role: "assistant", content: text, model: "Check", failed: bad || undefined });
   scrollDown();
 }
 nhDecorators.push((bubble, it) => { if (it.failed && it.role === "assistant") bubble.classList.add("error"); });

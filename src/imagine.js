@@ -254,10 +254,10 @@ async function imgSend(text, prompt, opts = {}) {
   IMG.live = { set: (s) => { const span = a.bubble.querySelector(".waiting-line > span:last-child"); if (span) span.textContent = s; } };
   try {
     const picture = await imgMake(prompt);
-    current.items.push({ role: "assistant", content: "Here is your picture.", model: imgName(), picture });
+    current.items.push({ ts: Date.now(), role: "assistant", content: "Here is your picture.", model: imgName(), picture });
   } catch (err) {
     const msg = String(err).includes("Stopped") ? "Stopped. No picture was made." : String(err).replace(/^Error:\s*/, "");
-    current.items.push({ role: "assistant", content: msg, model: imgName() });
+    current.items.push({ ts: Date.now(), role: "assistant", content: msg, model: imgName() });
   } finally {
     IMG.live = null;
     nhEndAnswer(a);
@@ -272,6 +272,7 @@ async function imgOffer(text, opts = {}) {
     startTurn(text, files);
   }
   current.items.push({
+    ts: Date.now(),
     role: "assistant", model: modelName(), imagineOffer: true,
     content: `I can make pictures on this computer with ${imgName()}. It's a separate download of ${imgSize()} and it doesn't replace the chat model. Download it, then ask me again.`,
   });
@@ -444,7 +445,7 @@ const IMG_TOOL = {
    */
   function imgLand(chat, picture) {
     setTimeout(() => {
-      chat.items.push({ role: "assistant", content: "Here is your picture.", model: imgName(), picture });
+      chat.items.push({ ts: Date.now(), role: "assistant", content: "Here is your picture.", model: imgName(), picture });
       saveChats();
       if (chat === current && !busy) render(); // the answer already ended (Stop): show it now
     }, 0);
