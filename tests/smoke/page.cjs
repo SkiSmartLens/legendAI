@@ -2024,10 +2024,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const A = M.read("2 1\n5 3"), S = M.read("[1, 2, 3]; [4, 5, 6]; [7, 8, 9]");
       check(M.str(M.det(A)) === "1" && txt(M.inverse(A)) === "3 -1; -5 2" && M.inverse(S) === null && M.rref(S).rank === 2 && txt(M.rref(S).R) === "1 0 -1; 0 1 2; 0 0 0", "determinant, inverse and row reduction, exactly");
       check(txt(M.times(A, M.read("1/2 0; -1 2.5"))) === "0 5/2; -1/2 15/2" && M.str(M.det(M.read("1 2 3; 0 4 5; 1 0 6"))) === "22", "products with fractions");
+      check(txt(M.read("[[1,2],[3,4]]")) === "1 2; 3 4" && txt(M.read("(1 2) (3 4)")) === "1 2; 3 4", "bracketed rows on one line are read as rows");
       const mp = M.open("1 2\n3 4", "1 0 0\n0 1 0");
       check(mp && /det\(A\) = -2/.test(mp.out.textContent) && mp.out.querySelectorAll(".mx-grid").length >= 4 && /A \+ B: A is 2×2 and B is 2×3/.test(mp.out.textContent) && /AB/.test(mp.out.textContent), "the matrix panel: " + mp?.out.textContent.slice(0, 200));
       mp.boxA.value = "1 2\n3"; mp.go.click();
-      check(/Row 2 of A has 1 numbers/.test(mp.out.textContent), "a short row is pointed out");
+      check(/Row 2 of A has 1 number,/.test(mp.out.textContent), "a short row is pointed out");
       mp.close();
     }
     // Probability: counting, binomial, normal

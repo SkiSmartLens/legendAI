@@ -31,13 +31,16 @@
   }
   /** Rows on lines (or split by ; or |), entries by spaces or commas; brackets are ignored. */
   function read(src, name = "A") {
-    const s = String(src || "").replace(/[\[\]()]/g, " ").trim();
+    // A closing bracket followed by an opening one ([1, 2], [3, 4] or (1 2) (3 4)) ends a row too.
+    const s = String(src || "").replace(/[\])]\s*,?\s*[\[(]/g, "\n").replace(/[\[\]()]/g, " ").trim();
     if (!s) return null;
-    const rows = s.split(/\n|;|\|/).map((r) => r.trim()).filter(Boolean).map((r) => r.split(/[\s,]+/).filter(Boolean).map(num));
+    if (/\d,\d/.test(s) && !/,\s/.test(s) && /\s/.test(s.replace(/\n/g, ""))) throw new Error(`${name} has commas between digits and spaces between numbers: write decimals with a point (1.5, not 1,5).`);
+    const rows = s.split(/\n|;|\|/).map((r) => r.trim()).filter(Boolean).map((r) => r.split(/[\s,]+/).filter(Boolean).map(num)).filter((r) => r.length);
+    if (!rows.length) throw new Error(`Type the numbers of ${name}, one row per line.`);
     if (rows.length > 8 || rows.some((r) => r.length > 8)) throw new Error(`${name} can be 8 by 8 at most.`);
     const w = rows[0].length;
     const bad = rows.findIndex((r) => r.length !== w);
-    if (bad >= 0) throw new Error(`Row ${bad + 1} of ${name} has ${rows[bad].length} numbers, but row 1 has ${w}: every row needs the same count.`);
+    if (bad >= 0) throw new Error(`Row ${bad + 1} of ${name} has ${rows[bad].length} number${rows[bad].length === 1 ? "" : "s"}, but row 1 has ${w}: every row needs the same count.`);
     return rows;
   }
   const size = (M) => `${M.length}×${M[0].length}`;
@@ -119,7 +122,7 @@
       return ta;
     };
     const boxA = mk("Matrix A", initialA || (typeof saved.a === "string" ? saved.a : ""), "One row per line:\n2 1\n5 3");
-    const boxB = mk("Matrix B (if you like)", initialB || (typeof saved.b === "string" ? saved.b : ""), "For A + B, A − B, AB");
+    const boxB = mk("Matrix B (if you like)", initialA ? initialB || "" : typeof saved.b === "string" ? saved.b : "", "For A + B, A − B, AB");
     const go = el("button", "btn-primary small", "Work it out"); go.type = "button";
     const row = el("div", "btn-row"); row.append(go);
     const out = el("div", "mx-out");
@@ -145,9 +148,11 @@
       try {
         A = read(boxA.value, "A");
         if (!A) throw new Error("Type matrix A, one row per line, like 2 1 on the first line and 5 3 on the next.");
-        B = read(boxB.value, "B");
       } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't read it: ${e?.message || e}`)); return; }
+      let badB = "";
+      try { B = read(boxB.value, "B"); } catch (e) { B = null; badB = `New Horizon couldn't read B: ${e?.message || e}`; }
       const sec = el("div", "mx-row");
+      if (badB) out.append(el("p", "msg-line", badB));
       out.append(el("p", "msg-line", `A is ${size(A)}${B ? `, B is ${size(B)}` : ""}.`), sec);
       const note = (t) => out.append(el("p", "msg-line", t));
       if (square(A)) {
