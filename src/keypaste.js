@@ -15,17 +15,19 @@
     [/^csk-/, "cerebras"],
     [/^fw_/, "fireworks"],
     [/^tgp_/, "together"],
-    // DeepSeek keys are sk- and 32 hexadecimal characters; OpenAI's never are.
-    [/^sk-[0-9a-f]{32}$/, "deepseek"],
-    [/^sk-(?:proj-|svcacct-|admin-|None-)?[A-Za-z0-9_-]{20,}$/, "openai"],
+    [/^sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}$/, "openai"],
+    // A plain sk- key could be OpenAI's, DeepSeek's or several others': only its name can say which.
+    [/^sk-[A-Za-z0-9_-]{20,}$/, null],
   ];
-  const GENERIC = new Set(["deepseek", "openai"]);
-  // The name in front of a key in a .env file.
+  // The name in front of a key in a .env file. Only names of API keys count (…_API_KEY, …_KEY, …_TOKEN), so a
+  // client secret, an organization id or a maps key under the same company's name is never sent anywhere.
+  const KEY_NAME = /(?:^|_)(?:API_?KEY|KEY|TOKEN)$/;
+  const NOT_A_KEY = /SECRET|CLIENT|ORG|PROJECT|WORKSPACE|SESSION|MAPS|ADMIN|WEBHOOK/;
   const NAMES = [
     [/ANTHROPIC|CLAUDE/, "anthropic"],
     [/OPENROUTER/, "openrouter"],
     [/GROQ/, "groq"],
-    [/GEMINI|GOOGLE|GOOGLE_AI|AI_STUDIO/, "gemini"],
+    [/GEMINI|^GOOGLE(?:_GENERATIVE)?(?:_AI)?_API_?KEY$|AI_STUDIO/, "gemini"],
     [/XAI|GROK/, "xai"],
     [/PERPLEXITY|PPLX/, "perplexity"],
     [/CEREBRAS/, "cerebras"],
@@ -45,11 +47,16 @@
     const found = [], unknown = [], seen = new Set();
     const lines = String(text || "").replace(/\r/g, "").split("\n");
     for (const raw of lines) {
-      const line = raw.replace(/^\s*(?:export\s+|set\s+|\$env:)/i, "").trim();
+      // A comment after the value (KEY=value  # note) is dropped.
+      const line = raw.replace(/^\s*(?:export\s+|set\s+|\$env:)/i, "").replace(/\s+#.*$/, "").trim();
       if (!line || line[0] === "#") continue;
       // NAME=key, NAME: key, "NAME": "key"
       const named = /^["']?([A-Za-z][A-Za-z0-9_]*)["']?\s*[:=]\s*["']?([^"'\s,;]+)["']?\s*[,;]?\s*$/.exec(line);
-      const pieces = named ? [[named[1].toUpperCase(), named[2]]] : line.split(/[\s,;]+/).map((w) => [null, w.replace(/^["'`]+|["'`]+$/g, "")]);
+      const pieces = named ? [[named[1].toUpperCase(), named[2]]] : line.split(/[\s,;]+/).map((w) => {
+        const t = w.replace(/^["'`]+|["'`]+$/g, "");
+        const eq = /^([A-Za-z][A-Za-z0-9_]*)[=:]["']?(.+?)["']?$/.exec(t);
+        return eq ? [eq[1].toUpperCase(), eq[2]] : [null, t];
+      });
       for (const [name, key] of pieces) {
         if (!key || seen.has(key) || !keyLike(key)) continue;
         seen.add(key);
@@ -57,9 +64,10 @@
         // A telling start wins over the name (OPENAI_API_KEY=sk-or-… is an OpenRouter key used through
         // OpenAI's format); the name wins over a plain sk- start, which several services share.
         const p = PREFIX.find(([re]) => re.test(key));
-        if (p && !GENERIC.has(p[1])) { preset = p[1]; by = "start"; }
-        if (!preset && name) { const n = NAMES.find(([re]) => re.test(name)); if (n) { preset = n[1]; by = "name"; } }
-        if (!preset && p) { preset = p[1]; by = "start"; }
+        if (p && p[1]) { preset = p[1]; by = "start"; }
+        else if (name && KEY_NAME.test(name) && !NOT_A_KEY.test(name)) { const n = NAMES.find(([re]) => re.test(name)); if (n) { preset = n[1]; by = "name"; } }
+        // Under a name that isn't an API key's (a client secret, an org id): not a key to try at all.
+        if (!preset && name && (!KEY_NAME.test(name) || NOT_A_KEY.test(name))) continue;
         const tail = key.slice(-4);
         if (preset) found.push({ preset, key, tail, by });
         else unknown.push(tail);

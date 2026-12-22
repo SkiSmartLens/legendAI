@@ -1274,7 +1274,7 @@ pub async fn provider_models(app: AppHandle, id: String) -> Result<Vec<CloudMode
     if load(&dir).local_only && !is_here(&p) {
         return Err("Local only is on in Models → Providers, so New Horizon doesn't contact cloud providers.".into());
     }
-    list_models(&p, key).await
+    list_models(&p, key, false).await
 }
 
 /// 0.8: tries a key for one of the presets without saving anything: the provider's model list when the key
@@ -1285,28 +1285,49 @@ pub async fn provider_try_key(app: AppHandle, preset: String, key: String) -> Re
     let dir = data_dir(&app)?;
     let (id, kind, name, url, needs, _) = PRESETS.iter().find(|x| x.0 == preset && !x.3.is_empty()).copied().ok_or("New Horizon doesn't know that provider.")?;
     let key = key.trim().to_string();
-    if !needs || key.is_empty() || key.len() > 400 || key.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+    if !needs {
+        return Err(format!("{name} doesn't use a key."));
+    }
+    if key.is_empty() || key.len() > 400 || key.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
         return Err("That doesn't look like a key (it's empty, has spaces or is very long).".into());
     }
     let p = Provider { id: id.into(), kind, name: name.into(), base_url: url.into(), models: vec![], enabled: true, monthly_limit: None, preset: Some(id.into()), key_for: Some(url.into()), key_tail: None };
     if load(&dir).local_only {
         return Err("Local only is on in Models → Providers, so New Horizon doesn't contact cloud providers.".into());
     }
-    list_models(&p, Some(key)).await
+    list_models(&p, Some(key), true).await
 }
 
-async fn list_models(p: &Provider, key: Option<String>) -> Result<Vec<CloudModel>, String> {
+/// Perplexity has no list of models to ask for: these are its usual ones.
+const PERPLEXITY_MODELS: &[&str] = &["sonar", "sonar-pro", "sonar-reasoning-pro", "sonar-deep-research"];
+
+/// The provider's models. `check_key`: the key is being tried, so it must be checked even where listing
+/// models doesn't need one.
+async fn list_models(p: &Provider, key: Option<String>, check_key: bool) -> Result<Vec<CloudModel>, String> {
     let c = client()?;
     let base = trim_base(p);
-    // OpenRouter lists its models to anyone, so its key is checked on its own first.
-    if p.preset.as_deref() == Some("openrouter") {
-        if let Some(k) = &key {
-            let res = c.get(format!("{base}/key")).bearer_auth(k).timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+    if p.preset.as_deref() == Some("perplexity") {
+        // No model list: a one-word request checks the key (a tiny cost), only when trying a key.
+        if check_key {
+            let k = key.as_deref().unwrap_or_default();
+            let body = json!({ "model": "sonar", "messages": [{ "role": "user", "content": "Hi" }], "max_tokens": 1 });
+            let res = c.post(format!("{base}/chat/completions")).bearer_auth(k).header("content-type", "application/json").body(body.to_string()).timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
             let status = res.status().as_u16();
-            if status == 401 || status == 403 {
+            if !(200..300).contains(&status) {
                 let text = res.text().await.unwrap_or_default();
                 return Err(plain_error(&p.name, status, &text));
             }
+        }
+        return Ok(PERPLEXITY_MODELS.iter().map(|id| guess(p.kind, id)).collect());
+    }
+    // OpenRouter lists its models to anyone, so its key is checked on its own first.
+    if check_key && p.preset.as_deref() == Some("openrouter") {
+        let k = key.as_deref().unwrap_or_default();
+        let res = c.get(format!("{base}/key")).bearer_auth(k).timeout(Duration::from_secs(30)).send().await.map_err(|e| format!("Couldn't reach {}: {}", p.name, short_err(&e)))?;
+        let status = res.status().as_u16();
+        if !(200..300).contains(&status) {
+            let text = res.text().await.unwrap_or_default();
+            return Err(plain_error(&p.name, status, &text));
         }
     }
     let req = match p.kind {

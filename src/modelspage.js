@@ -292,7 +292,15 @@
     msg.setAttribute("aria-live", "polite");
     const row = el("div", "btn-row"); row.append(go);
     const out = el("ul", "key-paste-out");
-    if (pasteSaid) for (const [text, kind] of pasteSaid) out.append(el("li", kind ? "msg-line " + kind : "msg-line", text));
+    if (pasteSaid) for (const [text, kind, act] of pasteSaid) {
+      const li = el("li", kind ? "msg-line " + kind : "msg-line", text);
+      if (act) {
+        const b = el("button", "btn-outline small", act.label); b.type = "button";
+        b.onclick = async () => { b.disabled = true; await act.run(); };
+        li.append(" ", b);
+      }
+      out.append(li);
+    }
     c.append(ta, row, msg, out);
     // One key for many models: OpenRouter is one account and one key for many services' models. Keys from
     // different services can't be merged into one, because each service checks its own.
@@ -315,13 +323,31 @@
       const done = new Set();
       for (const f of found) {
         const name = names[f.preset] || f.preset;
-        if (done.has(f.preset)) { lines.push([`${name} ••••${f.tail}: not used, since another ${name} key came first.`, ""]); continue; }
-        done.add(f.preset);
+        if (done.has(f.preset)) { lines.push([`${name} ••••${f.tail}: not used, since a ${name} key earlier in what you pasted already works.`, ""]); continue; }
         say(msg, `Trying the ${name} key…`);
         let models;
         try { models = await T.invoke("provider_try_key", { preset: f.preset, key: f.key }); } catch (e) { lines.push([`${name} ••••${f.tail}: not saved. ${e}`, "bad"]); continue; }
+        done.add(f.preset);
         try {
-          const had = (NHRoute.overview?.providers || []).find((x) => x.preset === f.preset);
+          const pr0 = ov.presets.find((x) => x.id === f.preset);
+          const same = (a, b) => String(a || "").replace(/\/+$/, "") === String(b || "").replace(/\/+$/, "");
+          // Only a provider at the address the key was tried at can take it (one moved to a gateway can't).
+          const had = (NHRoute.overview?.providers || []).find((x) => x.preset === f.preset && same(x.base_url, pr0?.base_url));
+          // A different key already saved there is replaced only when the person says so.
+          if (had?.has_key) {
+            const key = f.key, id = had.id;
+            lines.push([`${name} ••••${f.tail}: works, but a ${name} key${had.key_tail ? ` (••••${had.key_tail})` : ""} is already saved.`, "", { label: "Replace it", run: async () => {
+              const now = (NHRoute.overview?.providers || []).find((x) => x.id === id);
+              if (!now) return;
+              try {
+                NHRoute._set(await T.invoke("providers_save", { provider: strip(now), key, forgetKey: false }));
+                pasteSaid = [[`${name} ••••${f.tail}: saved in place of the old key.`, "ok"]];
+              } catch (e) { pasteSaid = [[`${name} ••••${f.tail}: couldn't be saved. ${e}`, "bad"]]; }
+              try { await NHRoute.refresh(); } catch { /* the page shows what it has */ }
+              NHShell.redraw();
+            } }]);
+            continue;
+          }
           let p;
           if (had) p = strip(had);
           else {
@@ -332,7 +358,7 @@
             p = { id: "", kind: pr.kind, name: pr.name, base_url: pr.base_url, models: chosen, enabled: true, monthly_limit: null, preset: pr.id, key_for: null, key_tail: null };
           }
           NHRoute._set(await T.invoke("providers_save", { provider: p, key: f.key, forgetKey: false }));
-          lines.push([had ? `${name} ••••${f.tail}: works, and replaced the saved key${had.key_tail ? ` (••••${had.key_tail})` : ""}.` : `${name} ••••${f.tail}: works. Added with ${p.models.length} model${p.models.length === 1 ? "" : "s"}${p.models.length ? `: ${p.models.map((m) => m.name || m.id).join(", ")}` : ""}. Choose more on its card.`, "ok"]);
+          lines.push([had ? `${name} ••••${f.tail}: works, and is saved.` : `${name} ••••${f.tail}: works. Added with ${p.models.length} model${p.models.length === 1 ? "" : "s"}${p.models.length ? `: ${p.models.map((m) => m.name || m.id).join(", ")}` : ""}. Choose more on its card.`, "ok"]);
         } catch (e) { lines.push([`${name} ••••${f.tail}: it works, but couldn't be saved. ${e}`, "bad"]); }
       }
       for (const t of unknown) lines.push([`••••${t}: New Horizon couldn't tell which service this key is for. Add it with its provider below, or paste it with its name in front, like MISTRAL_API_KEY=…`, "bad"]);
