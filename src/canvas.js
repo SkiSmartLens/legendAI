@@ -75,6 +75,7 @@ function canvasButtons() {
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
   cv.go.disabled = !!canvas?.busy;
   cv.ask.disabled = !!canvas?.busy;
+  window.nhCanvasDiff?.(); // 0.8: What changed (diffview.js)
 }
 function canvasNote(text) {
   cv.msg.textContent = text || "";

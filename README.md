@@ -111,6 +111,8 @@ Extensions, each a full page.
   (a save step with a .docx name) as a .docx with headings, lists, tables, links and code.
 - **Slides:** More → Save as slides turns an answer into a PowerPoint deck (each heading starts a slide); the
   built-in /slides prompt asks for an answer shaped that way.
+- **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
+  version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
   Outlook or Apple Calendar, each with a reminder the evening before.
 - **Recordings become text:** attach a lecture, meeting or voice memo (.mp3, .m4a, .wav and more) and the offline

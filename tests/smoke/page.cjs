@@ -1385,6 +1385,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     $("#prompt").dispatchEvent(new w.Event("input", { bubbles: true }));
     run("clearAttachment()");
   }
+  // The canvas shows what an edit changed
+  {
+    const c = w.NHDiff.changes("The plant grows fast in blue light.", "The plant grows quickly in blue light, I think.");
+    const ops = c.d.filter((x) => x.op !== "=").map((x) => x.op + x.t.trim()).join(" ");
+    check(c.added === 4 && c.removed === 2 && /-fast \+quickly/.test(ops), "word changes are found: " + ops);
+    run("openCanvas({ text: 'The plant grows fast.', code: false })");
+    run("canvas.history.push('The plant grows fast.'); document.getElementById('canvas-text').value = 'The plant grows quickly.'; canvasButtons();");
+    check(!$("#canvas-diff").hidden, "the canvas offers What changed after an edit");
+    $("#canvas-diff").click();
+    check($("#canvas-diffview ins")?.textContent.trim() === "quickly." && $("#canvas-diffview del")?.textContent.trim() === "fast.", "it marks the added and removed words");
+    $("#canvas-diff").click();
+    check(!$("#canvas-text").hidden, "and goes back to editing");
+    run("closeCanvas()");
+  }
   // Due dates go to a calendar as an .ics file
   {
     const text = w.NHProjects.ics({ id: "p1", name: "Science, fair" }, [{ id: "t1", text: "Buy LEDs; blue ones, and a timer that is long enough to need folding over the line limit", due: "2026-12-31" }]);

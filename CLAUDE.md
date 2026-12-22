@@ -121,6 +121,9 @@ models. See README.md for features and build steps.
   NHDocx.xlsx([{name, rows}]) (inline strings; numbers, %, $/€/£ formats; 12+ digit codes stay text), tablesIn(md),
   csvRows(text); "Save the table as Excel" in the More menu, workflow saves named *.xlsx (CSV in the browser). No lookbehind regexes in
   page code (older Mac web views can't parse them).
+- Canvas What changed: diffview.js (word LCS with common start/end trimmed, Uint16 table capped at 6M cells,
+  then lines; #canvas-diff/#canvas-diffview; canvasButtons calls nhCanvasDiff). Attachment quick actions:
+  renderAttachments .attach-actions (hidden while the box has text).
 - Calendar: NHProjects.ics(p, tasks) (all-day VEVENTs, RFC 5545 escaping and 75-octet folding, VALARM -15h);
   checked with the icalendar library.
 - Recordings: transcribe.js (NHTranscribe.isAudio/read; AudioContext decodes, NHVoice.toPcm16k, voice_transcribe in

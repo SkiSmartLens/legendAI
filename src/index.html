@@ -320,6 +320,7 @@
         <button id="canvas-tab-code" type="button" class="mode on" aria-pressed="true">Code</button>
       </div>
       <button id="canvas-undo" type="button" class="btn-outline small" disabled>Undo</button>
+      <button id="canvas-diff" type="button" class="btn-outline small" aria-pressed="false" hidden>What changed</button>
       <button id="canvas-copy" type="button" class="btn-outline small">Copy</button>
       <button id="canvas-save" type="button" class="btn-outline small" title="Save to a file">Save</button>
       <button id="canvas-docx" type="button" class="btn-outline small" title="Save as a Word document" hidden>Word</button>
@@ -335,6 +336,7 @@
     <div id="pv-view" class="pv-view" hidden></div>
     <label for="canvas-text" class="sr-only">Canvas text</label>
     <textarea id="canvas-text" class="canvas-text" spellcheck="true"></textarea>
+    <div id="canvas-diffview" class="canvas-diffview" tabindex="0" aria-label="What changed" hidden></div>
     <form id="canvas-form" class="canvas-form">
       <label for="canvas-ask" class="sr-only">Ask New Horizon to change it</label>
       <input id="canvas-ask" class="text-input" autocomplete="off" placeholder="Ask New Horizon to change it, like: make it shorter">
@@ -728,6 +730,7 @@
 <script src="docx.js"></script>
 <script src="pptx.js"></script>
 <script src="transcribe.js"></script>
+<script src="diffview.js"></script>
 <script src="kchat.js"></script>
 <script src="quote.js"></script>
 </body>

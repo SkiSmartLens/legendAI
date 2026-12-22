@@ -31,3 +31,8 @@
 .attach-actions { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; margin-top: 4px; }
 .chip-action { border: 1px solid var(--line-strong, rgba(127,127,127,.35)); background: transparent; color: var(--accent-text); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
 .chip-action:hover, .chip-action:focus-visible { background: var(--accent-soft); }
+/* 0.8: the canvas's What changed view */
+.canvas-diffview { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px; background: var(--bg); white-space: pre-wrap; line-height: 1.6; font-size: 15px; color: var(--ink); }
+.canvas-diffview .diff-head { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.canvas-diffview ins { text-decoration: none; background: rgba(22, 163, 74, 0.16); border-bottom: 2px solid rgba(22, 163, 74, 0.7); }
+.canvas-diffview del { color: var(--muted); background: rgba(220, 38, 38, 0.1); text-decoration: line-through; text-decoration-color: rgba(220, 38, 38, 0.8); }
