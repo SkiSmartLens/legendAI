@@ -97,17 +97,19 @@ function canvasClean(t, code) {
 async function canvasChange(request) {
   if (!canvas || canvas.busy) return;
   if (busy) { canvasNote("Wait for the answer in the chat to finish, then try again."); return; }
-  if (!baseUrl) { canvasNote("New Horizon is still starting. Try again in a moment."); return; }
+  if (!baseUrl && !engine.cloud) { canvasNote("New Horizon is still starting. Try again in a moment."); return; }
   const before = cv.text.value;
-  if (!before.trim()) { canvasNote("The canvas is empty. Write something first, or open an answer in it."); return; }
+  const fresh = !before.trim(); // 0.8: an empty canvas: the request is what to write
   const ctx = nhContext();
   const inTokens = nhTokens(before) + nhTokens(request) + 120;
-  const max = Math.min(Math.max(512, Math.round(nhTokens(before) * 1.6) + 200), ctx - inTokens);
-  if (max < nhTokens(before) * 0.8) {
+  const max = fresh ? Math.min(2000, ctx - inTokens) : Math.min(Math.max(512, Math.round(nhTokens(before) * 1.6) + 200), ctx - inTokens);
+  if (!fresh && max < nhTokens(before) * 0.8) {
     canvasNote(`This is too long for ${modelName()} to change in one go. Try a shorter piece, or switch to New Horizon Pro or Ultra, which can see more.`);
     return;
   }
-  const prompt = canvas.code
+  const prompt = fresh
+    ? `Write this: ${request}\n\nReply with only the writing itself, in Markdown, with nothing before or after it.`
+    : canvas.code
     ? `Here is some ${canvas.lang || "code"}:\n\n${before}\n\nChange it like this: ${request}\n\nReply with only the complete new code. No explanation and no \`\`\` fences.`
     : `Here is a piece of writing:\n\n${before}\n\nChange it like this: ${request}\n\nReply with only the complete new version, with nothing before or after it.`;
   const msgs = engine.tools ? [{ role: "system", content: CHAT_SYSTEM }, { role: "user", content: prompt }] : [{ role: "user", content: prompt }];
@@ -172,6 +174,29 @@ async function canvasChange(request) {
   }
   form.before(row);
 })();
+// 0.8: the canvas without an answer: a blank page, or a document from this computer to edit (then Word or Save).
+window.NHCanvas = {
+  blank() {
+    if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
+    openCanvas({ text: "", code: false });
+    canvasNote("Write here, or ask New Horizon below what to write (like: a cover letter for a summer job).");
+  },
+  openFile() {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".docx,.odt,.rtf,.txt,.md,.markdown";
+    inp.onchange = async () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      const { files, note } = await readTextFiles([f], 200000);
+      if (!files.length) { setToast(note || "That file couldn't be read.", 6000); return; }
+      if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
+      openCanvas({ text: files[0].text, code: false });
+      canvasNote(`${f.name} is open as plain text. Save it as a Word document when you're done.${note ? " " + note : ""}`);
+    };
+    inp.click();
+  },
+};
 $("canvas-form").onsubmit = (e) => {
   e.preventDefault();
   const r = cv.ask.value.trim();

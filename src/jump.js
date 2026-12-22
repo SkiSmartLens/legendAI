@@ -22,6 +22,10 @@
     add("Action", "Add a cloud provider", () => NHShell.go("models", "providers"), "OpenAI, Anthropic, Gemini, OpenRouter and more", 1);
     add("Action", "Usage and cost", () => NHShell.go("models", "usage"), "", 1);
     if (window.NHBackup) add("Action", "Back up everything", () => NHBackup.save().then((d) => typeof setToast === "function" && setToast(d ? "Backup saved. Keys and passwords aren't in it." : "Not saved.", 5000)).catch((e) => typeof setToast === "function" && setToast(String(e?.message || e), 6000)), "Chats, projects, memory, workflows and prompts in one file", 1);
+    if (window.NHCanvas) {
+      add("Action", "Write in the canvas", () => NHCanvas.blank(), "A blank page beside the chat, with quick changes", 1);
+      add("Action", "Open a document to edit", () => NHCanvas.openFile(), "A Word, text or Markdown file in the canvas", 1);
+    }
     add("Action", "Saved prompts", () => { window.NHKnowledge?.filter("prompts"); }, "Type / in the message box to use one", 1);
     if (window.NHKChat) add("Action", "Ask my knowledge", () => { NHShell.go("chat"); NHKChat.arm(); }, "Your next question is answered from your chats, files and memory", 2);
     if (window.NHSaved) add("Action", "Saved answers", () => window.NHKnowledge?.filter("saved"), "Answers you saved to Knowledge", 1);
