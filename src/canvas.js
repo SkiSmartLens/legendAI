@@ -69,7 +69,20 @@ window.closeCanvas = () => {
   els.app.classList.remove("canvas-open");
   if ($("doc-panel").hidden && $("term-panel").hidden) els.app.classList.remove("doc-open");
 };
+/** 0.8: words and reading time of the writing (code shows lines). */
+function canvasCount() {
+  const el = $("canvas-count");
+  if (!el) return;
+  if (!canvas) { el.textContent = ""; return; }
+  const t = cv.text.value;
+  if (canvas.code) { const n = t ? t.split("\n").length : 0; el.textContent = `${n} line${n === 1 ? "" : "s"}`; return; }
+  const words = (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
+  const mins = Math.max(1, Math.round(words / 230));
+  el.textContent = words ? `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${mins} min read` : "";
+}
+cv.text.addEventListener("input", canvasCount);
 function canvasButtons() {
+  canvasCount();
   const quick = $("canvas-quick");
   if (quick) { quick.hidden = !canvas || !!canvas.code; for (const b of quick.children) b.disabled = !!canvas?.busy; } // writing only
   const word = $("canvas-docx");

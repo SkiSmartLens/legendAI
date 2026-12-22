@@ -115,6 +115,9 @@ Extensions, each a full page.
   teaching a topic back; the chat's notes keep the role. Templates for translating a document and essay feedback.
 - **Weekly backups:** Knowledge → Choose a folder, and the same file as "Back up everything" goes there once a
   week (a USB stick or a synced folder works well); the newest five are kept.
+- **The canvas for writing:** open it blank (Go anywhere → Write in the canvas) and ask for a first draft, or open
+  a Word, text or Markdown file to edit; one-click Fix spelling and grammar, Shorter, Clearer, More formal; a word
+  count; save as Word.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,

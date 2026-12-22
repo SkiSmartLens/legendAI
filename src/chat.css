@@ -40,3 +40,4 @@
 .practice { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-top: 14px; }
 .practice-head { color: var(--muted); font-size: 13px; margin-right: 2px; }
 .canvas-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
+.canvas-count { color: var(--muted); font-size: 12px; white-space: nowrap; margin-right: auto; }
