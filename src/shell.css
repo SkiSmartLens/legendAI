@@ -498,6 +498,15 @@
 .binom-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 .binom-table th, .binom-table td { padding: 2px 14px 2px 0; text-align: left; }
 
+/* Growth and decay (growth.js) */
+.grow-pick { width: 100%; box-sizing: border-box; margin: 4px 0 8px; }
+.grow-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 8px; }
+.grow-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.grow-field .text-in { width: 100%; box-sizing: border-box; }
+.grow-answer { margin: 8px 0; }
+.grow-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.grow-table th, .grow-table td { padding: 2px 16px 2px 0; text-align: right; }
+
 /* Rate of change (rateofchange.js) */
 .rate-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .rate-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }

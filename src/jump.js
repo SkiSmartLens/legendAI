@@ -29,6 +29,7 @@
     if (window.NHPoly) add("Action", "Polynomials: divide, zeros, factor", () => NHPoly.open(), "Long and synthetic division, rational zeros, exact on this computer", 2);
     if (window.NHIneq) add("Action", "Solve an equation or inequality", () => NHIneq.open(), "Inequalities with a sign chart and interval notation, on this computer", 2);
     if (window.NHBinom) add("Action", "Binomial theorem", () => NHBinom.open(), "Expand (a + b)ⁿ exactly, with Pascal's triangle", 2);
+    if (window.NHGrowth) add("Action", "Growth and decay", () => NHGrowth.open(), "Compound interest, continuous growth, half-life, doubling time", 2);
     if (window.NHRoc) add("Action", "Rate of change", () => NHRoc.open(), "Average and instantaneous rate, tangent and secant lines", 2);
     if (window.NHLimit) add("Action", "Limits", () => NHLimit.open(), "lim x→a from either side or at ∞, with a table of values", 2);
     if (window.NHPolar) add("Action", "Polar and parametric graphs", () => NHPolar.open(), "r = 2cos(3θ), x(t) and y(t), polar ↔ rectangular points", 2);

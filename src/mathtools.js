@@ -13,6 +13,7 @@
     ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open(), "Functions and graphs"],
     ["NHReg", "Fit a line or curve to data", "Linear, quadratic and exponential fits with r² and predictions", () => window.NHReg.open(), "Statistics and probability"],
     ["NHStats", "Describe data", "Mean, median, quartiles, standard deviation, outliers, box plot", () => window.NHStats.open(), "Statistics and probability"],
+    ["NHGrowth", "Growth and decay", "Compound interest, e^(rt), half-life and doubling time: solve for any one", () => window.NHGrowth.open(), "Functions and graphs"],
     ["NHRoc", "Rate of change", "Average rate, the tangent's slope and its line, with a graph", () => window.NHRoc.open(), "Functions and graphs"],
     ["NHLimit", "Limits", "From both sides or at ∞, with a table of values and continuity", () => window.NHLimit.open(), "Functions and graphs"],
     ["NHPolar", "Polar and parametric graphs", "Roses, limaçons and cardioids; x(t), y(t); points between polar and x, y", () => window.NHPolar.open(), "Functions and graphs"],

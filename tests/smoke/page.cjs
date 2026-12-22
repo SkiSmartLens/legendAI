@@ -2025,6 +2025,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(N("Solve: 3x + 5 = 20 and 2x - 7 = 9") === "" && N("solve x^2 - 4 = 0 for x > 0") === "" && N("Expand (1 + x)^1.5 as a series") === "" && N("X takes values 1, 2, 3, 4 with probabilities 0.1, 0.2, 0.3, 0.4. Find the mean") === "" && N("lim n→∞ cos(2πn)") === "" && N("solve x^3 = 2") === "" && /mean 18/.test(N("the mean of 4, 8, 15, 16, 23 and 42")) && /Solve x\^2|x\^2 - 4x - 5 > 0/.test(N("Let x be real. Solve x^2 - 4x - 5 > 0")), "no note when the problem can't be read with confidence");
       check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
     }
+    // Growth and decay: solve for the missing one
+    {
+      const G = w.NHGrowth;
+      check(Math.abs(G.solve("compound", { P: 1000, r: 0.05, n: 12, t: 10, A: null }).value - 1647.0095) < 1e-3 && Math.abs(G.solve("compound", { P: 1000, r: 0.05, n: 12, t: null, A: 2000 }).value - 13.8918) < 1e-3 && G.solve("half", { P: 100, h: 5730, t: null, A: 25 }).value === 11460 && Math.abs(G.solve("double", { P: 10, d: null, t: 6, A: 80 }).value - 2) < 1e-12, "growth and decay solved for each unknown");
+      check(G.val("5%", "r") === 0.05 && G.val("$1,000", "P") === 1000, "percent rates and money amounts are read");
+      const gp = G.open("continuous");
+      const b = gp.boxes(); b.P.value = "100"; b.r.value = "-3%"; b.A.value = "50"; gp.go.click();
+      check(/Time t: 23\.1049/.test(gp.out.textContent) && gp.out.querySelectorAll(".grow-table tr").length === 10, "the growth panel: " + gp.out.textContent.slice(0, 150));
+      b.t.value = "5"; gp.go.click();
+      check(/Leave one box empty/.test(gp.out.textContent), "every box filled is explained");
+      gp.close();
+    }
     // Rate of change: average, instantaneous, tangent
     {
       const R = (f, a, b) => Object.fromEntries(w.NHRoc.study(f, a, b).lines);
@@ -2148,7 +2160,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 20 && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 21 && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));

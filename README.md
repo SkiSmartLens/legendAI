@@ -180,6 +180,8 @@ Extensions, each a full page.
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
 - **Binomial theorem** (Go anywhere): (2x − 3)⁵, (x/2 + 1)³ or (a² − 2b)³ expanded exactly, with the row of
   Pascal's triangle and each term's C(n, k).
+- **Growth and decay** (Go anywhere): compound interest, continuous growth (Pe^(rt)), half-life and doubling time;
+  fill in all but one box and it works out that one (often the time, with logarithms), with the steps and a table.
 - **Rate of change** (Go anywhere): f(x) and x = a (and b) for the average rate of change and secant line, the
   instantaneous rate (the tangent's slope, from the difference quotient) and the tangent line, corners, cusps and
   vertical tangents pointed out, and a graph of all three.
