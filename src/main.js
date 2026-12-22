@@ -1369,6 +1369,7 @@ async function sendChat(text, opts = {}) {
     startTurn(text, attachments);
     clearAttachment();
   }
+  await window.NHLinks?.add(current.items[current.items.length - 1], abort?.signal); // 0.8: linked pages (links.js)
   if (WEB) await refreshEngine().catch(() => {});
   const chat = current; // the answer belongs to this chat, even if the person opens another one meanwhile
   let who = modelName();
@@ -1696,6 +1697,7 @@ async function sendToolChat(text, opts) {
     startTurn(text, attachments);
     clearAttachment();
   }
+  await window.NHLinks?.add(current.items[current.items.length - 1], abort?.signal); // 0.8: linked pages (links.js)
   await window.NHWorking?.prepare(current, abort?.signal); // 0.8: summarize a chat too long to read (projectspage.js)
   await window.NHWorking?.recall(current, abort?.signal); // 0.8: what earlier chats in its project said, if it's on
   const msgs = chatMessages();

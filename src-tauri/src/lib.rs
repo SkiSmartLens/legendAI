@@ -1488,6 +1488,7 @@ pub fn run() {
             websearch::web_search_get,
             websearch::web_search_set,
             websearch::web_search,
+            websearch::web_page,
             websearch::web_open,
             licence::licence_status,
             licence::licence_enter,

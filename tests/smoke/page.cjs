@@ -98,6 +98,7 @@ const invoke = async (cmd, args = {}) => {
     case "save_text_file": calls.saved = args; return true;
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
     case "folder_new_files": return calls.newFiles ? calls.newFiles.splice(0) : [];
+    case "web_page": calls.pages = (calls.pages || 0) + 1; return "Blue whales are the largest animals ever known. They can be thirty metres long and weigh as much as two hundred tonnes.";
     case "folder_search": return [{ rel: "notes/sea.md", line: 3, kind: "text", text: "The blue whale is the largest animal.", score: 1 }];
     default: return null;
   }
@@ -1188,6 +1189,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cloudReply = was;
     const note = w.document.querySelector("#messages .check-note");
     check(note && /Second look by Claude Best/.test(note.textContent) && /it is 4/.test(note.textContent), "the second look shows under the answer: " + (note?.textContent || "none"));
+  }
+  // A link in a question: its page is read (web search on) and goes with the question
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    w.NHRoute.setMode("manual");
+    w.NHRoute.choose(null);
+    run("wsOn = false");
+    $("#prompt").value = "What does https://example.org/whales say?";
+    run("updateSend()");
+    $("#send").click();
+    await sleep(400);
+    check(!calls.pages && !run("current.items[0].files"), "with web search off, no page is read");
+    run("wsOn = true");
+    $("#prompt").value = "And https://example.org/whales. Sum it up.";
+    run("updateSend()");
+    $("#send").click();
+    await sleep(500);
+    const q = run("current.items.filter((it) => it.role === 'user').pop()");
+    check(calls.pages === 1 && q.files?.[0]?.name === "Page: example.org/whales" && /largest animals/.test(q.files[0].text), "the linked page goes with the question: " + JSON.stringify(q.files?.map((f) => f.name)));
+    run("wsOn = false");
   }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));

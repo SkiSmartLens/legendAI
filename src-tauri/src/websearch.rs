@@ -98,6 +98,16 @@ pub async fn web_search(app: AppHandle, query: String, pages: Option<usize>, pag
     .map_err(|e| e.to_string())?
 }
 
+/// 0.8: the text of one web page whose link the person typed in a question (only while web search is on).
+#[tauri::command]
+pub async fn web_page(app: AppHandle, url: String, chars: Option<usize>) -> Result<String, String> {
+    if !load(&app).enabled {
+        return Err("Web search is off. Turn it on in Settings first.".into());
+    }
+    let chars = chars.unwrap_or(12000).clamp(300, 20000);
+    tauri::async_runtime::spawn_blocking(move || page_text(&url, chars)).await.map_err(|e| e.to_string())?
+}
+
 /// Opens a source link in the person's own browser (never inside the app window).
 #[tauri::command]
 pub fn web_open(app: AppHandle, url: String) -> Result<(), String> {
