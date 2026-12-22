@@ -12,16 +12,25 @@
   const clean = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x.text === "string" && typeof x.id === "string") : []);
   let list = [];
   const kv = window.NHStore?.kv;
+  // The saved list, read once (a backup waits for it). Nothing is written to the database until it was
+  // read: a write before then would replace the saved answers with this session's.
+  let readOk = !kv;
+  let ready = Promise.resolve();
   if (!kv) { try { list = clean(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch { list = []; } }
   else {
-    kv.adopt("saved", KEY).then((v) => {
+    ready = kv.adopt("saved", KEY).then((v) => {
       const have = new Set(list.map((x) => x.id)); // saved before the database answered
       list = [...list, ...clean(v).filter((x) => !have.has(x.id))].slice(0, MAX);
+      readOk = true;
     }).catch((e) => console.error("Saved answers couldn't be read", e));
   }
   /** Writes the list; false when it couldn't be kept. */
   async function store() {
-    if (kv) { try { await kv.set("saved", list.slice(0, MAX)); return true; } catch { return false; } }
+    if (kv) {
+      await ready;
+      if (!readOk) return false; // the saved list couldn't be read: not written over
+      try { await kv.set("saved", list.slice(0, MAX)); return true; } catch { return false; }
+    }
     let text = JSON.stringify(list.slice(0, MAX));
     while (text.length > LOCAL_MAX && list.length > 1) { list.pop(); text = JSON.stringify(list); }
     try { localStorage.setItem(KEY, text); return true; } catch { return false; }
@@ -31,6 +40,8 @@
   async function add(entry, keep = false) {
     const text = String(entry.text || "").trim().slice(0, 40000);
     if (!text) return "failed";
+    await ready;
+    if (!readOk) return "unread";
     if (list.some((x) => x.text === text && x.chat === entry.chat)) return "already";
     const id = keep && typeof entry.id === "string" && !list.some((x) => x.id === entry.id) ? entry.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const ts = keep && Number.isFinite(entry.ts) && entry.ts > 0 ? entry.ts : Date.now();
@@ -60,7 +71,7 @@
         const at = rows.indexOf(bubble.closest(".msg"));
         for (let i = at - 1; i >= 0 && !q; i--) if (rows[i].classList.contains("user")) q = (rows[i].querySelector(".bubble")?.textContent || "").trim();
         const got = await add({ text, question: q, title: c.title, chat: c.id, project: c.project, private: c.private });
-        setToast(got === "saved" ? "Saved. Find it under Knowledge → Saved." : got === "already" ? "That answer is saved already." : "There's no room left to save answers. Remove some under Knowledge → Saved.", 6000);
+        setToast(got === "saved" ? "Saved. Find it under Knowledge → Saved." : got === "already" ? "That answer is saved already." : got === "unread" ? "Your saved answers couldn't be read, so this one wasn't saved. Restart New Horizon and try again." : "There's no room left to save answers. Remove some under Knowledge → Saved.", 6000);
       },
     }];
   }
@@ -106,5 +117,5 @@
     }
   }
 
-  window.NHSaved = { add, remove, answerItems, manage, get list() { return list; } };
+  window.NHSaved = { add, remove, answerItems, manage, ready, get list() { return list; }, get readOk() { return readOk; } };
 })();

@@ -85,7 +85,7 @@ const invoke = async (cmd, args = {}) => {
       if (args.path === "/health") { setTimeout(() => { args.onEvent.onmessage({ status: 200 }); args.onEvent.onmessage({ data: "{}" }); args.onEvent.onmessage({ end: true }); }, 1); return; }
       calls.local = (calls.local || 0) + 1; answer(args.onEvent, args.body, localReply); return;
     case "store_load": return new Uint8Array(0);
-    case "store_save": return;
+    case "store_save": calls.saves = (calls.saves || 0) + 1; if (calls.failSave) { calls.failSave--; throw new Error("disk busy"); } return;
     case "store_kv_get": return kv[args.key] ?? null;
     case "store_kv_set": kv[args.key] = args.value; return;
     case "store_search": return [];
@@ -1810,7 +1810,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(300);
     check(JSON.parse(calls.abText || "{}").newHorizonBackup === 1 && /Weekly backups go to \/backups/.test(w.document.querySelector(".auto-backup")?.textContent || ""), "choosing a folder backs up at once and turns it on");
     check((await w.NHBackup.autoRun(false)) === null, "and not again the same week");
+    // A saved answer from a chat kept on this computer stays out of the weekly backup (but not a backup by hand)
+    await w.NHSaved.add({ text: "secret saved answer", private: true });
+    await w.NHBackup.autoRun(true);
+    check(!/secret saved answer/.test(calls.abText) && (await w.NHBackup.make()).saved.some((x) => x.text === "secret saved answer"), "a private saved answer is left out of the weekly backup only");
+    await w.NHSaved.remove(w.NHSaved.list.find((x) => x.text === "secret saved answer").id);
+    // Local only for the whole app: nothing goes to the folder
+    run("window.NH_STORE_DAMAGED = true");
+    const why = {};
+    check((await w.NHBackup.autoRun(true, why)) === null && /couldn't be read at the start/.test(why.text), "no weekly backup after a damaged start");
+    run("window.NH_STORE_DAMAGED = false");
     w.NHShell.go("chat");
+  }
+  // A save that fails is tried again, and a quit waits for it
+  {
+    const before = calls.saves || 0;
+    calls.failSave = 1;
+    w.NHStore.save("smoketest", () => "[]");
+    await w.NHStore.flush("test");
+    check((calls.saves || 0) - before === 2 && !calls.failSave, "a failed save is written on the next try: " + ((calls.saves || 0) - before));
   }
   // Practice partners start a chat with a role
   {

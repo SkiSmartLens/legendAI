@@ -102,11 +102,17 @@
     let made;
     try { made = make(); } catch (e) { console.error(e); return Promise.resolve(); }
     s.writing = bytesOf(made, now).then((bytes) => write(name, bytes)).then(
-      () => { s.failed = false; },
-      (e) => { if (!s.failed) api.onError?.(name, e); s.failed = true; },
+      () => { s.failed = false; s.retry = 0; },
+      (e) => {
+        if (!s.failed) api.onError?.(name, e);
+        s.failed = true;
+        // Not written: it still waits (so a quit is held and flush() tries again), and is tried again later.
+        if (!s.make) { s.make = make; s.first = Date.now(); }
+        s.retry = Math.min((s.retry || 1000) * 2, 60_000);
+      },
     ).finally(() => {
       s.writing = null;
-      if (s.make && !s.timer) s.timer = setTimeout(() => run(name), DELAY);
+      if (s.make && !s.timer) s.timer = setTimeout(() => run(name), s.failed ? s.retry : DELAY);
       tellDirty();
     });
     return s.writing;

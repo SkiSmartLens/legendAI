@@ -34,15 +34,30 @@ pub struct State {
 fn state_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("autobackup.json"))
 }
+/// One change to the state at a time: a backup being written must not put back a folder that was turned off
+/// or changed while it wrote.
+static STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn load<R: Runtime>(app: &AppHandle<R>) -> State {
-    state_path(app).ok().and_then(|p| fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    // Written like the app's other settings files (a cut-short file falls back to its last good copy).
+    state_path(app).ok().and_then(|p| crate::store::read_file(&p)).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
+
 fn store<R: Runtime>(app: &AppHandle<R>, s: &State) -> Result<(), String> {
     let p = state_path(app)?;
     if let Some(d) = p.parent() {
         fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    fs::write(&p, serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    crate::store::write_file(&p, &serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?, false).map_err(|e| e.to_string())
+}
+
+/// Reads, changes and stores the state under the lock.
+fn change<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut State)) -> Result<State, String> {
+    let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = load(app);
+    f(&mut s);
+    store(app, &s)?;
+    Ok(s)
 }
 
 #[tauri::command]
@@ -59,50 +74,55 @@ pub async fn autobackup_pick<R: Runtime>(app: AppHandle<R>) -> Result<Option<Sta
     if !p.is_dir() {
         return Err("That isn't a folder.".into());
     }
-    let mut s = load(&app);
-    s.dir = Some(p.to_string_lossy().to_string());
-    s.last = 0; // the first backup is made now
-    s.error = None;
-    if s.id.is_empty() {
-        s.id = new_id();
-    }
-    store(&app, &s)?;
+    let s = change(&app, |s| {
+        s.dir = Some(p.to_string_lossy().to_string());
+        s.last = 0; // the first backup is made now
+        s.error = None;
+        if s.id.is_empty() {
+            s.id = new_id();
+        }
+    })?;
     Ok(Some(s))
 }
 
 #[tauri::command]
 pub fn autobackup_off<R: Runtime>(app: AppHandle<R>) -> Result<State, String> {
-    let mut s = load(&app);
-    s.dir = None;
-    store(&app, &s)?;
-    Ok(s)
+    change(&app, |s| s.dir = None)
 }
 
 /// Writes one backup (the page's backup JSON) into the chosen folder as "New Horizon backup <date>.nhbackup.json"
 /// and keeps the newest five there. `date` is the person's own date (YYYY-MM-DD).
 #[tauri::command]
 pub async fn autobackup_write<R: Runtime>(app: AppHandle<R>, text: String, date: String, now: u64) -> Result<State, String> {
-    let mut s = load(&app);
+    let s = change(&app, |s| {
+        if s.id.is_empty() {
+            s.id = new_id();
+        }
+    })?;
     let dir = s.dir.clone().ok_or("Automatic backups are off.")?;
-    if s.id.is_empty() {
-        s.id = new_id();
-    }
-    match write_into(Path::new(&dir), &text, &date, &s.id) {
-        Ok(name) => {
-            s.last = now;
-            s.file = Some(name);
-            s.error = None;
-            store(&app, &s)?;
-            Ok(s)
+    let id = s.id.clone();
+    // The write may take a while (a big file, a slow USB stick), so the state isn't locked meanwhile. What is
+    // stored after it is the state as it is then: turned off or moved to another folder meanwhile stays so.
+    let result = tauri::async_runtime::spawn_blocking(move || write_into(Path::new(&dir), &text, &date, &id)).await.map_err(|e| e.to_string())?;
+    let wrote_to = s.dir.clone();
+    let after = change(&app, |s| {
+        if s.dir != wrote_to {
+            return;
         }
-        Err(e) => {
-            // Kept, so the page tells it once and tries again the next day rather than every few hours.
-            s.error = Some(e.clone());
-            s.last = now.saturating_sub(6 * 86_400_000);
-            store(&app, &s)?;
-            Err(e)
+        match &result {
+            Ok(name) => {
+                s.last = now;
+                s.file = Some(name.clone());
+                s.error = None;
+            }
+            Err(e) => {
+                // Kept, so the page tells it once and tries again the next day rather than every few hours.
+                s.error = Some(e.clone());
+                s.last = now.saturating_sub(6 * 86_400_000);
+            }
         }
-    }
+    })?;
+    result.map(|_| after)
 }
 
 /// Six letters and digits from the clock and the process (no randomness crate needed; it only has to differ
@@ -142,11 +162,30 @@ pub fn write_into(dir: &Path, text: &str, date: &str, id: &str) -> Result<String
     let tail = format!(" {id}{SUFFIX}");
     let name = format!("{PREFIX}{date}{tail}");
     let tmp = dir.join(format!("{name}.tmp"));
-    fs::write(&tmp, text).map_err(|e| format!("Couldn't write the backup (is the disk full?): {e}"))?;
+    // On the disk (not only in its cache) before it takes its name, and read back whole before any older
+    // backup is removed: a USB stick pulled or a power cut now must not leave only a broken newest file.
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Couldn't write the backup (is the disk full?): {e}"));
+    }
     fs::rename(&tmp, dir.join(&name)).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("Couldn't write the backup: {e}")
     })?;
+    #[cfg(unix)]
+    if let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    let back = fs::read(dir.join(&name)).map_err(|e| format!("Couldn't read the backup back: {e}"))?;
+    if back.len() != text.len() || serde_json::from_slice::<serde_json::Value>(&back).is_err() {
+        return Err("The backup didn't read back whole, so the older ones were kept.".into());
+    }
     // The newest five stay. Only files this writes are looked at (the name has the date, so they sort by it).
     let mut ours: Vec<String> = fs::read_dir(dir)
         .map_err(|e| e.to_string())?

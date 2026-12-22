@@ -433,6 +433,7 @@ async function loadStored() {
   if (c || p) {
     NHStore.onError = (what, err) => setToast(`Couldn't save your ${what}: ${err}`, 9000);
     if (c) NHStore.note?.().then((n) => n && setToast(n, 12000));
+    if (c?.damaged || p?.damaged) window.NH_STORE_DAMAGED = true;
     if (c?.damaged || p?.damaged) setToast("Your saved chats couldn't be read, so New Horizon started with what it could keep. The damaged file was kept in the app's data folder.", 12000);
   }
   if (storeWaiting.chats) saveChats();
@@ -3182,8 +3183,9 @@ function deleteProject(id) {
   if (!confirm(`Delete the project "${pr.name}"?${n ? ` Its ${n} chat${n > 1 ? "s" : ""} stay in your list.` : ""}${window.NHTrash ? ` You can put it back from Knowledge → Recently deleted for ${NHTrash.DAYS} days.` : ""}`)) return;
   window.NHTrash?.putProject(pr, chats.filter((c) => c.project === id).map((c) => c.id));
   projects = projects.filter((x) => x.id !== id);
-  chats.forEach((c) => { if (c.project === id) delete c.project; });
-  if (current.project === id) delete current.project;
+  // Its chats were kept on this computer: they stay so (out of cloud models and weekly backups).
+  chats.forEach((c) => { if (c.project === id) { delete c.project; if (pr.localOnly) c.private = true; } });
+  if (current.project === id) { delete current.project; if (pr.localOnly) current.private = true; }
   if (activeProject === id) activeProject = null;
   saveProjects();
   saveChats();

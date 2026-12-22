@@ -10,8 +10,18 @@
    *  projects (with their chats) stay out of it. */
   async function make(opts = {}) {
     await window.NHWorkflows?.ready?.(); // this computer's workflows are read when first needed
+    await window.NHSaved?.ready; // and saved answers
     const localProj = new Set((typeof projects !== "undefined" ? projects : []).filter((p) => opts.auto && p.localOnly).map((p) => p.id));
-    const list = (typeof chats !== "undefined" ? chats : []).filter((c) => !opts.auto || (!c.private && !localProj.has(c.project))).map((c) => slimChat(c, false));
+    const allChats = typeof chats !== "undefined" ? chats : [];
+    const list = allChats.filter((c) => !opts.auto || (!c.private && !localProj.has(c.project))).map((c) => slimChat(c, false));
+    /** A saved answer that may go into the weekly backup: not from a chat kept on this computer (then or now),
+     *  nor from a Local only project (as NHReview.forBackup does for cards). */
+    const savedOk = (x) => {
+      if (!opts.auto) return true;
+      if (x.private) return false;
+      const chat = x.chat ? allChats.find((c) => c.id === x.chat) : null;
+      return !chat?.private && !localProj.has(x.project) && !localProj.has(chat?.project);
+    };
     const projs = (typeof projects !== "undefined" ? projects : []).filter((p) => !localProj.has(p.id)).map(({ cloudOk, ...rest }) => rest); // which providers may read a project is this computer's choice
     return {
       newHorizonBackup: VERSION,
@@ -21,7 +31,7 @@
       memory: typeof memory === "object" ? { on: memory.on, facts: memory.facts.slice() } : null,
       workflows: (window.NHWorkflows?.flows || []).map((w) => JSON.parse(JSON.stringify(w))),
       prompts: (window.NHPrompts?.all() || []).filter((p) => p.own).map(({ name, text }) => ({ name, text })),
-      saved: (window.NHSaved?.list || []).map((x) => ({ ...x })), // saved answers (saved.js)
+      saved: (window.NHSaved?.list || []).filter(savedOk).map((x) => ({ ...x })), // saved answers (saved.js)
       cards: window.NHReview ? (await NHReview.ready, NHReview.forBackup(!!opts.auto)) : [], // review cards (review.js)
     };
   }
@@ -83,8 +93,17 @@
     return got.skipped === 1 ? `${added} 1 thing already here was left as it is.` : `${added} ${got.skipped} things already here were left as they are.`;
   }
 
+  /** Why a backup made now would be missing things, or "" when it's complete. */
+  function notReady() {
+    if (typeof chatStore !== "undefined" && (chatStore === "loading" || projectStore === "loading")) return "Your chats are still loading. Try again in a moment.";
+    if (window.NHSaved && !NHSaved.readOk && window.NHStore?.kv) return "Your saved answers couldn't be read, so a backup now would leave them out. Restart New Horizon and try again.";
+    return "";
+  }
   /** The backup, or null when the save was cancelled. */
   async function save() {
+    await window.NHSaved?.ready;
+    const why = notReady();
+    if (why) throw new Error(why);
     const d = await make();
     const day = new Date().toISOString().slice(0, 10);
     const ok = await saveText(`New Horizon backup ${day}.nhbackup.json`, JSON.stringify(d));
@@ -118,7 +137,13 @@
   async function autoRun(force, why) {
     if (!call || window.NH_WEB) return null;
     if (autoBusy) { if (why) why.text = "A backup is being written already."; return null; }
-    if (typeof chatStore !== "undefined" && chatStore === "loading") { if (why) why.text = "Your chats are still loading. Try again in a moment."; return null; }
+    // Never from a partly read or damaged start: the new file would replace the good ones in the rotation.
+    await window.NHSaved?.ready;
+    const notYet = notReady()
+      || (typeof chatStore !== "undefined" && (chatStore !== "file" || projectStore !== "file") ? "Your chats couldn't be read from their file this time, so no weekly backup is made until they can." : "")
+      || (window.NH_STORE_DAMAGED ? "Your saved chats couldn't be read at the start, so weekly backups wait until New Horizon starts normally again." : "")
+      || (window.NHRoute?.localOnly?.(null, null) ? "Local only is on for the whole app, so nothing is copied to the backup folder. Use Back up everything to save a file yourself." : "");
+    if (notYet) { if (why) why.text = notYet; return null; }
     let st;
     try { st = await call("autobackup_get"); } catch { return null; }
     if (!st?.dir || (!force && Date.now() - (st.last || 0) < WEEK)) return null;
@@ -128,8 +153,14 @@
       return await call("autobackup_write", { text: JSON.stringify(d), date: localDay(), now: Date.now() });
     } catch (e) {
       console.error("Automatic backup", e);
-      // Said once a day at most (the app waits a day before trying again); Knowledge shows it too.
-      if (typeof setToast === "function") setToast(`The weekly backup couldn't be written: ${e?.message || e}`, 9000);
+      // Said once a day at most (the app waits a day before trying again when it was the writing that failed;
+      // the day is kept here for a failure before that); Knowledge shows it too.
+      let told = "";
+      try { told = localStorage.getItem("nh-autobackup-told") || ""; } catch { /* */ }
+      if (why || told !== localDay()) {
+        try { localStorage.setItem("nh-autobackup-told", localDay()); } catch { /* */ }
+        if (typeof setToast === "function") setToast(`The weekly backup couldn't be written: ${e?.message || e}`, 9000);
+      }
       if (why) why.text = String(e?.message || e);
       return null;
     } finally { autoBusy = false; }

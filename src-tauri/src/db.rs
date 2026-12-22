@@ -36,6 +36,16 @@ const SCHEMA: i64 = 1;
 static OPEN: Mutex<Option<HashMap<PathBuf, Connection>>> = Mutex::new(None);
 /// "Your saved chats couldn't be read, so the backup from ... is in use", once per session.
 static RESTORED: Mutex<Option<String>> = Mutex::new(None);
+/// Started without the saved chats (a damaged database and no usable backup): the empty database must
+/// never be copied over newhorizon.db.bak this session.
+static STARTED_EMPTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether an error opening the database means the file itself is damaged. Anything else (busy, locked by
+/// another program, no permission, a disk error) is tried again and then reported, and the file is left
+/// where it is: moving it aside would start the app without the chats it still holds.
+fn is_damage(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if matches!(f.code, rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase))
+}
 
 fn with<T>(dir: &Path, f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {
     let mut guard = OPEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -95,8 +105,19 @@ fn open(dir: &Path) -> Result<Connection, String> {
         setup(&c)?;
         Ok(c)
     };
-    match try_open(&path) {
+    let mut opened = try_open(&path);
+    for wait in [200u64, 600, 1500] {
+        match &opened {
+            Err(e) if !is_damage(e) => {
+                std::thread::sleep(Duration::from_millis(wait));
+                opened = try_open(&path);
+            }
+            _ => break,
+        }
+    }
+    match opened {
         Ok(c) => Ok(c),
+        Err(first) if !is_damage(&first) => Err(format!("Couldn't open your saved chats ({first}). They were left as they are; restart New Horizon to try again.")),
         Err(first) => {
             eprintln!("The database couldn't be opened ({first}); keeping it aside.");
             let kept = format!("{FILE}.damaged-{}", crate::store::stamp());
@@ -122,6 +143,7 @@ fn open(dir: &Path) -> Result<Connection, String> {
             *RESTORED.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!(
                 "Your saved chats couldn't be read, so New Horizon started without them. The damaged file was kept as {kept} in the app's data folder."
             ));
+            STARTED_EMPTY.store(true, std::sync::atomic::Ordering::SeqCst);
             try_open(&path).map_err(|e| format!("Couldn't open the database: {e}"))
         }
     }
@@ -138,7 +160,7 @@ fn backup_later(dir: &Path) {
     let dir = dir.to_path_buf();
     let bak = dir.join(format!("{FILE}.bak"));
     let fresh = fs::metadata(&bak).and_then(|m| m.modified()).ok().and_then(|m| SystemTime::now().duration_since(m).ok()).is_some_and(|age| age < BACKUP_EVERY);
-    if fresh || cfg!(test) {
+    if fresh || cfg!(test) || STARTED_EMPTY.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || {

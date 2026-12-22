@@ -17,19 +17,32 @@
   const thing = (x) => x.chat || x.project;
   const fresh = (x) => x && typeof x === "object" && thing(x) && typeof thing(x).id === "string" && Number.isFinite(x.deletedAt) && Date.now() - x.deletedAt < DAYS * DAY;
 
+  // Written only once the saved list has been read: writing before would replace it with what this
+  // session deleted so far. Until then (or while it can't be read) deletes wait here and are kept in memory.
+  let read = false;
+  let pending = false;
   function write() {
     list = list.filter(fresh).slice(0, MAX);
+    if (!read) { pending = true; return; }
     store.save("trash", () => ({ list: list.slice(), each: (x) => x }));
   }
-  {
+  let tries = 0;
+  function loadSaved() {
     store.load("trash", LS).then((r) => {
+      if (!r) throw new Error("not read");
       const have = new Set(list.map((x) => x.id)); // deleted before the database answered
-      const got = (r?.list || []).filter((x) => fresh(x) && !have.has(x.id));
-      const before = (r?.list || []).length;
+      const got = (r.list || []).filter((x) => fresh(x) && !have.has(x.id));
+      const before = (r.list || []).length;
       list = [...list, ...got].sort((a, b) => b.deletedAt - a.deletedAt).slice(0, MAX);
-      if (got.length !== before || have.size) write(); // drop what is past 30 days
-    }).catch((e) => console.error("Recently deleted couldn't be read", e));
+      read = true;
+      if (got.length !== before || have.size || pending) write(); // drop what is past 30 days
+      pending = false;
+    }).catch((e) => {
+      console.error("Recently deleted couldn't be read", e);
+      if (++tries < 6) setTimeout(loadSaved, 30_000 * tries); // tried again; nothing is written meanwhile
+    });
   }
+  loadSaved();
 
   /** Keeps chats that were just taken out of `chats`. */
   function put(gone) {
