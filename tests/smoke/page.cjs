@@ -1296,6 +1296,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const note = w.document.querySelector("#messages .check-note");
     check(note && /Second look by Claude Best/.test(note.textContent) && /it is 4/.test(note.textContent), "the second look shows under the answer: " + (note?.textContent || "none"));
   }
+  // Change this answer: a follow-up as if typed, the draft kept
+  {
+    await sleep(300);
+    const bubbles = w.document.querySelectorAll("#messages .msg.ai .bubble");
+    const last = bubbles[bubbles.length - 1];
+    const items = w.NHAdjust.answerItems(last);
+    check(items.length === 1 && items[0].name === "Change this answer" && (bubbles.length < 2 || !w.NHAdjust.answerItems(bubbles[0]).length), "the last answer offers Change this answer");
+    const before = run("current.items.length");
+    $("#prompt").value = "my half-written draft";
+    items[0].run();
+    await sleep(20);
+    const simpler = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((x) => /^Simpler/.test(x.textContent));
+    check(!!simpler, "Change this answer offers ways: " + [...w.document.querySelectorAll(".pop-menu .mi-name")].map((x) => x.textContent).join(", "));
+    simpler?.click();
+    await sleep(400);
+    const asked = run("current.items.filter((it) => it.role === 'user').pop().content");
+    check(run("current.items.length") > before && /more simply/.test(asked) && $("#prompt").value === "my half-written draft", "it asks as the next message and keeps the draft: " + asked);
+    $("#prompt").value = "";
+    run("updateSend()");
+  }
   // A link in a question: its page is read (web search on) and goes with the question
   {
     w.NHShell.go("chat");
