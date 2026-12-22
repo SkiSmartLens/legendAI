@@ -148,6 +148,10 @@ Extensions, each a full page.
 - **Reading level** beside the canvas's word count, and unsent text in the message box is kept when the app closes.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
+- **Citations** (Go anywhere → Cite a web page, or a project's Sources): paste links and New Horizon reads the
+  author, title, site and date from each page and writes MLA 9, APA 7 or Chicago entries you can fix by hand. Copy
+  the list, save it as a Word document with hanging indents, or press **Cite** in the canvas to put "(Doe)" or
+  "(Doe, 2024)" at the cursor and the Works Cited list at the end. Sources outside a project stay on this computer.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
   Outlook or Apple Calendar, each with a reminder at 6 PM the evening before.
 - **Recordings become text:** attach a lecture, meeting or voice memo (.mp3, .m4a, .wav and more) and the offline
@@ -338,7 +342,7 @@ summarize or answer questions about the page you're on (long pages are read in p
 type, scroll and open addresses for you, with an Allow / Don't allow card before each step (never in
 password or card fields). **Use open tabs** reads several tabs at once to compare or sum them up, and while
 acting it can switch, open, close or group tabs, each after you allow it. While it's connected, Workspace and
-Coder open web pages in your own browser too. It reconnects by itself and updates itself when the app updates.
+Coder open web pages in your own browser too. It reconnects by itself and updates itself when the app updates. After updating to 0.8.0, connect it once more (the connect page gives it a second key for tabs).
 The private-link chat page is under **More** in the same panel.
 Details: docs/BROWSER.md.
 

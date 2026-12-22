@@ -111,6 +111,8 @@ function canvasButtons() {
   if (quick) { quick.hidden = !canvas || !!canvas.code || !cv.text.value.trim(); for (const b of quick.children) b.disabled = !!canvas?.busy; }
   const word = $("canvas-docx");
   if (word) word.hidden = !canvas || !!canvas.code || !window.NHDocx || !invoke || WEB; // 0.8: text, not code
+  const cite = $("canvas-cite");
+  if (cite) cite.hidden = !canvas || !!canvas.code || !window.NHCite; // 0.8: citations (cite.js)
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
   cv.go.disabled = !!canvas?.busy;
   cv.ask.disabled = !!canvas?.busy;
@@ -268,6 +270,7 @@ $("canvas-save").onclick = async (e) => {
     : fileNameFor(current.title, "md");
   try { await saveText(name, cv.text.value); } catch (err) { alert("Couldn't save: " + err); }
 };
+$("canvas-cite").onclick = (e) => window.NHCite?.canvasMenu(e.currentTarget, cv.text);
 $("canvas-docx").onclick = () => {
   if (!canvas || !window.NHDocx) return;
   NHDocx.save(fileNameFor(current.title, "docx"), NHDocx.doc(current.title).markdown(cv.text.value));

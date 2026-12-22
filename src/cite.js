@@ -173,6 +173,32 @@
     return out.replace(/\s+/g, " ").replace(/([^.])\.\.(?!\.)/g, "$1.");
   }
 
+  /** In-text citation: MLA (Doe), APA (Doe, 2024), Chicago author-date (Doe 2024); a title when no author. */
+  function inText(src, style = "mla") {
+    const names = (src.authors || []).map((a) => (src.site && String(a).trim().toLowerCase() === String(src.site).trim().toLowerCase() ? { org: String(a).trim() } : splitName(a))).filter(Boolean);
+    const lastOf = (n) => n.org || n.last;
+    const d = parseDate(src.date);
+    const raw = String(src.title || "").trim();
+    const short = raw.split(/[:?!.]/)[0].split(" ").slice(0, 4).join(" ");
+    let who = "";
+    if (names.length === 1) who = lastOf(names[0]);
+    else if (names.length === 2) who = `${lastOf(names[0])} ${style === "apa" ? "&" : "and"} ${lastOf(names[1])}`;
+    else if (names.length > 2) who = `${lastOf(names[0])} et al.`;
+    if (style === "apa") return `(${who || `*${sentenceCase(short)}*`}, ${d ? d.y : "n.d."})`;
+    if (style === "chicago") return `(${who || `“${titleCase(short)}”`}${d ? ` ${d.y}` : " n.d."})`;
+    return `(${who || `“${titleCase(short)}”`})`;
+  }
+  /** The sources the canvas cites from: the open chat's project's, else the ones kept without a project. */
+  const LOOSE = "nh-cite-sources";
+  function looseSources() {
+    try { const v = JSON.parse(localStorage.getItem(LOOSE) || "[]"); return Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []; } catch { return []; }
+  }
+  function keepLoose(list) { try { localStorage.setItem(LOOSE, JSON.stringify(list.slice(0, 200))); } catch { /* full */ } }
+  function sourcesHere() {
+    const p = typeof current === "object" && current?.project && typeof projects !== "undefined" ? projects.find((x) => x.id === current.project) : null;
+    return { project: p || null, list: p ? (p.sources || []) : looseSources() };
+  }
+
   /** The list, sorted as works-cited lists are (by the entry's first letters, quotes and "The" set aside). */
   function sorted(list, style) {
     const key = (t) => t.replace(/^[“"*]+/, "").replace(/^(the|a|an)\s+/i, "").toLowerCase();
@@ -249,8 +275,9 @@
     p.append(box, row, msg, list, out);
     o.appendChild(p);
     document.body.appendChild(o);
-    const sources = project ? (project.sources ||= []) : [];
-    const keep = () => { if (project && typeof saveProjects === "function") saveProjects(); };
+    // Without a project the sources are kept on this computer too, for citing in the canvas.
+    const sources = project ? (project.sources ||= []) : looseSources();
+    const keep = () => { if (project) { if (typeof saveProjects === "function") saveProjects(); } else keepLoose(sources); };
     const close = () => { o.remove(); document.removeEventListener("keydown", esc, true); };
     const esc = (e) => { if (e.key === "Escape" && !o.querySelector(".cite-edit")) { e.preventDefault(); close(); } };
     document.addEventListener("keydown", esc, true);
@@ -347,5 +374,28 @@
     box.focus();
   }
 
-  window.NHCite = { format, sorted, parseDate, splitName, open, read, heading, STYLES };
+  /** The canvas's Cite button: an in-text citation at the cursor, or the list at the end. */
+  function canvasMenu(btn, textarea) {
+    const { project, list } = sourcesHere();
+    const st = pickedStyle;
+    const insert = (t) => {
+      textarea.focus();
+      const plain = asPlain(t);
+      if (!document.execCommand?.("insertText", false, plain)) textarea.setRangeText(plain, textarea.selectionStart, textarea.selectionEnd, "end");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const items = list.slice(0, 12).map((s) => ({ name: asPlain(inText(s, st)), sub: String(s.title || s.url || "").slice(0, 70), run: () => insert(` ${inText(s, st)}`) }));
+    if (list.length) {
+      items.push({ name: `Add the ${heading(st)} list at the end`, sub: `${list.length} source${list.length > 1 ? "s" : ""}, ${STYLES[st]}`, run: () => {
+        const at = textarea.value.length;
+        textarea.focus();
+        textarea.setSelectionRange(at, at);
+        insert(`\n\n${heading(st)}\n\n${sorted(list, st).map(asPlain).join("\n\n")}\n`);
+      } });
+    }
+    items.push({ name: list.length ? "Add or fix sources…" : "Add sources to cite…", sub: project ? `Kept with ${project.name}` : "Kept on this computer", run: () => open(project) });
+    NHShell.popMenu(btn, items, `Cite (${STYLES[st]})`);
+  }
+
+  window.NHCite = { format, inText, sorted, parseDate, splitName, open, read, heading, canvasMenu, STYLES };
 })();

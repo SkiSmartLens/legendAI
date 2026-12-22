@@ -190,6 +190,9 @@ models. See README.md for features and build steps.
 - Engine: one download per model id; no delete while downloading or starting (ENGINE_START); idle unload re-checks
   under WAKE; the Qwen 4 adapter is hash-checked.
 - CI also runs `cargo check --lib` with speech (listen) on Linux; the tests leave that feature out.
+- Citations: src/cite.js (NHCite) formats MLA 9 / APA 7 / Chicago from `web_meta` (websearch.rs, public pages only);
+  sources live in project.sources, or localStorage "nh-cite-sources" with no project; the canvas Cite button
+  (`canvasMenu`) inserts with execCommand("insertText") so Ctrl+Z works. Word export uses docx.js `hanging`.
 
 ## 0.7.1: groundwork from the audit (branch nh-071)
 - One way to ask a model: src/ask.js `NHAsk.post/read` (SSE parsing, stop, raw JSON fallback) used by main.js

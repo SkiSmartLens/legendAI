@@ -1845,6 +1845,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(run("projects.find((x) => x.id === 'pcite').sources.length") === 1 && [...panel.querySelectorAll("button")].some((b) => b.textContent === "Copy the References list"), "the project keeps its sources");
     sel.value = "mla"; sel.dispatchEvent(new w.Event("change"));
     panel.querySelector(".close").click();
+    // The canvas cites from the open chat's project: an in-text citation at the cursor, then the list
+    run("current.project = 'pcite'; openCanvas({ text: 'Leaves turn red in fall.', code: false })");
+    check(!w.document.getElementById("canvas-cite").hidden, "the canvas offers Cite for writing");
+    const ta = w.document.getElementById("canvas-text");
+    ta.setSelectionRange(23, 23);
+    w.document.getElementById("canvas-cite").click();
+    const items = [...w.document.querySelectorAll(".pop-menu .mi-name")].map((x) => x.textContent);
+    check(items[0] === "(Doe)" && items.some((x) => x === "Add the Works Cited list at the end"), "it lists the project's sources: " + items.join(" | "));
+    w.document.querySelector(".pop-menu .menu-item").click();
+    check(ta.value === "Leaves turn red in fall (Doe).", "and puts the citation at the cursor: " + ta.value);
+    w.document.getElementById("canvas-cite").click();
+    [...w.document.querySelectorAll(".pop-menu .menu-item")].find((b) => /Works Cited/.test(b.textContent)).click();
+    check(/\n\nWorks Cited\n\nDoe, Jane Q\. “Why Leaves Change Color\.”/.test(ta.value), "and the Works Cited list at the end");
+    run("openCanvas({ text: 'x', code: true })");
+    check(w.document.getElementById("canvas-cite").hidden, "but not for code");
+    run("closeCanvas?.(); current.project = null");
     run("projects = projects.filter((x) => x.id !== 'pcite')");
   }
   // Weekly backups to a folder
