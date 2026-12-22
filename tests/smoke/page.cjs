@@ -1295,6 +1295,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cloudReply = was;
     const note = w.document.querySelector("#messages .check-note");
     check(note && /Second look by Claude Best/.test(note.textContent) && /it is 4/.test(note.textContent), "the second look shows under the answer: " + (note?.textContent || "none"));
+    // Against the web (web search on): results go to the model with the answer
+    run("wsOn = true");
+    cloudReply = "- The answer's claim is supported by [1].";
+    const b2 = [...w.document.querySelectorAll("#messages .msg.ai .bubble")].pop();
+    w.NHCheck.answerItems(b2)[0].run();
+    await sleep(30);
+    const webOpt = [...w.document.querySelectorAll(".pop-menu .menu-item")].find((x) => /Against the web/.test(x.textContent));
+    check(!!webOpt, "with web search on, an answer can be checked against the web");
+    webOpt?.click();
+    await sleep(500);
+    cloudReply = was;
+    run("wsOn = false");
+    const note2 = w.document.querySelector("#messages .check-note");
+    check(note2 && /Second look by the web \(read by /.test(note2.textContent), "the web check shows under the answer: " + (note2?.textContent || "none").slice(0, 120));
   }
   // Rate an answer: kept on it, counted for its model, taken back with a second press
   {
