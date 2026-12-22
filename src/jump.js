@@ -39,6 +39,7 @@
     if (window.NHMatrix) add("Action", "Matrices", () => NHMatrix.open(), "Determinant, inverse, RREF and products, exactly", 2);
     if (window.NHProb) add("Action", "Probability", () => NHProb.open(), "n choose r, binomial and normal distributions, z-scores", 2);
     if (window.NHStats) add("Action", "Describe data", () => NHStats.open(), "Mean, median, quartiles, standard deviation and a box plot", 2);
+    if (window.NHLogs) add("Action", "Logarithms", () => NHLogs.open(), "Expand or condense logs with the product, quotient and power rules", 2);
     if (window.NHIdentity) add("Action", "Is it an identity?", () => NHIdentity.open(), "Check two sides at hundreds of values, with a counterexample", 2);
     if (window.NHTri) add("Action", "Solve a triangle", () => NHTri.open(), "Law of Sines and Cosines, the ambiguous case, area", 2);
     if (window.NHUnit) add("Action", "Unit circle", () => NHUnit.open(), "Angles in degrees and radians with exact sin, cos and tan", 2);

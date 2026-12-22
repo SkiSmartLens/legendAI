@@ -2028,6 +2028,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(N("Can you check 3x + 2 = 14?") === "" && N("Verify that e^(i*pi) + 1 = 0") === "" && /only where both sides are defined/.test(N("Is ln(x^2) = 2ln(x) an identity?")) && /Radius: 5\/2/.test(N("Find the center and radius of the circle x^2 + y^2 = 6.25")) && /a circle/.test(N("Find the foci for problem 4. x^2 + y^2 = 16")) && /a circle/.test(N("Classify x^2 + y^2 = 9")) && N("Write y = 2(x - 1)^2 + 3 in standard form") === "" && N("Find the determinant of each: [[1,2],[3,4]], [[5,6],[7,8]]") === "" && N("How do I sort these players by rank? [[1, 90], [2, 85]]") === "", "math notes review cases: " + ["Can you check 3x + 2 = 14?", "Verify that e^(i*pi) + 1 = 0", "Classify x^2 + y^2 = 9", "Write y = 2(x - 1)^2 + 3 in standard form", "Find the determinant of each: [[1,2],[3,4]], [[5,6],[7,8]]", "How do I sort these players by rank? [[1, 90], [2, 85]]", "Find the center and radius of the circle x^2 + y^2 = 6.25"].map((q) => N(q).slice(0, 160)).join(" | "));
       check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
     }
+    // Logarithms
+    {
+      const L = w.NHLogs;
+      const e = (q) => { try { return L.expand(q).pretty; } catch (er) { return "ERR " + er.message; } };
+      const c = (q) => { try { return L.condense(q).pretty; } catch (er) { return "ERR " + er.message; } };
+      check(e("log_2(8x^3/y)") === "3 + 3log₂(x) - log₂(y)" && e("ln(x^2 sqrt(y)/z^3)") === "2ln(x) + (1/2)ln(y) - 3ln(z)" && e("ln(e^2 x)") === "2 + ln(x)" && e("log_3(x(x+1)^2)") === "2log₃(x+1) + log₃(x)" && /^ERR/.test(e("log(x+y)")), "logs expand: " + [e("log_2(8x^3/y)"), e("ln(x^2 sqrt(y)/z^3)"), e("log_3(x(x+1)^2)")].join(" | "));
+      check(c("2ln(x) + (1/2)ln(y) - 3ln(z)") === "ln(x²√y/z³)" && c("log(x) - 2log(x+1)") === "log(x/(x+1)²)" && L.condense("log_2(24) - log_2(3)").value === 3 && c("1/2 ln x - ln y + 1") === "ln(e√x/y)" && /same base/.test(c("log_2(x) + log_3(y)")), "logs condense: " + [c("2ln(x) + (1/2)ln(y) - 3ln(z)"), c("log(x) - 2log(x+1)"), c("1/2 ln x - ln y + 1")].join(" | "));
+      const lp = L.open("2ln(x) + ln(y)");
+      check(lp && /ln\(x²y\)/.test(w.document.querySelector(".logs-out")?.textContent || ""), "the Logarithms panel condenses what it's given");
+      lp?.close();
+    }
     // Is it an identity?
     {
       const I = (s) => w.NHIdentity.check(s);
@@ -2185,7 +2196,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 23 && names.includes("Is it an identity?") && names.includes("Sums (Σ)") && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 24 && names.includes("Logarithms") && names.includes("Is it an identity?") && names.includes("Sums (Σ)") && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));

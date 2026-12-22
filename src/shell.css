@@ -498,6 +498,12 @@
 .binom-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 .binom-table th, .binom-table td { padding: 2px 14px 2px 0; text-align: left; }
 
+/* Logarithms (logs.js) */
+.logs-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.logs-answer { margin: 10px 0 6px; }
+.logs-label { margin: 8px 0 2px; font-weight: 600; }
+.logs-rules { margin: 0 0 6px; padding-left: 20px; }
+
 /* Is it an identity? (identity.js) */
 .ident-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .ident-answer { margin: 10px 0 6px; }

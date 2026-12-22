@@ -206,6 +206,8 @@ Extensions, each a full page.
   z-scores, and the value at a percentile).
 - **Describe data** (Go anywhere): paste a list of numbers for the mean, median, mode, range, quartiles and IQR,
   both standard deviations (sample and population), outliers by the 1.5 × IQR rule, and a box plot.
+- **Logarithms** (Go anywhere): expand one log, like log₂(8x³/y) = 3 + 3log₂(x) − log₂(y), or condense a sum of
+  logs into one, with the rules used; each answer is checked at many positive values on the computer.
 - **Is it an identity?** (Go anywhere): two sides, like (1 − cos 2x)/2 = sin²x, compared at hundreds of values:
   very likely an identity, or not, with an x that shows it, and where either side isn't defined.
 - **Solve a triangle** (Go anywhere): any three of the sides and angles, with at least one side, and New Horizon

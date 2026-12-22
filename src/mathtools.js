@@ -7,6 +7,7 @@
     ["NHFunc", "Study a function", "Domain, zeros, asymptotes, turning points, transformations and a graph", () => window.NHFunc.open(), "Functions and graphs"],
     ["NHIneq", "Solve an equation or inequality", "Exact answers, a sign chart and interval notation", () => window.NHIneq.open(), "Algebra"],
     ["NHConic", "Conic sections", "Circles, ellipses, hyperbolas and parabolas in standard form", () => window.NHConic.open(), "Functions and graphs"],
+    ["NHLogs", "Logarithms", "Expand log₂(8x³/y) or condense 2ln x + ln y into one log", () => window.NHLogs.open(), "Algebra"],
     ["NHBinom", "Binomial theorem", "Expand (2x − 3)⁵ exactly, with Pascal's triangle", () => window.NHBinom.open(), "Algebra"],
     ["NHSys", "Systems of equations", "Two to four linear equations, solved exactly", () => window.NHSys.open(), "Algebra"],
     ["NHPoly", "Polynomials", "Long and synthetic division, rational zeros, factoring", () => window.NHPoly.open(), "Algebra"],
