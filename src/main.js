@@ -3020,7 +3020,8 @@ function deleteProject(id) {
   const pr = projects.find((x) => x.id === id);
   if (!pr) return;
   const n = chatsIn(id);
-  if (!confirm(`Delete the project "${pr.name}"?${n ? ` Its ${n} chat${n > 1 ? "s" : ""} stay in your list.` : ""}`)) return;
+  if (!confirm(`Delete the project "${pr.name}"?${n ? ` Its ${n} chat${n > 1 ? "s" : ""} stay in your list.` : ""}${window.NHTrash ? ` You can put it back from Knowledge → Recently deleted for ${NHTrash.DAYS} days.` : ""}`)) return;
+  window.NHTrash?.putProject(pr, chats.filter((c) => c.project === id).map((c) => c.id));
   projects = projects.filter((x) => x.id !== id);
   chats.forEach((c) => { if (c.project === id) delete c.project; });
   if (current.project === id) delete current.project;

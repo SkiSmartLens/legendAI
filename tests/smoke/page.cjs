@@ -1142,6 +1142,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.document.querySelector(".trash-row .btn-outline").click();
     await sleep(60);
     check(run(`chats.some((x) => x.id === ${JSON.stringify(id)})`) && !w.NHTrash.list.some((x) => x.id === id), "Put back returns it to the chats");
+    // and a deleted project, with its chats
+    const pid = run("projects[0].id"), pname = run("projects[0].name"), inIt = run(`chats.filter((c) => c.project === ${JSON.stringify(pid)}).length`);
+    run(`deleteProject(${JSON.stringify(pid)})`);
+    check(!run(`projects.some((p) => p.id === ${JSON.stringify(pid)})`) && w.NHTrash.list[0]?.project?.name === pname, "a deleted project goes to Recently deleted");
+    w.NHShell.redraw();
+    await sleep(60);
+    w.document.querySelector(".trash-row .btn-outline").click();
+    await sleep(60);
+    check(run(`projects.some((p) => p.id === ${JSON.stringify(pid)})`) && run(`chats.filter((c) => c.project === ${JSON.stringify(pid)}).length`) === inIt, "Put back returns the project and its chats: " + inIt);
     w.NHKnowledge.filter("all");
     w.NHShell.go("chat");
   }
