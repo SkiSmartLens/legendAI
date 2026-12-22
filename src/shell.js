@@ -121,7 +121,7 @@
   document.getElementById("new-chat")?.addEventListener("click", goChat);
   document.getElementById("history")?.addEventListener("click", (e) => { if (e.target.closest("button, a, [role=button], .h-item, li")) goChat(); });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && shown !== "chat" && !document.querySelector(".overlay:not([hidden])")) go("chat");
+    if (e.key === "Escape" && shown !== "chat" && !document.querySelector(".overlay:not([hidden])") && !e.target?.closest?.("input, textarea, select, [contenteditable]")) go("chat");
   });
 
   // ---------------- the badge: where answers run ----------------

@@ -288,7 +288,9 @@
     f.onsubmit = async (e) => {
       e.preventDefault();
       save.disabled = true;
-      const p = edit ? { ...strip(edit) } : { id: "", kind, name: "", base_url: "", models: [], enabled: true, monthly_limit: null, preset: preset.id === "custom" ? null : preset.id, key_for: null };
+      // The provider as it is now (models or the switch may have been saved while this form was open).
+      const now = edit ? (NHRoute.overview.providers || []).find((x) => x.id === edit.id) || edit : null;
+      const p = now ? { ...strip(now) } : { id: "", kind, name: "", base_url: "", models: [], enabled: true, monthly_limit: null, preset: preset.id === "custom" ? null : preset.id, key_for: null };
       p.name = name.value.trim();
       p.base_url = url.value.trim();
       p.kind = kind;
@@ -375,7 +377,7 @@
       tier.onchange = () => { m.tier = tier.value; };
       const box = (label, key) => { const l = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!m[key]; cb.onchange = () => { m[key] = cb.checked; }; l.append(cb, label); return l; };
       const del = el("button", "btn-outline small danger", "×"); del.type = "button"; del.title = "Remove this model"; del.setAttribute("aria-label", `Remove ${m.id}`);
-      del.onclick = () => { draft.splice(i, 1); r.remove(); };
+      del.onclick = () => { const k = draft.indexOf(m); if (k >= 0) draft.splice(k, 1); r.remove(); }; // its own model (indexes move after a removal)
       r.append(name, pin, pout, tier, box("tools", "tools"), box("pictures", "vision"), del);
       rows.appendChild(r);
     });

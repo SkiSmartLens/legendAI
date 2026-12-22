@@ -367,6 +367,7 @@
       area.rows = 12;
       area.style.width = "100%";
       area.value = ask.editable;
+      area.oninput = () => { ask.editable = area.value; }; // kept when the page is left and drawn again
       box.appendChild(area);
     } else if (ask.detail) {
       const pre = el("pre", null, ask.detail.slice(0, 20000));
@@ -446,8 +447,17 @@
     }
   }
 
-  async function coderStep(step, run, i) {
+  async function coderStep(step, run, i, signal) {
     const task = fill(step.task || "{{previous}}", run, i);
+    // A run that started by itself doesn't take over the chat while the person may be busy: it waits.
+    if (run.auto) {
+      run.steps[i].state = "waiting";
+      redrawRun();
+      const ok = await approval(null, "Hand this to Coder now? It opens Workspace mode in the chat.", task, signal, null, i);
+      run.steps[i].state = "running";
+      if (!ok) throw new Error("Not handed to Coder.");
+    }
+    if (els.prompt.value.trim() && els.prompt.value.trim() !== task.trim() && !confirm("Your message box has text in it. Replace it with the Coder task?")) throw new Error("Not handed to Coder: the message box had your text in it.");
     NHShell.go("chat");
     if (mode !== "work" && typeof setMode === "function") await setMode("work");
     if (mode !== "work") throw new Error("Coder needs Workspace mode (New Horizon Pro or a bigger model, or a cloud model with tools).");
@@ -509,7 +519,7 @@
               run.endedEarly = true;
               break;
             }
-          } else if (def.type === "coder") s.output = await coderStep(def, run, i);
+          } else if (def.type === "coder") s.output = await coderStep(def, run, i, abort.signal);
           else if (def.type === "save") s.output = await saveStep(def, run, i);
           if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
           s.state = "done";
@@ -728,7 +738,10 @@
       wf.description = desc.value.trim();
       wf.inputLabel = inl.value.trim();
       wf.project = proj.value || undefined;
-      wf.schedule = every.value ? { every: every.value, at: at.value || "08:00", input: sinp.value.trim(), last: wf.schedule?.last || Date.now() } : undefined;
+      // The newest last-run time (a run may have happened while this page was open), unless the time changed.
+      const same = orig?.schedule && orig.schedule.every === every.value && orig.schedule.at === (at.value || "08:00");
+      const last = same ? orig.schedule.last : wf.schedule?.last;
+      wf.schedule = every.value ? { every: every.value, at: at.value || "08:00", input: sinp.value.trim(), last: last || Date.now() } : undefined;
       // Files already in the folder don't start it: only those added or changed from now on.
       // The newest cursor (a run may have moved it while this page was open).
       const live = orig?.watch?.folder === watch.value ? orig.watch : null;
@@ -862,7 +875,9 @@
       const failed = run.steps.findIndex((s) => s.state === "failed" || s.state === "stopped");
       if (failed >= 0) {
         const retry = el("button", "btn-primary small", `Retry from step ${failed + 1}`); retry.type = "button";
-        retry.onclick = () => { for (let k = failed; k < run.steps.length; k++) { run.steps[k].state = "waiting-to-run"; run.steps[k].output = null; run.steps[k].error = null; } execute(run, failed); };
+        retry.onclick = () => {
+          if (running) { setToast("Another workflow is running. Stop it first, or wait for it to finish.", 5000); return; }
+          for (let k = failed; k < run.steps.length; k++) { run.steps[k].state = "waiting-to-run"; run.steps[k].output = null; run.steps[k].error = null; } execute(run, failed); };
         bar.appendChild(retry);
       }
       const wf = flows.find((f) => f.id === run.flow);
@@ -991,6 +1006,7 @@
   }
   /** A run that starts by itself (a schedule or new files): shown, then run to its end or its first wait. */
   async function autoRun(wf, input, why, extra = {}) {
+    if (running) return null; // another run started meanwhile: this one waits for the next minute
     const run = {
       id: uid(), flow: wf.id, name: wf.name, input, project: wf.project || null, started: Date.now(), state: "running", auto: true, ...extra,
       def: clone(wf.steps), steps: wf.steps.map((st) => ({ title: st.title || TYPES[st.type], type: st.type, state: "waiting-to-run", output: null })),
@@ -998,7 +1014,7 @@
     runs.unshift(run);
     setToast(`Running the workflow "${wf.name}" (${why})…`, 5000);
     await execute(run, 0);
-    setToast(`"${wf.name}" ${run.state === "done" ? "finished" : run.state === "stopped" ? "is waiting for you or was stopped" : "failed"}. See it under Workflows → History.`, 9000);
+    if (run.state !== "running") setToast(`"${wf.name}" ${run.state === "done" ? "finished" : run.state === "stopped" ? "is waiting for you or was stopped" : "failed"}. See it under Workflows → History.`, 9000);
     return run;
   }
 
@@ -1045,9 +1061,11 @@
     if (running || !T?.invoke) return;
     await load();
     if (await watchTick()) return; // one at a time
+    if (running) return; // Run was pressed while the folders were read
     for (const wf of flows) {
       const due = lastDue(wf.schedule);
       if (!due || (wf.schedule.last || 0) >= due) continue;
+      if (running) return;
       wf.schedule.last = Date.now();
       saveFlows();
       await autoRun(wf, wf.schedule.input || "", "it runs by itself on a schedule");

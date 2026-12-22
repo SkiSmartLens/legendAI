@@ -92,7 +92,7 @@
   async function suggestMemory(p, onNote) {
     const room = Math.floor((engine.context || 4096) * 0.5 * 3.2);
     // Chats kept on this computer are read only by a model here.
-    const here = !engine.cloud;
+    const here = !engine.cloud || !!p.localOnly; // a Local only project is read by the model here
     const cs = chats.filter((c) => c.project === p.id && c.items.length && (here || !c.private)).slice(0, 4);
     if (!cs.length) throw new Error(here ? "This project has no chats yet." : "This project has no chats a cloud model may read (the others are kept on this computer). Pick a model on this computer to suggest from them.");
     const text = cs.map((c) => `### Chat: ${c.title}\n${transcript(c, Math.floor(room / cs.length))}`).join("\n\n");
@@ -103,6 +103,10 @@
       "One item per line, as `kind: text`, where kind is decision, bug, task, fact or preference. Each text is one short, self-contained sentence. At most 8 items. Leave out anything already known. If nothing is worth keeping, write NONE.",
       `Project: ${p.name}\n${p.instructions ? `Instructions: ${p.instructions}\n` : ""}${known ? `Already known:\n${known}\n` : ""}\n${text}`,
       600,
+      "summary",
+      undefined,
+      // This project is the one checked (Local only, its yes for the provider), not the open chat's.
+      { chat: null, project: p.id, route: p.localOnly ? "local" : undefined },
     );
     const items = [];
     for (const line of out.split("\n")) {
@@ -136,21 +140,34 @@
     if (total < room * 0.85 || items.length - from < 8) return;
     // Summarize up to the 4th-last message, in a piece the model can read.
     const upTo = items.length - 4;
-    const piece = { items: items.slice(0, upTo) };
     const readable = Math.floor(ctx * 0.55 * 3.2);
-    let text = transcript(piece, readable, from);
-    if (!text) return;
     try {
       setToast?.("This chat is longer than the model can read at once, so New Horizon is summarizing its start…", 6000);
-      const sum = await askOnce(
-        "Summarize the earlier part of a conversation so it can continue without it. Keep every fact, decision, number, name, file and open question that may matter later; drop small talk. Write short paragraphs or bullet points, at most 250 words.",
-        `${c.summary?.text ? `Summary so far:\n${c.summary.text}\n\nWhat came after:\n` : ""}${text}`,
-        500,
-        "summary",
-        signal,
-      );
-      if (signal?.aborted || !sum) return;
-      c.summary = { count: upTo, text: sum, ts: Date.now() };
+      // In order from the oldest message not yet summarized, as many as fit at a time, so nothing in between
+      // is skipped (a few rounds for a very long chat).
+      let at = c.summary?.count || 0;
+      for (let round = 0; at < upTo && round < 6; round++) {
+        let k = at, size = 0;
+        while (k < upTo) {
+          const len = (typeof items[k].content === "string" ? items[k].content.length : 0) + 30;
+          if (size + len > readable && k > at) break;
+          size += len;
+          k++;
+        }
+        const text = transcript({ items: items.slice(0, k) }, readable, at);
+        if (!text) { at = k; continue; }
+        const sum = await askOnce(
+          "Summarize the earlier part of a conversation so it can continue without it. Keep every fact, decision, number, name, file and open question that may matter later; drop small talk. Write short paragraphs or bullet points, at most 250 words.",
+          `${c.summary?.text ? `Summary so far:\n${c.summary.text}\n\nWhat came after:\n` : ""}${text}`,
+          500,
+          "summary",
+          signal,
+        );
+        if (signal?.aborted || !sum) return;
+        c.summary = { count: k, text: sum, ts: Date.now() };
+        at = k;
+      }
+      if (!c.summary) return;
       c.dropped = 0; // the summary takes the place of messages left out
       c.toldDropped = true;
       if (typeof saveChats === "function") saveChats();
@@ -416,7 +433,7 @@
     addM.onclick = () => {
       const text = prompt("What should New Horizon remember for this project?");
       if (!text?.trim()) return;
-      p.memory = [...mem, { id: uid(), kind: "fact", text: text.trim().slice(0, 300), status: "approved", ts: Date.now() }];
+      p.memory = [...(p.memory || []), { id: uid(), kind: "fact", text: text.trim().slice(0, 300), status: "approved", ts: Date.now() }];
       log(p, "Memory added");
       persist();
       NHShell.redraw();
