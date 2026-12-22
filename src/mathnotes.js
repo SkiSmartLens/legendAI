@@ -4,9 +4,10 @@
 // worked out on this computer, for the model to check its own working against. One note at most, and only when
 // the problem can be read with confidence; anything else is left to the model.
 (() => {
-  const CODE_LIKE = /```|\b(?:def|function|return|print|const|let|var|import)\b|[{};]\s*$/m;
+  // Code, not a math question ("Let x be real" and \frac{1}{x} are fine).
+  const CODE_LIKE = /```|\b(?:def|function|import|console\.log|print)\s*[\w(]|^\s*(?:let|const|var)\s+\w+\s*=.*;\s*$/m;
   const wrap = (what, said) => `(Worked out on this computer for ${what}, for checking: ${said}. If your own working gives something else, recheck it before you answer.)`;
-  const tidy = (t) => t.replace(/\$+/g, "").replace(/\\le(q)?\b/g, "<=").replace(/\\ge(q)?\b/g, ">=").replace(/\\cdot/g, "*").replace(/\\infty/g, "∞").replace(/\\to/g, "→").trim();
+  const tidy = (t) => t.replace(/[−–]/g, "-").replace(/[·×]/g, "*").replace(/\$+/g, "").replace(/\\le(q)?\b/g, "<=").replace(/\\ge(q)?\b/g, ">=").replace(/\\cdot/g, "*").replace(/\\infty/g, "∞").replace(/\\to/g, "→").trim();
   /** The expression ends where the words start again ("… > 0 and show the sign chart"). */
   const cut = (t) => t.split(/[?]|\.\s|\.$|,\s+(?=[a-z]{2,})|\s(?=(?:and|then|please|show|explain|using|with|by|for)\b)/i)[0].replace(/[.,:;]+$/, "").trim();
 
@@ -26,6 +27,9 @@
       let dir = "both";
       a = a.replace(/[⁻⁺]$|\^[-+]$/, (s) => { dir = /[⁻-]/.test(s) ? "left" : "right"; return ""; });
       if (!f || f.length > 200) return "";
+      // A sequence (n → ∞ with cos(2πn), (-1)^n or n!) is read at whole numbers only, which values ever closer
+      // on the real line don't do: left to the model.
+      if (/^[nkm]$/i.test(v) && /∞|inf/i.test(a) && /sin|cos|tan|\(-1\)|!/.test(f)) return "";
       try {
         const r = NHLimit.limit(f, a, dir);
         if (r.v !== v.toLowerCase() && r.v !== v) return "";
@@ -36,15 +40,20 @@
     // Expanding a binomial: "expand (2x - 3)^5"
     (t) => {
       if (!window.NHBinom) return "";
-      const m = /\b(?:expand|binomial(?: theorem)?(?: to expand)?|multiply out)\s*:?\s*(\([^()]+\)\s*(?:\^|\*\*)\s*\d+|\([^()]+\)[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/i.exec(t);
+      const m = /\b(?:expand|binomial(?: theorem)?(?: to expand)?|multiply out)\s*:?\s*(\([^()]+\)\s*(?:\^|\*\*)\s*\d+(?![\d./])|\([^()]+\)[⁰¹²³⁴⁵⁶⁷⁸⁹]+(?![\d./]))/i.exec(t);
       if (!m) return "";
       try { return wrap(`${m[1].trim()} expanded`, NHBinom.expand(m[1]).text); } catch { return ""; }
     },
     // A system: two to four linear equations, one per line or joined by "and" / commas
     (t) => {
       if (!window.NHSys || !/\b(system|simultaneous|solve)\b/i.test(t)) return "";
-      const eqs = t.split(/\n|;|,\s*(?=[-\d.a-z(]*\s*[a-z]\s*[+\-=])|\band\b/i).map((s) => s.replace(/^[^=]*?:\s*/, "").replace(/^(?:[a-z]{2,}\s+)+/i, "").replace(/[.?!]+$/, "").trim()).filter((s) => /^[-+\d.\s a-z*/()]+=[-+\d.\s a-z*/()]+$/i.test(s) && /[a-z]/i.test(s) && !/\b[a-z]{2,}\b/i.test(s));
-      if (eqs.length < 2 || eqs.length > 4) return "";
+      const pieces = t.split(/\n|;|,\s*(?=[-\d.a-z(]*\s*[a-z]\s*[+\-=])|\band\b/i).map((s) => s.replace(/^[^=]*?:\s*/, "").replace(/^(?:[a-z]{2,}\s+)+/i, "").replace(/[.?!]+$/, "").trim());
+      const withEq = pieces.filter((s) => s.includes("="));
+      const eqs = withEq.filter((s) => /^[-+\d.\s a-z*/()]+=[-+\d.\s a-z*/()]+$/i.test(s) && /[a-z]/i.test(s) && !/\b[a-z]{2,}\b/i.test(s));
+      // Every equation has to be read (one left out changes the answer), and it has to be a real system: two or
+      // more unknowns, not separate one-variable exercises.
+      if (eqs.length < 2 || eqs.length > 4 || eqs.length !== withEq.length) return "";
+      if (new Set(eqs.join(" ").toLowerCase().match(/[a-z]/g)).size < 2) return "";
       try {
         const r = NHSys.solve(eqs.join("\n"));
         const said = r.kind === "one" ? r.vars.map((v) => `${v} = ${r.values[v]}`).join(", ") : r.kind === "none" ? "no solution (the equations contradict each other)" : `infinitely many solutions${r.general.length ? `: ${r.general.join(", ")}, for any ${r.free.join(" and ")}` : ""}`;
@@ -56,21 +65,33 @@
       if (!window.NHIneq) return "";
       const m = /\bsolve\s*:?\s*(.+)/i.exec(t);
       if (!m) return "";
-      const q = cut(m[1].replace(/\s+for\s+[a-z]\b.*$/i, ""));
-      if (!/[<>=≤≥]/.test(q) || q.length > 150 || /\b(?!sin|cos|tan|sec|csc|cot|log|ln|sqrt|abs|exp|pi)[a-z]{2,}\b/i.test(q)) return "";
+      const whole = m[1].replace(/\s+for\s+[a-z]\s*[.?!]?\s*$/i, "");
+      const q = cut(whole);
+      // A condition after it (for x > 0, in the integers, using complex numbers) changes the problem: no note.
+      if (/\b(for|with|using|where|in|over|on|if|given|when|such)\b|[=<>≤≥]/i.test(whole.slice(q.length))) return ""; // or a second problem after it
+      if (!/[<>=≤≥]/.test(q) || q.length > 150 || /\b(?!(?:sin|cos|tan|sec|csc|cot|log|ln|sqrt|abs|exp|pi)\b)[a-z]{2,}\b/i.test(q)) return "";
       try {
         const r = NHIneq.solve(q);
-        if (r.period || r.rounded === undefined) return "";
+        if (r.period || r.rounded) return ""; // repeating or rounded answers: left to the model
         return wrap(q, `${r.answer}${r.words ? ` (${r.words})` : ""}`);
       } catch { return ""; }
     },
     // Statistics of a list: "the mean and standard deviation of 4, 8, 15, 16, 23, 42"
     (t) => {
-      if (!window.NHStats || !/\b(mean|average|median|mode|standard deviation|variance|quartiles?|iqr|five[- ]number|outliers?|range)\b/i.test(t)) return "";
-      const m = /(?:of|for|data(?: set)?|numbers|values|list)\s*:?\s*((?:-?\d+(?:\.\d+)?\s*(?:,|\s)\s*){3,}-?\d+(?:\.\d+)?)/i.exec(t);
-      if (!m) return "";
+      if (!window.NHStats || !/\b(mean|average|median|mode|standard deviation|variance|quartiles?|iqr|five[- ]number|outliers?)\b/i.test(t)) return "";
+      // Weighted data (values with probabilities or frequencies) isn't a plain list.
+      if (/probabilit|frequenc|weight|\bP\s*\(|tally|\btimes each\b/i.test(t)) return "";
+      const k = /\b(?:of|for|data(?: set)?|numbers|values|list|scores)\b\s*:?\s*(?=-?\d)/i.exec(t);
+      if (!k) return "";
+      // The list: numbers with commas or spaces between them (a character run, so nothing to backtrack over),
+      // and a last one after "and".
+      const run = /^[-\d.,\s]*(?:\band\s+-?\d+(?:\.\d+)?)?/.exec(t.slice(k.index + k[0].length, k.index + k[0].length + 4000))[0];
+      const nums = run.match(/-?\d+(?:\.\d+)?/g) || [];
+      if (nums.length < 4) return "";
+      // Only one list: another run of numbers later on (a second data set) means it isn't clear which.
+      if (/(?:-?\d+(?:\.\d+)?\s*,\s*){2,}-?\d/.test(t.slice(k.index + k[0].length + run.length))) return "";
       try {
-        const d = NHStats.describe(m[1]);
+        const d = NHStats.describe(nums.map(Number));
         const f = (x) => String(Number(x.toPrecision(7)));
         return wrap(`the data ${d.sorted.length <= 30 ? d.sorted.join(", ") : `(${d.n} values)`}`, `n = ${d.n}, mean ${f(d.mean)}, median ${f(d.median)}, mode ${d.modes.length ? d.modes.join(", ") : "none"}, range ${f(d.range)}, Q1 ${f(d.q1)} and Q3 ${f(d.q3)} (medians of each half, leaving out the middle value when the count is odd; other quartile rules differ slightly), IQR ${f(d.iqr)}, sample standard deviation ${d.n > 1 ? f(d.sdSample) : "none"}, population standard deviation ${f(d.sdPop)}, outliers by 1.5 × IQR: ${d.outliers.length ? d.outliers.join(", ") : "none"}`);
       } catch { return ""; }
