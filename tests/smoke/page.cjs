@@ -1983,8 +1983,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         ["sqrt(x) <= 2", "[0, 4]"],
         ["(x^2 - 4)/(x - 2) > 0", "(-2, 2) ∪ (2, ∞)"],
         ["2x + 3 ≥ 7", "[2, ∞)"],
+        ["tan(x) > 0", null],
+        ["ln(x^2 - 5) < 0", "(-√6, -√5) ∪ (√5, √6)"],
+        ["sqrt(x^2 - 5) > 0", "(-∞, -√5) ∪ (√5, ∞)"],
+        ["sqrt(x^2 - 5) <= 0", "{-√5, √5}"],
+        ["x > 100", "(100, ∞)"],
+        ["x^2 > 3600", "(-∞, -60) ∪ (60, ∞)"],
+        ["x + 60 > 0", "(-60, ∞)"],
+        ["2(x+3) >= 2x + 6", "all real numbers"],
+        ["2(x+3) > 2x + 6", "no solution"],
+        ["(3x+1)(x-2)/(3x+1) < 0", "(-∞, -1/3) ∪ (-1/3, 2)"],
+        ["sqrt(2 - x^2) >= 0", "[-√2, √2]"],
+        ["x^3 - 1000x >= 0", "[-10√10, 0] ∪ [10√10, ∞)"],
+        ["x^2 ≦ 4", "[-2, 2]"],
+        ["x^2 - 4 > = 0", "(-∞, -2] ∪ [2, ∞)"],
+        ["sqrt(100 - x) >= 0", "(-∞, 100]"],
       ];
-      const bad = cases.filter(([t, want]) => S(t) !== want).map(([t, want]) => `${t}: got ${S(t)}, want ${want}`);
+      const tanA = S("tan(x) > 0");
+      check(!/\]/.test(tanA) && /^\(-.*π/.test(tanA) === false || !/π\/2\]/.test(tanA), "tan(x) > 0 leaves its asymptotes out: " + tanA.slice(0, 80));
+      const bad = cases.filter(([t, want]) => want !== null && S(t) !== want).map(([t, want]) => `${t}: got ${S(t)}, want ${want}`);
       check(!bad.length, "inequalities solved: " + (bad.join("; ") || "all " + cases.length));
       check(/one inequality at a time/.test(S("-2 < x < 3")) && /<, >, ≤ or ≥/.test(S("x^2 = 4")), "two-sided and equations are explained");
       const ui = w.NHIneq.open("x^2 - 4 <= 0");

@@ -10,7 +10,7 @@
 
   /** Text as written ("a ≥ b", "a => b") -> { left, op, right } or an Error's message. */
   function split(src) {
-    const s = String(src || "").replace(/≤|=<|⩽/g, "<=").replace(/≥|=>|⩾/g, ">=").replace(/−/g, "-").trim();
+    const s = String(src || "").replace(/<\s+=/g, "<=").replace(/>\s+=/g, ">=").replace(/≤|≦|=<|⩽/g, "<=").replace(/≥|≧|=>|⩾/g, ">=").replace(/−/g, "-").trim();
     const m = /^(.+?)(<=|>=|<|>)(.+)$/.exec(s);
     if (!m) throw new Error("Write an inequality with <, >, ≤ or ≥, like x^2 - 4 > 0.");
     if (/[<>]/.test(m[3])) throw new Error("Write one inequality at a time (for -2 < x < 3, solve each part).");
@@ -28,13 +28,57 @@
     const v = st.v || vars[0] || "x";
     const f = (x) => { const y = p.f({ [v]: x }); return Number.isFinite(y) ? (Math.abs(y) < ZERO ? 0 : y) : NaN; };
     const sat = OPS[op];
+    // Both sides the same for every x (2(x + 3) >= 2x + 6): every x where it's defined, or none.
+    const probes = [-7.31, -2.17, -0.53, 0.77, 1.93, 4.41, 9.6].map(f).filter((y) => !Number.isNaN(y));
+    const same = probes.length >= 4 && probes.every((y) => y === 0);
     // The points where the sign can change.
     const cuts = [];
-    const add = (x, why) => { if (!Number.isFinite(x)) return; const c = cuts.find((q) => Math.abs(q.x - x) < 1e-6); if (c) { if (!c.why.includes(why)) c.why.push(why); } else cuts.push({ x, why: [why] }); };
-    for (const z of st.zeros || []) add(z, "zero");
+    const add = (x, why, closed) => {
+      if (!Number.isFinite(x)) return;
+      const c = cuts.find((q) => Math.abs(q.x - x) < 1e-6);
+      if (c) { if (!c.why.includes(why)) c.why.push(why); if (closed !== undefined) c.closed = closed; }
+      else cuts.push({ x, why: [why], closed });
+    };
+    if (!same) for (const z of st.zeros || []) add(z, "zero");
     for (const q of st.poles || []) add(q, "asymptote");
     for (const h of st.holes || []) add(h[0], "hole");
-    for (const s of st.stretches || []) for (const e of [s.lo, s.hi]) if (e) add(e.x, "end");
+    for (const s of st.stretches || []) for (const e of [s.lo, s.hi]) if (e) add(e.x, e.grows ? "asymptote" : "end", e.closed);
+    // Holes and asymptotes off Study's grid (x = -1/3): undefined at a simple fraction, defined just beside it.
+    for (const d of [7, 9, 11, 12]) for (let k = -60 * d; k <= 60 * d; k++) {
+      const x = k / d;
+      if (Number.isNaN(f(x)) && !Number.isNaN(f(x - 1e-7)) && !Number.isNaN(f(x + 1e-7)) && !cuts.some((q) => Math.abs(q.x - x) < 1e-6)) {
+        const big = Math.abs(f(x - 1e-7)) > 1e5 || Math.abs(f(x + 1e-7)) > 1e5;
+        add(x, big ? "asymptote" : "hole");
+      }
+    }
+    // Past ±60, where Study doesn't look: a sign change or an end of the domain further out (x > 100).
+    const far = (from, dir) => {
+      const xs = [from, 100, 1e3, 1e4, 1e5, 1e6].map((t, i) => (i ? dir * t : t)).filter((t, i) => i === 0 || dir * t > dir * from);
+      for (let i = 0; i + 1 < xs.length; i++) {
+        let a = xs[i], b = xs[i + 1];
+        const fa = f(a), fb = f(b);
+        const nanA = Number.isNaN(fa), nanB = Number.isNaN(fb);
+        if (nanA && nanB) continue;
+        if (fb === 0) { add(b, "zero"); return; } // a sample right on a zero (x = 100)
+        if (nanA !== nanB) { // the domain ends between them
+          for (let k = 0; k < 100; k++) { const m = (a + b) / 2; if (Number.isNaN(f(m)) === nanA) a = m; else b = m; }
+          const e = snapX(nanA ? b : a);
+          add(e, "end", !Number.isNaN(f(e)));
+          return;
+        }
+        if (Math.sign(fa) !== Math.sign(fb) && fa !== 0 && fb !== 0) {
+          let lo = a, hi = b, flo = fa;
+          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = f(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
+          const x = snapX((lo + hi) / 2);
+          add(x, Math.abs(f(x)) < 1e-6 * (1 + Math.abs(x)) ? "zero" : "asymptote");
+          return;
+        }
+      }
+    };
+    const snapX = (x) => { const r = Math.round(x * 840) / 840; return Math.abs(r - x) < 1e-6 * (1 + Math.abs(x)) ? r : x; };
+    cuts.sort((a, b) => a.x - b.x);
+    far(cuts.length ? Math.floor(cuts[0].x) - 1 : 0, -1);
+    far(cuts.length ? Math.ceil(cuts[cuts.length - 1].x) + 1 : 0, 1);
     cuts.sort((a, b) => a.x - b.x);
     // The pieces between them, each with one test point.
     const pieces = [];
@@ -46,7 +90,19 @@
       const value = f(test);
       pieces.push({ lo, hi, test, value, sign: Number.isNaN(value) ? "undefined" : value > 0 ? "+" : value < 0 ? "−" : "0", yes: !Number.isNaN(value) && sat(value) });
     }
-    const points = cuts.map((c) => { const value = f(c.x); return { x: c.x, value, why: c.why, yes: !Number.isNaN(value) && sat(value) }; });
+    // Each point: an asymptote or a hole is never in the answer; a zero is exactly 0; an end of the domain is in
+    // it only when closed (a rounded √2 can fall just outside: then the value just inside decides).
+    const points = cuts.map((c) => {
+      let value = f(c.x);
+      const out = c.why.includes("asymptote") || c.why.includes("hole");
+      if (c.why.includes("zero")) value = 0;
+      else if (c.why.includes("end") && Number.isNaN(value)) {
+        const inside = [c.x - 1e-12 * (1 + Math.abs(c.x)), c.x + 1e-12 * (1 + Math.abs(c.x))].map(f).find((y) => !Number.isNaN(y));
+        if (inside !== undefined && Math.abs(inside) < 1e-4) value = 0;
+      } else if (c.why.includes("end") && c.closed === false && Math.abs(value) > 1e6) value = NaN;
+      if (!Number.isNaN(value) && Math.abs(value) < 1e-7 && c.why.includes("end")) value = 0;
+      return { x: c.x, value, why: c.why, yes: !out && !Number.isNaN(value) && sat(value) };
+    });
     // Join what's true, in order: piece, point, piece, point, …
     const runs = [];
     let cur = null;
@@ -61,10 +117,25 @@
       else close();
     }
     close();
-    const nice = window.NHFunc.nice || ((x) => String(+x.toPrecision(4)));
+    const base = window.NHFunc.nice || ((x) => String(+x.toPrecision(4)));
+    let rounded = false;
+    // k√n (10√10) and (a ± √b)/c (golden-ratio zeros), past what Study's own nice() writes.
+    const nice = (x) => {
+      const t = base(x);
+      if (!/\./.test(t)) return t;
+      for (let k = 12; k >= 2; k--) { /* the biggest k first: 10√10, not 5√40 */ const q = (x / k) * (x / k), n = Math.round(q); if (n > 1 && n <= 200 && Math.abs(q - n) < 1e-7 * q && !Number.isInteger(Math.sqrt(n))) return `${x < 0 ? "-" : ""}${k}√${n}`; }
+      for (const c of [2, 3, 4, 6]) for (let a = -12; a <= 12; a++) {
+        const r = c * x - a, q = r * r, b = Math.round(q);
+        if (b > 1 && b <= 300 && Math.abs(q - b) < 1e-7 * (1 + q) && !Number.isInteger(Math.sqrt(b))) return a ? `(${a} ${r < 0 ? "-" : "+"} √${b})/${c}` : `${r < 0 ? "-" : ""}√${b}/${c}`;
+      }
+      rounded = true;
+      return t;
+    };
     const end = (x) => (x === -Infinity ? "-∞" : x === Infinity ? "∞" : nice(x));
+    const single = runs.every((r) => r.lo === r.hi);
     const parts = runs.map((r) => r.lo === r.hi ? `{${nice(r.lo)}}` : `${r.loIn ? "[" : "("}${end(r.lo)}, ${end(r.hi)}${r.hiIn ? "]" : ")"}`);
-    const answer = !runs.length ? "no solution" : runs.length === 1 && runs[0].lo === -Infinity && runs[0].hi === Infinity ? "all real numbers" : parts.join(" ∪ ");
+    const answer = !runs.length ? "no solution" : runs.length === 1 && runs[0].lo === -Infinity && runs[0].hi === Infinity ? "all real numbers"
+      : single ? `{${runs.map((r) => nice(r.lo)).join(", ")}}` : parts.join(" ∪ ");
     const words = runs.map((r) => {
       if (r.lo === r.hi) return `${v} = ${nice(r.lo)}`;
       if (r.lo === -Infinity && r.hi === Infinity) return "every real number";
@@ -72,8 +143,7 @@
       if (r.hi === Infinity) return `${v} ${r.loIn ? "≥" : ">"} ${nice(r.lo)}`;
       return `${nice(r.lo)} ${r.loIn ? "≤" : "<"} ${v} ${r.hiIn ? "≤" : "<"} ${nice(r.hi)}`;
     }).join(" or ");
-    const far = cuts.some((c) => Math.abs(c.x) >= 59.99);
-    return { v, op, left, right, text, pieces, points, runs, answer, words, far, nice };
+    return { v, op, left, right, text, pieces, points, runs, answer, words, rounded, same, nice };
   }
 
   function open(initial = "") {
@@ -118,13 +188,17 @@
       out.append(ans);
       if (r.words && r.answer !== "no solution" && r.answer !== "all real numbers") out.append(el("p", "ineq-words", `That is, ${r.words}.`));
       // The sign chart: each piece with its test point, and the points between them.
+      if (r.rounded) out.append(el("p", "msg-line", "Some endpoints are rounded decimals: the exact values are the zeros of the expression."));
+      if (r.same) out.append(el("p", "msg-line", "Both sides are equal for every x where they're defined."));
       const tbl = el("table", "ineq-chart");
       const cap = el("caption", null, `Sign of ${r.text === r.left ? r.left : `${r.left} - (${r.right})`}`);
       tbl.append(cap);
       const head = el("tr"), signs = el("tr"), tests = el("tr");
       head.append(el("th", null, "Where")); signs.append(el("th", null, "Sign")); tests.append(el("th", null, "Test"));
       const end = (x) => (x === -Infinity ? "-∞" : x === Infinity ? "∞" : r.nice(x));
-      r.pieces.forEach((pc, i) => {
+      // A wave has dozens of pieces: the chart shows the first 15 (the answer has them all).
+      const SHOW = 15;
+      r.pieces.slice(0, SHOW).forEach((pc, i) => {
         head.append(el("th", pc.yes ? "yes" : null, `(${end(pc.lo)}, ${end(pc.hi)})`));
         signs.append(el("td", pc.yes ? "yes" : null, pc.sign));
         tests.append(el("td", null, `${r.v} = ${r.nice(pc.test)}`));
@@ -139,7 +213,8 @@
       tbl.append(head, signs, tests);
       wrap.append(tbl);
       out.append(wrap);
-      out.append(el("p", "msg-line", `Shaded: where ${r.left} ${r.op.replace("<=", "≤").replace(">=", "≥")} ${r.right}. Found numerically between -60 and 60${r.far ? " (a point out there may be the end of that search, not of the answer)" : ""}, so check a surprising answer by hand.`));
+      if (r.pieces.length > SHOW) out.append(el("p", "msg-line", `The chart shows the first ${SHOW} of ${r.pieces.length} pieces.`));
+      out.append(el("p", "msg-line", `Shaded: where ${r.left} ${r.op.replace("<=", "≤").replace(">=", "≥")} ${r.right}. Found numerically (closely between -60 and 60, and checked out to a million), so check a surprising answer by hand.`));
       if (typeof els === "object" && els.prompt) {
         const ask = el("button", "btn-outline small", "Ask how to solve it"); ask.type = "button";
         ask.onclick = () => {
