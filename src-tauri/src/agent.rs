@@ -91,6 +91,7 @@ pub async fn coder_change(
     op: Option<Op>,
     apply: bool,
     allow_outside: Option<String>,
+    expect: Option<String>,
 ) -> Result<coder::Change, String> {
     let root = project(&app)?;
     let app2 = app.clone();
@@ -101,7 +102,7 @@ pub async fn coder_change(
             (None, None, Some(o)) => How::Op(o),
             _ => return Err("Give the file's new content, the edits to make, or the code for one definition.".into()),
         };
-        let mut c = coder::change_with(&root, &path, how, apply, allow_outside.as_deref())?;
+        let mut c = coder::change_checked(&root, &path, how, apply, allow_outside.as_deref(), expect.as_deref())?;
         if apply {
             c.undo = Some(remember_undo(&app2, vec![UndoFile { full: c.full.clone(), before: c.before.clone(), after: c.after.clone() }]));
             if !c.outside {

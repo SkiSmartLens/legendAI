@@ -124,8 +124,11 @@ pub(crate) fn kill(child: &mut Child) {
         if pid > 1 {
             // SAFETY: kill(2) with a negative id signals only that process group.
             unsafe { libc::kill(-pid, libc::SIGTERM) };
+            std::thread::sleep(Duration::from_millis(150));
+            // Whatever ignored that or was slow to end: ended now, the whole group.
+            // SAFETY: as above, only that process group.
+            unsafe { libc::kill(-pid, libc::SIGKILL) };
         }
-        std::thread::sleep(Duration::from_millis(150));
     }
     #[cfg(windows)]
     {
@@ -133,6 +136,7 @@ pub(crate) fn kill(child: &mut Child) {
         let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(0x0800_0000).status();
     }
     let _ = child.kill();
+    let _ = child.wait(); // no zombie shell left behind
 }
 
 /// Adds one output line, noting where our marker is. `echo {MARK} & cd` in the command prompt prints the
@@ -159,7 +163,10 @@ pub fn run_with(
     timeout: Duration,
     mut on_line: impl FnMut(&str, bool) + Send,
 ) -> Result<(Done, Option<PathBuf>), String> {
-    if running.lock().unwrap().is_some() {
+    // Checked and filled under one lock: two commands sent at once can't both start (the first would be
+    // left running with nothing able to stop it).
+    let mut slot = running.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_some() {
         return Err("The terminal is still busy with another command. Wait for it, or press Stop.".into());
     }
     let mut child = shell(&script(dir, command))
@@ -172,7 +179,8 @@ pub fn run_with(
         .map_err(|e| format!("Could not start the terminal: {e}"))?;
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
-    *running.lock().unwrap() = Some(child);
+    *slot = Some(child);
+    drop(slot);
 
     let (tx, rx) = std::sync::mpsc::channel::<(String, bool)>();
     let tx2 = tx.clone();

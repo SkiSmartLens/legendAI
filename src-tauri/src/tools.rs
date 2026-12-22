@@ -94,6 +94,10 @@ pub fn search(root: &Path, query: &str) -> Result<String, String> {
         for entry in rd.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
+            // A link may lead out of the folder (to a key, a password file): never followed.
+            if entry.file_type().map(|t| t.is_symlink()).unwrap_or(true) {
+                continue;
+            }
             let Ok(md) = entry.metadata() else { continue };
             if md.is_dir() {
                 if !SKIP_DIRS.contains(&name.as_str()) && !name.starts_with('.') {

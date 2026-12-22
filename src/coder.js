@@ -566,7 +566,7 @@ async function coderChange(name, args, turn) {
   }
   let done;
   try {
-    done = await invoke("coder_change", { ...send, apply: true, allowOutside: pre.outside ? pre.path : null });
+    done = await invoke("coder_change", { ...send, apply: true, allowOutside: pre.outside ? pre.path : null, expect: pre.before_mark || null });
   } catch (e) {
     coderShow(card, "Not saved: " + e);
     coderSave(label, detail, pre.diff + "\n\nNot saved: " + e);

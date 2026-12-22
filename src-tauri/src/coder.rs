@@ -170,6 +170,7 @@ fn segments(command: &str) -> Vec<(String, bool)> {
                 quote = Some(c);
                 cur.push(c);
             }
+            '|' if i > 0 && chars[i - 1] == '>' => cur.push(c), // `>|`: write to a file (checked as a redirection)
             '|' => {
                 let double = chars.get(i + 1) == Some(&'|');
                 push(&mut cur, !double, &mut piped, &mut out);
@@ -189,6 +190,9 @@ fn segments(command: &str) -> Vec<(String, bool)> {
                     push(&mut cur, false, &mut piped, &mut out);
                 }
             }
+            // `{ cmd; }` groups commands (a word of its own); `{a,b}` inside a word is brace expansion, kept
+            // with its word so the path it makes is judged (arg_place refuses it).
+            '{' | '}' if (i > 0 && !chars[i - 1].is_whitespace() && !matches!(chars[i - 1], ';' | '&' | '|')) || chars.get(i + 1).is_some_and(|n| !n.is_whitespace() && !matches!(n, ';' | '&' | '|')) => cur.push(c),
             ';' | '\n' | '\r' | '`' | '(' | ')' | '{' | '}' => push(&mut cur, false, &mut piped, &mut out),
             '$' if chars.get(i + 1) == Some(&'(') => {
                 push(&mut cur, false, &mut piped, &mut out);
@@ -227,9 +231,20 @@ fn arg_place(real_root: &Path, cwd: &Path, arg: &str) -> ArgPlace {
     if lower == "/dev/null" || lower == "nul" || lower == "/dev/stdout" || lower == "/dev/stderr" {
         return ArgPlace::Inside;
     }
+    // Brace expansion ({a,b}) and, outside Windows, backslash escapes (\.\.) turn into other paths when the
+    // shell runs the line: not judged by their text.
+    if a.contains('{') || a.contains('}') || (!cfg!(windows) && a.contains('\\')) {
+        return ArgPlace::Unknown;
+    }
     // A glob: judge the folder it starts in. `*` right in the project folder means all of it.
     let (base, glob) = match a.find(['*', '?', '[']) {
-        Some(i) => (&a[..i], true),
+        Some(i) => {
+            // `src/*/../../x`: where it ends up depends on what the wildcard matches.
+            if a[i..].contains("..") {
+                return ArgPlace::Unknown;
+            }
+            (&a[..i], true)
+        }
         None => (a, false),
     };
     let base_dir = if glob {
@@ -242,7 +257,8 @@ fn arg_place(real_root: &Path, cwd: &Path, arg: &str) -> ArgPlace {
     };
     let p = Path::new(base_dir);
     let joined = if p.is_absolute() || p.has_root() || is_drive(base_dir) { p.to_path_buf() } else { cwd.join(p) };
-    let norm = normalize(&joined);
+    // As the shell does: a link is followed where it stands, before a `..` after it goes up from its target.
+    let Some(norm) = follow_like_shell(&joined) else { return ArgPlace::Unknown };
     // Follow links in the part that exists.
     let mut existing = norm.clone();
     let mut rest = vec![];
@@ -272,6 +288,98 @@ fn arg_place(real_root: &Path, cwd: &Path, arg: &str) -> ArgPlace {
     } else {
         ArgPlace::Outside(full.to_string_lossy().to_string())
     }
+}
+
+/// `p` with each link followed where it stands and `..` applied after it, as a shell resolves a path.
+/// None when a link points at something that isn't there (writing through it would create the file wherever
+/// it points).
+fn follow_like_shell(p: &Path) -> Option<PathBuf> {
+    let mut cur = PathBuf::new();
+    let mut exists = true;
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                let at_top = matches!(cur.components().next_back(), None | Some(Component::RootDir) | Some(Component::Prefix(_)));
+                if !at_top {
+                    cur.pop();
+                }
+            }
+            Component::CurDir => {}
+            Component::Normal(n) => {
+                cur.push(n);
+                if exists {
+                    match std::fs::symlink_metadata(&cur) {
+                        Ok(m) if m.file_type().is_symlink() => cur = cur.canonicalize().ok()?,
+                        Ok(_) => {}
+                        Err(_) => exists = false,
+                    }
+                }
+            }
+            other => cur.push(other.as_os_str()),
+        }
+    }
+    Some(cur)
+}
+
+/// Paths a command writes to through its own options: `sed -i`, `perl -i`, `dd of=`, `curl -o`, `wget -O`,
+/// `tar -C`, `unzip -d`, `cp -t`, `--target-directory=`.
+fn option_targets(name: &str, args: &[String]) -> Vec<String> {
+    let mut out = vec![];
+    let lower: Vec<String> = args.iter().map(|a| a.to_ascii_lowercase()).collect();
+    let after = |flags: &[&str], out: &mut Vec<String>| {
+        for (i, a) in lower.iter().enumerate() {
+            for f in flags {
+                if a == f {
+                    if let Some(v) = args.get(i + 1) {
+                        out.push(v.clone());
+                    }
+                } else if let Some(v) = a.strip_prefix(&format!("{f}=")) {
+                    out.push(args[i][args[i].len() - v.len()..].to_string());
+                }
+            }
+        }
+    };
+    match name {
+        "sed" | "perl" if lower.iter().any(|a| a.starts_with("-i") || a == "--in-place" || a.starts_with("--in-place=") || (name == "perl" && a.starts_with("-p") && a.contains('i'))) => {
+            // Every file named after the script (sed) or the code (perl -e/-pe): all but the first plain word
+            // when no -e or -f gives the script.
+            let script_given = lower.iter().any(|a| a == "-e" || a == "-f" || a.starts_with("--expression") || a.starts_with("--file") || (a.starts_with('-') && !a.starts_with("--") && (a.contains('e') || a.ends_with('f'))));
+            let mut plain: Vec<&String> = vec![];
+            let mut skip = false;
+            for (i, a) in args.iter().enumerate() {
+                if skip {
+                    skip = false;
+                    continue;
+                }
+                if lower[i] == "-e" || lower[i] == "-f" {
+                    skip = true;
+                    continue;
+                }
+                if !a.starts_with('-') {
+                    plain.push(a);
+                }
+            }
+            out.extend(plain.into_iter().skip(if script_given { 0 } else { 1 }).cloned());
+        }
+        "dd" => out.extend(args.iter().filter_map(|a| a.strip_prefix("of=").map(str::to_string))),
+        "curl" => after(&["-o", "--output", "--output-dir"], &mut out),
+        "wget" => after(&["-o", "-a", "--output-file", "--output-document", "-p", "--directory-prefix"], &mut out),
+        "tar" | "bsdtar" | "gtar" => after(&["-c", "--directory"], &mut out),
+        "unzip" | "7z" => after(&["-d"], &mut out),
+        "cp" | "mv" | "ln" | "install" | "rsync" => after(&["-t", "--target-directory"], &mut out),
+        _ => {}
+    }
+    // curl's -O / wget's -O and the like written together with the value (`-o/tmp/x`) are covered by the
+    // `after` cases above only when split; a joined short flag is checked here.
+    if name == "curl" || name == "unzip" {
+        let flag = if name == "curl" { "-o" } else { "-d" };
+        for a in args {
+            if a.len() > 2 && a.starts_with(flag) && !a.starts_with("--") {
+                out.push(a[2..].to_string());
+            }
+        }
+    }
+    out
 }
 
 fn is_drive(s: &str) -> bool {
@@ -307,7 +415,7 @@ fn redirect_targets(args: &[String]) -> Vec<String> {
     while i < args.len() {
         let a = &args[i];
         let t = a.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
-        if let Some(rest) = t.strip_prefix(">>").or_else(|| t.strip_prefix('>')) {
+        if let Some(rest) = t.strip_prefix(">>").or_else(|| t.strip_prefix(">|")).or_else(|| t.strip_prefix('>')) {
             if rest.starts_with('&') {
                 // >&2: a stream, not a file
             } else if rest.is_empty() {
@@ -376,6 +484,15 @@ fn check_command_at(root: &Path, cwd: &Path, command: &str, depth: usize) -> Res
     }
     let segs = segments(command);
     let mut prev_fetches = false;
+    // False after a `cd` that can't be followed: a relative path then can't be judged.
+    let mut cwd_known = true;
+    let place = |cwd: &Path, known: bool, t: &str| -> ArgPlace {
+        let p = Path::new(t);
+        if !known && !(p.is_absolute() || p.has_root() || is_drive(t) || t.starts_with('~') || t.is_empty() || t.eq_ignore_ascii_case("/dev/null") || t.eq_ignore_ascii_case("nul")) {
+            return ArgPlace::Unknown;
+        }
+        arg_place(&real_root, cwd, t)
+    };
     for (seg, piped) in &segs {
         let (name, args) = command_words(seg);
         if name.is_empty() {
@@ -397,16 +514,29 @@ fn check_command_at(root: &Path, cwd: &Path, command: &str, depth: usize) -> Res
         if removes(name.as_str()) && (command.contains('`') || command.contains("$(")) {
             return Err(blocked("deletes or moves files whose names New Horizon can't check (they are worked out while it runs)"));
         }
-        if (name == "cd" || name == "pushd") && args.len() == 1 && !args[0].contains('$') && !args[0].starts_with('~') {
-            // Follow `cd` so later parts of the line are judged from the right folder.
-            let p = Path::new(&args[0]);
-            let next = normalize(&if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) });
-            cwd = next.canonicalize().unwrap_or(next);
+        if matches!(name.as_str(), "cd" | "pushd" | "popd" | "chdir" | "set-location" | "sl" | "push-location" | "pop-location") {
+            // Follow `cd` so later parts of the line are judged from the right folder. `cd /d X` (Windows) is X.
+            let plain: Vec<&String> = args.iter().filter(|a| !(a.eq_ignore_ascii_case("/d") || a.eq_ignore_ascii_case("-path") || a.eq_ignore_ascii_case("-literalpath"))).collect();
+            let followable = matches!(name.as_str(), "cd" | "pushd" | "chdir" | "set-location" | "sl" | "push-location") && plain.len() == 1 && !plain[0].contains('$') && !plain[0].contains('%') && !plain[0].starts_with('~') && plain[0] != "-";
+            if followable {
+                let p = Path::new(plain[0].as_str());
+                let next = if p.is_absolute() || p.has_root() || is_drive(plain[0]) { p.to_path_buf() } else { cwd.join(p) };
+                match follow_like_shell(&next) {
+                    Some(n) => cwd = n.canonicalize().unwrap_or(n),
+                    None => cwd_known = false,
+                }
+            } else {
+                cwd_known = false; // `cd`, `cd ~`, `cd -`, `popd`: somewhere New Horizon can't follow
+            }
             continue;
         }
         let fetches = matches!(name.as_str(), "curl" | "wget" | "iwr" | "irm" | "invoke-webrequest" | "invoke-restmethod");
         if *piped && prev_fetches && SHELLS.contains(&name.as_str()) {
             return Err(blocked("would run a script straight from the internet"));
+        }
+        // `… | sh`: a shell (or python, node…) that runs whatever it is sent, which can't be checked.
+        if *piped && SHELLS.contains(&name.as_str()) && args.iter().all(|a| a.starts_with('-') || a == "-") && inner_command(&name, &args).is_none() {
+            return Err(blocked("runs commands it is sent through a pipe, which New Horizon can't check"));
         }
         prev_fetches = fetches || (*piped && prev_fetches);
         match name.as_str() {
@@ -422,9 +552,9 @@ fn check_command_at(root: &Path, cwd: &Path, command: &str, depth: usize) -> Res
             n if n.starts_with("mkfs") => return Err(blocked("would erase a whole drive")),
             _ => {}
         }
-        // Writing to a file outside through > or >>.
-        for t in redirect_targets(&args) {
-            match arg_place(&real_root, &cwd, &t) {
+        // Writing to a file outside through > or >>, or through the command's own output options.
+        for t in redirect_targets(&args).into_iter().chain(option_targets(&name, &args)) {
+            match place(&cwd, cwd_known, &t) {
                 ArgPlace::Outside(p) => return Err(outside(&p)),
                 ArgPlace::Unknown => return Err(blocked("writes to a place New Horizon can't check (a variable in the path)")),
                 _ => {}
@@ -448,24 +578,64 @@ fn check_command_at(root: &Path, cwd: &Path, command: &str, depth: usize) -> Res
             }
             paths.push(a);
         }
-        if DELETERS.contains(&name.as_str()) || (name == "git" && lower_args.first().map(|a| a == "clean").unwrap_or(false)) {
-            let targets: Vec<&String> = if name == "git" { vec![] } else { paths.clone() };
+        // git -C <folder>: git works there, and a clean (or a checkout over files) changes it.
+        let mut git_dir = cwd.clone();
+        let mut git_args: Vec<String> = lower_args.clone();
+        if name == "git" {
+            while git_args.first().is_some_and(|a| a == "-c" || a == "--git-dir" || a == "--work-tree" || a.starts_with("--git-dir=") || a.starts_with("--work-tree=")) {
+                let a = git_args.remove(0);
+                if a == "-c" {
+                    // `-C <dir>` (case kept in the original arguments): where git runs.
+                    let i = args.len() - git_args.len() - 1;
+                    let orig = args.get(i).map(|s| s.as_str()).unwrap_or("");
+                    let dir = args.get(i + 1).cloned().unwrap_or_default();
+                    if orig == "-C" {
+                        match place(&cwd, cwd_known, &dir) {
+                            ArgPlace::Outside(p) => {
+                                if git_args.get(1).is_some_and(|x| matches!(x.as_str(), "clean" | "checkout" | "reset" | "restore" | "rm" | "stash")) {
+                                    return Err(outside(&p));
+                                }
+                            }
+                            ArgPlace::Unknown => return Err(blocked("runs git in a folder New Horizon can't check")),
+                            _ => {}
+                        }
+                        git_dir = follow_like_shell(&cwd.join(&dir)).unwrap_or(cwd.clone());
+                    }
+                    if !git_args.is_empty() {
+                        git_args.remove(0);
+                    }
+                } else if !a.contains('=') && !git_args.is_empty() {
+                    git_args.remove(0);
+                }
+            }
+        }
+        let git_clean = name == "git" && git_args.first().map(|a| a == "clean").unwrap_or(false);
+        if DELETERS.contains(&name.as_str()) || git_clean {
+            // git clean's own path arguments (after `clean` and its options), judged like rm's.
+            let git_paths: Vec<String> = if git_clean { args.iter().skip(args.len() - git_args.len() + 1).filter(|a| !a.starts_with('-')).cloned().collect() } else { vec![] };
+            if git_clean && git_paths.iter().any(|p| p.starts_with(':')) {
+                return Err(blocked("cleans by a git pathspec New Horizon can't check"));
+            }
+            let targets: Vec<&String> = if name == "git" { git_paths.iter().collect() } else { paths.clone() };
             for t in targets {
-                match arg_place(&real_root, &cwd, t) {
+                match place(if name == "git" { &git_dir } else { &cwd }, cwd_known, t) {
                     ArgPlace::Outside(p) => return Err(outside(&p)),
                     ArgPlace::Root => return Err(blocked("would delete the whole project folder")),
                     ArgPlace::Unknown => return Err(blocked("deletes a path New Horizon can't check (a variable in it)")),
                     ArgPlace::Inside => {}
                 }
             }
-            if name == "git" && cwd != real_root && !cwd.starts_with(&real_root) {
-                return Err(outside(&cwd.to_string_lossy()));
+            if name == "git" && git_dir != real_root && !git_dir.starts_with(&real_root) {
+                return Err(outside(&git_dir.to_string_lossy()));
+            }
+            if name == "git" && !cwd_known {
+                return Err(blocked("cleans a folder New Horizon can't follow"));
             }
         }
         if MOVERS.contains(&name.as_str()) || WRITERS.contains(&name.as_str()) {
             // Movers take files away from where they were; writers change their targets.
             for (n, t) in paths.iter().enumerate() {
-                match arg_place(&real_root, &cwd, t) {
+                match place(&cwd, cwd_known, t) {
                     ArgPlace::Outside(p) => {
                         // Copying something in from outside only reads it: allow a source outside for cp-like commands.
                         let is_last = n + 1 == paths.len();
@@ -483,7 +653,7 @@ fn check_command_at(root: &Path, cwd: &Path, command: &str, depth: usize) -> Res
         }
         if name == "find" && (lower_args.iter().any(|a| a == "-delete") || lower_args.windows(2).any(|w| w[0] == "-exec" && DELETERS.contains(&w[1].as_str()))) {
             for t in args.iter().take_while(|a| !a.starts_with('-') && *a != "(" && *a != "!") {
-                match arg_place(&real_root, &cwd, t) {
+                match place(&cwd, cwd_known, t) {
                     ArgPlace::Outside(p) => return Err(outside(&p)),
                     ArgPlace::Unknown => return Err(blocked("deletes in a place New Horizon can't check")),
                     _ => {}
@@ -513,7 +683,9 @@ pub fn edit_text(original: &str, edits: &[Edit]) -> Result<String, String> {
     if edits.is_empty() {
         return Err("No edits were given.".into());
     }
-    let crlf = original.contains("\r\n");
+    // The file's usual line ending (a file mixing both keeps the one most of its lines use).
+    let crlf_lines = original.matches("\r\n").count();
+    let crlf = crlf_lines > original.matches('\n').count() - crlf_lines;
     let mut text = original.replace("\r\n", "\n");
     for (i, e) in edits.iter().enumerate() {
         let mut search = e.search.replace("\r\n", "\n");
@@ -736,6 +908,13 @@ fn ext(rel: &str) -> String {
     Path::new(rel).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
+/// `root/rel` when it is a file inside the folder once links are followed.
+fn inside_file(root: &Path, rel: &str) -> Option<PathBuf> {
+    let r = root.canonicalize().ok()?;
+    let p = root.join(rel).canonicalize().ok()?;
+    (p.starts_with(&r) && p.is_file()).then_some(p)
+}
+
 fn head(path: &Path, max: usize) -> String {
     let Ok(bytes) = std::fs::read(path) else { return String::new() };
     if bytes.iter().take(4000).any(|b| *b == 0) {
@@ -875,8 +1054,8 @@ pub fn overview(root: &Path, task: &str, budget: usize) -> Overview {
     // README and package files.
     let mut room = budget.saturating_sub(text.len());
     for name in ["README.md", "README.txt", "README", "readme.md"] {
-        if root.join(name).is_file() {
-            let h = head(&root.join(name), (room / 4).min(1500));
+        if let Some(p) = inside_file(root, name) {
+            let h = head(&p, (room / 4).min(1500));
             text.push_str(&format!("\n--- {name} ---\n{h}\n"));
             break;
         }
@@ -886,8 +1065,8 @@ pub fn overview(root: &Path, task: &str, budget: usize) -> Overview {
         if room < 400 {
             break;
         }
-        if root.join(name).is_file() {
-            let h = head(&root.join(name), (room / 5).min(1200));
+        if let Some(p) = inside_file(root, name) {
+            let h = head(&p, (room / 5).min(1200));
             text.push_str(&format!("\n--- {name} ---\n{h}\n"));
         }
     }
@@ -988,7 +1167,7 @@ fn project_python(root: &Path) -> String {
 /// there comes back with `skip` saying so.
 pub fn check_plan(root: &Path, changed: &[String]) -> Vec<Check> {
     let mut out = vec![];
-    let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap_or_default();
+    let read = |n: &str| inside_file(root, n).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
     let changed_with = |exts: &[&str]| -> Vec<String> { changed.iter().filter(|c| exts.contains(&ext(c).as_str())).map(|c| quote(c)).collect() };
     let mut main = false; // tests or a build were found
     if root.join("package.json").is_file() {
@@ -1169,6 +1348,8 @@ pub fn detect_port(text: &str) -> Option<u16> {
 pub struct Change {
     /// The real path (shown in full when it is outside the folder).
     pub path: String,
+    /// The file as it was when this was made (content_mark): passed back with the OK.
+    pub before_mark: String,
     pub rel: String,
     pub diff: String,
     pub added: usize,
@@ -1219,6 +1400,27 @@ pub fn change(root: &Path, path: &str, content: Option<String>, edits: Option<Ve
 }
 
 pub fn change_with(root: &Path, path: &str, how: How, apply: bool, allow_outside: Option<&str>) -> Result<Change, String> {
+    change_checked(root, path, how, apply, allow_outside, None)
+}
+
+/// A mark for a file's content (or its absence), to tell whether it changed between the preview and the OK.
+pub fn content_mark(old: Option<&str>) -> String {
+    match old {
+        None => "none".into(),
+        Some(t) => {
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in t.as_bytes() {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100_0000_01b3);
+            }
+            format!("{h:016x}:{}", t.len())
+        }
+    }
+}
+
+/// `change_with`, refusing to write when the file isn't what the preview was made from (`expect`: the
+/// preview's `before_mark`): the person may have saved their own edits while the OK was waiting.
+pub fn change_checked(root: &Path, path: &str, how: How, apply: bool, allow_outside: Option<&str>, expect: Option<&str>) -> Result<Change, String> {
     let (full, outside) = match locate(root, path)? {
         Place::Inside(p) => (p, false),
         Place::Outside(p) => (p, true),
@@ -1235,10 +1437,15 @@ pub fn change_with(root: &Path, path: &str, how: How, apply: bool, allow_outside
         if bytes.iter().take(8000).any(|b| *b == 0) {
             return Err(format!("{path} is a binary file; it can't be edited as text."));
         }
-        Some(String::from_utf8_lossy(&bytes).to_string())
+        // Text saved in an older encoding (Windows-1252, Latin-1): rewriting it would damage every accented
+        // letter, also outside the change.
+        Some(String::from_utf8(bytes).map_err(|_| format!("{path} isn't saved as UTF-8 text, so it isn't changed (its accented letters would be damaged). Save it as UTF-8 first."))?)
     } else {
         None
     };
+    if apply && expect.is_some_and(|m| m != content_mark(old.as_deref())) {
+        return Err(format!("{path} changed since the change was shown (maybe you saved it meanwhile), so it wasn't written. Ask again to see the change against the file as it is now."));
+    }
     let rel_name = if outside { shown.clone() } else { rel(root, &full) };
     let new = match how {
         How::Content(c) => {
@@ -1302,6 +1509,7 @@ pub fn change_with(root: &Path, path: &str, how: How, apply: bool, allow_outside
         undo: None,
         check: None,
         full,
+        before_mark: content_mark(old.as_deref()),
         before: old,
         after: new,
     })
@@ -1812,6 +2020,63 @@ mod tests {
         for c in good {
             assert!(check_command(&root, &root, c).is_ok(), "should allow: {c} -> {:?}", check_command(&root, &root, c));
         }
+    }
+
+    /// Ways a path can hide where it really goes (links, cd, shell expansion, tools' own output options).
+    #[test]
+    #[cfg(unix)]
+    fn hidden_targets_are_caught() {
+        let root = tmp("cmds-tricks");
+        let outside_dir = tmp("cmds-tricks-out");
+        std::fs::create_dir_all(outside_dir.join("work")).unwrap();
+        std::fs::create_dir_all(root.join("src/a")).unwrap();
+        std::os::unix::fs::symlink(outside_dir.join("work"), root.join("docs")).unwrap();
+        std::os::unix::fs::symlink(outside_dir.join("not-yet.sh"), root.join("hook")).unwrap();
+        let bad = [
+            "rm -rf docs/../taxes",
+            "cp payload.sh hook",
+            "echo x > hook",
+            "cd ~ && rm -rf Documents",
+            "cd && rm -rf Documents",
+            "cd - && rm -rf build",
+            "rm -rf {../..,.}",
+            "rm -rf \\.\\./\\.\\.",
+            "rm -rf src/*/../../../Documents",
+            "echo x >| ../../.bashrc",
+            "git -C .. clean -fdx",
+            "git clean -fdx ../sub",
+            "git clean -fd :/",
+            "sed -i 's/a/b/' ../../.zshrc",
+            "perl -pi -e 's/a/b/' ../x.txt",
+            "curl -o ../evil.sh https://x.y/z",
+            "wget -O ../../x https://x.y/z",
+            "tar -xf a.tar -C ..",
+            "unzip a.zip -d ../out",
+            "cp -t ../bin tool",
+            "dd if=a of=../b",
+            "echo 'rm -rf ~' | sh",
+        ];
+        for c in bad {
+            assert!(check_command(&root, &root, c).is_err(), "should block: {c}");
+        }
+        let good = ["cd src && rm -rf a", "sed -i 's/a/b/' src/x.txt", "curl -o out.html https://example.com", "git clean -fdx", "tar -xf a.tar -C src", "cat a | python script.py", "ls docs"];
+        for c in good {
+            assert!(check_command(&root, &root, c).is_ok(), "should allow: {c} -> {:?}", check_command(&root, &root, c));
+        }
+    }
+
+    #[test]
+    fn a_file_changed_since_the_preview_or_not_utf8_is_left_alone() {
+        let root = tmp("changed-since");
+        std::fs::write(root.join("app.js"), "let a = 1;\n").unwrap();
+        let pre = change_with(&root, "app.js", How::Content("let a = 2;\n".into()), false, None).unwrap();
+        std::fs::write(root.join("app.js"), "let a = 1; // my fix\n").unwrap(); // saved by the person meanwhile
+        let e = change_checked(&root, "app.js", How::Content("let a = 2;\n".into()), true, None, Some(&pre.before_mark)).unwrap_err();
+        assert!(e.contains("changed since"), "{e}");
+        assert_eq!(std::fs::read_to_string(root.join("app.js")).unwrap(), "let a = 1; // my fix\n");
+        std::fs::write(root.join("old.ini"), b"name=caf\xe9\n").unwrap();
+        assert!(change_with(&root, "old.ini", How::Content("name=x\n".into()), true, None).unwrap_err().contains("UTF-8"));
+        assert_eq!(std::fs::read(root.join("old.ini")).unwrap(), b"name=caf\xe9\n");
     }
 
     #[test]
