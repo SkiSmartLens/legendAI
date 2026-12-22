@@ -152,6 +152,9 @@ Extensions, each a full page.
   author, title, site and date from each page and writes MLA 9, APA 7 or Chicago entries you can fix by hand. Copy
   the list, save it as a Word document with hanging indents, or press **Cite** in the canvas to put "(Doe)" or
   "(Doe, 2024)" at the cursor and the Works Cited list at the end. Sources outside a project stay on this computer.
+- **Check against a rubric** (canvas): paste the rubric and New Horizon reads your writing against each part,
+  with a score in the rubric's terms, the words that show it (press to find them in the text) and one change to
+  ask for. The rubric is kept with the project. It's New Horizon's reading, not a teacher's grade.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,
   Outlook or Apple Calendar, each with a reminder at 6 PM the evening before.
 - **Recordings become text:** attach a lecture, meeting or voice memo (.mp3, .m4a, .wav and more) and the offline

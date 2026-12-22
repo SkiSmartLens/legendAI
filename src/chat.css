@@ -78,3 +78,18 @@
 .practice-head { color: var(--muted); font-size: 13px; margin-right: 2px; }
 .canvas-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
 .canvas-count { color: var(--muted); font-size: 12px; white-space: nowrap; margin-right: auto; }
+/* 0.8: Check against a rubric (rubric.js), under the quick changes in the canvas */
+.rubric-panel { margin: 8px 14px 0; padding: 10px 12px; border: 1px solid var(--line-strong, rgba(127,127,127,.35)); border-radius: 10px; max-height: 45vh; overflow: auto; }
+.rubric-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.rubric-box { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13px; }
+.rubric-note { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+.rubric-note:empty { display: none; }
+.rubric-overall { margin: 8px 0; font-weight: 500; }
+.rubric-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.rubric-row { padding: 8px 10px; border: 1px solid var(--line-strong, rgba(127,127,127,.35)); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.rubric-top { display: flex; gap: 10px; width: 100%; justify-content: space-between; }
+.rubric-name { font-weight: 600; }
+.rubric-score { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.rubric-quote { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-style: italic; color: inherit; opacity: 0.8; cursor: pointer; text-decoration: underline dotted; }
+.rubric-quote.missing { text-decoration: line-through; cursor: default; }
+.rubric-fix { margin: 0; font-size: 13.5px; }

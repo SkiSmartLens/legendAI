@@ -1800,9 +1800,31 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     $("#canvas-text").value = "Some writing to change.";
     $("#canvas-text").dispatchEvent(new w.Event("input"));
     check(!$("#canvas-quick").hidden && [...$("#canvas-quick").children].map((b) => b.textContent).includes("Fix spelling and grammar"), "the canvas offers quick changes for writing");
+    // Check against a rubric: each criterion with a score, a quote that finds its place, and a change to ask for
+    $("#canvas-text").value = "Leaves change color because\n  chlorophyll breaks down in fall. That is all.";
+    $("#canvas-text").dispatchEvent(new w.Event("input"));
+    [...$("#canvas-quick").children].find((b) => b.textContent === "Check against a rubric").click();
+    const rp = $(".rubric-panel");
+    check(!!rp, "the canvas offers a rubric check");
+    rp.querySelector("textarea").value = "Thesis (4): a clear claim\nEvidence (4): facts that support it";
+    localReply = JSON.stringify({ criteria: [{ name: "Thesis", score: "3/4", evidence: "Leaves change color because chlorophyll breaks down", fix: "Say why it matters." }, { name: "Evidence", score: "1/4", evidence: "", fix: "Add a fact with a source." }], overall: "Add evidence." });
+    [...rp.querySelectorAll("button")].find((b) => b.textContent === "Check my writing").click();
+    await sleep(150);
+    const names = [...rp.querySelectorAll(".rubric-name")].map((x) => x.textContent).join(",");
+    check(names === "Thesis,Evidence" && rp.querySelector(".rubric-score").textContent === "3/4" && rp.querySelector(".rubric-overall").textContent === "Add evidence.", "it shows each part of the rubric: " + names);
+    const sentR = calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "";
+    check(/Thesis \(4\): a clear claim/.test(sentR) && /chlorophyll breaks down/.test(sentR), "with the rubric and the writing sent");
+    rp.querySelector(".rubric-quote").click();
+    const ta2 = $("#canvas-text");
+    check(ta2.value.slice(ta2.selectionStart, ta2.selectionEnd) === "Leaves change color because\n  chlorophyll breaks down", "a quote finds its place in the writing across a line break");
+    check(run("localStorage.getItem('nh-rubric')") === "Thesis (4): a clear claim\nEvidence (4): facts that support it", "the rubric is kept for next time");
+    check(JSON.stringify(w.NHRubric.find("nothing like this here", ta2.value)) === "null", "a quote that isn't there finds nothing");
+    localReply = "Hello from this computer.";
     $("#canvas-text").value = "";
     $("#canvas-text").dispatchEvent(new w.Event("input"));
     run("closeCanvas()");
+    await sleep(10);
+    check(!$(".rubric-panel"), "closing the canvas closes the rubric check");
   }
   // Knowledge: citations with several numbers, plural words, memory facts only when memory is on
   {
