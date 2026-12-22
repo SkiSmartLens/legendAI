@@ -545,8 +545,25 @@ function restoreDraft() {
   els.prompt.value = t;
   els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
 }
+// 0.8: files and pictures attached for the next message stay with their chat too (a file attached in a private
+// chat must not go out with a message in another chat).
+const attachDrafts = new Map(); // chat -> { files, pics }
+function swapAttachments(from, to) {
+  if (from === to) return;
+  const pics = window.NHVision?.count?.() ? window.NHVision.stash() : null;
+  if (attachments.length || pics) attachDrafts.set(from, { files: attachments, pics });
+  else attachDrafts.delete(from);
+  const back = attachDrafts.get(to);
+  attachDrafts.delete(to);
+  attachments = back?.files || [];
+  if (back?.pics) window.NHVision?.unstash(back.pics);
+  renderAttachments();
+  updateSend();
+}
 function swapDraft(from, to) {
   if (!els.prompt || from === to) return;
+  // A new, empty chat takes its attachments along with its text (it was never a chat of its own).
+  if (from?.items?.length) swapAttachments(from, to);
   const typed = els.prompt.value;
   if (!from?.items?.length) { // a new, empty chat: the text goes along (after the chat's own unsent text, if it has some)
     if (drafts.has(to)) {
@@ -598,7 +615,22 @@ function deleteChat(id) {
   window.NHChatCache?.drop(c);
   window.NHTrash?.put([c]);
   saveChats();
-  if (current.id === id) newChat(); else renderList(); // the open chat stays as it is
+  attachDrafts.delete(c);
+  if (current.id === id) {
+    // What was typed (and attached) goes to the new chat, not to the deleted one's draft.
+    const typed = els.prompt?.value || "";
+    const files = attachments;
+    const pics = window.NHVision?.count?.() ? window.NHVision.stash() : null;
+    drafts.delete(c);
+    keepDraft(c, "", false);
+    if (els.prompt) els.prompt.value = "";
+    newChat();
+    if (els.prompt && typed) { els.prompt.value = typed; els.prompt.dispatchEvent(new Event("input", { bubbles: true })); }
+    attachments = files;
+    if (pics) window.NHVision?.unstash(pics);
+    renderAttachments();
+    updateSend();
+  } else renderList(); // the open chat stays as it is
 }
 
 // The chat is drawn again after every answer, chat switch and edit. Rows of messages that didn't change
@@ -894,6 +926,7 @@ function toolButton(kind, label, onclick) {
 function chatItem(c) {
   const row = document.createElement("div");
   row.className = "chat-item" + (c.mode === "work" ? " work" : "") + (c.id === current.id ? " active" : "");
+  row.dataset.chat = c.id;
   const open = document.createElement("button");
   open.type = "button";
   open.className = "open";
@@ -971,6 +1004,11 @@ function renderList() {
   if (document.activeElement?.matches?.("#history input.rename:not(.done)")) return; // a chat is being renamed: it redraws when that's done
   const q = query.trim().toLowerCase();
   const list = chats.filter((c) => chatMatches(c, q) && (!activeProject || c.project === activeProject));
+  // Where the keyboard was in the list (a chat's button), to put it back if that row is made again.
+  const was = els.history.contains(document.activeElement) ? document.activeElement : null;
+  const wasChat = was?.closest?.(".chat-item")?.dataset.chat;
+  const wasPlace = was ? [...(was.closest(".chat-item")?.querySelectorAll("button") || [])].indexOf(was) : -1;
+  const wasIndex = was ? [...els.history.querySelectorAll(".chat-item")].indexOf(was.closest(".chat-item")) : -1;
   const nodes = [];
   const kept = new Map();
   /** The node for `key`: the one shown now if it still fits, else a new one from make(). */
@@ -1041,6 +1079,13 @@ function renderList() {
   for (const n of nodes) {
     if (n === at) { at = at.nextSibling; continue; }
     els.history.insertBefore(n, at);
+  }
+  // The focused button went with its old row: the same button on the new row (or, after a delete, the next chat).
+  if (was && !was.isConnected) {
+    const rows = [...els.history.querySelectorAll(".chat-item")];
+    const row = rows.find((r) => r.dataset.chat === wasChat) || rows[Math.min(Math.max(0, wasIndex), rows.length - 1)];
+    const btns = row ? [...row.querySelectorAll("button")] : [];
+    ((row?.dataset.chat === wasChat && btns[wasPlace]) || btns[0])?.focus({ preventScroll: true });
   }
 }
 
@@ -2302,7 +2347,8 @@ function renderMenu() {
     b.querySelector(".mi-text").appendChild(memoryLine(m));
     window.NHRecommend?.badge(b.querySelector(".mi-name"), m.id);
     b.querySelector(".mi-tag").textContent = tag;
-    if (current || isDownloading(m.id)) b.disabled = current;
+    // The model in use stays reachable with the keyboard (and is read out as ticked), but does nothing.
+    if (current) b.setAttribute("aria-disabled", "true");
     b.onclick = () => {
       closeMenu();
       if (isDownloading(m.id)) { openModels(); return; }
@@ -2546,13 +2592,18 @@ async function useModel(id, opts = {}) {
   closeMenu();
   if (busy) { abort?.abort(); for (let i = 0; busy && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); } // finish the answer first
   setStatus("starting", "Switching model…");
-  if (!opts.first) window.NHRoute?.localPicked(true); // 0.8: a model on this computer picked by hand answers from now on
   try {
     await invoke("switch_model", { id });
   } catch (err) {
+    // The engine may already have stopped: read where things stand, so Send doesn't go to a stopped engine.
+    baseUrl = null;
+    await refreshEngine().catch(() => {});
+    updateSend();
+    refreshModelViews();
     setStatus("error", String(err));
     return;
   }
+  if (!opts.first) window.NHRoute?.localPicked(true); // 0.8: a model on this computer picked by hand answers from now on
   if (mode === "work" && !models.find((m) => m.id === id)?.tools) { mode = "chat"; newChat(); }
   await waitForEngine();
   refreshModelViews();

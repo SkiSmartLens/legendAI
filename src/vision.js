@@ -293,6 +293,9 @@
     pending = [];
     note = "";
   }
+  /** The pictures waiting to be sent, taken out (for another chat), and put back later. */
+  function stash() { const s = { pending, note }; pending = []; note = ""; return s; }
+  function unstash(s) { if (s) { pending = s.pending || []; note = s.note || ""; } }
 
   /** Before trimming: pictures stay on the last few questions that have them (if the model can see
    * and they are still in memory); elsewhere a short note says a picture was there. */
@@ -333,5 +336,5 @@
     redraw();
   });
 
-  window.NHVision = { take, chips, decorate, attach, clear, prepare, toParts, blocks, count: () => pending.length };
+  window.NHVision = { take, chips, decorate, attach, clear, stash, unstash, prepare, toParts, blocks, count: () => pending.length };
 })();

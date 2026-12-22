@@ -102,8 +102,13 @@
     const menu = e.target.closest?.('[role="menu"]');
     if (!menu || menu.hidden || CLOSERS[menu.id]) return;
     e.preventDefault();
-    menu.hidden = true;
-    buttonOf(menu)?.setAttribute("aria-expanded", "false");
+    const opener = buttonOf(menu); // found before the menu may leave the page
+    // A menu made for the moment (the canvas Download menu, a pop-up menu) has its own close, or goes away whole:
+    // left hidden in the page, its button would take it for open and close it on the next press.
+    if (menu._nhClose) menu._nhClose();
+    else if (menu.id) menu.hidden = true;
+    else menu.remove();
+    opener?.setAttribute("aria-expanded", "false");
   });
   document.addEventListener("keydown", (e) => {
     const menu = e.target.closest?.('[role="menu"]');

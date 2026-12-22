@@ -17,11 +17,24 @@
   function ask(text) {
     const box = els.prompt;
     const draft = box.value;
+    // Files and pictures attached for the next message aren't for this follow-up: set aside, then back.
+    const files = attachments;
+    const pics = window.NHVision?.count?.() ? window.NHVision.stash() : null;
+    attachments = [];
+    const putBack = () => { attachments = files; if (pics) window.NHVision?.unstash(pics); renderAttachments(); updateSend(); };
     box.value = text;
     box.dispatchEvent(new Event("input"));
-    if (els.send.disabled) { box.value = draft; box.dispatchEvent(new Event("input")); setToast("New Horizon can't answer just now: wait for the model, then try again.", 5000); return; }
+    if (els.send.disabled) { box.value = draft; box.dispatchEvent(new Event("input")); putBack(); setToast("New Horizon can't answer just now: wait for the model, then try again.", 5000); return; }
+    const t0 = Date.now();
     els.form.requestSubmit();
     if (draft) { box.value = draft; box.dispatchEvent(new Event("input")); }
+    // Back once the follow-up has gone out with none (the send can wait for plugins to start first).
+    let tries = 0;
+    const wait = () => {
+      const sent = (current?.items || []).some((it) => it.role === "user" && it.content === text && (it.ts || 0) >= t0);
+      if (sent || ++tries > 200) putBack(); else setTimeout(wait, 50);
+    };
+    wait();
   }
 
   function answerItems(bubble) {
