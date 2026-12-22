@@ -195,10 +195,27 @@
   window.nhAfterRender = afterRender;
 
   // ---------------- the Projects section ----------------
+  let shownId = null; // the project whose page is open (files dropped there are added to it)
+
+  /** Files dropped on a project's page become its files (main.js's drop handler asks here first). */
+  async function dropFiles(list) {
+    const p = shownId && window.NHShell?.shown === "projects" ? byId(shownId) : null;
+    if (!p || typeof readTextFiles !== "function") return false;
+    const used = (p.files || []).reduce((t, f) => t + (f.text || "").length, 0);
+    const { files, note } = await readTextFiles([...list].slice(0, 10), MAX_PROJECT_CHARS - used);
+    p.files = [...(p.files || []), ...files];
+    for (const f of files) log(p, `File added: ${f.name}`);
+    persist();
+    if (typeof setToast === "function") setToast(note || (files.length ? `Added ${files.length} file${files.length > 1 ? "s" : ""} to ${p.name}.` : "Those files couldn't be read."), 6000);
+    NHShell.redraw();
+    return true;
+  }
+
   NHShell.register("projects", {
     title: (id) => (id && byId(id) ? byId(id).name : "Projects"),
     render(body, id) {
       const p = id && byId(id);
+      shownId = p ? p.id : null;
       if (p) return projectPage(body, p);
       listPage(body);
     },
@@ -682,5 +699,5 @@
     return [{ name: "Remember in project", sub: `Keep a line of it in ${p.name}'s memory`, run }];
   }
 
-  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dueWords, dueSoon, answerItems };
+  window.NHProjects = { suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems };
 })();

@@ -2792,8 +2792,13 @@ document.addEventListener("drop", (e) => {
   $("drop-hint").hidden = true;
   if (mode === "work") return;
   const target = $("projects-panel").hidden ? null : $("project-form");
-  if (target && !target.hidden) addProjectFiles(e.dataTransfer.files);
-  else addAttachments(e.dataTransfer.files);
+  if (target && !target.hidden) { addProjectFiles(e.dataTransfer.files); return; }
+  // 0.8: on a project's page the files become the project's; on another page they go to the chat, shown.
+  if (window.NHShell && NHShell.shown !== "chat") {
+    if (NHShell.shown === "projects" && window.NHProjects?.shownId) { NHProjects.dropFiles(e.dataTransfer.files); return; }
+    NHShell.go("chat");
+  }
+  addAttachments(e.dataTransfer.files);
 });
 
 // ---------------- styles ----------------

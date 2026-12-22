@@ -834,6 +834,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (last?.ksources?.length) check(w.document.querySelector(".k-sources") && /From your knowledge/.test(w.document.querySelector(".k-sources").textContent), "its sources show under it");
     check(!(last?.ksources || []).some((x) => x.ref?.chat === run("current.id")), "the chat asking isn't its own source");
   }
+  // Files dropped on a project's page become its files
+  {
+    const pid = run("projects[0].id");
+    w.NHShell.go("projects", pid);
+    await sleep(50);
+    const n0 = run("(projects[0].files || []).length");
+    const fake = { name: "lab-notes.txt", size: 28, type: "text/plain", text: async () => "Lab notes: plants grew 3 cm." }; // jsdom's File has no text()
+    const ok = await w.NHProjects.dropFiles([fake]);
+    await sleep(50);
+    const files = run("projects[0].files");
+    check(ok && files.length === n0 + 1 && files[files.length - 1].name === "lab-notes.txt", "a file dropped on a project's page is added to it");
+    run("projects[0].files.pop()");
+    w.NHShell.go("chat");
+    await sleep(30);
+    check(!(await w.NHProjects.dropFiles([new w.File(["x"], "x.txt")])), "on another page it isn't");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
