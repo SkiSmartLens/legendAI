@@ -67,7 +67,9 @@ pub struct Share {
     pub status: Mutex<Status>,
     server: Mutex<Option<Arc<tiny_http::Server>>>,
     tunnel: Mutex<Option<Child>>,
-    stop: Arc<AtomicBool>,
+    /// This start's stop flag: a new start gets a new one (setting one flag back to false let the old threads
+    /// run on and keep the port).
+    stop: Mutex<Arc<AtomicBool>>,
     served: Arc<AtomicU64>,
     waiting: Arc<AtomicU64>,
 }
@@ -173,8 +175,10 @@ fn start_server(
     served: Arc<AtomicU64>,
     waiting: Arc<AtomicU64>,
     api: Option<Arc<crate::api::Ctx>>,
+    restarting: bool,
 ) -> Result<Arc<tiny_http::Server>, String> {
-    let server = tiny_http::Server::http(("127.0.0.1", settings.port))
+    // Started again: the old threads finish the answer they're on before the port is free.
+    let server = crate::api::bind_retrying(settings.port, if restarting { 25 } else { 0 })
         .map_err(|e| format!("Port {} is busy ({e}). Choose another port in the settings.", settings.port))?;
     let server = Arc::new(server);
     let page = PAGE.replace(
@@ -285,17 +289,30 @@ fn handle_chat(
     if msgs.len() < 2 || msgs.last().unwrap()["role"] != "user" {
         return json_response(400, json!({ "error": "Ask a question first." }));
     }
-    if waiting.load(Ordering::Relaxed) >= limits.max_queue.min(WAITERS) {
+    // A place in the line, taken in one step (several visitors at once could all pass a separate check and
+    // take every thread, leaving none for the page).
+    let cap = limits.max_queue.min(WAITERS);
+    if waiting.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |w| (w < cap).then_some(w + 1)).is_err() {
         return json_response(503, json!({ "error": "The demo is busy right now. Please try again in a minute." }));
     }
     // Counted toward the hourly limit only now that it is taken (and given back if no answer comes).
     hits.lock().unwrap_or_else(|e| e.into_inner()).entry(ip.clone()).or_default().push_back(Instant::now());
-    waiting.fetch_add(1, Ordering::Relaxed);
-    // Wait our turn: one answer at a time.
+    // 6. Wait our turn, one answer at a time, but not past what Cloudflare waits for (about 100 seconds):
+    // a visitor who has gone doesn't use the engine or a question of their hour.
     {
+        let deadline = Instant::now() + Duration::from_secs(80);
         let mut busy = gate.busy.lock().unwrap();
         while *busy {
-            busy = gate.cv.wait(busy).unwrap();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                drop(busy);
+                waiting.fetch_sub(1, Ordering::Relaxed);
+                if let Some(q) = hits.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&ip) {
+                    q.pop_back();
+                }
+                return json_response(503, json!({ "error": "The demo is busy right now. Please try again in a minute." }));
+            }
+            busy = gate.cv.wait_timeout(busy, left).unwrap().0;
         }
         *busy = true;
     }
@@ -307,8 +324,9 @@ fn handle_chat(
         // the whole conversation without it (off by default there).
         let context = model.and_then(crate::models::spec).map_or(4096, crate::sampling::context);
         let body = crate::sampling::share_body(model, msgs.clone(), limits.max_tokens, context);
-        let resp: Value = crate::enginekey::with_key(ureq::post(&format!("http://127.0.0.1:{port}/v1/chat/completions")))
-            .timeout(Duration::from_secs(300))
+        // Under Cloudflare's wait for an answer: past it the visitor has gone anyway.
+        let resp: Value = crate::enginekey::with_key(crate::enginekey::local().post(&format!("http://127.0.0.1:{port}/v1/chat/completions")))
+            .timeout(Duration::from_secs(95))
             .send_json(body)
             .map_err(|_| "The AI is offline at the moment. Please try again later.".to_string())?
             .into_json()
@@ -530,6 +548,7 @@ pub fn start<R: Runtime>(
     api: Option<Arc<crate::api::Ctx>>,
 ) -> Result<(), String> {
     let share = app.state::<Share>();
+    let was_running = share.server.lock().unwrap().is_some();
     stop(&app);
     let settings = load_settings(&app);
     let set = |state: &str, message: Option<String>| {
@@ -542,9 +561,10 @@ pub fn start<R: Runtime>(
         let _ = app.emit("share-status", snapshot);
     };
 
-    share.stop.store(false, Ordering::Relaxed);
+    let flag = Arc::new(AtomicBool::new(false));
+    *share.stop.lock().unwrap_or_else(|e| e.into_inner()) = flag.clone();
     share.served.store(0, Ordering::Relaxed);
-    let server = start_server(&settings, engine_port, share.stop.clone(), share.served.clone(), share.waiting.clone(), api)
+    let server = start_server(&settings, engine_port, flag, share.served.clone(), share.waiting.clone(), api, was_running)
         .inspect_err(|e| set("error", Some(e.clone())))?;
     *share.server.lock().unwrap() = Some(server);
 
@@ -635,7 +655,7 @@ pub fn start<R: Runtime>(
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     let share = app.state::<Share>();
-    share.stop.store(true, Ordering::Relaxed);
+    share.stop.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::Relaxed);
     if let Some(mut child) = share.tunnel.lock().unwrap().take() {
         let _ = child.kill();
         let _ = child.wait();
@@ -683,7 +703,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let served = Arc::new(AtomicU64::new(0));
         let waiting = Arc::new(AtomicU64::new(0));
-        let server = start_server(&settings, Arc::new(move || Some(port)), stop.clone(), served.clone(), waiting, None).unwrap();
+        let server = start_server(&settings, Arc::new(move || Some(port)), stop.clone(), served.clone(), waiting, None, false).unwrap();
         let page = ureq::get("http://127.0.0.1:18787/").call().unwrap().into_string().unwrap();
         assert!(page.contains("New Horizon"));
         let ask = || ureq::post("http://127.0.0.1:18787/api/chat")

@@ -379,7 +379,7 @@ fn wait_ready(app: &AppHandle, mut port: u16) -> Result<u16, String> {
 
 /// GET /health on the local engine: true only for 200 (loaded).
 fn health_ok(port: u16) -> bool {
-    let mut req = ureq::get(&format!("http://127.0.0.1:{port}/health")).timeout(std::time::Duration::from_secs(2));
+    let mut req = enginekey::local().get(&format!("http://127.0.0.1:{port}/health")).timeout(std::time::Duration::from_secs(2));
     if let Some(b) = enginekey::bearer() {
         req = req.set("Authorization", &b);
     }

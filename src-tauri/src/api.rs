@@ -247,6 +247,20 @@ pub fn handle(mut req: tiny_http::Request, ctx: &Ctx) {
         }
     }
     ctx.requests.fetch_add(1, Ordering::Relaxed);
+    // Answers are one at a time anyway (the engine has one slot): past a few waiting, say so instead of
+    // tying up every thread (the chat page, pairing and the extension share them).
+    static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    if IN_FLIGHT.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 4).then_some(n + 1)).is_err() {
+        let _ = req.respond(error(429, "too_many_requests", "New Horizon is answering other requests. Try again in a moment (answers are one at a time)."));
+        return;
+    }
+    let _slot = Slot;
 
     let current = (ctx.model)().map(|m| model_id(&m));
     let resp = match (method, path.as_str()) {
@@ -302,8 +316,9 @@ fn forward(req: &mut tiny_http::Request, path: &str, ctx: &Ctx, model: Option<St
         }
     }
     // The engine's private key (enginekey.rs): the caller only ever sees this server's own key.
-    let call = crate::enginekey::with_key(ureq::post(&format!("http://127.0.0.1:{port}{path}")))
-        .timeout(Duration::from_secs(900))
+    // 9. No deadline for the whole answer (a slow computer streams for longer than 15 minutes): the agent waits
+    // up to 10 minutes between bytes instead.
+    let call = crate::enginekey::with_key(crate::enginekey::local().post(&format!("http://127.0.0.1:{port}{path}")))
         .set("Content-Type", "application/json")
         .send_string(&data.to_string());
     let upstream = match call {
@@ -464,10 +479,14 @@ pub fn ctx<R: Runtime>(
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
+    let was_running = app.state::<Api>().server.lock().unwrap().is_some();
     stop(app);
     let api = app.state::<Api>();
     let settings = load_settings(app);
-    let server = match tiny_http::Server::http(("127.0.0.1", settings.port)) {
+    // Started again: the old server's threads finish their current request (the extension's 20-second poll)
+    // before its port is free.
+    let bound = bind_retrying(settings.port, if was_running { 25 } else { 0 });
+    let server = match bound {
         Ok(s) => Arc::new(s),
         Err(e) => {
             let msg = format!("Port {} is busy ({e}). Choose another port.", settings.port);
@@ -497,6 +516,18 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, ctx: Ctx) -> Result<(), String> {
     *api.status.lock().unwrap() =
         Status { running: true, url: Some(format!("http://127.0.0.1:{}/v1", settings.port)), ..Default::default() };
     Ok(())
+}
+
+/// Bind 127.0.0.1:port, trying again for up to `secs` seconds while the port is still taken.
+pub fn bind_retrying(port: u16, secs: u64) -> Result<tiny_http::Server, String> {
+    let until = std::time::Instant::now() + Duration::from_secs(secs);
+    loop {
+        match tiny_http::Server::http(("127.0.0.1", port)) {
+            Ok(s) => return Ok(s),
+            Err(e) if std::time::Instant::now() >= until => return Err(e.to_string()),
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
 }
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {

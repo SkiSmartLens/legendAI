@@ -70,6 +70,22 @@ pub fn bearer() -> Option<String> {
     current().map(|k| format!("Bearer {k}"))
 }
 
+/// The way to the engine on this computer: never through a proxy set in the environment (HTTP_PROXY would
+/// otherwise get the engine's key and the conversation; ureq 2 has no NO_PROXY). Waits up to 10 minutes
+/// between bytes (a slow computer reading a long question), with no limit on a whole streamed answer.
+pub fn local() -> ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::AgentBuilder::new()
+                .try_proxy_from_env(false)
+                .timeout_connect(Duration::from_secs(5))
+                .timeout_read(Duration::from_secs(600))
+                .build()
+        })
+        .clone()
+}
+
 /// Add the engine's key to a request (api.rs, share.rs).
 pub fn with_key(req: ureq::Request) -> ureq::Request {
     match bearer() {
@@ -99,7 +115,8 @@ pub fn refused<'a>(ran_for: Duration, lines: impl IntoIterator<Item = &'a String
         && lines.into_iter().any(|l| {
             let l = l.to_lowercase();
             (l.contains("api-key") || l.contains("api_key") || l.contains("llama_api_key"))
-                && ["error", "invalid", "unknown", "unrecognized", "not supported"].iter().any(|w| l.contains(w))
+                // The option or its value refused, not any error line that happens to name it.
+                && ["unknown argument", "unknown option", "invalid argument", "invalid value", "unrecognized", "not supported", "error while handling environment variable"].iter().any(|w| l.contains(w))
         })
 }
 const QUICK: Duration = Duration::from_secs(30);
@@ -366,10 +383,25 @@ fn still_open(id: u32) -> bool {
 fn relay_on(mut stream: TcpStream, request: &str, send: &mut impl FnMut(Value) -> bool, stopped: impl Fn() -> bool) -> Result<(), String> {
     stream.write_all(request.as_bytes()).map_err(|e| format!("The AI engine didn't answer ({e})."))?;
     let closer = stream.try_clone().ok();
+    // While the head is awaited (the engine may read a long question for minutes first), a stop is seen.
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let mut r = BufReader::with_capacity(16 * 1024, stream);
     // Head: status line and headers.
     let mut line = String::new();
-    read_line(&mut r, &mut line)?;
+    line.clear();
+    loop {
+        match r.by_ref().take(16 * 1024).read_line(&mut line) {
+            Ok(0) => return Err("The AI engine closed the connection.".into()),
+            Ok(_) => break,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                if stopped() {
+                    return Ok(());
+                }
+            }
+            Err(e) => return Err(format!("The AI engine didn't answer ({e}).")),
+        }
+    }
+    let _ = r.get_ref().set_read_timeout(None); // the rest comes at once
     let status: u16 = line
         .split_whitespace()
         .nth(1)
@@ -396,21 +428,21 @@ fn relay_on(mut stream: TcpStream, request: &str, send: &mut impl FnMut(Value) -
     if !send(json!({ "status": status, "type": content_type })) {
         return Ok(());
     }
-    // Body: one thread reads it as it arrives, this one passes it on (together while it pours in).
+    // Body: one thread reads it as it arrives, this one passes it on (together while it pours in). The reader
+    // isn't waited for: after a stop it ends when the engine closes the connection (a blocked read on Windows
+    // isn't woken by the shutdown), and the request is over for the window at once.
     let (tx, rx) = mpsc::sync_channel::<Body>(64);
-    std::thread::scope(|s| {
-        s.spawn(move || {
-            let outcome = read_body(&mut r, chunked, length, &mut |bytes| tx.send(Body::Bytes(bytes.to_vec())).is_ok());
-            let _ = tx.send(Body::Done(outcome));
-        });
-        if !pass_on(&rx, send, &stopped) {
-            // The window stopped listening: close the connection so the engine stops and the reader ends.
-            if let Some(c) = &closer {
-                let _ = c.shutdown(Shutdown::Both);
-            }
-        }
-        drop(rx);
+    std::thread::spawn(move || {
+        let outcome = read_body(&mut r, chunked, length, &mut |bytes| tx.send(Body::Bytes(bytes.to_vec())).is_ok());
+        let _ = tx.send(Body::Done(outcome));
     });
+    if !pass_on(&rx, send, &stopped) {
+        // The window stopped listening: close the connection so the engine stops and the reader ends.
+        if let Some(c) = &closer {
+            let _ = c.shutdown(Shutdown::Both);
+        }
+    }
+    drop(rx);
     Ok(())
 }
 
@@ -480,13 +512,26 @@ fn pass_on(rx: &mpsc::Receiver<Body>, send: &mut impl FnMut(Value) -> bool, stop
         if stopped() {
             return false;
         }
-        let mut done = match rx.recv() {
-            Ok(Body::Bytes(b)) => {
+        // Waited for in short steps, so a stop is seen while the engine sends nothing (on Windows a shut-down
+        // socket doesn't wake a blocked read).
+        let got = loop {
+            match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(b) => break Some(b),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if stopped() {
+                        return false;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+            }
+        };
+        let mut done = match got {
+            Some(Body::Bytes(b)) => {
                 pending.extend_from_slice(&b);
                 None
             }
-            Ok(Body::Done(outcome)) => Some(outcome),
-            Err(_) => Some(Err(BROKE.to_string())),
+            Some(Body::Done(outcome)) => Some(outcome),
+            None => Some(Err(BROKE.to_string())),
         };
         // Soon after the last piece: wait for the rest of this burst (never before the first piece).
         if let (None, Some(at)) = (&done, last_sent) {
