@@ -125,6 +125,13 @@ Extensions, each a full page.
 - **Flashcards that come back:** "Add to my review cards" under flashcards or a quiz, then Review flashcards
   (Go anywhere, Knowledge or the start screen) shows the cards that are due; Again, Hard, Good or Easy decides
   when each comes back (1, 3, 7, 16, 35, then 90 days).
+- **Talk mode:** hands-free voice chat. Press Hands-free while listening (or Go anywhere → Talk mode): pause
+  and it sends what you said, the answer is read aloud, and it listens again. Esc or the microphone ends it.
+- **Rate answers:** Good and Not good under each answer; Automatic, Best quality and Local first lean toward
+  the models you rate well (Models → Routing lists the counts).
+- **Change this answer** (More, on the last answer): simpler, more detail, shorter, with an example, as steps,
+  or for a 10-year-old. **Homework hints** is a practice partner that gives hints, not answers.
+- **Plugins per project:** a project's page can turn plugins off for its chats.
 - **What changed** (canvas): after New Horizon edits your writing, see the added and removed words against the
   version before. Attached files offer one-click Summarize, Make notes, Quiz me and slides.
 - **Due dates to a calendar:** a project's open tasks with due dates save as an .ics file for Google Calendar,

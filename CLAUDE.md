@@ -131,6 +131,10 @@ models. See README.md for features and build steps.
   autoX/autoY ranges, at most 60 grid lines); chat.js codeBlock draws ```graph/```plot only for a closed fence.
 - Review cards: review.js NHReview (kv "cards" in db.rs KV_KEYS; boxes DAYS [0,1,3,7,16,35,90]; backups carry
   cards, weekly ones without private chats' cards); studyKeep "Add to my review cards"; start screen resume row.
+- adjust.js (NHAdjust: "Change this answer", last answer checked when picked; sends a visible follow-up and puts
+  the draft back), rate.js (wraps nhAnswerActions; item.rating; NHRoute.recordRating -> picks[key].up/down, liked()
+  adds half of up-down), main.js pluginOn(sv) (project.pluginsOff), main.js dispatches "nh:answered" {failed,
+  chat} after every send; voice.js talk mode (energy VAD in onaudioprocess, talkChat, listenAgain, speakThen).
 - Practice: practice.js (NHPractice.ROLES: chat notes = the role, a first message with a [part] selected; shown
   with #ideas).
 - Weekly backups: autobackup.rs (autobackup.json in app data {dir, last, file}; autobackup_pick uses the folder
