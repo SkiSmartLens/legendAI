@@ -361,11 +361,38 @@
       NHShell.go("projects", p.id);
     };
     add.onclick = () => { form.hidden = false; name.focus(); };
+    // 0.8: Learn something new (learnPlan)
+    const learn = el("button", "btn-outline small", "Learn something new"); learn.type = "button";
+    const lf = el("form", "x-card learn-form");
+    lf.hidden = true;
+    lf.style.margin = "14px 0";
+    const lt = el("input"); lt.placeholder = "What do you want to learn? e.g. Spanish past tense, logarithms, how to code in Python"; lt.maxLength = 120;
+    const ld = el("select"); for (const d of [5, 7, 10, 14]) { const o = el("option", null, `${d} days`); o.value = String(d); if (d === 7) o.selected = true; ld.appendChild(o); }
+    const ll = el("select"); for (const v of ["a beginner", "someone who knows the basics", "advanced"]) { const o = el("option", null, v[0].toUpperCase() + v.slice(1)); o.value = v; ll.appendChild(o); }
+    const lmsg = el("p", "msg-line");
+    const lgo = el("button", "btn-primary small", "Make the lessons"); lgo.type = "submit";
+    const lno = el("button", "btn-outline small", "Cancel"); lno.type = "button";
+    lno.onclick = () => { lf.hidden = true; };
+    const ltl = el("label", "field"); ltl.append("Topic", lt);
+    const row2 = el("div", "btn-row"); row2.append(ld, ll);
+    const row3 = el("div", "btn-row"); row3.append(lgo, lno);
+    lf.append(el("p", "hint-text", "New Horizon plans a lesson a day as a project, with each lesson on its day in the tasks. Start each one with Start lesson."), ltl, row2, row3, lmsg);
+    lf.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!lt.value.trim() || lgo.disabled) return;
+      lgo.disabled = true;
+      try {
+        const p = await learnPlan(lt.value.trim(), ld.value, ll.value, lmsg);
+        if (p) NHShell.go("projects", p.id);
+      } finally { lgo.disabled = false; }
+    };
+    learn.onclick = () => { lf.hidden = false; form.hidden = true; lt.focus(); };
+    bar.appendChild(learn);
     const imp = el("button", "btn-outline small", "Import a project"); imp.type = "button";
     const impMsg = el("p", "msg-line");
     imp.onclick = () => importProject(impMsg);
     bar.appendChild(imp);
-    body.append(impMsg, form);
+    body.append(impMsg, form, lf);
 
     // 0.8: coming up: open tasks with due dates in the next 7 days (and late ones), across projects, by day.
     const soon = dueSoon(7);
@@ -635,7 +662,11 @@
       due.onblur = () => { if (moved) { moved = false; NHShell.redraw(); } }; // the list's order and the project's next date
       const x = el("button", "btn-outline small", "×"); x.type = "button"; x.setAttribute("aria-label", `Remove ${t.text}`);
       x.onclick = (e) => { e.preventDefault(); p.tasks = p.tasks.filter((y) => y !== t); persist(); NHShell.redraw(); };
-      r.append(c, g, due, x);
+      // 0.8: start on a task: a new chat in the project with the task in the message box.
+      const work = el("button", "btn-outline small", t.lesson ? "Start lesson" : "Work on it"); work.type = "button";
+      work.hidden = !!t.done;
+      work.onclick = (e) => { e.preventDefault(); workOn(p, t); };
+      r.append(c, g, due, work, x);
       tl.appendChild(r);
     }
     const tf = el("form", "btn-row");
@@ -894,6 +925,47 @@
     if (n === 1) return { text: "Due tomorrow", soon: true, n };
     return { text: `Due ${due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`, soon: n <= 3, n };
   }
+  /** A new chat in the project, with the task (or the lesson) ready to send in the message box. */
+  function workOn(p, t) {
+    NHShell.go("chat");
+    enterProject(p.id);
+    const text = t.lesson
+      ? `Teach me today's lesson: ${t.text.replace(/^Lesson \d+:\s*/, "")}.${t.lesson.goal ? ` By the end I should ${t.lesson.goal.replace(/^[A-Z]/, (c) => c.toLowerCase()).replace(/\.$/, "")}.` : ""} Explain it in short steps with an example, check that I understand with one question at a time, and end with a 3-question quiz.`
+      : `Help me get this done: ${t.text}`;
+    els.prompt.value = text;
+    els.prompt.dispatchEvent(new Event("input"));
+    els.prompt.focus();
+  }
+
+  /** 0.8: Learn something new: a project with a lesson a day (each a task with its date), made by a model. */
+  async function learnPlan(topic, days, level, msg) {
+    const n = Math.max(3, Math.min(14, Number(days) || 7));
+    const sys = "You plan short self-study courses. Reply with only JSON: {\"lessons\": [{\"title\": \"…\", \"goal\": \"…\"}]} with one lesson per day, in order, each title under 8 words, each goal one short sentence starting with a verb (what the learner can do after it). The last lesson is a review and practice test.";
+    msg.textContent = "Planning the lessons…"; msg.className = "msg-line";
+    let text = "";
+    try { text = await askOnce(sys, `Topic: ${topic}\nLevel: ${level}\nDays: ${n}\nMake exactly ${n} lessons.`, 900, "plan"); }
+    catch (e) { msg.textContent = String(e?.message || e); msg.className = "msg-line bad"; return null; }
+    let lessons = [];
+    try {
+      const j = JSON.parse((text.match(/\{[\s\S]*\}/) || [text])[0]);
+      lessons = (Array.isArray(j) ? j : j.lessons || []).filter((x) => x && typeof x.title === "string" && x.title.trim()).slice(0, n);
+    } catch { /* below: lines */ }
+    if (!lessons.length) lessons = text.split("\n").map((l) => l.replace(/^\s*(\d+[.)]|[-*])\s*/, "").trim()).filter((l) => l && l.length < 120).slice(0, n).map((title) => ({ title }));
+    if (lessons.length < 2) { msg.textContent = "The model didn't give a lesson plan. Try again, or try another model."; msg.className = "msg-line bad"; return null; }
+    const iso = (k) => { const d = new Date(); d.setDate(d.getDate() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const p = {
+      id: "p" + Date.now().toString(36), name: `Learn: ${topic}`.slice(0, 80),
+      instructions: `I'm learning ${topic} (${level}), one lesson a day. Teach in short steps with examples, ask me one question at a time to check I understand, correct my mistakes kindly, and keep each lesson to about 20 minutes.`,
+      files: [], memory: [], activity: [],
+      tasks: lessons.map((l, k) => ({ id: uid(), text: `Lesson ${k + 1}: ${String(l.title).trim().slice(0, 100)}`, done: false, ts: Date.now(), due: iso(k), lesson: { goal: typeof l.goal === "string" ? l.goal.slice(0, 200) : "" } })),
+    };
+    log(p, `Made a ${lessons.length}-day course`);
+    projects.unshift(p);
+    persist();
+    if (typeof renderList === "function") renderList();
+    return p;
+  }
+
   /** Open tasks due within `days` (or late), soonest first, across projects: [{project, task, words}]. */
   function dueSoon(days = 3) {
     const out = [];
@@ -942,5 +1014,5 @@
     return [{ name: "Remember in project", sub: `Keep a line of it in ${p.name}'s memory`, run }];
   }
 
-  window.NHProjects = { ics, dueReminder, suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems };
+  window.NHProjects = { ics, dueReminder, suggestMemory, log, projectMemoryNote, transcript, askOnce, exportProject, report, dropFiles, get shownId() { return shownId; }, dueWords, dueSoon, answerItems, workOn, learnPlan };
 })();
