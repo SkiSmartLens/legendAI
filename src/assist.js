@@ -158,7 +158,20 @@ function nhRenderMenuEntries() {
   const box = $("assist-items");
   box.innerHTML = "";
   const shown = nhMenuEntries.filter((e) => mode !== "work" && (!e.show || e.show()));
-  if (!shown.length) return;
+  // Math tools (mathtools.js): offline, for any model, so always at hand here.
+  if (window.NHMathTools && mode !== "work") {
+    const m = document.createElement("button");
+    m.type = "button";
+    m.className = "menu-item";
+    m.setAttribute("role", "menuitem");
+    m.innerHTML = '<span class="mi-text"><p class="mi-name">Math tools</p><p class="mi-sub">Graphs, equations, polynomials and more, without a model</p></span>';
+    m.onclick = () => { closeToolsMenu(); window.NHMathTools.open(); };
+    box.appendChild(m);
+  }
+  if (!shown.length) {
+    if (box.childElementCount && !WEB) { const sep = document.createElement("div"); sep.className = "menu-sep"; box.appendChild(sep); }
+    return;
+  }
   const label = document.createElement("p");
   label.className = "menu-label";
   label.textContent = "For your next message";

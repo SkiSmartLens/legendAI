@@ -1,0 +1,50 @@
+// Math tools: one place for the math New Horizon works out on this computer, without a model (Study a
+// function, Solve, Polynomials, Sequences, Unit circle, Check my steps, Practice). Opened from the Tools menu
+// (+) and Go anywhere. Each tool is its own file; this only lists the ones that are loaded.
+(() => {
+  const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
+  const TOOLS = [
+    ["NHFunc", "Study a function", "Domain, zeros, asymptotes, turning points, transformations and a graph", () => window.NHFunc.open()],
+    ["NHIneq", "Solve an equation or inequality", "Exact answers, a sign chart and interval notation", () => window.NHIneq.open()],
+    ["NHPoly", "Polynomials", "Long and synthetic division, rational zeros, factoring", () => window.NHPoly.open()],
+    ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open()],
+    ["NHUnit", "Unit circle", "Exact sin, cos and tan, degrees and radians", () => window.NHUnit.open()],
+    ["NHMath", "Check my math steps", "Finds the first step that changes the answer", () => window.NHMath.open()],
+    ["NHDrill", "Math practice", "Precalculus problems, checked as you answer", () => window.NHDrill.open()],
+  ];
+  const available = () => TOOLS.filter(([g]) => window[g] && typeof window[g].open === "function");
+
+  function open() {
+    if (document.querySelector(".mathtools-panel")) return null;
+    const back = document.activeElement;
+    const o = el("div", "overlay");
+    const p = el("div", "panel mathtools-panel");
+    p.setAttribute("role", "dialog");
+    p.setAttribute("aria-modal", "true");
+    p.setAttribute("aria-labelledby", "mathtools-title");
+    const h = el("div", "panel-head");
+    const t = el("h2", null, "Math tools"); t.id = "mathtools-title";
+    const x = el("button", "close", "×"); x.type = "button"; x.setAttribute("aria-label", "Close");
+    h.append(t, x);
+    const list = el("div", "mathtools-list");
+    const closeIt = (refocus = true) => { o.remove(); document.removeEventListener("keydown", esc, true); if (refocus && back?.isConnected) back.focus?.(); };
+    for (const [, name, sub, run] of available()) {
+      const b = el("button", "mathtools-item");
+      b.type = "button";
+      b.append(el("span", "mathtools-name", name), el("span", "mathtools-sub", sub));
+      b.onclick = () => { closeIt(false); run(); };
+      list.append(b);
+    }
+    p.append(h, el("p", "panel-sub", "Worked out on this computer, without a model, so they work offline and give the same answer every time."), list);
+    o.appendChild(p);
+    document.body.appendChild(o);
+    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeIt(); } };
+    document.addEventListener("keydown", esc, true);
+    x.onclick = () => closeIt();
+    o.addEventListener("click", (e) => { if (e.target === o) closeIt(); });
+    list.querySelector("button")?.focus();
+    return { list, close: closeIt };
+  }
+
+  window.NHMathTools = { open, available };
+})();

@@ -435,3 +435,10 @@
 .seq-n-label { align-self: center; color: var(--muted); font-size: 13px; }
 .seq-kind { margin: 10px 0 4px; }
 .seq-line { margin: 6px 0; }
+
+/* Math tools (mathtools.js) */
+.mathtools-list { display: grid; gap: 6px; margin-top: 8px; }
+.mathtools-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; cursor: pointer; font: inherit; }
+.mathtools-item:hover, .mathtools-item:focus-visible { border-color: var(--accent-text); background: var(--accent-soft); }
+.mathtools-name { font-weight: 600; }
+.mathtools-sub { font-size: 12.5px; color: var(--muted); }

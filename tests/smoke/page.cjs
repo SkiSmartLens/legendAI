@@ -1974,6 +1974,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(tf("2(x-3)^2+1") === "The parent function y = x², stretched vertically by 2, shifted right 3 and shifted up 1" && tf("-2/(x+3)") === "The parent function y = 1/x, reflected over the x-axis, stretched vertically by 2 and shifted left 3", "parent functions moved and stretched are named");
       check(tf("x^2+x^3") === "-" && /^A sine wave: amplitude 2, period 2π, midline y = 1$/.test(tf("2sin(x)+1")) && /cosine wave/.test(tf("cos(x)")), "a look-alike gets nothing; waves get amplitude, period and midline: " + tf("2sin(x)+1"));
     }
+    // Math tools: every offline math tool in one list, and from the Tools menu
+    {
+      const mt = w.NHMathTools.open();
+      const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
+      check(names.length === 7 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      mt.list.querySelectorAll("button")[3].click();
+      check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
+      w.document.querySelector(".seq-panel .close").click();
+    }
     // Sequences: the pattern, the nth term and sums
     {
       const Q = w.NHSeq;
