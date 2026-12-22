@@ -1968,6 +1968,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     d.next.click();
     check(d.out.textContent === "" && d.box.value === "", "New problem starts fresh");
     d.close();
+    // Solve an inequality: sign chart and interval notation
+    {
+      const S = (t) => { try { return w.NHIneq.solve(t).answer; } catch (e) { return "ERR " + e.message; } };
+      const cases = [
+        ["(x - 1)(x + 2)/(x - 3) >= 0", "[-2, 1] ∪ (3, ∞)"],
+        ["x^2 > 4x + 5", "(-∞, -1) ∪ (5, ∞)"],
+        ["x^2 - 4 <= 0", "[-2, 2]"],
+        ["(x - 1)^2 <= 0", "{1}"],
+        ["(x - 1)^2 > 0", "(-∞, 1) ∪ (1, ∞)"],
+        ["(x - 1)^2 >= 0", "all real numbers"],
+        ["x^2 + 1 < 0", "no solution"],
+        ["1/x > 0", "(0, ∞)"],
+        ["sqrt(x) <= 2", "[0, 4]"],
+        ["(x^2 - 4)/(x - 2) > 0", "(-2, 2) ∪ (2, ∞)"],
+        ["2x + 3 ≥ 7", "[2, ∞)"],
+      ];
+      const bad = cases.filter(([t, want]) => S(t) !== want).map(([t, want]) => `${t}: got ${S(t)}, want ${want}`);
+      check(!bad.length, "inequalities solved: " + (bad.join("; ") || "all " + cases.length));
+      check(/one inequality at a time/.test(S("-2 < x < 3")) && /<, >, ≤ or ≥/.test(S("x^2 = 4")), "two-sided and equations are explained");
+      const ui = w.NHIneq.open("x^2 - 4 <= 0");
+      check(/\[-2, 2\]/.test(ui.out.textContent) && ui.out.querySelectorAll(".ineq-chart th.yes, .ineq-chart td.yes").length >= 2, "the panel shows the answer and a sign chart");
+      ui.close();
+    }
     // Unit circle: exact values at the special angles, angles typed in degrees or radians
     {
       const U = w.NHUnit;

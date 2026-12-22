@@ -168,6 +168,9 @@ Extensions, each a full page.
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
   like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
+- **Solve an inequality** (Go anywhere): like (x - 1)(x + 2)/(x - 3) >= 0. Moves everything to one side, finds
+  where it's zero or undefined, tests the sign in each piece and gives the answer in interval notation with the
+  sign chart. On this computer, without a model; Ask how to solve it takes it to the chat.
 - **Unit circle** (Go anywhere): drag the point or type an angle (150, 5pi/6, -45°) to see it in degrees and radians,
   its quadrant and reference angle, and sin, cos and tan, exact at multiples of 30° and 45°. Ask why sends it to the chat.
 - **Your week** (Go anywhere): focus minutes, flashcards reviewed and practice problems for each of the last

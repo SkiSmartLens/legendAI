@@ -258,7 +258,7 @@
       if (dec.length) facts.push(["Decreasing on", dec.join(" and ")]);
     }
     if (sym) facts.push(["Symmetry", sym]);
-    return { text, v, facts, zeros, poles: allPoles, holes, turns };
+    return { text, v, facts, zeros, poles: allPoles, holes, turns, stretches };
   }
 
   /** A value found numerically, put on a simple number when it's that close to one. */
@@ -391,5 +391,5 @@
     open(`f(x) = ${b.getAttribute("data-eq") || ""}`);
   });
 
-  window.NHFunc = { study, open, noteFor };
+  window.NHFunc = { study, open, noteFor, nice };
 })();
