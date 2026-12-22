@@ -367,6 +367,28 @@
     bar.appendChild(imp);
     body.append(impMsg, form);
 
+    // 0.8: coming up: open tasks with due dates in the next 7 days (and late ones), across projects, by day.
+    const soon = dueSoon(7);
+    if (soon.length) {
+      const box = el("div", "x-card agenda");
+      box.style.margin = "14px 0";
+      box.append(el("h2", "section-title", "Coming up"));
+      let day = null;
+      for (const { project: pr, task: t, words: w } of soon.slice(0, 20)) {
+        const label = w.late ? "Late" : w.n === 0 ? "Today" : w.n === 1 ? "Tomorrow" : w.text.replace(/^Due /, "");
+        if (label !== day) { day = label; box.append(el("div", "agenda-day" + (w.late ? " late" : ""), label)); }
+        const row = el("label", "check-row agenda-row");
+        const c = el("input"); c.type = "checkbox";
+        c.onchange = () => { t.done = c.checked; log(pr, `${c.checked ? "Done" : "Reopened"}: ${t.text}`); persist(); NHShell.redraw(); };
+        const go = el("button", "link-btn", pr.name); go.type = "button";
+        go.onclick = (e) => { e.preventDefault(); NHShell.go("projects", pr.id); };
+        row.append(c, " ", el("span", w.late ? "agenda-late" : null, w.late ? `${t.text} (${w.text})` : t.text), " · ", go);
+        box.append(row);
+      }
+      if (soon.length > 20) box.append(el("p", "hint-text", `And ${soon.length - 20} more on the projects' pages.`));
+      body.append(box);
+    }
+
     const grid = el("div", "card-grid");
     grid.style.marginTop = "14px";
     // Archived projects (a finished class, an old job) wait below, out of the way.
