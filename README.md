@@ -168,6 +168,8 @@ Extensions, each a full page.
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
   like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
+- **Sequences** (Go anywhere): type the first terms (3, 7, 11, 15) for the pattern (arithmetic, geometric,
+  quadratic or Fibonacci-like), the nth-term formula, the next terms, any term, and the sum of the first n.
 - **Polynomials** (Go anywhere): divide one by another (synthetic division and the Remainder Theorem for x - c,
   long division otherwise), and find the rational zeros with the Rational Zero Theorem, then factor. Exact fractions.
 - **Solve an equation or inequality** (Go anywhere): like 2^x = 8 or (x - 1)(x + 2)/(x - 3) >= 0. Moves everything to one side, finds

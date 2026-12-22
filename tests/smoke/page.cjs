@@ -1968,6 +1968,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     d.next.click();
     check(d.out.textContent === "" && d.box.value === "", "New problem starts fresh");
     d.close();
+    // Sequences: the pattern, the nth term and sums
+    {
+      const Q = w.NHSeq;
+      const ar = Q.find(Q.read("3, 7, 11, 15")), ge = Q.find(Q.read("2 6 18 54")), qu = Q.find(Q.read("1, 4, 9, 16, 25")), hf = Q.find(Q.read("1, 1/2, 1/4, 1/8")), fi = Q.find(Q.read("1, 1, 2, 3, 5, 8"));
+      check(ar.kind === "arithmetic" && ar.term(20) === 79 && ar.sum(20) === 820 && /4n - 1/.test(ar.nth), "arithmetic: aₙ = 4n - 1, a20 = 79, S20 = 820: " + ar.nth);
+      check(ge.kind === "geometric" && ge.term(6) === 486 && ge.sum(5) === 242 && hf.infinite === 2, "geometric: a6 = 486, S5 = 242, and 1 + 1/2 + … = 2");
+      check(qu.kind === "quadratic" && qu.nth === "aₙ = n²" && fi.kind === "fibonacci" && fi.term(10) === 55, "quadratic n² and Fibonacci-like: " + qu.nth);
+      check(Q.find(Q.read("1, 5, 2, 9")) === null && (() => { try { Q.read("1, 2"); return false; } catch { return true; } })(), "no pattern says so; two terms are too few");
+      const ui = Q.open("3, 7, 11, 15");
+      check(/Next terms: 19, 23, 27/.test(ui.out.textContent) && /Sum of the first 20: 820/.test(ui.out.textContent), "the panel shows the next terms and the sum");
+      ui.close();
+    }
     // Polynomials: exact division and rational zeros
     {
       const P = w.NHPoly;

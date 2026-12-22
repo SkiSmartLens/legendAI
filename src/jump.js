@@ -20,6 +20,7 @@
     if (window.NHFocus) add("Action", "Start a focus session", () => NHFocus.start(25), "25 minutes, then a 5-minute break", 2);
     if (window.NHMath) add("Action", "Check my math steps", () => NHMath.open(), "Finds the first step that changes the answer, on this computer", 2);
     if (window.NHDrill) add("Action", "Math practice", () => NHDrill.open(), "Precalculus problems made up and checked on this computer", 2);
+    if (window.NHSeq) add("Action", "Sequences: find the pattern", () => NHSeq.open(), "Arithmetic, geometric or quadratic, with the nth term and sums", 2);
     if (window.NHPoly) add("Action", "Polynomials: divide, zeros, factor", () => NHPoly.open(), "Long and synthetic division, rational zeros, exact on this computer", 2);
     if (window.NHIneq) add("Action", "Solve an equation or inequality", () => NHIneq.open(), "Inequalities with a sign chart and interval notation, on this computer", 2);
     if (window.NHUnit) add("Action", "Unit circle", () => NHUnit.open(), "Angles in degrees and radians with exact sin, cos and tan", 2);

@@ -427,3 +427,11 @@
 .poly-synth tr th:first-child { border-right: 1.5px solid var(--ink); }
 .poly-synth .poly-rem { outline: 1.5px solid var(--accent-text); outline-offset: -2px; font-weight: 600; }
 .poly-steps { margin: 4px 0; padding-left: 22px; font-size: 13px; }
+
+/* Sequences (sequence.js) */
+.seq-panel .text-in { box-sizing: border-box; }
+.seq-panel > .text-in { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.seq-panel .seq-n { width: 90px; }
+.seq-n-label { align-self: center; color: var(--muted); font-size: 13px; }
+.seq-kind { margin: 10px 0 4px; }
+.seq-line { margin: 6px 0; }
