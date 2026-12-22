@@ -187,7 +187,9 @@ Extensions, each a full page.
 - **Style** (canvas): wordy phrases with the shorter way ("due to the fact that" → "because"), filler words,
   maybe-passive verbs, sentences over 40 words, a word used again close by, three sentences in a row that start
   the same way, and contractions in a long essay. In an essay that cites sources, a quote with no citation after
-  it and a quote dropped in on its own are pointed out too, and words inside quotes are left alone. Found on
+  it and a quote dropped in on its own are pointed out too, and words inside quotes are left alone. With a Works
+  Cited list: an (Author page) citation with no entry, an entry never cited, and a list out of alphabetical order.
+  Found on
   this computer, without a model; pick one to select it.
 - **Read aloud** (canvas): hear your writing from the cursor, one sentence at a time, each selected as it's read,
   to catch what reading by eye misses. Select a part to hear only that. Uses the computer's own voice.

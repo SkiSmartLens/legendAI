@@ -2114,6 +2114,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const ta = $("#canvas-text");
     check(ta.value.slice(ta.selectionStart, ta.selectionEnd) === "was lost", "picking one selects it");
     check(w.NHStyle.check("He is open to it. She was seen by many.").map((f) => f.kind).join() === "passive", "open isn't a participle; seen is");
+    {
+      const essay = "As Fitzgerald writes, the light recedes (180). Critics agree (Smith 12). Others differ (Jones 4).\n\nWorks Cited\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\nBrown, Ann. \u201CA Study of Light.\u201D Journal, 2001.\nSmith, John. Gatsby Now. Penguin, 2010.";
+      const src = w.NHStyle.check(essay).filter((f) => f.kind === "sources").map((f) => f.tip.split(":")[0] + "@" + f.name.slice(0, 12));
+      check(src.length === 2 && src.some((x) => /^No Works Cited entry starts with Jones/.test(x)) && src.some((x) => /^Out of order@Brown/.test(x)), "Works Cited checked against the essay: " + JSON.stringify(src));
+      const sorted = essay.replace("Works Cited\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\nBrown", "Works Cited\nBrown").replace("2001.\n", "2001.\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\n");
+      const src2 = w.NHStyle.check(sorted).filter((f) => f.kind === "sources").map((f) => f.tip.split(":")[0] + "@" + f.name.slice(0, 6));
+      check(src2.length === 2 && src2.includes("Not cited in the essay@Brown,"), "an entry never cited is pointed out: " + JSON.stringify(src2));
+    }
     const q = w.NHStyle.check('Gatsby believes in the dream, writing that "the green light was the future that year by year recedes" (Fitzgerald 180). Nick says "so we beat on, boats against the current" as the book ends. "Her voice is full of money" (Fitzgerald 120). He was very \u201Cextremely very really rich man here\u201D (12).').map((f) => f.kind + ":" + f.name.slice(0, 12));
     const has = (k) => q.some((x) => x.startsWith(k));
     check(has('cite:"so we beat') && !has('cite:"the green') && has('dropped:"Her voice') && !has("filler:really") && !has("filler:extremely") && has("filler:very"), "quotes: a missing citation and a dropped quote; no style notes inside quotes: " + q.join(" | "));

@@ -153,6 +153,47 @@
         if (essay && words >= 4 && starts && ends) add("dropped", q.start, q.end, "A quote on its own: bring it in with your own words (As Fitzgerald writes, …)");
       }
     }
+    // Works Cited against the essay: each (Author page) has an entry, each entry is cited, and the list is
+    // in alphabetical order (by the first word, leaving out A, An and The, as MLA does).
+    {
+      const lines = [];
+      let at = 0, inList = false;
+      for (const line of t.split("\n")) {
+        const s = line.trim();
+        if (/^(?:#{1,6}\s*)?(works cited|works consulted|references|bibliography)\s*:?$/i.test(s)) inList = true;
+        else if (inList && /^#{1,6}\s/.test(s)) inList = false;
+        else if (inList && s) lines.push({ start: at + line.indexOf(s), end: at + line.indexOf(s) + s.length, text: s });
+        at += line.length + 1;
+      }
+      const keyOf = (e) => (e.replace(/^[-*•\d.)\s]+/, "").replace(/^["“'‘]+/, "").replace(/^(the|a|an)\s+/i, "").match(/[A-Za-z][A-Za-z'’-]*/) || [""])[0].toLowerCase();
+      const entries = lines.filter((l) => /[A-Za-z]{2}/.test(l.text) && l.text.length > 12).map((l) => ({ ...l, key: keyOf(l.text) }));
+      if (entries.length) {
+        for (let i = 1; i < entries.length; i++) {
+          if (entries[i].key && entries[i - 1].key && entries[i].key.localeCompare(entries[i - 1].key) < 0) {
+            add("sources", entries[i].start, entries[i].end, `Out of order: Works Cited goes in alphabetical order, so this comes before "${entries[i - 1].text.slice(0, 30)}…"`);
+            break;
+          }
+        }
+        const body = t.slice(0, entries[0].start);
+        const keys = new Set(entries.map((e) => e.key));
+        const named = new Set();
+        const re = /\(([A-Z][A-Za-z'’-]+)(?:\s+(?:and|&)\s+[A-Z][A-Za-z'’-]+|\s+et al\.?)?,?\s*(?:\d[\d\-–, ]*)?\)/g;
+        let m;
+        while ((m = re.exec(body))) {
+          const k = m[1].toLowerCase();
+          named.add(k);
+          if (!keys.has(k) && !/^(i|ii|iii|iv|v|vi|see|qtd|ibid|fig|figure|table|ch|chapter|par|para|line|lines|act|scene)$/i.test(k)) {
+            add("sources", m.index, m.index + m[0].length, `No Works Cited entry starts with ${m[1]}: add one, or spell the name as the entry does`);
+          }
+        }
+        for (const e of entries) {
+          if (!e.key || named.has(e.key)) continue;
+          // Named in a signal phrase (As Fitzgerald writes, … (45)) counts as cited.
+          if (new RegExp(`\\b${e.key.replace(/[^a-z'’-]/g, "")}\\b`, "i").test(body)) continue;
+          add("sources", e.start, e.end, "Not cited in the essay: cite it where you use it, or take it off the list");
+        }
+      }
+    }
     for (let i = out.length - 1; i >= 0; i--) {
       const f = out[i];
       if (f.kind === "filler" && /^(kind|sort)\s+of$/i.test(f.name) && /\b(a|an|the|this|that|what|which|one|any|every|each|some|same|new|different|other|his|her|their|its|our|my|your)\s+$/i.test(t.slice(Math.max(0, f.start - 20), f.start))) out.splice(i, 1);
@@ -164,7 +205,7 @@
     return kept;
   }
 
-  const LABEL = { wordy: "Wordy", filler: "Filler", passive: "Passive", long: "Long sentence", repeat: "Used again", starts: "Same start", informal: "Informal", cite: "Citation", dropped: "Dropped quote" };
+  const LABEL = { wordy: "Wordy", filler: "Filler", passive: "Passive", long: "Long sentence", repeat: "Used again", starts: "Same start", informal: "Informal", cite: "Citation", dropped: "Dropped quote", sources: "Works Cited" };
 
   function open() {
     const t = text.value;
