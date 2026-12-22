@@ -168,11 +168,31 @@ const LOW_RAM_CONTEXT: u32 = 8192;
 /// spend the whole small answer budget thinking and say nothing), the model's own non-thinking settings,
 /// and only as many of the latest messages as fit what the model can see. `msgs[0]` is the system message.
 pub fn share_body(id: Option<&str>, mut msgs: Vec<Value>, max_tokens: u32, context: u32) -> Value {
-    // About 3.2 characters a token (as the page counts), plus a little for each message's markers.
-    let tokens = |m: &Value| m["content"].as_str().map_or(0, |c| c.chars().count() as u32 * 10 / 32) + 8;
+    // About 3.2 characters a token for English (as the page counts) and one a character for other scripts
+    // (Chinese, Japanese, Korean…), plus a little for each message's markers.
+    let count = |c: &str| {
+        let (ascii, other) = c.chars().fold((0u32, 0u32), |(a, o), ch| if ch.is_ascii() { (a + 1, o) } else { (a, o + 1) });
+        ascii * 10 / 32 + other
+    };
+    let tokens = |m: &Value| m["content"].as_str().map_or(0, count) + 8;
     let room = context.saturating_sub(max_tokens + 64);
     while msgs.len() > 2 && msgs.iter().map(tokens).sum::<u32>() > room {
         msgs.remove(1);
+    }
+    // Still too long with only the question: its start is cut so the newest words go.
+    let total: u32 = msgs.iter().map(tokens).sum();
+    if total > room {
+        if let Some(last) = msgs.last_mut() {
+            let text = last["content"].as_str().unwrap_or("").to_string();
+            let over = (total - room) as f32;
+            let chars: Vec<char> = text.chars().collect();
+            let (mut cut, mut from) = (0f32, 0usize);
+            while cut < over && from < chars.len() {
+                cut += if chars[from].is_ascii() { 0.3125 } else { 1.0 };
+                from += 1;
+            }
+            last["content"] = json!(chars[from..].iter().collect::<String>());
+        }
     }
     while msgs.len() > 2 && msgs[1]["role"] != "user" {
         msgs.remove(1);
@@ -203,6 +223,17 @@ mod tests {
 
     fn args(id: &str) -> String {
         engine_args(id).join(" ")
+    }
+
+    #[test]
+    fn shared_questions_in_other_scripts_fit() {
+        let long = "你好".repeat(1000); // 2,000 characters: about 2,000 tokens, not 625
+        let msgs = vec![json!({ "role": "system", "content": "Be brief." }), json!({ "role": "user", "content": long.clone() }), json!({ "role": "assistant", "content": long.clone() }), json!({ "role": "user", "content": long.repeat(3) })];
+        let b = share_body(None, msgs, 400, 4096);
+        let m = b["messages"].as_array().unwrap();
+        let chars: usize = m.iter().map(|x| x["content"].as_str().unwrap().chars().count()).sum();
+        assert_eq!(m.len(), 2, "only the system message and the question are left");
+        assert!(chars < 3700, "{chars} characters still sent");
     }
 
     #[test]

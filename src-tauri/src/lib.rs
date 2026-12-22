@@ -373,6 +373,11 @@ fn health_ok(port: u16) -> bool {
 /// chosen: the next question loads it again.
 fn unload_engine(app: &AppHandle) {
     let _one = WAKE.lock().unwrap_or_else(|e| e.into_inner());
+    unload_locked(app);
+}
+
+/// `unload_engine`'s work, with WAKE already held.
+fn unload_locked(app: &AppHandle) {
     if app.state::<AppState>().port.lock().unwrap().is_none() {
         return;
     }
@@ -389,9 +394,12 @@ fn start_idle_watch(app: &AppHandle) {
         std::thread::sleep(std::time::Duration::from_secs(15));
         let loaded = h.state::<AppState>().port.lock().unwrap().is_some();
         if loaded && idle::time_to_sleep() {
-            // A load in progress holds WAKE: try again next time rather than wait for it.
-            if WAKE.try_lock().is_ok() {
-                unload_engine(&h);
+            // A load in progress holds WAKE: try again next time rather than wait for it. Asked again once WAKE
+            // is held: a question that started just now keeps the model loaded.
+            if let Ok(_one) = WAKE.try_lock() {
+                if idle::time_to_sleep() {
+                    unload_locked(&h);
+                }
             }
         }
     });
@@ -859,6 +867,10 @@ async fn download_model(app: AppHandle, state: State<'_, AppState>, id: String) 
     {
         // Coder and Ultra are one file: one download at a time, under either name.
         let mut d = state.downloads.lock().unwrap();
+        // The same model pressed twice (or Resume before a pause has finished): one run only.
+        if d.contains_key(&id) {
+            return Err("This model is already downloading.".into());
+        }
         if let Some(o) = models::spec(&id).and_then(|m| models::sharing(m).find(|o| d.contains_key(o.id))) {
             return Err(format!("This is the same download as {}, which is already downloading.", o.name));
         }
@@ -887,6 +899,17 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     if !others {
         return Err(format!("{} is the only model on this computer, so New Horizon keeps it. Download another model first.", m.name));
     }
+    // Not while it (or a model sharing its file) downloads: the download would fail or bring it back.
+    {
+        let d = state.downloads.lock().unwrap();
+        if d.contains_key(&id) || models::sharing(m).any(|o| d.contains_key(o.id)) {
+            return Err("This model is downloading. Stop the download first, then remove it.".into());
+        }
+    }
+    // Not while a model is being started (it may be this one, checked and about to load).
+    let Ok(_starting) = ENGINE_START.try_lock() else {
+        return Err("New Horizon is starting a model. Try again in a moment.".into());
+    };
     let running = state.model.lock().unwrap().clone();
     // Coder and Ultra are one file: neither can go while the other is in use.
     if running.as_deref() == Some(id.as_str()) || models::sharing(m).any(|o| running.as_deref() == Some(o.id)) {
@@ -895,6 +918,7 @@ fn delete_model(app: AppHandle, state: State<'_, AppState>, id: String) -> Resul
     let path = models::model_path(&app, m)?;
     models::remove_partial(&path, m.size);
     let _ = std::fs::remove_file(armpack::marker(&path));
+    verify::forget(&path); // a file downloaded again later is checked again
     vision::remove(&app, &id);
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| format!("Couldn't remove the model file ({e}). Close other programs that may be using it, then try again."))?;

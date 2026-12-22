@@ -760,6 +760,13 @@ pub fn check_on_disk(path: &std::path::Path, m: &ModelSpec) -> Result<(), String
         let p = path.with_file_name(s.file);
         crate::verify::ensure(&p, s.size, s.sha256, m.name)?;
     }
+    // Its adapter too (applied to every answer): a changed or damaged one is removed, and the model runs without it.
+    if let Some(l) = lora(m) {
+        let p = path.with_file_name(l.file);
+        if p.exists() {
+            let _ = crate::verify::usable(&p, l.size, l.sha256);
+        }
+    }
     Ok(())
 }
 
@@ -1311,10 +1318,16 @@ pub async fn download<R: Runtime>(app: AppHandle<R>, id: String, cancel: Arc<Ato
             return Err(e);
         }
     }
-    crate::fsretry::rename_download(&joined, &dest).await.map_err(|e| io_error(&e))?;
+    // The marker first: a file under the final name is always rearranged, and without the marker it would
+    // be checked against the published bytes at the next start and removed as damaged.
     if crate::armpack::needed(m) {
-        let _ = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await;
+        if let Err(e) = tokio::fs::write(crate::armpack::marker(&dest), b"arm64 I2_S layout\n").await {
+            let _ = tokio::fs::remove_file(&joined).await;
+            emit(before, "error", Some(io_error(&e)));
+            return Err(io_error(&e));
+        }
     }
+    crate::fsretry::rename_download(&joined, &dest).await.map_err(|e| io_error(&e))?;
     // Checked while joining: remembered, so loading it doesn't read it all again (verify.rs).
     crate::verify::remember(&dest, m.sha256);
     emit(total, "done", None);
