@@ -181,6 +181,14 @@
       ],
     },
     {
+      name: "Study plan", description: "Makes a day-by-day plan up to a test or deadline and adds each session to a project's tasks with its date, after you check it. Pick the project in Edit.", inputLabel: "What's the test, when is it, and what's on it?",
+      steps: [
+        { type: "ask", title: "Plan the sessions", model: "auto", prompt: "Today is {{today}}. Make a study plan from today up to this test or deadline: {{input}}\n\nSpread the topics over the days left, with short sessions (30 to 60 minutes), review sessions for earlier topics, and a practice test two days before. Write one session per line, starting with \"- \", as a short action (like \"Practice factoring problems, 45 min\"), and end each line with (due YYYY-MM-DD). Write nothing else." },
+        { type: "approve", title: "Check the plan" },
+        { type: "save", title: "Add to the project's tasks", to: "tasks" },
+      ],
+    },
+    {
       name: "Coding", description: "Plans a change with you, then hands it to New Horizon Coder, which edits the files and runs the tests.", inputLabel: "What should be built or fixed?",
       steps: [
         { type: "ask", title: "Plan it", model: "auto", prompt: "Make a short, numbered plan for this coding task: what to look at, what to change and how to check it works. No code yet.\n\nTask: {{input}}" },

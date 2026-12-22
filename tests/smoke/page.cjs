@@ -773,7 +773,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const added = tasks.slice(before);
     check(added.length === 2 && added[0].text === "Email Ms. Lee about the lab" && added[0].due === "2027-01-15" && added[1].text === "Buy poster board", "a workflow adds its list to the project's tasks: " + JSON.stringify(added.map((t) => [t.text, t.due])));
     check(/\d{4}-\d{2}-\d{2}/.test(w.NHWorkflows.runs[0]?.steps?.[0]?.output || ""), "{{today}} is filled in");
-    check(w.NHWorkflows.TEMPLATES.some((t) => t.name === "Study guide") && w.NHWorkflows.TEMPLATES.some((t) => t.name === "Notes to tasks"), "the study guide and notes-to-tasks templates are offered");
+    check(w.NHWorkflows.TEMPLATES.some((t) => t.name === "Study guide") && w.NHWorkflows.TEMPLATES.some((t) => t.name === "Notes to tasks") && w.NHWorkflows.TEMPLATES.some((t) => t.name === "Study plan" && t.steps.at(-1).to === "tasks"), "the study guide, notes-to-tasks and study plan templates are offered");
     run(`projects[0].tasks = projects[0].tasks.slice(0, ${before})`);
     w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
   }
