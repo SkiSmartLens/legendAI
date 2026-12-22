@@ -234,6 +234,9 @@
       if (r.state !== "done" || (only && r.project !== only)) continue;
       const rp = r.project ? projects.find((x) => x.id === r.project) : null;
       if (rp && !only && !projOk(rp)) continue;
+      // A run whose steps were kept on this computer (made from a private chat, or set to this computer)
+      // isn't read by a cloud model.
+      if (cloud && (r.private || (r.def || []).some((d) => d?.model === "local"))) continue;
       const out = [...(r.steps || [])].reverse().find((st) => typeof st.output === "string" && st.output.trim() && st.type !== "save" && st.type !== "check")?.output;
       if (out) docs.push({ name: `Workflow "${r.name}" (${new Date(r.started).toLocaleDateString()})`, text: out.slice(0, 6000), ref: { run: r.id }, open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
     }

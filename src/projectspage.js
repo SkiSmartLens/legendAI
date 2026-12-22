@@ -90,9 +90,9 @@
 
   /** The model reads the project's newest chats and proposes memory, kept as "proposed". */
   async function suggestMemory(p, onNote) {
-    const room = Math.floor((engine.context || 4096) * 0.5 * 3.2);
     // Chats kept on this computer are read only by a model here.
     const here = !engine.cloud || !!p.localOnly; // a Local only project is read by the model here
+    const room = Math.floor(((here ? (engine.local || engine).context : engine.context) || 4096) * 0.5 * 3.2);
     const cs = chats.filter((c) => c.project === p.id && c.items.length && (here || !c.private)).slice(0, 4);
     if (!cs.length) throw new Error(here ? "This project has no chats yet." : "This project has no chats a cloud model may read (the others are kept on this computer). Pick a model on this computer to suggest from them.");
     const text = cs.map((c) => `### Chat: ${c.title}\n${transcript(c, Math.floor(room / cs.length))}`).join("\n\n");
@@ -163,15 +163,14 @@
           "summary",
           signal,
         );
-        if (signal?.aborted || !sum) return;
+        if (signal?.aborted || !sum) break;
         c.summary = { count: k, text: sum, ts: Date.now() };
+        c.dropped = 0; // the summary takes the place of messages left out (saved with it, round by round)
+        c.toldDropped = true;
+        if (typeof saveChats === "function") saveChats();
         at = k;
       }
-      if (!c.summary) return;
-      c.dropped = 0; // the summary takes the place of messages left out
-      c.toldDropped = true;
-      if (typeof saveChats === "function") saveChats();
-      afterRender();
+      if (c.summary) afterRender();
     } catch (e) {
       if (signal?.aborted) return;
       console.error("Couldn't summarize the chat:", e); // the old way (leaving out the start) still works

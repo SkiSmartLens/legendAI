@@ -830,8 +830,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(900);
     const last = run("current.items[current.items.length - 1]");
     const q = run("current.items[current.items.length - 2]");
-    check(q?.knowledge && last?.role === "assistant" && (last.ksources?.length > 0 || /Nothing in your chats/.test(last.content)), "the answer is made from your knowledge: " + JSON.stringify(last?.ksources || last?.content).slice(0, 120));
-    if (last?.ksources?.length) check(w.document.querySelector(".k-sources") && /From your knowledge/.test(w.document.querySelector(".k-sources").textContent), "its sources show under it");
+    const sentK = calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "";
+    check(q?.knowledge && last?.role === "assistant" && (/Passages from my own chats/.test(sentK) || /Nothing in your chats/.test(last.content)), "the answer is made from your knowledge");
+    check(!last?.ksources, "an answer that points to no passage lists no sources");
+    // One that points to a passage lists it.
+    const was = localReply;
+    localReply = "You talked about lunch [1].";
+    w.NHKChat.arm();
+    prompt.value = "What did I say about lunch?";
+    prompt.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await sleep(20);
+    $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+    await sleep(900);
+    localReply = was;
+    const l2 = run("current.items[current.items.length - 1]");
+    if (/Passages/.test(calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "")) {
+      check(l2?.ksources?.length === 1 && l2.ksources[0].n === 1, "an answer that points to [1] lists that source");
+      check(w.document.querySelector(".k-sources") && /From your knowledge/.test(w.document.querySelector(".k-sources").textContent), "its sources show under it");
+    }
     check(!(last?.ksources || []).some((x) => x.ref?.chat === run("current.id")), "the chat asking isn't its own source");
   }
   // Files dropped on a project's page become its files

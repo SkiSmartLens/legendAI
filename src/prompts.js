@@ -38,6 +38,7 @@
   const promptBox = document.getElementById("prompt");
   const composer = document.getElementById("composer");
   let pop = null, shown = [], active = 0;
+  let picked = null; // the workflow picked from the list, by its slash name
 
   /** 0.8: your workflows are in the list too ("/plan-my-day", then what it starts with, then Enter runs it). */
   function workflowItems() {
@@ -95,6 +96,7 @@
     if (!p) return;
     close();
     if (p.workflow) {
+      picked = p.name; // this name means the workflow now, even if a prompt has it too
       // The box keeps "/name ", then what the workflow starts with; Enter runs it (the submit below).
       promptBox.value = `/${p.name} `;
       promptBox.dispatchEvent(new Event("input", { bubbles: true }));
@@ -138,16 +140,20 @@
   if (composer && promptBox) {
     composer.addEventListener("submit", (e) => {
       const m = promptBox.value.match(/^\/([\p{L}\p{N}_-]+)(?:\s+([\s\S]*))?$/u);
-      if (!m || all().some((p) => p.name === m[1].toLowerCase())) return;
-      const wf = workflowItems().find((x) => x.name === m[1].toLowerCase())?.workflow;
+      const name = m?.[1].toLowerCase();
+      const chosen = picked === name;
+      picked = null;
+      if (!m || (!chosen && all().some((p) => p.name === name))) return;
+      const wf = workflowItems().find((x) => x.name === name)?.workflow;
       if (!wf) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      // The box is emptied first: a step (Coder) may put its own text there.
+      const typed = promptBox.value;
+      promptBox.value = "";
+      promptBox.dispatchEvent(new Event("input", { bubbles: true }));
       const run = window.NHWorkflows.start(wf, (m[2] || "").trim());
-      if (run) {
-        promptBox.value = "";
-        promptBox.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+      if (!run) { promptBox.value = typed; promptBox.dispatchEvent(new Event("input", { bubbles: true })); }
     }, true);
   }
 

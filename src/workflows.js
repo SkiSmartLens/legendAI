@@ -453,6 +453,7 @@
     if (run.auto) {
       run.steps[i].state = "waiting";
       redrawRun();
+      setToast(`The workflow "${run.name}" is waiting for your OK to hand a task to Coder. Open it under Workflows → History.`, 12000);
       const ok = await approval(null, "Hand this to Coder now? It opens Workspace mode in the chat.", task, signal, null, i);
       run.steps[i].state = "running";
       if (!ok) throw new Error("Not handed to Coder.");
@@ -1094,6 +1095,7 @@
     }
   }
   setTimeout(() => { tick(); setInterval(tick, 60000); }, 20000);
+  setTimeout(() => { load().catch(() => {}); }, 800); // the / list, a slash run and Knowledge read them early
 
   window.NHWorkflows = { start, ask, fill, lastDue, nextDue, tick, fromChat, draftFromChat, adopt, ready: load, answerItems, TEMPLATES, get flows() { return flows; }, get runs() { return runs; } };
 })();

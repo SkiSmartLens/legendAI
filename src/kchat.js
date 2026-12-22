@@ -28,7 +28,7 @@
 
   async function kSend(text, fresh) {
     if (fresh) {
-      startTurn(text);
+      startTurn(text, attachments.slice()); // before clearAttachment (as search.js does), so files stay with it
       clearAttachment();
       current.items[current.items.length - 1].knowledge = true;
     }
@@ -89,12 +89,12 @@
     nhEndAnswer(a);
     reply = reply.trim() || "(stopped)";
     setAnswer(a.bubble, reply);
-    // Only the passages the answer points to are kept as its sources (all of them when it points to none).
+    // Only the passages the answer points to are kept as its sources (none when it points to none).
     const cited = new Set([...reply.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]) - 1).filter((i) => parts[i]));
-    const keep = cited.size ? [...cited].sort((x, y) => x - y) : parts.map((_, i) => i);
+    const keep = [...cited].sort((x, y) => x - y);
     current.items.push({
       role: "assistant", content: reply, model: a.who, thinking: thought || undefined, looped: looped || undefined, failed: failed || undefined,
-      ksources: failed ? undefined : keep.map((i) => ({ n: i + 1, name: parts[i].name, ref: parts[i].ref || null })),
+      ksources: failed || !keep.length ? undefined : keep.map((i) => ({ n: i + 1, name: parts[i].name, ref: parts[i].ref || null })),
     });
     // send() draws the chat again when this ends: the sources show under the answer (the decorator below).
   }
