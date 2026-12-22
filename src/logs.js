@@ -43,6 +43,14 @@
     if (!(x > 0) || x === 1) throw new Error("A log's base has to be positive and not 1.");
     return x;
   }
+  /** The log at the start of str: { base, len } or null. "ln2x" is ln of 2x; "log28" is log of 28; "log2(8)" is base 2. */
+  function head(str) {
+    let m = /^ln\s*/.exec(str);
+    if (m) return { base: "e", len: m[0].length };
+    m = /^log(?:\s*_\s*\(?\s*(\d+(?:\.\d+)?|e)\s*\)?|(\d+)(?=\s*[(a-z]))?\s*/.exec(str);
+    if (!m) return null;
+    return { base: readBase("log", m[1] ?? m[2]), len: m[0].length };
+  }
   const logName = (b) => (b === "e" ? "ln" : b === 10 ? "log" : `log${String(b).replace(/./g, (c) => SUB[c] || c)}`);
   const logPlain = (b) => (b === "e" ? "ln" : b === 10 ? "log" : `log_${b}`);
 
@@ -67,8 +75,10 @@
         let r = F(1);
         const b = pow.n < 0 ? F(n.d, n.n) : n;
         for (let k = 0; k < Math.abs(pow.n); k++) r = mul(r, b);
-        num = mul(num, r);
-      } else put(fstr(n), true, pow);
+        const t = mul(num, r);
+        if (Math.abs(t.n) <= 1e15 && t.d <= 1e15) { num = t; return; }
+      }
+      put(fstr(n), true, pow);
     };
     const closing = (from) => {
       let depth = 0;
@@ -94,8 +104,14 @@
       }
       throw new Error("Use a number or a fraction like (1/3) as a power: a letter in a power can't be expanded.");
     };
-    /** One factor at i, with its power, added with the sign of the power given. */
+    const top = [], bottom = [];
+    /** One factor at i, with its power, added with the sign of the power given; its text is kept for the check. */
     const factor = (sign) => {
+      const from = i;
+      factor1(sign);
+      (sign.n < 0 ? bottom : top).push(s.slice(from, i));
+    };
+    const factor1 = (sign) => {
       let m;
       if ((m = /^\d+(?:\.\d+)?/.exec(s.slice(i)))) {
         i += m[0].length;
@@ -139,13 +155,14 @@
     };
     if (topSum(s)) throw new Error("A log of a sum, like log(x + y), can't be expanded: only products, quotients and powers can.");
     if (s[0] === "-") throw new Error("A log needs a positive number inside: there's a minus sign at the front.");
-    factor(F(1));
+    let side = F(1);
+    factor(side);
     while (i < s.length) {
-      if (s[i] === "*") { i++; factor(F(1)); }
-      else if (s[i] === "/") { i++; factor(F(-1)); }
-      else factor(F(1));
+      if (s[i] === "*") { i++; side = F(1); factor(side); }
+      else if (s[i] === "/") { i++; side = F(-1); factor(side); }
+      else factor(side);
     }
-    return { num, factors };
+    return { num, factors, plain: `(${top.join("*") || 1})/(${bottom.join("*") || 1})` };
   }
   /** Is there a + or − at the top level (not inside brackets, not a power's sign)? */
   function topSum(s) {
@@ -218,14 +235,15 @@
   function expand(src) {
     const s = tidy(src);
     if (!s) throw new Error("Type one log to expand, like log_2(8x^3/y) or ln(x^2 sqrt(y)).");
-    const m = /^(ln|log)(?:\s*_\s*\(?\s*(\d+(?:\.\d+)?|e)\s*\)?|(\d+))?\s*(.+)$/.exec(s);
-    if (!m) throw new Error("Start with ln, log or log_2 (any base), like log_2(8x^3/y).");
-    const b = readBase(m[1], m[2] ?? m[3]);
-    let arg = m[4].trim();
+    const hd = head(s);
+    if (!hd || !s.slice(hd.len).trim()) throw new Error("Start with ln, log or log_2 (any base), then what it's the log of, like log_2(8x^3/y).");
+    const b = hd.base;
+    let arg = s.slice(hd.len).trim();
     if (arg[0] === "(") {
       let depth = 0, end = -1;
       for (let k = 0; k < arg.length; k++) { if (arg[k] === "(") depth++; else if (arg[k] === ")") { depth--; if (!depth) { end = k; break; } } }
       if (end === arg.length - 1) arg = arg.slice(1, -1);
+      else if (end > 0) throw new Error("Only one log can be expanded, with its inside in one pair of brackets: something after the brackets, like ln(x)^2 or log(8)/x, isn't part of the log.");
     }
     if (/[=<>]/.test(arg)) throw new Error("Type just the log, without = or an inequality.");
     const r = product(arg);
@@ -235,6 +253,7 @@
     const terms = []; // { c: fraction, f: factor | null, text }
     const numTerm = (n, sign) => {
       if (n === 1) return;
+      if (!Number.isSafeInteger(n)) throw new Error("That number is too big to work with here.");
       const k = powerOf(b, n);
       if (k != null) { constant = add(constant, F(sign * k)); return; }
       const sp = splitPower(b, n);
@@ -267,13 +286,15 @@
     }
     const pretty = parts.length ? parts.join("") : "0";
     const plain = plains.length ? plains.join("+") : "0";
-    const original = `${logPlain(b)}(${arg})`;
+    const original = `${logPlain(b)}(${r.plain})`;
     const check = agree(original, plain);
     if (!check.ok) throw new Error("New Horizon couldn't expand that one reliably: check how it's written.");
     let value = null;
     if (!check.vars.length) { const v = NHMath.parse(original).f({}); if (Number.isFinite(v)) value = v; }
-    const evenPow = terms.map((t) => t.f).some((f) => f.atom && /^[a-z]$/.test(f.text) && f.pow.d === 1 && f.pow.n % 2 === 0);
-    const note = check.vars.length ? `This holds when ${check.vars.join(", ")} ${check.vars.length > 1 ? "are" : "is"} positive${evenPow ? " (with a negative value the left side can still be defined while the right isn't)" : ""}.` : "";
+    const lettered = terms.map((t) => t.f).filter((f) => /[a-z]/.test(f.text));
+    const evenPow = lettered.some((f) => f.pow.d === 1 && f.pow.n % 2 === 0);
+    const pieces = [...new Set(lettered.map((f) => f.text.replace(/^\((.*)\)$/, "$1").replace(/-/g, " - ").replace(/\+/g, " + ").replace(/\s+/g, " ").trim()))];
+    const note = pieces.length ? `This holds when ${pieces.join(", ")} ${pieces.length > 1 ? "are" : "is"} positive${evenPow ? " (where one is negative, the left side can still be defined while the right isn't)" : ""}.` : "";
     return { before: `${logName(b)}(${arg})`, pretty, plain, rules: [...rules], value, tested: check.tested, note, base: b };
   }
 
@@ -302,9 +323,10 @@
         ws();
         if (s[i] === "*") { i++; ws(); }
       }
-      if ((m = /^(ln|log)(?:\s*_\s*\(?\s*(\d+(?:\.\d+)?|e)\s*\)?|(\d+))?\s*/.exec(s.slice(i)))) {
-        i += m[0].length;
-        const b = readBase(m[1], m[2] ?? m[3]);
+      const hd = head(s.slice(i));
+      if (hd) {
+        i += hd.len;
+        const b = hd.base;
         if (base != null && base !== b) throw new Error(`All the logs need the same base to condense (it has ${logName(base)} and ${logName(b)}).`);
         base = b;
         let arg;
@@ -314,7 +336,7 @@
           if (end < 0) throw new Error("A bracket isn't closed.");
           arg = s.slice(i + 1, end); i = end + 1;
         } else {
-          const a = /^[a-z0-9.]+(?:\^\d+)?/.exec(s.slice(i));
+          const a = /^[a-z0-9.]+(?:\^(?:-?\d+(?:\.\d+)?|\(\s*-?\d+(?:\s*\/\s*\d+)?\s*\)))?/.exec(s.slice(i));
           if (!a) throw new Error("Put what each log is of right after it, like ln(x) or ln x.");
           arg = a[0]; i += a[0].length;
         }
@@ -354,18 +376,19 @@
     for (const t of items) {
       let r;
       try { r = product(t.arg); } catch { r = null; }
+      t.plain = r ? r.plain : t.arg;
       if (r) {
         if (r.num.n <= 0) throw new Error("Each log needs a positive number inside.");
         putNum(r.num, t.c);
         for (const f of r.factors.values()) put(f.text, f.atom, mul(f.pow, t.c));
-      } else put(`(${t.arg})`, false, t.c);
+      } else put(`(${t.arg.replace(/\s+/g, "")})`, false, t.c);
     }
     if (!isZero(constant)) {
       if (base === "e") put("e", true, constant);
-      else putNum(numFrac(String(base)), constant);
+      else { const bf = numFrac(String(base)); if (bf) putNum(bf, constant); else put(String(base), true, constant); }
     }
     // Text: the number first, then the letters, then brackets; a quotient when any power is negative.
-    const fs = [...factors.values()].sort((a, z) => (z.atom - a.atom) || a.text.localeCompare(z.text));
+    const fs = [...factors.values()].sort((a, z) => ((a.pow.d !== 1) - (z.pow.d !== 1)) || (z.atom - a.atom) || a.text.localeCompare(z.text));
     const top = [], bottom = [], topP = [], bottomP = [];
     if (num.n !== 1) { top.push(String(Math.abs(num.n))); topP.push(String(Math.abs(num.n))); }
     if (num.d !== 1) { bottom.push(String(num.d)); bottomP.push(String(num.d)); }
@@ -379,7 +402,7 @@
     const innerPlain = `(${topP.length ? topP.join("*") : "1"})${bottomP.length ? `/(${bottomP.join("*")})` : ""}`;
     const pretty = `${logName(base)}(${inner})`;
     const plain = `${logPlain(base)}(${innerPlain})`;
-    const original = items.map((t) => `(${fstr(t.c)})*${logPlain(base)}(${t.arg})`).join("+") + (isZero(constant) ? "" : `+(${fstr(constant)})`);
+    const original = items.map((t) => `(${fstr(t.c)})*${logPlain(base)}(${t.plain})`).join("+") + (isZero(constant) ? "" : `+(${fstr(constant)})`);
     const check = agree(original, plain);
     if (!check.ok) throw new Error("New Horizon couldn't condense that one reliably: check how it's written.");
     let value = null;
@@ -430,7 +453,7 @@
     o.addEventListener("pointerdown", (e) => { downOn = e.target; });
     o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); });
     // Enter picks for you: one log on its own is expanded, a sum of logs (or a number in front) is condensed.
-    const wantsCondense = (t) => { const q = tidy(t); return (q.match(/\b(?:ln|log)/g) || []).length > 1 || /^[-+]?\s*\(?\d/.test(q) || /[+-]\s*\d+(?:\.\d+)?\s*$/.test(q); };
+    const wantsCondense = (t) => { const q = tidy(t); return (q.match(/\b(?:ln|log)/g) || []).length > 1 || /^[-+]?\s*\(?\d/.test(q) || /(?:^|[^^\s])\s*[+-]\s*\d+(?:\.\d+)?\s*$/.test(q); };
     box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); (wantsCondense(box.value) ? co : ex).click(); } });
 
     const run = (how) => {
@@ -440,15 +463,15 @@
       try { r = how === "expand" ? expand(box.value) : condense(box.value); } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't ${how} it: ${e?.message || e}`)); return; }
       const ans = el("p", "logs-answer");
       ans.append(document.createTextNode(`${r.before} = `), el("strong", null, r.pretty));
-      if (r.value != null && !/^-?\d+$/.test(r.pretty)) ans.append(document.createTextNode(` = ${shown(r.value)}`));
+      if (r.value != null && !/^-?\d+$/.test(r.pretty)) { const v = shown(r.value); ans.append(document.createTextNode(v[0] === "≈" ? ` ${v}` : ` = ${v}`)); }
       out.append(ans);
       if (r.rules.length) {
         const ul = el("ul", "logs-rules");
         for (const k of Object.keys(RULES).filter((q) => r.rules.includes(q))) ul.append(el("li", null, RULES[k]));
         out.append(el("p", "logs-label", "Rules used"), ul);
       }
-      if (r.value != null && typeof r.base === "number" && r.base !== 10 && !Number.isInteger(r.value)) out.append(el("p", "msg-line", `On a calculator: change of base, ${r.pretty.replace(/^log[₀-₉.]+/, "log")} ÷ log(${r.base}).`));
-      out.append(el("p", "msg-line", `${r.note ? r.note + " " : ""}Checked at ${r.tested} ${r.value != null ? "evaluations" : "sets of positive values"} on this computer.`));
+      if (r.value != null && typeof r.base === "number" && r.base !== 10 && !Number.isInteger(r.value)) out.append(el("p", "msg-line", `On a calculator: change of base, ${(how === "expand" ? r.before : r.pretty).replace(/^log[₀-₉.]+/, "log")} ÷ log(${r.base}).`));
+      out.append(el("p", "msg-line", `${r.note ? r.note + " " : ""}${r.value != null ? "Checked numerically" : `Checked at ${r.tested} sets of positive values`} on this computer.`));
       if (typeof els === "object" && els.prompt) {
         const ask = el("button", "btn-outline small", "Ask for the steps"); ask.type = "button";
         ask.onclick = () => {
