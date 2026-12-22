@@ -269,3 +269,14 @@
 .chat-notes .cn-text { white-space: pre-wrap; margin: 4px 0 0; max-height: 4.8em; overflow: auto; }
 .chat-notes .cn-edit { width: 100%; margin: 6px 0; resize: vertical; font: inherit; }
 .chat-notes .btn-row { margin-top: 2px; }
+
+/* 0.8: Get started on the start screen (startlist.js) */
+.start-list { width: 100%; max-width: 640px; margin: 4px 0 6px; text-align: left; }
+.start-list[hidden] { display: none; }
+.start-list .start-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.start-steps { display: flex; flex-direction: column; gap: 4px; }
+.start-step { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 7px 10px; font-size: 14px; }
+.start-step:hover { border-color: var(--brand); }
+.start-step .tick { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; }
+.start-step.done .tick { background: var(--brand); border-color: var(--brand); }
+.start-step.done .txt { color: var(--muted); text-decoration: line-through; }

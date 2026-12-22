@@ -769,6 +769,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run(`projects[0].tasks = projects[0].tasks.slice(0, ${before})`);
     w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
   }
+  // Get started on the start screen
+  {
+    run("newChat(); render()");
+    await sleep(50);
+    const st = w.document.querySelector(".start-list");
+    const steps = w.NHStartList.steps();
+    const all = steps.every((x) => x.done);
+    check(all ? (!st || st.hidden) : (st && !st.hidden && /Get started/.test(st.textContent)), "Get started shows what's left: " + steps.map((x) => `${x.name}:${x.done}`).join("; "));
+    check(steps.find((x) => /first question/.test(x.name))?.done, "a question asked is ticked off");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

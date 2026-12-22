@@ -254,7 +254,9 @@
       if (due) items.push([`${due.words.text} · ${due.project.name}`, due.task.text, () => go("projects", due.project.id)]);
       const proj = (typeof projects !== "undefined" ? projects : []).filter((p) => p.activity?.length && !p.archived).sort((a, b) => b.activity[0].ts - a.activity[0].ts)[0];
       if (proj) items.push(["Your project", proj.name, () => go("projects", proj.id)]);
-      const last = (typeof chats !== "undefined" ? chats : []).find((c) => c !== (typeof current !== "undefined" ? current : null) && c.items?.length && c.mode !== "work");
+      const used = (typeof chats !== "undefined" ? chats : []).filter((c) => c !== (typeof current !== "undefined" ? current : null) && c.items?.length && c.mode !== "work");
+      const when = (c) => (typeof chatTime === "function" ? chatTime(c) : 0);
+      const last = used.reduce((a, c) => (!a || when(c) > when(a) ? c : a), null); // the chat used most recently
       if (last && typeof openChat === "function") items.push(["Your last chat", last.title || "Chat", () => openChat(last.id)]);
       resume.textContent = "";
       if (!items.length) { resume.hidden = true; return; }
