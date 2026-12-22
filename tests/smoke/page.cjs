@@ -2069,6 +2069,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(S("x^2 = 4") === "{-2, 2}" && S("2^x = 8") === "{3}" && S("(x^2 - 4)/(x - 2) = 0") === "{-2}" && S("x^2 + 1 = 0") === "no solution", "equations are solved too, holes left out");
       const ui = w.NHIneq.open("x^2 - 4 <= 0");
       check(/\[-2, 2\]/.test(ui.out.textContent) && ui.out.querySelectorAll(".ineq-chart th.yes, .ineq-chart td.yes").length >= 2, "the panel shows the answer and a sign chart");
+      check(ui.out.querySelectorAll(".ineq-line .nl-dot").length === 2 && ui.out.querySelector(".ineq-line .nl-on"), "and a number line with filled ends");
       ui.close();
     }
     // Unit circle: exact values at the special angles, angles typed in degrees or radians

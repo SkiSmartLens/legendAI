@@ -189,6 +189,45 @@
     return { v, op, left, right, text, pieces, points, runs, answer, words: general ? "" : words, rounded, same, nice, period: period ? nice(period.P) : null };
   }
 
+  /** The answer on a number line: shaded stretches, filled dots for included ends, open ones for left out. */
+  function numberLine(r) {
+    if (r.period || !r.runs.length || r.runs.length > 8) return null;
+    const ends = [];
+    for (const u of r.runs) for (const x of [u.lo, u.hi]) if (Number.isFinite(x)) ends.push(x);
+    for (const pt of r.points) if (!pt.yes) ends.push(pt.x); // points left out inside a stretch (x ≠ 2) show too
+    if (!ends.length) ends.push(0);
+    let lo = Math.min(...ends), hi = Math.max(...ends);
+    const pad = Math.max(1, (hi - lo) * 0.2);
+    lo -= pad; hi += pad;
+    const W = 560, H = 64, L = 20, Rt = W - 20, Y = 30;
+    const sx = (x) => L + ((Math.max(lo, Math.min(hi, x)) - lo) / (hi - lo)) * (Rt - L);
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("class", "ineq-line");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `Number line: ${r.answer}`);
+    const mk = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (text != null) n.textContent = text; svg.appendChild(n); return n; };
+    mk("line", { x1: L - 12, y1: Y, x2: Rt + 12, y2: Y, class: "nl-axis" });
+    mk("path", { d: `M${L - 12} ${Y} l7 -5 v10 z M${Rt + 12} ${Y} l-7 -5 v10 z`, class: "nl-arrow" });
+    for (const u of r.runs) {
+      const a = Number.isFinite(u.lo) ? sx(u.lo) : L - 12, b = Number.isFinite(u.hi) ? sx(u.hi) : Rt + 12;
+      if (u.lo !== u.hi) mk("line", { x1: a, y1: Y, x2: b, y2: Y, class: "nl-on" });
+    }
+    const labelled = new Set();
+    const dot = (x, filled) => {
+      mk("circle", { cx: sx(x), cy: Y, r: 5.5, class: filled ? "nl-dot" : "nl-open" });
+      const t = r.nice(x);
+      if (!labelled.has(t)) { labelled.add(t); mk("text", { x: sx(x), y: Y + 24, class: "nl-label", "text-anchor": "middle" }, t); }
+    };
+    for (const u of r.runs) {
+      if (Number.isFinite(u.lo)) dot(u.lo, u.loIn);
+      if (Number.isFinite(u.hi) && u.hi !== u.lo) dot(u.hi, u.hiIn);
+    }
+    for (const pt of r.points) if (!pt.yes && r.runs.some((u) => u.lo < pt.x && pt.x < u.hi)) dot(pt.x, false);
+    return svg;
+  }
+
   function open(initial = "") {
     if (document.querySelector(".ineq-panel")) return null;
     const back = document.activeElement;
@@ -231,6 +270,8 @@
       out.append(ans);
       if (r.words && r.answer !== "no solution" && r.answer !== "all real numbers") out.append(el("p", "ineq-words", `That is, ${r.words}.`));
       // The sign chart: each piece with its test point, and the points between them.
+      const line = numberLine(r);
+      if (line) out.append(line);
       if (r.rounded) out.append(el("p", "msg-line", "Some endpoints are rounded decimals: the exact values are the zeros of the expression."));
       if (r.same) out.append(el("p", "msg-line", "Both sides are equal for every x where they're defined."));
       if (r.period && r.op !== "=") out.append(el("p", "msg-line", `The pattern repeats every ${r.period}; the answer lists it between -60 and 60.`));

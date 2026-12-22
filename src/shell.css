@@ -449,3 +449,12 @@
 .devices-list { margin: 0; padding-left: 20px; font-size: 13.5px; }
 .devices-list li { margin: 3px 0; color: var(--soft); }
 .devices-list q { color: var(--ink); font-style: italic; }
+
+/* The answer on a number line (inequality.js) */
+.ineq-line { display: block; width: 100%; max-width: 560px; margin: 6px 0 2px; }
+.ineq-line .nl-axis { stroke: var(--faint); stroke-width: 1.5; }
+.ineq-line .nl-arrow { fill: var(--faint); }
+.ineq-line .nl-on { stroke: var(--accent-text); stroke-width: 5; stroke-linecap: butt; }
+.ineq-line .nl-dot { fill: var(--accent-text); stroke: var(--accent-text); stroke-width: 2; }
+.ineq-line .nl-open { fill: var(--surface); stroke: var(--accent-text); stroke-width: 2; }
+.ineq-line .nl-label { fill: var(--ink); font-size: 12px; }
