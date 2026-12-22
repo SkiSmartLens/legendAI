@@ -177,7 +177,37 @@
       console.error("Couldn't summarize the chat:", e); // the old way (leaving out the start) still works
     }
   }
-  window.NHWorking = { prepare };
+  /**
+   * A project's "Bring in earlier chats" (p.recall): before each answer, the passages of the project's other
+   * chats that best match the question go with it (chat._recall, never saved), for the model answering now.
+   */
+  async function recall(c, signal) {
+    if (!c) return;
+    c._recall = null;
+    const p = c.project ? byId(c.project) : null;
+    if (!p?.recall || !window.NHKnowledge?.gather) return;
+    const q = [...c.items].reverse().find((it) => it.role === "user" && typeof it.content === "string")?.content;
+    if (!q) return;
+    const loc = engine.local || engine;
+    const route = engine.cloud && !window.NHRoute?.localOnly(c.project, c) ? { provider: engine.cloud.provider, model: engine.cloud.model, providerName: engine.cloud.providerName } : "local";
+    const ctx = (route === "local" ? loc.context : engine.context) || 4096;
+    const room = Math.max(1200, Math.min(8000, Math.floor(ctx * 3.2 * 0.2)));
+    let parts = [];
+    try { parts = await NHKnowledge.gather(q.slice(0, 2000), room * 1.4, p.id, route, c.id); } catch { return; }
+    if (signal?.aborted) return;
+    // Only other chats: the project's files and memory already go with every chat.
+    const got = parts.filter((x) => x.ref?.chat);
+    if (!got.length) return;
+    let text = "", n = 0;
+    for (const x of got) {
+      const piece = `${x.name}:\n${x.text.trim()}\n\n`;
+      if (text.length + piece.length > room) break;
+      text += piece;
+      n++;
+    }
+    if (n) c._recall = { text: text.trim(), forCount: c.items.length, n };
+  }
+  window.NHWorking = { prepare, recall };
 
   /** The summary at the top of a chat that has one. */
   function afterRender() {
@@ -405,6 +435,14 @@
     lt.append(el("b", null, "Local only"), el("span", null, "This project's chats use only models on this computer, whatever is picked. The app refuses cloud requests for it."));
     lo.append(cb, lt);
     body.appendChild(lo);
+    // Earlier chats: their best-matching parts go with each new question (recall above).
+    const rl = el("label", "switch-row");
+    const rcb = el("input"); rcb.type = "checkbox"; rcb.checked = !!p.recall;
+    rcb.onchange = () => { p.recall = rcb.checked || undefined; log(p, rcb.checked ? "Earlier chats brought into new answers" : "Earlier chats no longer brought in"); persist(); };
+    const rt = el("div");
+    rt.append(el("b", null, "Bring in earlier chats"), el("span", null, "For each question in this project, the parts of its other chats that match it go along, so answers remember what was said before. Uses more of what the model can read."));
+    rl.append(rcb, rt);
+    body.appendChild(rl);
     if (!p.localOnly && p.cloudOk?.length) {
       const names = p.cloudOk.map((id) => NHRoute?.overview.providers.find((x) => x.id === id)?.name || id);
       const r = el("div", "row-item");

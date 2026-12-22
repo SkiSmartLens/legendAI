@@ -879,6 +879,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // Bring in earlier chats: a project's other chats that match go with the question
+  {
+    const pid = run("chats.find((c) => c.items.some((it) => /blue light/.test(it.content || '')))?.project");
+    if (pid) {
+      run(`projects.find((p) => p.id === ${JSON.stringify(pid)}).recall = true`);
+      run(`activeProject = ${JSON.stringify(pid)}; newChat()`);
+      await sleep(50);
+      check(run("current.project") === pid, "a new chat in the project");
+      prompt.value = "Which light are the plants tested under?";
+      prompt.dispatchEvent(new w.Event("input", { bubbles: true })); await sleep(20);
+      $("#composer").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+      await sleep(900);
+      const sent = calls.filter(([c]) => c === "engine_fetch").map(([, a]) => a.body).filter(Boolean).pop() || "";
+      check(/From earlier chats in this project/.test(sent) && /blue light/.test(sent), "earlier chats in the project go with the question");
+      run(`delete projects.find((p) => p.id === ${JSON.stringify(pid)}).recall; activeProject = null`);
+    } else check(false, "the blue light chat is in a project");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
