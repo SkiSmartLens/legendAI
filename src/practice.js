@@ -65,7 +65,7 @@
     if (current.items?.length && typeof newChat === "function") newChat();
     if (was.items?.length && current === was) return; // the new chat didn't open: leave this one as it is
     NHChatNotes.set(r.notes);
-    if (current.title === "New chat") current.title = `Practice: ${r.label}`;
+    if (current.title === "New chat" || /^Practice: /.test(current.title || "")) current.title = `Practice: ${r.label}`;
     const p = document.getElementById("prompt");
     if (!p) return;
     p.value = r.first;

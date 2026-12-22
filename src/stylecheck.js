@@ -33,7 +33,8 @@
   const IRREGULAR = "made said told found thought brought bought caught taught sought held kept left lost meant met paid put read run sent set shut sold spent built felt fed fought hung heard hit hurt known led lit sung slung spun stuck struck stung swung won wound bound ground understood stood sat shot spread split upset done gone seen sung begun drunk swum rung sunk shrunk thrown grown blown drawn flown worn torn born borne sworn shown sewn sown mown".split(" ");
   const NOT_PARTICIPLE = new Set("open even often seven eleven heaven garden kitchen children women men chicken golden wooden listen happen hidden sudden ten then when been need indeed seed speed feed bed red shed wed bleed breed creed greed weed proud ahead instead".split(" ").concat(
     // Read as describing words after "is" more often than as passive verbs.
-    "interested excited worried tired bored married supposed used located based related concerned involved pleased surprised scared confused amazed determined prepared qualified satisfied tired".split(" ")));
+    ("seventeen thirteen fourteen fifteen sixteen eighteen nineteen hundred kindergarten citizen oxygen token " +
+    "interested excited worried tired bored married supposed used located based related concerned involved pleased surprised scared confused amazed determined prepared qualified satisfied").split(" ")));
   // Common words left out of "used again close by".
   const COMMON = new Set("about above after again against because been before being below between both could does doing down during each from further have having here hers herself himself into itself just more most myself once only other ours ourselves over same should some such than that their theirs them themselves then there these they this those through under until very were what when where which while whom why will with would your yours yourself yourselves also many much like make made said even well still into upon onto every another people because there these things thing".split(" "));
 
@@ -46,11 +47,14 @@
     const add = (kind, start, end, tip) => out.push({ kind, start, end, name: t.slice(start, end), tip });
     // Lines that aren't prose (headings, code, quotes and lists of sources) are left alone.
     const skip = [];
-    { let at = 0; let fence = false;
+    { let at = 0; let fence = false; let sources = false;
       for (const line of t.split("\n")) {
         const s = line.trim();
         if (/^```/.test(s)) fence = !fence;
-        if (fence || /^```/.test(s) || /^#{1,6}\s/.test(s) || /^>/.test(s) || /^(works cited|references|bibliography)\b/i.test(s)) skip.push([at, at + line.length]);
+        // A list of sources: its heading and everything under it, up to the next heading.
+        if (/^(?:#{1,6}\s*)?(works cited|works consulted|references|bibliography|sources)\s*:?$/i.test(s)) sources = true;
+        else if (/^#{1,6}\s/.test(s)) sources = false;
+        if (sources || fence || /^```/.test(s) || /^#{1,6}\s/.test(s) || /^>/.test(s)) skip.push([at, at + line.length]);
         at += line.length + 1;
       }
     }
@@ -70,7 +74,9 @@
       words(re, "wordy", short.startsWith("(") ? short.slice(1, -1).replace(/^cut it/, "Cut it") : `Shorter: “${short}”`);
     }
     for (const f of FILLER) {
-      const re = new RegExp(`(^|[^A-Za-z'’])${esc(f).replace(/ /g, "\\s+")}(?=$|[^A-Za-z'’])`, "gi");
+      // Not "rather than" (a comparison, not a hedge).
+      const after = f === "rather" ? "(?!\\s+than\\b)" : "";
+      const re = new RegExp(`(^|[^A-Za-z'’])${esc(f).replace(/ /g, "\\s+")}${after}(?=$|[^A-Za-z'’])`, "gi");
       words(re, "filler", f === "stuff" || f === "things" || f === "thing" ? "Vague: name what you mean" : "Often adds nothing: try it without");
     }
     // Maybe passive: a form of "be", an optional -ly word, then a past participle (and often "by ...").
@@ -125,6 +131,10 @@
     if ((t.match(/\s+/g) || []).length > 150) {
       words(/(^|[^A-Za-z'’])(?:don|doesn|didn|can|couldn|won|wouldn|shouldn|isn|aren|wasn|weren|it|that|there|they|we|you)['’](?:t|s|re|ll|ve|d)(?=$|[^A-Za-z])/gi, "informal", "A contraction: write it out in a formal essay");
     }
+    for (let i = out.length - 1; i >= 0; i--) {
+      const f = out[i];
+      if (f.kind === "filler" && /^(kind|sort)\s+of$/i.test(f.name) && /\b(a|an|the|this|that|what|which|one|any|every|each|some|same|new|different|other|his|her|their|its|our|my|your)\s+$/i.test(t.slice(Math.max(0, f.start - 20), f.start))) out.splice(i, 1);
+    }
     out.sort((a, b) => a.start - b.start || b.end - a.end);
     // Where two findings overlap, the first (and longer) one is kept.
     const kept = [];
@@ -153,7 +163,12 @@
     // The text may have changed since the list was made: find the same words again, nearest first.
     let start = f.start;
     if (text.value.slice(f.start, f.end) !== f.name) {
-      const near = text.value.indexOf(f.name, Math.max(0, f.start - 200));
+      // The copy nearest to where it was (a common word like "very" can be there more than once).
+      let near = -1;
+      for (let i = text.value.indexOf(f.name); i >= 0; i = text.value.indexOf(f.name, i + 1)) {
+        if (near < 0 || Math.abs(i - f.start) < Math.abs(near - f.start)) near = i;
+        if (i > f.start + 2000) break;
+      }
       if (near < 0) { if (typeof canvasNote === "function") canvasNote("That part has changed since the list was made."); return; }
       start = near;
     }

@@ -29,6 +29,9 @@
    */
   function options(opts = {}) {
     const id = typeof engine !== "undefined" ? engine.model : null;
+    // A cloud model (router.js puts "cloud:…" in engine.model): these are settings for the engines on this
+    // computer. presence_penalty 1.5 would reach OpenAI-style providers and make answers (and code) worse.
+    if ((typeof engine !== "undefined" && engine.cloud) || String(id || "").startsWith("cloud:")) return {};
     if (engineKind(id) === "bitnet") {
       // The BitNet engine: repeat penalty over the last 64 tokens (its llama.cpp fork has no DRY).
       return { repeat_penalty: opts.copy ? 1.0 : 1.1, repeat_last_n: 64 };

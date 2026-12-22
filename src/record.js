@@ -60,7 +60,7 @@
       if (!again) r.retry.push({ pcm, at });
       else { r.missed++; r.lines.push({ at, text: `[${stamp(at)}] (this part couldn't be written down)` }); r.lines.sort((a, b) => a.at - b.at); }
     }
-    keep({ started: r.started, lines: r.lines.map((l) => l.text), done: false });
+    if (!r.cancelled) keep({ started: r.started, lines: r.lines.map((l) => l.text), done: false });
   }
 
   function tick() {
@@ -71,7 +71,9 @@
     showBar(`Recording ${stamp(s)}${n ? ` · ${n.toLocaleString()} words written down so far` : ""}${rec.failed ? ` · a piece couldn't be written down: ${rec.failed}` : ""}`, [["Stop", stop], ["Cancel", cancel]], true);
   }
 
+  let stopping = null; // the recording whose last pieces are being written down
   async function start() {
+    if (stopping) { setToast("Wait a moment: the last recording is still being written down.", 5000); return; }
     if (rec || starting) return;
     starting = true;
     try { await open(); } finally { starting = false; }
@@ -122,6 +124,7 @@
     if (rec.lines.length && !confirm("Stop and throw away what was written down?")) return;
     const r = rec;
     rec = null;
+    r.cancelled = true; // a piece still being written down doesn't save it again
     release(r);
     keep(null);
     showBar("");
@@ -134,10 +137,17 @@
     rec = null;
     release(r);
     const secs = r.samples / r.rate || (Date.now() - r.started) / 1000;
-    showBar("Writing down the last part…", [], false);
-    await r.queue;
-    // The pieces that failed get one more try now that nothing else is waiting.
-    for (const x of r.retry.splice(0)) await writeDown(r, x.pcm, x.at, true);
+    stopping = r;
+    showBar("Writing down the last part…", [["Cancel", () => {
+      if (r.lines.length && !confirm("Stop and throw away what was written down?")) return;
+      r.cancelled = true; stopping = null; keep(null); showBar("");
+    }]], false);
+    try {
+      await r.queue;
+      // The pieces that failed get one more try now that nothing else is waiting.
+      for (const x of r.retry.splice(0)) { if (r.cancelled) break; await writeDown(r, x.pcm, x.at, true); }
+    } finally { if (stopping === r) stopping = null; }
+    if (r.cancelled) return;
     if (!r.lines.length || r.lines.every((l) => / \(this part couldn't be written down\)$/.test(l.text))) {
       keep(null);
       showBar(r.failed ? `The recording couldn't be written down: ${r.failed}` : "No speech was heard in the recording.", [["Close", () => showBar("")]]);
@@ -157,13 +167,15 @@
     showBar(`Written down: ${n.toLocaleString()} words${secs ? ` from ${stamp(secs)}` : ""}.${gaps}`, [
       ["Make notes", () => { if (attach()) { els.prompt.value = "Make clear notes from this recording: the main ideas in order, the key terms with short definitions, and 5 questions to check myself."; els.prompt.dispatchEvent(new Event("input")); els.prompt.focus(); } }],
       ["Attach to my message", () => attach()],
-      ["Open in the canvas", () => { if (typeof openCanvas === "function") { if (typeof NHShell === "object") NHShell.go("chat"); openCanvas({ text, code: false }); } }],
-      ["Save as text", () => saveText(typeof fileNameFor === "function" ? fileNameFor(`${name} transcript`, "txt") : "Transcript.txt", text).catch((e) => setToast(String(e?.message || e), 6000))],
+      ["Open in the canvas", () => { if (typeof openCanvas === "function") { if (typeof NHShell === "object") NHShell.go("chat"); openCanvas({ text, code: false }); used(); } }],
+      ["Save as text", () => saveText(typeof fileNameFor === "function" ? fileNameFor(`${name} transcript`, "txt") : "Transcript.txt", text).then(used, (e) => setToast(String(e?.message || e), 6000))],
       ["Throw away", () => { if (confirm("Throw away this transcript? Attached or saved copies stay.")) { keep(null); last = null; showBar(""); } }],
       ["Close", () => showBar("")],
     ]);
   }
   let last = null;
+  /** The transcript was used (attached, saved, opened): it isn't offered again after a restart. */
+  function used() { keep(null); }
   // A transcript from before the app last closed (or crashed): offered again.
   setTimeout(() => {
     const k = kept();
@@ -180,6 +192,7 @@
     if (room <= 0) { setToast("There's no room left in this message: send it first, or remove an attachment.", 6000); return false; }
     attachments.push({ name: `Transcript: ${last.name}`, text: last.text.slice(0, room) });
     renderAttachments(last.text.length > room ? "The transcript is long, so only the first part is attached. Open it in the canvas or save it to keep all of it." : "");
+    if (last.text.length <= room) used(); // all of it went with the message
     updateSend();
     els.prompt.focus();
     return true;

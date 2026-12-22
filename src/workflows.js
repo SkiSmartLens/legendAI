@@ -43,6 +43,7 @@
   let runs = [];
   let loading = null; // the first read of the saved lists, shared by everyone who waits for it
   let readFailed = false; // the saved workflows couldn't be read: don't write an empty list over them
+  let runsReadFailed = false; // the same for the run history
   let view = { kind: "list" }; // {kind: "list"} | {kind: "edit", id} | {kind: "run", id}
   let running = null; // {run, abort, wait: resolve fn for approve}
 
@@ -57,6 +58,7 @@
       if (a) flows = a.list.filter((x) => x && x.id && Array.isArray(x.steps));
       else readFailed = true;
       if (b) runs = b.list.filter((x) => x && x.id);
+      else runsReadFailed = true;
     } else {
       try { flows = JSON.parse(localStorage.getItem(WF_KEY)) || []; } catch { flows = []; }
       try { runs = JSON.parse(localStorage.getItem(RUN_KEY)) || []; } catch { runs = []; }
@@ -89,6 +91,7 @@
   }
   function saveRuns() {
     runs = runs.slice(0, MAX_RUNS);
+    if (runsReadFailed) return; // the saved history couldn't be read: a short list would replace it
     if (window.NHStore?.file) NHStore.save("runs", () => JSON.stringify(runs));
     else try { localStorage.setItem(RUN_KEY, JSON.stringify(runs)); } catch { /* full */ }
   }
@@ -447,6 +450,7 @@
       inp.multiple = true;
       inp.accept = ".txt,.md,.csv,.json,.html,.htm,.xml,.pdf,.docx,.odt,.rtf,.xlsx,.pptx,.mp3,.m4a,.wav,.ogg,.oga,.opus,.webm,.flac,.aac,.log,.yml,.yaml";
       inp.onchange = () => resolve([...inp.files]);
+      inp.addEventListener("cancel", () => resolve([])); // the chooser was closed with nothing picked
       window.addEventListener("focus", () => setTimeout(() => { if (!inp.files?.length) resolve([]); }, 800), { once: true });
       inp.click();
     });
@@ -665,6 +669,11 @@
     if (running) { setToast("Another workflow is running. Stop it first.", 5000); return; }
     const abort = new AbortController();
     running = { run, abort, wait: null };
+    // Stop ends the step being waited for, even one that never answers (a file picker that didn't open, a
+    // plugin or web call that hangs): without it the run stayed "running" and every other run was refused.
+    const stopped = new Promise((_, no) => abort.signal.addEventListener("abort", () => no(new DOMException("Stopped", "AbortError")), { once: true }));
+    stopped.catch(() => {});
+    const until = (p) => Promise.race([p, stopped]);
     run.state = "running";
     run.ended = null;
     saveRuns();
@@ -679,10 +688,10 @@
         redrawRun();
         const card = document.querySelector(`.run-step[data-i="${i}"]`) || document.body;
         try {
-          if (def.type === "ask") s.output = await askStep(def, run, i, abort.signal);
-          else if (def.type === "web") s.output = await webStep(def, run, i);
+          if (def.type === "ask") s.output = await until(askStep(def, run, i, abort.signal));
+          else if (def.type === "web") s.output = await until(webStep(def, run, i));
           else if (def.type === "page") {
-            const r = await pageStep(def, run, i, abort.signal);
+            const r = await until(pageStep(def, run, i, abort.signal));
             s.output = r.text;
             if (def.onlyChanged && r.same) {
               // Unchanged since the last run: the run ends here as done, like a check that didn't pass.
@@ -698,11 +707,11 @@
             if (!window.NHKnowledge?.answerText) throw new Error("Knowledge isn't available here.");
             const q = fill(def.question || "{{input}}", run, i).trim();
             if (!q) throw new Error("Write the question for this step.");
-            s.output = await NHKnowledge.answerText(q, abort.signal, run.project || null);
+            s.output = await until(NHKnowledge.answerText(q, abort.signal, run.project || null));
           }
-          else if (def.type === "files") s.output = await filesStep(def, run, i, abort.signal);
+          else if (def.type === "files") s.output = await until(filesStep(def, run, i, abort.signal));
           else if (def.type === "text") s.output = fill(def.text || "", run, i);
-          else if (def.type === "tool") s.output = await toolStep(def, run, i, abort.signal, card);
+          else if (def.type === "tool") s.output = await until(toolStep(def, run, i, abort.signal, card));
           else if (def.type === "approve") {
             s.state = "waiting";
             if (run.auto) setToast(`The workflow "${run.name}" is waiting for your OK. Open it under Workflows → History.`, 12000);
@@ -711,7 +720,7 @@
             if (!r) { s.state = "stopped"; run.state = "stopped"; break; }
             s.output = r.text;
           } else if (def.type === "check") {
-            const r = await checkStep(def, run, i, abort.signal);
+            const r = await until(checkStep(def, run, i, abort.signal));
             s.output = r.why;
             if (!r.pass) {
               // Not a failure: the run ends here, as the workflow says, and the steps after it are skipped.
@@ -720,8 +729,8 @@
               run.endedEarly = true;
               break;
             }
-          } else if (def.type === "coder") s.output = await coderStep(def, run, i, abort.signal);
-          else if (def.type === "save") s.output = await saveStep(def, run, i);
+          } else if (def.type === "coder") s.output = await until(coderStep(def, run, i, abort.signal));
+          else if (def.type === "save") s.output = await until(saveStep(def, run, i));
           if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
           s.state = "done";
         } catch (e) {
@@ -773,7 +782,7 @@
     for (const s of wf.steps || []) {
       if (s.type === "page") out.push(`reads the page ${String(s.url || "{{input}}").slice(0, 200)}`);
       else if (s.type === "web") out.push(`searches the web for ${String(s.query || "{{input}}").slice(0, 120)}`);
-      else if (s.type === "plugin") out.push(`uses the plugin tool ${String(s.tool || s.server || "").slice(0, 80)}`);
+      else if (s.type === "tool" || s.type === "plugin") out.push(`uses the plugin tool ${String(s.tool || s.server || "").slice(0, 80)}${s.server && s.tool ? ` (${String(s.server).slice(0, 40)})` : ""}`);
       else if (s.type === "coder") out.push("hands a task to Coder, which can change files in a folder");
     }
     return [...new Set(out)].join("\n- ");
