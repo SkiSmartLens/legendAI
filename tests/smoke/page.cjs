@@ -2018,6 +2018,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Math notes: a math question in chat carries its answer worked out here, for the model to check against
+    {
+      const N = (t) => w.NHMathNotes.noteFor(t);
+      check(/lim x→2 = 4/.test(N("What is lim x→2 (x^2-4)/(x-2)?")) && /x = 2, y = 1/.test(N("Solve the system 2x + 3y = 7 and x - y = 1")) && /\(-∞, -1\) ∪ \(5, ∞\)/.test(N("solve x^2 - 4x - 5 > 0 and show a sign chart")) && /32x⁵ − 240x⁴/.test(N("Expand (2x - 3)^5")) && /mean 18, median 15\.5/.test(N("the mean and standard deviation of 4, 8, 15, 16, 23, 42?")), "math questions carry a worked answer");
+      check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
+    }
     // Binomial theorem
     {
       const B = (t) => w.NHBinom.expand(t).text;

@@ -173,6 +173,9 @@ Extensions, each a full page.
   rhetorical questions and sound words, found by their patterns on this computer. What each one does is yours to say;
   Ask about them takes it to the chat as questions, not an analysis written for you.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
+- **Checked math in chat**: a question that asks to solve an equation or inequality, a system, a limit, a binomial
+  expansion or the mean (and so on) of a list of numbers carries the answer worked out on this computer, so the
+  model can check its own working against it.
 - **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
 - **Binomial theorem** (Go anywhere): (2x − 3)⁵, (x/2 + 1)³ or (a² − 2b)³ expanded exactly, with the row of

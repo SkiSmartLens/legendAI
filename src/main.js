@@ -1523,6 +1523,10 @@ function chatMessages() {
   // 0.8: a question about one function (its asymptotes, domain, zeros) carries what Study works out (funcstudy.js)
   const funcNote = lastQ?.role === "user" && asked?.role === "user" && typeof lastQ.content === "string" ? window.NHFunc?.noteFor(asked.content) : "";
   if (funcNote) { const q = msgs[msgs.length - 1]; msgs[msgs.length - 1] = { ...q, content: `${q.content}\n\n${funcNote}` }; }
+  // 0.8: a limit, a binomial, a system, an equation or a list of data in the question: its answer, worked out here
+  // (mathnotes.js). Not when Study or the step check already added one.
+  const moreNote = !mathNote && !funcNote && lastQ?.role === "user" && asked?.role === "user" && typeof lastQ.content === "string" ? window.NHMathNotes?.noteFor(asked.content) : "";
+  if (moreNote) { const q = msgs[msgs.length - 1]; msgs[msgs.length - 1] = { ...q, content: `${q.content}\n\n${moreNote}` }; }
   if (!window.NHVision) return fitContext(withEffortNote(msgs));
   return NHVision.toParts(fitContext(withEffortNote(NHVision.prepare(msgs)))); // pictures as image_url parts
 }
