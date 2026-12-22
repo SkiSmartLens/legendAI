@@ -553,6 +553,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const body = w.document.querySelector(".page-body")?.textContent || "";
     check(/GraphicsNVIDIA GeForce RTX 3060/.test(body) && /install Ollama or LM Studio/.test(body), "the graphics card is shown with what it makes possible");
   }
+  // Cloud requests made to fit the model here (offline): tool turns and pictures become text
+  {
+    const b = w.NHAsk.fitLocal({ messages: [
+      { role: "user", content: [{ type: "text", text: "What is this?" }, { type: "image_url", image_url: { url: "data:image/png;base64,AA" } }] },
+      { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "weather", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "c1", content: "Sunny" },
+      { role: "user", content: "And tomorrow?" },
+    ], tools: [{ type: "function", function: { name: "weather" } }] }, { model: "x", tools: false, vision: false, context: 4096 });
+    check(!b.tools && b.messages.every((m) => m.role !== "tool" && !m.tool_calls && typeof m.content === "string") && /picture left out/.test(b.messages[0].content) && /Sunny/.test(JSON.stringify(b.messages)), "a request falls back to this computer without tool turns or pictures");
+  }
   // Usage: chart and a monthly budget for all cloud models
   {
     w.NHShell.go("models", "usage");

@@ -69,7 +69,7 @@
           key: `cloud:${p.id}/${m.id}`, provider: p.id, providerName: p.name, preset: p.preset, model: m.id,
           name: m.name || m.id, tools: !!m.tools, vision: !!m.vision, context: m.context || 128000,
           tier: m.tier || "balanced", price_in: m.price_in ?? null, price_out: m.price_out ?? null,
-          local: /^http:\/\/(127\.0\.0\.1|localhost)/.test(p.base_url || ""),
+          local: /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(p.base_url || ""),
         });
       }
     }
@@ -136,7 +136,7 @@
     if (proj?.model && !private_) {
       if (proj.model === "local") return { key: null, why: `${proj.name} uses the model on this computer`, forced: true };
       const pm = byKey(proj.model);
-      if (pm) return { key: pm.key, why: `${proj.name} uses ${pm.name}`, forced: true };
+      if (pm && (!q.images || pm.vision)) return { key: pm.key, why: `${proj.name} uses ${pm.name}`, forced: true }; // a model that can't see pictures leaves them to the mode
     }
     if (state.mode === "manual") {
       const m = state.pick ? byKey(state.pick) : null;
@@ -168,7 +168,7 @@
       const head = why.split(":")[0]; // "Best quality", "Automatic", or "Local first, but …"
       return `${head}: ${favorite.name}, because you preferred its answers`;
     };
-    const cheap = [...fits].sort((a, b) => (price(a) ?? 1e9) - (price(b) ?? 1e9) || (a.local ? -1 : 0) - (b.local ? -1 : 0))[0];
+    const cheap = [...fits].sort((a, b) => (a.local ? 0 : price(a) ?? 1e9) - (b.local ? 0 : price(b) ?? 1e9) || (a.local ? -1 : 0) - (b.local ? -1 : 0))[0]; // a server on this computer is free
     const balanced = fits.find((m) => m.tier === "balanced") || best;
     const reasonNot = !localOk() ? "no model on this computer is ready"
       : q.images && !l.vision ? "the model on this computer can't see pictures"
@@ -198,7 +198,9 @@
     const loc = base?.local || base || {};
     const key = turn?.key !== undefined ? turn.key : state.mode === "manual" ? state.pick : null;
     const m = key ? byKey(key) : null;
-    if (!m || localOnly(typeof current === "object" ? current?.project : null, typeof current === "object" ? current : null)) return loc;
+    // Privacy is judged for the chat this turn answers (another chat may be open meanwhile).
+    const chat = turn?.chat || (typeof current === "object" ? current : null);
+    if (!m || localOnly(chat?.project ?? null, chat)) return loc;
     return {
       ...loc, local: loc, model: m.key, name: m.name, tools: m.tools, vision: m.vision, context: m.context,
       traits: NONE_TRAITS, error: null, asleep: false, port: loc.port || "cloud",
@@ -214,11 +216,11 @@
       nextKey = undefined;
       const m = k ? byKey(k) : null;
       if (!k || (m && !localOnly(q.project, q.chat) && (!q.images || m.vision))) {
-        turn = { key: m ? m.key : null, why: m ? `You asked ${m.name} to answer` : "You asked the model on this computer to answer", forced: true };
+        turn = { key: m ? m.key : null, why: m ? `You asked ${m.name} to answer` : "You asked the model on this computer to answer", forced: true, chat: q.chat };
         return turn;
       }
     }
-    turn = decide(q);
+    turn = { ...decide(q), chat: q.chat };
     return turn;
   }
   let nextKey; // undefined: none; null: this computer; else a cloud model's key
@@ -240,7 +242,8 @@
     const e = typeof engine === "object" ? engine : {};
     const i = Number(u?.prompt_tokens) || 0, o = Number(u?.completion_tokens) || 0;
     if (!i && !o) return null;
-    const c = e.cloud && e.cloud.price_in != null && e.cloud.price_out != null ? (i * e.cloud.price_in + o * e.cloud.price_out) / 1e6 : null;
+    // The app's own figure when it gave one (cache reads at their lower rate), as in the usage log.
+    const c = Number.isFinite(u?.nh_cost) ? u.nh_cost : e.cloud && e.cloud.price_in != null && e.cloud.price_out != null ? (i * e.cloud.price_in + o * e.cloud.price_out) / 1e6 : null;
     return { in: i, out: o, cost: c };
   }
 

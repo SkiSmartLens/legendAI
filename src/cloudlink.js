@@ -47,10 +47,13 @@
           done();
         }
       };
-      T.invoke("cloud_fetch", {
+      // A project's privacy settings are checked by the app from its saved copy: a project that exists here
+      // is saved first (a new one may still wait for its write); an id no project has any more isn't sent.
+      const known = opts.project && typeof projects !== "undefined" && projects.some((p) => p.id === opts.project);
+      (known ? Promise.resolve(window.NHStore?.flush?.("cloud")).catch(() => {}) : Promise.resolve()).then(() => T.invoke("cloud_fetch", {
         id, provider: route.provider, model: route.model, body: typeof body === "string" ? body : JSON.stringify(body),
-        project: opts.project || null, purpose: opts.purpose || null, onEvent: ch,
-      }).catch((e) => {
+        project: known ? opts.project : null, purpose: opts.purpose || null, onEvent: ch,
+      })).catch((e) => {
         const text = String(e?.message || e || "The cloud model didn't answer.");
         const err = signal?.aborted ? stopped() : cloudError(text);
         if (!answered) { answered = true; reject(err); }

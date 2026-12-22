@@ -212,6 +212,43 @@ const OPTIONAL: &[&str] = &["temperature", "top_p", "stop", "stream_options", "r
 
 /// The body for OpenAI and OpenAI-compatible services: only what they know (llama.cpp's own settings,
 /// such as min_p or chat_template_kwargs, are left out), always streamed, with token counts.
+/// 0.8: tool-call ids every provider takes. A chat that used tools with Gemini carries ids like
+/// "nhsig:<long signature>|0" and repeats "call_0" in every turn; OpenAI wants ids of 40 characters or fewer
+/// and Anthropic wants [A-Za-z0-9_-] ids that don't repeat. Each id that isn't safe (or was used in an earlier
+/// turn) gets a short one made from it, and the tool results that answer it follow.
+fn safe_tool_ids(msgs: &mut [Value]) {
+    use std::hash::{Hash, Hasher};
+    let ok = |s: &str| !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let mut seen = std::collections::HashSet::new();
+    let mut map: HashMap<String, String> = HashMap::new();
+    for (turn, m) in msgs.iter_mut().enumerate() {
+        if let Some(calls) = m.get_mut("tool_calls").and_then(Value::as_array_mut) {
+            for c in calls.iter_mut() {
+                let orig = c.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                let id = if ok(&orig) && !seen.contains(&orig) {
+                    orig.clone()
+                } else {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    orig.hash(&mut h);
+                    format!("call_{turn}_{:x}", h.finish())
+                };
+                seen.insert(id.clone());
+                map.insert(orig, id.clone());
+                if let Some(o) = c.as_object_mut() {
+                    o.insert("id".into(), json!(id));
+                }
+            }
+        } else if m.get("role").and_then(Value::as_str) == Some("tool") {
+            let orig = m.get("tool_call_id").and_then(Value::as_str).unwrap_or("").to_string();
+            if let Some(id) = map.get(&orig).cloned() {
+                if let Some(o) = m.as_object_mut() {
+                    o.insert("tool_call_id".into(), json!(id));
+                }
+            }
+        }
+    }
+}
+
 pub fn to_openai(body: &Value, model: &str, kind: Kind) -> Value {
     let mut out = Map::new();
     if let Some(o) = body.as_object() {
@@ -226,6 +263,7 @@ pub fn to_openai(body: &Value, model: &str, kind: Kind) -> Value {
     out.insert("stream_options".into(), json!({ "include_usage": true }));
     // Messages keep only the fields the format has (the page adds none, but a chat's own may ride along).
     if let Some(msgs) = out.get_mut("messages").and_then(Value::as_array_mut) {
+        safe_tool_ids(msgs);
         for m in msgs.iter_mut() {
             if let Some(o) = m.as_object_mut() {
                 o.retain(|k, _| matches!(k.as_str(), "role" | "content" | "tool_calls" | "tool_call_id" | "name"));
@@ -291,7 +329,9 @@ pub fn to_anthropic(body: &Value, model: &str) -> Value {
         }
         out.push(json!({ "role": role, "content": blocks }));
     };
-    for m in body.get("messages").and_then(Value::as_array).into_iter().flatten() {
+    let mut msgs: Vec<Value> = body.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+    safe_tool_ids(&mut msgs);
+    for m in msgs.iter() {
         let role = m.get("role").and_then(Value::as_str).unwrap_or("user");
         let content = m.get("content").cloned().unwrap_or(Value::Null);
         match role {
@@ -634,6 +674,9 @@ pub fn to_gemini_for(body: &Value, model: &str) -> Value {
 pub struct Usage {
     pub input: u64,
     pub output: u64,
+    /// Of `input`: tokens read from the provider's prompt cache (billed at a fraction) and written to it.
+    pub cache_read: u64,
+    pub cache_write: u64,
     /// No counts came with the answer: these were estimated from its length.
     pub estimated: bool,
 }
@@ -678,6 +721,7 @@ impl Translator {
         }
         if let Some(u) = ev.get("usage").filter(|u| u.is_object()) {
             self.usage.input = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(self.usage.input);
+            self.usage.cache_read = u.pointer("/prompt_tokens_details/cached_tokens").and_then(Value::as_u64).unwrap_or(self.usage.cache_read);
             self.usage.output = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(self.usage.output);
         }
         let Some(c) = ev.get("choices").and_then(|c| c.get(0)) else { return vec![] };
@@ -712,6 +756,8 @@ impl Translator {
                 let u = &ev["message"]["usage"];
                 let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
                 self.usage.input = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
+                self.usage.cache_read = n("cache_read_input_tokens");
+                self.usage.cache_write = n("cache_creation_input_tokens");
                 self.usage.output = n("output_tokens");
                 vec![]
             }
@@ -772,6 +818,7 @@ impl Translator {
         if let Some(u) = ev.get("usageMetadata") {
             let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
             self.usage.input = n("promptTokenCount");
+            self.usage.cache_read = n("cachedContentTokenCount");
             self.usage.output = n("candidatesTokenCount") + n("thoughtsTokenCount");
         }
         let mut out = Vec::new();
@@ -819,14 +866,14 @@ impl Translator {
             }
             return u;
         }
-        Usage { input: (request_chars as u64).div_ceil(4), output: (self.chars as u64).div_ceil(4), estimated: true }
+        Usage { input: (request_chars as u64).div_ceil(4), output: (self.chars as u64).div_ceil(4), estimated: true, ..Default::default() }
     }
 
     /// The last chunk: why it ended and the tokens used.
     pub fn last(&mut self) -> Value {
         if self.usage.input == 0 && self.usage.output == 0 {
             // No counts from the provider: estimated from the lengths, so limits and budgets still see the cost.
-            self.usage = Usage { input: (self.request_chars as u64).div_ceil(4), output: (self.chars as u64).div_ceil(4), estimated: true };
+            self.usage = Usage { input: (self.request_chars as u64).div_ceil(4), output: (self.chars as u64).div_ceil(4), estimated: true, ..Default::default() };
         }
         let mut finish = self.finish.clone().unwrap_or_else(|| "stop".into());
         if self.tools > 0 && finish == "stop" {
@@ -1012,9 +1059,8 @@ fn plainer(body: &Value, text: &str) -> Value {
 static OPEN: Mutex<Option<HashMap<u32, Arc<tokio::sync::Notify>>>> = Mutex::new(None);
 
 fn open_add(id: u32) -> Arc<tokio::sync::Notify> {
-    let n = Arc::new(tokio::sync::Notify::new());
-    OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, n.clone());
-    n
+    // A Stop that came first left a stopped entry here: it is kept, so the request ends at once.
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).entry(id).or_insert_with(|| Arc::new(tokio::sync::Notify::new())).clone()
 }
 fn open_done(id: u32) {
     if let Some(m) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -1448,12 +1494,18 @@ fn lines_to_chunks(t: &mut Translator, line: &str) -> Vec<Value> {
     }
 }
 
+/// What a request cost, from the model's prices; tokens read from a prompt cache are billed at the provider's
+/// lower rate (Anthropic 0.1×, Gemini 0.25×, OpenAI and others about 0.5×) and Anthropic's cache writes at 1.25×.
+fn cost_of(p: &Provider, model: &str, u: &Usage) -> Option<f64> {
+    let m = p.models.iter().find(|m| m.id == model)?;
+    let (a, b) = (m.price_in?, m.price_out?);
+    let (read, write) = match p.kind { Kind::Anthropic => (0.1, 1.25), Kind::Gemini => (0.25, 1.0), _ => (0.5, 1.0) };
+    let plain = u.input.saturating_sub(u.cache_read + u.cache_write) as f64;
+    Some((plain + u.cache_read as f64 * read + u.cache_write as f64 * write) * a / 1e6 + u.output as f64 * b / 1e6)
+}
+
 fn record(store: &Path, p: &Provider, model: &str, u: Usage, project: Option<&str>, purpose: &str) {
-    let m = p.models.iter().find(|m| m.id == model);
-    let cost = match (m.and_then(|m| m.price_in), m.and_then(|m| m.price_out)) {
-        (Some(a), Some(b)) => Some(u.input as f64 * a / 1e6 + u.output as f64 * b / 1e6),
-        _ => None,
-    };
+    let cost = cost_of(p, model, &u);
     let _ = crate::db::usage_add(store, &crate::db::UsageRow {
         provider: p.id.clone(),
         provider_name: p.name.clone(),
@@ -1504,6 +1556,15 @@ pub async fn cloud_fetch(
     purpose: Option<String>,
     on_event: Channel<Value>,
 ) -> Result<(), String> {
+    // Registered first, so a Stop pressed while the key or the project is read still stops it.
+    let stop = open_add(id);
+    struct Done(u32);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            open_done(self.0);
+        }
+    }
+    let _done = Done(id);
     let dir = data_dir(&app)?;
     let store = store_dir(&app)?;
     let c = load(&dir);
@@ -1530,6 +1591,9 @@ pub async fn cloud_fetch(
                 .and_then(|f| f.get(pid).and_then(Value::as_str).map(|s| !s.is_empty()))
                 .unwrap_or(false);
             project_allows_with(&v, has_folder, &p.id, &p.name)?;
+        } else {
+            // Not saved yet (or gone): its Local only and consent settings can't be checked, so nothing goes.
+            return Err("This project isn't saved yet, so its privacy settings can't be checked. Try again in a moment.".into());
         }
     }
     if let Some(budget) = c.monthly_budget.filter(|b| *b > 0.0) {
@@ -1546,7 +1610,6 @@ pub async fn cloud_fetch(
     }
     let mut req: Value = serde_json::from_str(&body).map_err(|_| "The request wasn't valid JSON.".to_string())?;
     let streamed = req.get("stream").and_then(Value::as_bool).unwrap_or(false);
-    let stop = open_add(id);
     let send = |v: Value| on_event.send(v).is_ok();
     let http = client()?;
     let request_chars = text_chars(&body);
@@ -1557,7 +1620,7 @@ pub async fn cloud_fetch(
             let fut = build(&http, &p, key.as_deref(), &model, &req).send();
             // OFFLINE: no connection at all, so the page may let the model on this computer answer instead.
             let res = race::first(fut, stop.clone()).await.ok_or("STOPPED")?.map_err(|e| {
-                let tag = if e.is_connect() && !p.base_url.contains("127.0.0.1") && !p.base_url.contains("localhost") { "OFFLINE: " } else { "" };
+                let tag = if e.is_connect() && !is_here(&p) { "OFFLINE: " } else { "" };
                 format!("{tag}Couldn't reach {}: {}", p.name, short_err(&e))
             })?;
             let status = res.status().as_u16();
@@ -1618,7 +1681,11 @@ pub async fn cloud_fetch(
             if let Some(e) = t.error.take() {
                 return Err(format!("{}: {e}", p.name));
             }
-            let last = t.last();
+            let mut last = t.last();
+            // The cost as the usage log has it (cache reads at their lower rate), for the line under the answer.
+            if let Some(c) = cost_of(&p, &model, &t.usage) {
+                last["usage"]["nh_cost"] = json!(c);
+            }
             if streamed {
                 out.push_str(&format!("data: {last}\n\ndata: [DONE]\n\n"));
                 for part in crate::enginekey::split_text(&out, crate::enginekey::PIECE_MAX) {
@@ -1661,9 +1728,14 @@ pub async fn cloud_fetch(
 /// Stop a cloud request (the Stop button, a new chat).
 #[tauri::command]
 pub fn cloud_fetch_cancel(id: u32) {
-    if let Some(n) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id)) {
-        n.notify_one();
+    let mut g = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    // Stop can arrive before the request is registered (a slow password-store read): keep it for then.
+    // (notify_one keeps one permit for the next wait.) Old stops nobody picked up are dropped past 200.
+    if !m.contains_key(&id) && m.len() > 200 {
+        m.clear();
     }
+    m.entry(id).or_insert_with(|| Arc::new(tokio::sync::Notify::new())).notify_one();
 }
 
 /// The usage log: totals by provider and model for the last `days`, and the newest requests.
@@ -1794,6 +1866,36 @@ mod tests {
     }
 
     #[test]
+    fn tool_ids_from_gemini_are_made_safe() {
+        let b = json!({ "messages": [
+            { "role": "user", "content": "hi" },
+            { "role": "assistant", "content": null, "tool_calls": [{ "id": "nhsig:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|0", "type": "function", "function": { "name": "w", "arguments": "{}" } }] },
+            { "role": "tool", "tool_call_id": "nhsig:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|0", "content": "x" },
+            { "role": "assistant", "content": null, "tool_calls": [{ "id": "call_0", "type": "function", "function": { "name": "w", "arguments": "{}" } }] },
+            { "role": "tool", "tool_call_id": "call_0", "content": "y" },
+            { "role": "assistant", "content": null, "tool_calls": [{ "id": "call_0", "type": "function", "function": { "name": "w", "arguments": "{}" } }] },
+            { "role": "tool", "tool_call_id": "call_0", "content": "z" },
+        ] });
+        let o = to_openai(&b, "gpt-5", Kind::Openai);
+        let ids: Vec<String> = o["messages"].as_array().unwrap().iter().filter_map(|m| m["tool_calls"][0]["id"].as_str().map(str::to_string)).collect();
+        let answers: Vec<String> = o["messages"].as_array().unwrap().iter().filter_map(|m| m["tool_call_id"].as_str().map(str::to_string)).collect();
+        assert_eq!(ids, answers);
+        assert!(ids.iter().all(|i| i.len() <= 40 && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')));
+        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 3);
+        let a = to_anthropic(&b, "claude");
+        let uses: Vec<String> = a["messages"].as_array().unwrap().iter().flat_map(|m| m["content"].as_array().cloned().unwrap_or_default()).filter_map(|c| c["id"].as_str().map(str::to_string)).collect();
+        assert_eq!(uses, ids);
+    }
+
+    #[test]
+    fn cache_reads_cost_less() {
+        let p: Provider = serde_json::from_value(json!({ "id": "a", "name": "A", "kind": "anthropic", "base_url": "https://api.anthropic.com", "models": [{ "id": "m", "price_in": 3.0, "price_out": 15.0 }] })).unwrap();
+        let u = Usage { input: 20_000, output: 0, cache_read: 19_000, ..Default::default() };
+        let c = cost_of(&p, "m", &u).unwrap();
+        assert!((c - (1000.0 * 3.0 + 19_000.0 * 0.3) / 1e6).abs() < 1e-9, "{c}");
+    }
+
+    #[test]
     fn gemini_body_names_tool_answers_and_keeps_signatures() {
         let mut b = body();
         b["messages"][2]["tool_calls"][0]["id"] = json!("nhsig:SIGN|0");
@@ -1917,7 +2019,7 @@ mod tests {
         let a = t.feed(&json!({ "choices": [{ "index": 0, "delta": { "reasoning": "think" } }] }));
         assert_eq!(a[0]["choices"][0]["delta"]["reasoning_content"], "think");
         t.feed(&json!({ "choices": [], "usage": { "prompt_tokens": 3, "completion_tokens": 4 } }));
-        assert_eq!(t.usage, Usage { input: 3, output: 4, estimated: false });
+        assert_eq!(t.usage, Usage { input: 3, output: 4, estimated: false, ..Default::default() });
         let mut e = Translator::new(Kind::Compatible);
         e.feed(&json!({ "choices": [{ "index": 0, "delta": { "content": "abcdefgh" } }] }));
         assert!(e.last()["usage"]["completion_tokens"].as_u64().unwrap() >= 2);

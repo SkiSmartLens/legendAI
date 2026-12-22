@@ -55,7 +55,9 @@
     const b = { ...body, nh_effort: typeof effort === "string" ? effort : "medium" };
     const purpose = opts.purpose || (body.tools ? "tools" : "chat");
     // A question that may cost more than the amount set in Models → Routing is shown first (once per answer).
-    const est = purpose === "chat" && !opts.quiet ? window.NHRoute?.estimate(b) : null;
+    // With tools the same question is sent again at each step, so it's asked about once: at its first step.
+    const firstStep = purpose !== "tools" || (b.messages || []).at(-1)?.role !== "tool";
+    const est = (purpose === "chat" || purpose === "tools") && firstStep && !opts.quiet ? window.NHRoute?.estimate(b) : null;
     if (est != null && est > (window.NHRoute?.state.ask ?? 0.05) &&
         !confirm(`This question may cost about $${est < 0.1 ? est.toFixed(3) : est.toFixed(2)} with ${route.providerName || route.provider} (a long chat is sent again with every question). Send it?`)) {
       throw new DOMException("Not sent.", "AbortError");
@@ -109,7 +111,22 @@
   function fitLocal(body, here) {
     const b = { ...body };
     delete b.nh_effort;
-    if (b.tools && !here.tools) { delete b.tools; delete b.tool_choice; }
+    const noTools = !here.tools;
+    if (b.tools && noTools) { delete b.tools; delete b.tool_choice; }
+    // A model with no tools can't read tool calls and their results, and one that can't see can't take pictures:
+    // they become plain text (the earlier turns stay readable).
+    if (Array.isArray(b.messages) && (noTools || !here.vision)) {
+      b.messages = b.messages.map((m) => {
+        let x = m;
+        if (noTools && m.role === "tool") x = { role: "user", content: `(A tool's result: ${typeof m.content === "string" ? m.content : JSON.stringify(m.content)})` };
+        else if (noTools && m.tool_calls) { const { tool_calls: calls, ...rest } = m; x = { ...rest, content: `${typeof m.content === "string" ? m.content : ""}${(calls || []).map((c) => `\n(Used ${c.function?.name || "a tool"})`).join("")}`.trim() || "(used a tool)" }; }
+        if (!here.vision && Array.isArray(x.content)) {
+          const pics = x.content.filter((c) => c?.type === "image_url").length;
+          x = { ...x, content: x.content.filter((c) => c?.type !== "image_url").map((c) => c.text || "").join("\n") + (pics ? `\n(${pics} picture${pics === 1 ? "" : "s"} left out: the model on this computer can't see pictures)` : "") };
+        }
+        return x;
+      });
+    }
     const ctx = here.context || (here.tools ? 8192 : 4096);
     const answer = Math.min(Number(b.max_tokens) || 1024, Math.floor(ctx / 3));
     if (b.max_tokens) b.max_tokens = answer;
