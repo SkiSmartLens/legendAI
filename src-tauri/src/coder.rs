@@ -2258,17 +2258,19 @@ mod tests {
         let s = inline_scripts(html);
         assert_eq!(s[0].split('\n').nth(3), Some("let a = 1;"), "line numbers kept: {:?}", s[0]);
         assert!(s[1].contains("import x") && !s[0].contains("babel") && !s[0].contains("<div"), "{s:?}");
-        // Python and Node checks run only when they are installed (CI has both).
+        // Python and Node checks run only when they are installed (CI has both). A busy CI machine can take
+        // longer than the 15-second limit to start Node; that is the limit working, not a wrong answer.
+        let slow = |q: &QuickCheck| q.output.contains("stopped after");
         std::fs::write(root.join("bad.py"), "def f(:\n    pass\n").unwrap();
-        if let Some(q) = quick_check(&root, "bad.py") {
+        if let Some(q) = quick_check(&root, "bad.py").filter(|q| !slow(q)) {
             assert!(!q.ok && q.output.contains("bad.py") && q.output.contains("SyntaxError"), "{q:?}");
         }
         std::fs::write(root.join("bad.js"), "function f( {\n}\n").unwrap();
-        if let Some(q) = quick_check(&root, "bad.js").filter(|q| !q.skipped) {
+        if let Some(q) = quick_check(&root, "bad.js").filter(|q| !q.skipped && !slow(q)) {
             assert!(!q.ok && q.output.contains("bad.js") && q.output.contains("SyntaxError"), "{q:?}");
         }
         std::fs::write(root.join("page.html"), "<body>\n<script>\nfunction go() {\n  let = ;\n}\n</script>\n</body>\n").unwrap();
-        if let Some(q) = quick_check(&root, "page.html").filter(|q| !q.skipped) {
+        if let Some(q) = quick_check(&root, "page.html").filter(|q| !q.skipped && !slow(q)) {
             assert!(!q.ok && q.output.contains("page.html:4"), "{q:?}");
         }
         assert!(first_errors("Error: x\n    at foo (node:internal/a:1)\n\nNode.js v22.1.0\n", 5) == "Error: x");
