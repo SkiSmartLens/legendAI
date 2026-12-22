@@ -16,15 +16,19 @@
   };
   /** A box's value: "5%" is 0.05 for a rate; "1,000" is 1000; empty is null. */
   function val(src, key) {
-    const s = String(src ?? "").trim().replace(/[−–]/g, "-").replace(/[$€£\s]/g, "").replace(/,(?=\d{3}(\D|$))/g, "");
+    let s = String(src ?? "").trim().replace(/[−–]/g, "-").replace(/[$€£\s]/g, "");
+    // Thousands commas only in a proper 1,234,567 shape; any other comma (0,050) is refused below.
+    if (/^[+-]?\d{1,3}(,\d{3})+(\.\d*)?%?$/.test(s)) s = s.replace(/,/g, "");
     if (!s) return null;
     const pct = /%$/.test(s), v = Number(s.replace(/%$/, ""));
-    if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i.test(s) || !Number.isFinite(v)) throw new Error(`New Horizon can't read ${key} = "${String(src).trim().slice(0, 20)}" as a number.`);
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i.test(s) || !Number.isFinite(v)) throw new Error(`${key} = "${String(src).trim().slice(0, 20)}" isn't a number (write decimals with a point, like 0.05).`);
     if (pct && key !== "r") throw new Error(`${key} is a number, not a percentage: leave out the % sign.`);
+    if (key === "r" && !pct && Math.abs(v) >= 1) throw new Error(`A rate of ${v} is ${v * 100}%: for ${v}% type ${v}% (or ${v / 100}).`);
     return pct ? v / 100 : v;
   }
 
   /** Solve for the one missing value: { key, value, steps: [text], f: (t) => A }. */
+  const sr = (r) => (r < 0 ? `(${n6(r)})` : n6(r));
   function solve(model, v) {
     const M = MODELS[model];
     if (!M) throw new Error("Pick a kind of growth.");
@@ -41,15 +45,15 @@
     if (model === "compound") {
       const { P, r, n, t, A } = v;
       if (r != null && !(1 + r / (n ?? 1) > 0)) throw new Error("With that rate the amount would go below 0.");
-      if (want === "A") { value = P * (1 + r / n) ** (n * t); steps.push(`A = ${n6(P)}(1 + ${n6(r)}/${n})^(${n}·${n6(t)})`); }
-      else if (want === "P") { value = A / (1 + r / n) ** (n * t); steps.push(`P = A / (1 + r/n)^(nt) = ${n6(A)} / (1 + ${n6(r)}/${n})^(${n}·${n6(t)})`); }
+      if (want === "A") { value = P * (1 + r / n) ** (n * t); steps.push(`A = ${n6(P)}(1 + ${sr(r)}/${n})^(${n}·${n6(t)})`); }
+      else if (want === "P") { value = A / (1 + r / n) ** (n * t); steps.push(`P = A / (1 + r/n)^(nt) = ${n6(A)} / (1 + ${sr(r)}/${n})^(${n}·${n6(t)})`); }
       else if (want === "t") {
         if (r === 0) throw new Error("With a rate of 0 the amount never changes.");
         value = Math.log(A / P) / (n * Math.log(1 + r / n));
         steps.push(`A/P = (1 + r/n)^(nt), so t = ln(A/P) / (n·ln(1 + r/n)) = ln(${n6(A / P)}) / (${n}·ln(${n6(1 + r / n)}))`);
       } else if (want === "r") {
-        value = n * ((A / P) ** (1 / (n * t)) - 1);
         if (t === 0) throw new Error("With no time the rate can't be worked out.");
+        value = n * ((A / P) ** (1 / (n * t)) - 1);
         steps.push(`r = n((A/P)^(1/(nt)) − 1) = ${n}((${n6(A / P)})^(1/${n6(n * t)}) − 1)`);
       } else if (want === "n") throw new Error("Give n (how many times a year interest is added); it's rarely the unknown.");
     } else if (model === "continuous") {
@@ -96,6 +100,7 @@
     pick.setAttribute("aria-label", "Kind of growth");
     for (const [k, m] of Object.entries(MODELS)) { const op = el("option", null, `${m.name}: ${m.formula}`); op.value = k; pick.append(op); }
     pick.value = MODELS[initialModel] ? initialModel : MODELS[saved.model] ? saved.model : "compound";
+    saved.model = pick.value;
     const grid = el("div", "grow-grid");
     const boxes = {};
     const layout = () => {
@@ -117,7 +122,7 @@
     o.appendChild(p);
     document.body.appendChild(o);
     const keep = () => { saved.model = pick.value; saved[pick.value] = Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b.value.slice(0, 30)])); try { localStorage.setItem("nh-growth", JSON.stringify(saved)); } catch { /* full */ } };
-    pick.onchange = () => { layout(); };
+    pick.onchange = () => { const was = saved.model; if (was && boxes && Object.keys(boxes).length) { saved[was] = Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b.value.slice(0, 30)])); } saved.model = pick.value; try { localStorage.setItem("nh-growth", JSON.stringify(saved)); } catch { /* full */ } layout(); };
     layout();
     const closeIt = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
     const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
@@ -137,7 +142,9 @@
         r = solve(pick.value, v);
       } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't work it out: ${e?.message || e}`)); return; }
       const label = MODELS[pick.value].fields.find(([k]) => k === r.key)[1].replace(/ \(.*\)$/, "");
-      const shown = r.key === "r" ? `${n6(r.value * 100)}% (${n6(r.value)})` : r.key === "P" || r.key === "A" ? `${n6(r.value)}${pick.value === "compound" ? ` (${money(r.value)} as money)` : ""}` : n6(r.value);
+      const big = (x) => (Math.abs(x) >= 1e6 && Math.abs(x) < 1e15 ? String(Number(x.toFixed(2))) : n6(x));
+      const shown = r.key === "r" ? `${n6(r.value * 100)}% (${n6(r.value)})` : r.key === "P" || r.key === "A" ? (pick.value === "compound" ? money(r.value) : big(r.value)) : n6(r.value);
+      const given = Object.entries(boxes).filter(([k]) => k !== r.key).map(([k, b]) => `${k} = ${b.value.trim()}`).join(", ");
       const ans = el("p", "grow-answer"); ans.append(el("strong", null, `${label}: `), document.createTextNode(shown)); out.append(ans);
       for (const s of r.steps) out.append(el("p", "msg-line", s));
       // A table over time, up to twice t.
@@ -151,7 +158,6 @@
         ask.onclick = () => {
           closeIt();
           if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
-          const given = Object.entries(boxes).filter(([k]) => k !== r.key).map(([k, b]) => `${k} = ${b.value.trim()}`).join(", ");
           els.prompt.value = (els.prompt.value.trim() ? els.prompt.value.trimEnd() + "\n\n" : "") + `Show me step by step how to find ${r.key} in ${MODELS[pick.value].formula} (${MODELS[pick.value].name.toLowerCase()}) with ${given}, using logarithms where needed.\n(My computer got ${r.key} = ${shown}.)`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
