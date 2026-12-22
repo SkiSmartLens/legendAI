@@ -1464,6 +1464,8 @@ function chatMessages() {
     // Error text and empty "(stopped)" answers were never said by the model: leave them out.
     if (it.role === "assistant" && (it.failed || /^\((stopped|no answer yet)\)$/.test(it.content || ""))) continue;
     let content = it.content;
+    // Answers cut off before 0.8 kept the reason in their text: the model didn't write it.
+    if (it.role === "assistant" && typeof content === "string") content = content.replace(/\n\n\(The answer was cut off: [\s\S]*\)$/, "");
     const files = it.files || (it.fileText ? [{ name: it.file, text: it.fileText }] : []);
     if (files.length) content = `${fileBlock(files)}\n\n---\n\n${content}`;
     const prev = msgs[msgs.length - 1];
@@ -1595,21 +1597,22 @@ async function sendChat(text, opts = {}) {
       paint.flush();
       if (reply.trim()) {
         // Part of the answer came: kept as an answer that was cut, with the reason under it.
-        const why = await explainFailure(err).catch(() => String(err?.message || err));
-        reply = `${reply}\n\n(The answer was cut off: ${String(why).replace(/\s+$/, "")})`;
-        setAnswer(bubble, reply);
+        const why = String(await explainFailure(err).catch(() => String(err?.message || err))).replace(/\s+$/, "");
+        setAnswer(bubble, `${reply}\n\n(The answer was cut off: ${why})`);
         addRestart(bubble, text);
-        chat.items.push({ ts: Date.now(), role: "assistant", content: reply, thinking: thought || undefined, model: who, route });
+        // The reason is kept apart (chat.js shows it under the answer): the model never said it.
+        chat.items.push({ ts: Date.now(), role: "assistant", content: reply, thinking: thought || undefined, model: who, route, cut: "broke", cutWhy: why });
         finishLive(row, bubble);
         if (typeof saveChats === "function") saveChats();
         return;
       }
       bubble.classList.add("error");
-      reply = await explainFailure(err);
-      setAnswer(bubble, reply);
-      addRestart(bubble, text);
-      chat.items.push({ ts: Date.now(), role: "assistant", content: reply, model: who, failed: true, route });
-      finishLive(row, bubble);
+      try {
+        reply = await explainFailure(err).catch(() => `Something went wrong: ${err?.message || err}`);
+        setAnswer(bubble, reply);
+        addRestart(bubble, text);
+        chat.items.push({ ts: Date.now(), role: "assistant", content: reply, model: who, failed: true, route });
+      } finally { finishLive(row, bubble); }
       return;
     }
   }
@@ -1728,9 +1731,9 @@ function describeCall(name, args) {
     case "list_folder": return ["Looked in folder", args.path || "(top folder)"];
     case "read_file": return ["Read file", args.path];
     case "search_files": return ["Searched for", `"${args.text}"`];
-    case "write_file": return ["Write file", `${args.path} (${(args.content || "").length} characters)`];
+    case "write_file": return ["Write file", `${showHidden(args.path)} (${String(args.content || "").length.toLocaleString()} characters)`];
     case "run_command": return ["Run command", showHidden(args.command)];
-    case "browser_open": return ["Open page in Chrome", args.url];
+    case "browser_open": return ["Open page in Chrome", showHidden(args.url)];
     case "browser_read": return ["Read the page", args.part > 1 ? `part ${args.part}` : ""];
     case "browser_click": return ["Click in Chrome", `item ${args.number}`];
     case "browser_type": return ["Type in Chrome", `"${String(args.text || "").slice(0, 120)}" into item ${args.number}${args.submit ? ", then Enter" : ""}`];
@@ -1749,9 +1752,18 @@ function askApproval(card, name, args) {
     const ask = document.createElement("div");
     ask.className = "ask";
     if (name === "write_file") {
+      // What will be written, all of it up to 20,000 characters, with characters that don't show written out.
+      const body = showHidden(String(args.content || ""));
       const pre = document.createElement("pre");
-      pre.textContent = (args.content || "").slice(0, 3000);
+      pre.className = "ask-full";
+      pre.textContent = body.slice(0, 20000);
       card.appendChild(pre);
+      if (body.length > 20000) {
+        const more = document.createElement("p");
+        more.className = "ask-note";
+        more.textContent = `Only the first 20,000 of its ${body.length.toLocaleString()} characters are shown. Deny unless you trust all of it.`;
+        card.appendChild(more);
+      }
     } else if (name === "browser_type" || pluginTools.some((x) => x.def.name === name)) {
       // The card's line is cut short: show everything that will be typed or sent before it is allowed.
       const full = showHidden(name === "browser_type" ? String(args.text ?? "") : JSON.stringify(args, null, 2));
@@ -1905,6 +1917,35 @@ function nhCloseTurn(context, why) {
   if (last && !(last.role === "assistant" && !last.tool_calls?.length)) context.push({ role: "assistant", content: `(${why})` });
 }
 
+/**
+ * Tool steps must fit what the model can read: older tool results are shortened first (the newest stays whole),
+ * then, in Workspace mode, the oldest turns go. Changes `context` in place (Workspace keeps it), and returns the
+ * request settings with an answer length that fits what's left.
+ */
+function fitToolContext(context, defs, opts) {
+  const ctx = engine.context || (engine.tools ? 8192 : 4096);
+  const defTok = Math.ceil(JSON.stringify(defs || []).length / 3.2);
+  const tok = (m) => msgTokens(m) + (m.tool_calls ? Math.ceil(JSON.stringify(m.tool_calls).length / 3.2) : 0);
+  const total = () => context.reduce((t, m) => t + tok(m), 0);
+  const room = ctx - Math.min(opts.max_tokens || maxTokens(), Math.floor(ctx / 3)) - defTok;
+  if (total() > room) {
+    let lastTool = -1;
+    for (let i = context.length - 1; i >= 0; i--) if (context[i].role === "tool") { lastTool = i; break; }
+    for (let i = 0; i < context.length && total() > room; i++) {
+      const m = context[i];
+      if (m.role === "tool" && i !== lastTool && String(m.content || "").length > 400) context[i] = { ...m, content: `${String(m.content).slice(0, 300)}\n[… shortened to fit what the model can read]` };
+    }
+    // Whole old turns, from after the instructions up to the next question (Workspace chats keep growing).
+    while (total() > room && context[0]?.role === "system") {
+      const next = context.findIndex((m, i) => i > 1 && m.role === "user");
+      if (next < 0) break;
+      context.splice(1, next - 1);
+    }
+  }
+  const used = total() + defTok;
+  return { ...opts, max_tokens: Math.max(256, Math.min(opts.max_tokens || ctx, ctx - used - 64)) };
+}
+
 /** Ask the model, run the tools it calls (with approval), repeat until it answers. */
 async function toolLoop(context, defs, maxResult, retryText) {
   const offered = new Set((defs || []).map((d) => d?.function?.name || d?.name).filter(Boolean));
@@ -1918,7 +1959,8 @@ async function toolLoop(context, defs, maxResult, retryText) {
     let fellBack = null;
     for (let step = 0; step < MAX_STEPS; step++) {
       // Steady tool use: low temperature, except for the Qwen models, whose thinking goes in circles when greedy (Qwen's advice).
-      const res = await NHAsk.post({ messages: context, tools: defs, ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) }, abort.signal, { chat: toolChat });
+      const opts = fitToolContext(context, defs, { ...effortOptions(), ...(isQwen() ? {} : { temperature: 0.3 }) });
+      const res = await NHAsk.post({ messages: context, tools: defs, ...opts }, abort.signal, { chat: toolChat });
       if (res.nhFellBack) fellBack = res.nhFellBack; // offline: the model here answered (ask.js)
       if (!res.ok) throw await engineError(res);
       const msg = (await res.json()).choices[0].message;
@@ -1955,6 +1997,12 @@ async function toolLoop(context, defs, maxResult, retryText) {
   } catch (err) {
     thinkingRow.remove();
     nhCloseTurn(context, err.name === "AbortError" ? "Stopped by you." : "Not finished: something went wrong.");
+    // A tool chat keeps no tool steps between answers: without a word in the chat, the next message would be
+    // read together with this one, and the model would do again what was stopped.
+    if (err.name === "AbortError" && context !== toolChat.context && toolChat.items[toolChat.items.length - 1]?.role === "user") {
+      toolChat.items.push({ ts: Date.now(), role: "assistant", content: "(Stopped by you before it finished.)", model: who });
+      if (toolChat === current) addBubble("assistant", "(Stopped by you before it finished.)", null, { model: who });
+    }
     if (err.name !== "AbortError") {
       const why = await explainFailure(err);
       const b = addBubble("assistant", why);
@@ -2077,9 +2125,9 @@ function closeTerm() {
 /** Run a command in the terminal; `who` is "ai" or "you". Returns the text the AI reads. */
 async function termRun(command, who, signal) {
   if (term.busy) throw new Error("Another command is still running in the terminal. Wait for it or press Stop.");
-  await openTerm();
-  if (signal?.aborted) throw new DOMException("Stopped", "AbortError"); // stopped while the terminal opened
-  term.busy = true;
+  term.busy = true; // taken now: a second command while the terminal opens is refused
+  try { await openTerm(); } catch (e) { term.busy = false; throw e; }
+  if (signal?.aborted) { term.busy = false; throw new DOMException("Stopped", "AbortError"); } // stopped while the terminal opened
   const id = ++term.id;
   term.current = id;
   $("term-stop").hidden = false;
@@ -2166,22 +2214,28 @@ async function send(text, opts = {}) {
   abort = new AbortController();
   const asked = current; // a plain answer keeps going into this chat while another one is open
   updateSend();
-  window.NHA11y?.answering(); // a11y.js: screen readers hear the answer once, when it is done
   // Whatever goes wrong, the app must not stay stuck on Stop: always finish the turn.
   let failed = null;
   // 0.8: the model for this question (router.js): the one picked by hand, or the routing mode's choice.
   const routed = !!(window.NHRoute && invoke && !WEB);
-  if (routed) {
-    const history = current.items.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0);
-    NHRoute.forQuestion({ text, images: window.NHVision?.count() || 0, history, project: current.project, chat: current, tools: mode === "work" });
-    engine = NHRoute.overlay(engine);
-    els.modelName.textContent = modelName();
-  }
   try {
+    window.NHA11y?.answering(); // a11y.js: screen readers hear the answer once, when it is done
+    if (routed) {
+      const history = current.items.reduce((t, it) => t + (typeof it.content === "string" ? it.content.length : 0), 0);
+      NHRoute.forQuestion({ text, images: window.NHVision?.count() || 0, history, project: current.project, chat: current, tools: mode === "work" });
+      engine = NHRoute.overlay(engine);
+      els.modelName.textContent = modelName();
+    }
     // 0.8: the routing choice is the model here, but it is still starting (Send was on for a cloud model).
     if (invoke && !WEB && !baseUrl && !engine.cloud) throw new Error(`${modelName()} is still starting, and no cloud model can take this question. Try again in a moment.`);
     const special = mode !== "work" ? window.nhPickSender?.(text, opts) : window.nhWorkSender?.(text, opts); // study.js, search.js, folders.js; coder.js
-    if (mode !== "work" || !special) await ensurePlugins(); // plugins start when first used
+    if (mode !== "work" || !special) {
+      // Plugins start when first used (up to 20 seconds): Stop while they start stops the question too.
+      const stopped = new Promise((_, no) => abort.signal.addEventListener("abort", () => no(new DOMException("Stopped", "AbortError")), { once: true }));
+      stopped.catch(() => {});
+      await Promise.race([ensurePlugins(), stopped]);
+    }
+    if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
     if (special) await special();
     else if (mode === "work") await sendWork(text);
     else if (chatToolDefs().length) await sendToolChat(text, opts);
@@ -2189,19 +2243,21 @@ async function send(text, opts = {}) {
   } catch (err) {
     if (err?.name !== "AbortError") { failed = err; console.error(err); }
   }
-  if (routed) {
-    NHRoute.endQuestion();
-    engine = NHRoute.overlay(engine);
-    els.modelName.textContent = modelName();
-  }
-  saveChats();
+  try {
+    if (routed) {
+      NHRoute.endQuestion();
+      engine = NHRoute.overlay(engine);
+      els.modelName.textContent = modelName();
+    }
+    saveChats();
+  } catch (err) { console.error(err); failed = failed || err; }
   busy = false;
   if (pendingEngineWait || (baseUrl === ASLEEP_URL && !engine.cloud && !engine.asleep)) {
     pendingEngineWait = false;
     waitForEngine(); // the question was answered in the cloud; the next one is answered here
   }
   routeWasCloud = !!engine.cloud;
-  render();
+  try { render(); } catch (err) { console.error(err); }
   updateSend();
   if (asked === current) window.NHA11y?.answered();
   else els.messages.removeAttribute("aria-busy"); // the answer went into a chat that isn't open: don't read this one out
@@ -2253,6 +2309,7 @@ async function setMode(next) {
       if (!confirm(`Workspace mode needs ${pro.name}. Switch to it now?`)) return;
       mode = "work";
       await useModel(pro.id);
+      if (!engine.tools) { mode = "chat"; updateMode(); return; } // it didn't start (useModel said why)
       newChat();
       updateMode();
       return;

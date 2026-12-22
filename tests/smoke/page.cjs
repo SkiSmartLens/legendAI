@@ -1909,6 +1909,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sentM = run("newChat(); current.items.push({ role: 'user', content: 'Is this right?\\n2(x + 3) = 10\\n2x + 3 = 10', ts: 1 }); const m = chatMessages(); current.items = []; JSON.stringify(m[m.length - 1].content)");
     check(/step checker on this computer/.test(sentM) && /2x \+ 3 = 10/.test(sentM), "a math question carries the checker's finding: " + sentM.slice(0, 160));
   }
+  // Tool steps fit what the model can read: older tool results shortened, the newest kept whole
+  {
+    const r = JSON.parse(run(`(() => { const was = engine.context; engine.context = 2000; const c = [{role:'system',content:'s'},{role:'user',content:'q1'},{role:'assistant',content:'',tool_calls:[{id:'a',function:{name:'read_file',arguments:'{}'}}]},{role:'tool',tool_call_id:'a',content:'x'.repeat(5000)},{role:'user',content:'q2'},{role:'assistant',content:'',tool_calls:[{id:'b',function:{name:'read_file',arguments:'{}'}}]},{role:'tool',tool_call_id:'b',content:'y'.repeat(1500)}]; const o = fitToolContext(c, [], {max_tokens: 4000}); engine.context = was; return JSON.stringify({n: c.length, first: c[3].content.length, last: c[c.length-1].content.length, max: o.max_tokens}); })()`));
+    check(r.n === 7 && r.first < 400 && r.last === 1500 && r.max < 2000 && r.max >= 256, "an older tool result is shortened to fit, the newest stays whole: " + JSON.stringify(r));
+    const sentC = run("newChat(); current.items.push({ role: 'user', content: 'Hi', ts: 1 }, { role: 'assistant', content: 'Hello there\\n\\n(The answer was cut off: the engine stopped)', ts: 2 }, { role: 'user', content: 'Again', ts: 3 }); var cm = chatMessages(); current.items = []; JSON.stringify(cm.map((x) => x.content))");
+    check(!/cut off/.test(sentC) && /Hello there/.test(sentC), "the reason an answer was cut off isn't sent as the model's words: " + sentC.slice(0, 160));
+  }
   // Math practice: problems made up and checked on this computer
   {
     const d = w.NHDrill.open("quadratic");

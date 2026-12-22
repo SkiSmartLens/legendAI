@@ -499,7 +499,7 @@
   function cutNote(it, retry) {
     const p = document.createElement("p");
     p.className = "loop-note cut-note";
-    p.append((it.cut === "thinking" ? CUT_THINKING : CUT_ANSWER) + " ");
+    p.append((it.cut === "broke" ? `The answer was cut off: ${it.cutWhy || "the connection to the model ended"}` : it.cut === "thinking" ? CUT_THINKING : CUT_ANSWER) + " ");
     if (retry) {
       const b = document.createElement("button");
       b.type = "button";
