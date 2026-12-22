@@ -64,7 +64,16 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<String, String> {
 
 pub fn read_file(root: &Path, rel: &str) -> Result<String, String> {
     let path = resolve(root, rel)?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("Cannot read file: {e}"))?;
+    // A file only (not a pipe or a device), and only as much as is shown: a 20 GB model file isn't read whole.
+    let md = std::fs::metadata(&path).map_err(|e| format!("Cannot read file: {e}"))?;
+    if !md.is_file() {
+        return Err("That isn't a regular file.".into());
+    }
+    let mut bytes = Vec::new();
+    {
+        use std::io::Read;
+        std::fs::File::open(&path).and_then(|f| f.take((MAX_READ_BYTES as u64) * 4 + 4).read_to_end(&mut bytes)).map_err(|e| format!("Cannot read file: {e}"))?;
+    }
     if bytes.iter().take(8000).any(|b| *b == 0) {
         return Err("That looks like a binary file, not text.".into());
     }
@@ -105,8 +114,8 @@ pub fn search(root: &Path, query: &str) -> Result<String, String> {
                 }
                 continue;
             }
-            if md.len() > 2_000_000 {
-                continue;
+            if !md.is_file() || md.len() > 2_000_000 {
+                continue; // a pipe or a device would block the search
             }
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
             for (i, line) in text.lines().enumerate() {

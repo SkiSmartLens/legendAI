@@ -72,8 +72,17 @@ fn quoted(p: &Path) -> String {
     }
 }
 
-/// The shell line: go to the folder, run the command, then print where we ended up.
-pub fn script(dir: &Path, command: &str) -> String {
+/// This run's marker: the fixed start (MARK) and a random part, so output that happens to hold MARK (a file
+/// being shown) can't end the output early or move the terminal to a folder it names.
+fn new_mark() -> String {
+    let mut b = [0u8; 12];
+    let _ = getrandom::getrandom(&mut b);
+    format!("{MARK}{}_", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+}
+
+/// The shell line: go to the folder, run the command, then print the marker with the command's exit code,
+/// and where we ended up.
+pub fn script(dir: &Path, command: &str, mark: &str) -> String {
     // Windows: a chosen folder comes back as "\\?\C:\..." (canonicalize), which `cd` in the command
     // prompt refuses, so the command would silently not run. Back to "C:\..." where that is the same folder.
     let dir = dunce::simplified(dir);
@@ -81,9 +90,11 @@ pub fn script(dir: &Path, command: &str) -> String {
         // `cmd /C` runs the whole line; `&` keeps going after a failed command so the folder is still printed.
         // The folder comes from `cmd /U`, which writes it as UTF-16: the command prompt's own output is in
         // the old code page otherwise, where a folder like C:\Users\Иван becomes "?" and is lost.
-        format!("cd /d {} && ({}) & echo {MARK} & %ComSpec% /D /U /C cd", quoted(dir), command)
+        // `call echo …%^errorlevel%` reads the code when it runs, not when the line is read (cmd /C ends with
+        // the last command's code, which was always the final `cd`'s 0). A failed `cd /d` gives its own code.
+        format!("cd /d {} && ({}) & call echo {mark}%^errorlevel% & %ComSpec% /D /U /C cd", quoted(dir), command)
     } else {
-        format!("cd {} || exit 1\n{}\n__nh_code=$?\necho\necho {MARK}\npwd\nexit $__nh_code", quoted(dir), command)
+        format!("cd {} || exit 1\n{}\n__nh_code=$?\necho\necho {mark}$__nh_code\npwd\nexit $__nh_code", quoted(dir), command)
     }
 }
 
@@ -143,13 +154,20 @@ pub(crate) fn kill(child: &mut Child) {
 /// space before `&` too, and on Windows output whose last line has no line end (`type notes.txt`,
 /// `set /p`) runs into the marker: that text stays a line of its own (n-review3; before, the marker
 /// was missed, so it and the folder showed in the output and a `cd` wasn't followed).
-fn take_line(lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool)) {
+fn take_line(lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool), mark: &str, code: &mut Option<i32>) {
     if marker.is_none() && !item.1 {
-        if let Some(before) = item.0.trim_end().strip_suffix(MARK) {
-            if !before.is_empty() {
-                lines.push((before.to_string(), false));
+        let t = item.0.trim_end();
+        // This run's marker, then the exit code, at the end of the line (output without a line end runs into it).
+        if let Some(at) = t.rfind(mark) {
+            let after = t[at + mark.len()..].trim();
+            if after.is_empty() || after.parse::<i32>().is_ok() {
+                *code = after.parse().ok();
+                let before = &t[..at];
+                if !before.is_empty() {
+                    lines.push((before.to_string(), false));
+                }
+                *marker = Some(lines.len());
             }
-            *marker = Some(lines.len());
         }
     }
     lines.push(item);
@@ -169,7 +187,13 @@ pub fn run_with(
     if slot.is_some() {
         return Err("The terminal is still busy with another command. Wait for it, or press Stop.".into());
     }
-    let mut child = shell(&script(dir, command))
+    let mark = new_mark();
+    let mut command_line = shell(&script(dir, command, &mark));
+    // Started in the folder too: a `cd` that fails can't leave the terminal in the app's own folder.
+    if dir.is_dir() {
+        command_line.current_dir(dunce::simplified(dir));
+    }
+    let mut child = command_line
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -211,12 +235,20 @@ pub fn run_with(
     let mut sent = 0;
     let mut timed_out = false;
     let mut code = None;
-    let take = take_line;
+    let mut marked_code: Option<i32> = None;
+    let mut cut = false; // older output was let go while it ran (a command printing without end)
+    let mut shown = 0usize; // lines sent to the window: past a few thousand, only some are
+    let mut kept = 0usize;
+    let take = |lines: &mut Vec<(String, bool)>, marker: &mut Option<usize>, item: (String, bool), code: &mut Option<i32>| take_line(lines, marker, item, &mark, code);
+    #[cfg(unix)]
+    let shell_pid = running.lock().unwrap().as_ref().map(|c| c.id() as i32).unwrap_or(0);
     loop {
         if let Ok(item) = rx.recv_timeout(Duration::from_millis(100)) {
-            take(&mut lines, &mut marker, item);
+            kept += item.0.len();
+            take(&mut lines, &mut marker, item, &mut marked_code);
             while let Ok(item) = rx.try_recv() {
-                take(&mut lines, &mut marker, item);
+                kept += item.0.len();
+                take(&mut lines, &mut marker, item, &mut marked_code);
             }
         }
         // Hold back a blank last line: on Unix it may be the one we print before the marker.
@@ -229,14 +261,33 @@ pub fn run_with(
             }
         }
         while sent < limit {
-            on_line(&lines[sent].0, lines[sent].1);
+            if shown < 3000 || shown % 100 == 0 {
+                on_line(&lines[sent].0, lines[sent].1);
+            } else if shown == 3000 {
+                on_line("[a lot of output: only some of it is shown as it comes]", true);
+            }
+            shown += 1;
             sent += 1;
+        }
+        // Memory: what was shown already goes once there's far more than the answer keeps.
+        if marker.is_none() && kept > MAX_KEEP * 4 && sent > 0 {
+            lines.drain(..sent);
+            sent = 0;
+            kept = lines.iter().map(|(l, _)| l.len()).sum();
+            cut = true;
         }
         let mut g = running.lock().unwrap();
         let Some(child) = g.as_mut() else { break }; // Stop was pressed
         if let Ok(Some(status)) = child.try_wait() {
             code = status.code();
             g.take();
+            // What the command left running in the background (`server &`) ends with it: nothing could
+            // stop it later otherwise. (Servers that should keep running are started as servers.)
+            #[cfg(unix)]
+            if shell_pid > 1 {
+                // SAFETY: a negative id signals only that process group (the shell's own, process_group(0)).
+                unsafe { libc::kill(-shell_pid, libc::SIGTERM) };
+            }
             break;
         }
         if start.elapsed() > timeout {
@@ -253,7 +304,7 @@ pub fn run_with(
     loop {
         let left = until.saturating_duration_since(Instant::now());
         match rx.recv_timeout(left) {
-            Ok(item) => take(&mut lines, &mut marker, item),
+            Ok(item) => take(&mut lines, &mut marker, item, &mut marked_code),
             Err(_) => break, // both readers finished, or time is up
         }
     }
@@ -295,6 +346,9 @@ pub fn run_with(
     if timed_out {
         output.push_str(&format!("[stopped after {} seconds]\n", timeout.as_secs()));
     }
+    if cut && !output.starts_with("[…") {
+        output.insert_str(0, "[…earlier output cut…]\n");
+    }
     if output.len() > MAX_KEEP {
         let mut cut = output.len() - MAX_KEEP;
         while !output.is_char_boundary(cut) {
@@ -303,6 +357,8 @@ pub fn run_with(
         output = format!("[…earlier output cut…]\n{}", &output[cut..]);
     }
     let cwd = new_cwd.clone().unwrap_or_else(|| dir.to_path_buf());
+    // The code the marker carried is the command's own (on Windows the shell's is always the last cd's).
+    let code = marked_code.or(code);
     Ok((Done { output, code, cwd: cwd.to_string_lossy().to_string(), timed_out }, new_cwd))
 }
 
@@ -377,18 +433,25 @@ mod tests {
 
     #[test]
     fn marker_after_output_without_a_line_end() {
+        let m = new_mark();
+        let mut code = None;
         let (mut lines, mut marker) = (Vec::new(), None);
-        let glued = format!("last line{MARK} ");
+        let glued = format!("last line{m}3 ");
         for l in ["a", glued.as_str(), "/x"] {
-            take_line(&mut lines, &mut marker, (l.to_string(), false));
+            take_line(&mut lines, &mut marker, (l.to_string(), false), &m, &mut code);
         }
         assert_eq!(marker, Some(2), "{lines:?}");
         assert_eq!(lines[1], ("last line".to_string(), false));
+        assert_eq!(code, Some(3));
         // The marker alone, with the space the command prompt adds; error lines never count.
         let (mut lines, mut marker) = (Vec::new(), None);
-        take_line(&mut lines, &mut marker, (MARK.to_string(), true));
-        take_line(&mut lines, &mut marker, (format!("{MARK} "), false));
+        take_line(&mut lines, &mut marker, (m.clone(), true), &m, &mut code);
+        take_line(&mut lines, &mut marker, (format!("{m}0 "), false), &m, &mut code);
         assert_eq!((marker, lines.len()), (Some(1), 2));
+        // The fixed part alone (in a file being shown) isn't this run's marker.
+        let (mut lines, mut marker) = (Vec::new(), None);
+        take_line(&mut lines, &mut marker, (format!("{MARK}"), false), &m, &mut code);
+        assert_eq!(marker, None);
     }
 
     /// A folder named with non-English letters (C:\Users\Иван): commands run there and `cd` is followed.
@@ -402,7 +465,7 @@ mod tests {
         let running = Arc::new(Mutex::new(None));
         let (d, cwd) = run_with(&running, &dir, "echo hello & cd \"Ünï 子\"", Duration::from_secs(20), |_, _| {}).unwrap();
         assert!(d.output.contains("hello") && !d.output.contains(MARK), "{}", d.output);
-        let raw = shell(&script(&dir, "cd \"Ünï 子\"")).output().unwrap();
+        let raw = shell(&script(&dir, "cd \"Ünï 子\"", &new_mark())).output().unwrap();
         assert_eq!(cwd.as_deref().map(dunce::simplified), Some(dir.join("Ünï 子").as_path()), "{}\nraw: {:?}\nerr: {:?}", d.output, raw.stdout, String::from_utf8_lossy(&raw.stderr));
         // Output whose last line has no line end runs into the marker: it still shows, and the folder is read.
         let (d, cwd) = run_with(&running, &dir, "set /p =no line end <nul", Duration::from_secs(20), |_, _| {}).unwrap();
@@ -411,6 +474,9 @@ mod tests {
         // Letters in the console's code page come through (é is in every Western one).
         let (d, _) = run_with(&running, &dir, "echo José", Duration::from_secs(20), |_, _| {}).unwrap();
         assert!(d.output.contains("José"), "{}", d.output);
+        // A failing command's own exit code comes through (cmd /C used to end with the final cd's 0).
+        let (d, _) = run_with(&running, &dir, "cmd /c exit 3", Duration::from_secs(20), |_, _| {}).unwrap();
+        assert_eq!(d.code, Some(3), "{}", d.output);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 }

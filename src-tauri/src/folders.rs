@@ -276,11 +276,17 @@ pub struct Fresh {
 /// had. Oldest first, at most `limit`.
 pub fn fresh(root: &Path, since: u64, done: &[String], known: Option<&std::collections::HashSet<String>>, settled: u64, limit: usize) -> Vec<Fresh> {
     let (found, _) = walk(root);
+    // Past MAX_FILES the list is cut: names missing from it aren't new, so only times count then.
+    let whole = found.len() < MAX_FILES;
     let mut out: Vec<Fresh> = found
         .into_iter()
         .filter(|f| {
-            let by_time = f.arrived > since || (f.arrived == since && !done.contains(&f.rel));
-            let by_name = known.is_some_and(|k| !k.contains(&f.rel)) && !done.contains(&f.rel);
+            // A name already there counts as arrived only when its content changed (mtime): its ctime also
+            // moves when a sync tool or Spotlight sets a flag on it. A new name's ctime is when it came.
+            let had = known.is_some_and(|k| k.contains(&f.rel));
+            let at = if had { f.mtime } else { f.arrived };
+            let by_time = at > since || (at == since && !done.contains(&f.rel));
+            let by_name = whole && known.is_some_and(|k| !k.contains(&f.rel)) && !done.contains(&f.rel);
             (by_time || by_name) && f.arrived <= settled
         })
         .map(|f| Fresh { rel: f.rel, mtime: f.arrived, size: f.size, path: f.path, kind: f.kind })
@@ -293,7 +299,7 @@ pub fn fresh(root: &Path, since: u64, done: &[String], known: Option<&std::colle
 /// The names of the readable files in the folder, or None when there are more than `max`.
 pub fn names(root: &Path, max: usize) -> Option<Vec<String>> {
     let (found, _) = walk(root);
-    (found.len() <= max).then(|| found.into_iter().map(|f| f.rel).collect())
+    (found.len() <= max && found.len() < MAX_FILES).then(|| found.into_iter().map(|f| f.rel).collect())
 }
 
 /// Files worth reading, and how many were left out.
@@ -315,6 +321,9 @@ fn walk(root: &Path) -> (Vec<Found>, usize) {
                     stack.push((path, depth + 1));
                 }
                 continue;
+            }
+            if !ft.is_file() {
+                continue; // a pipe or a device: reading it would block
             }
             let Ok(md) = e.metadata() else { continue };
             let ext = ext_of(&name);
@@ -349,6 +358,7 @@ fn walk(root: &Path) -> (Vec<Found>, usize) {
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             out.push(Found { rel, path, size: md.len(), mtime: mtime_ms(&md), arrived: arrived_ms(&md), kind });
             if out.len() >= MAX_FILES {
+                out.sort_by(|a, b| a.rel.cmp(&b.rel));
                 return (out, skipped);
             }
         }
@@ -581,6 +591,9 @@ const RUNS_AS_PROGRAM: &[&str] = &[
     "scr", "pif", "lnk", "url", "reg", "jar", "cpl", "inf", "application", "appref-ms", "gadget", "settingcontent-ms",
     "sh", "bash", "zsh", "csh", "ksh", "fish", "command", "tool", "app", "desktop", "run", "bin", "appimage", "py", "pyw",
     "pl", "rb", "php", "applescript", "scpt", "workflow", "terminal", "action", "pkg", "dmg", "deb", "rpm", "mjs", "cjs",
+    "chm", "fileloc", "inetloc", "webloc", "jnlp", "appinstaller", "msix", "msixbundle", "appx", "appxbundle", "xll", "scf",
+    "library-ms", "search-ms", "searchconnector-ms", "sct", "wsc", "ws", "vb", "pyz", "pyzw", "settingcontent-ms", "diagcab",
+    "xbap", "website", "mof", "ins", "isp", "shb", "shs", "crx", "vsix", "msh", "msh1", "msh2", "mshxml", "msh1xml", "msh2xml",
 ];
 
 pub fn runs_as_program(path: &Path) -> bool {

@@ -353,12 +353,17 @@ pub struct ServerStarted {
 fn server_shell(command: &str) -> Command {
     if cfg!(windows) {
         let mut c = Command::new("cmd");
-        c.args(["/D", "/S", "/C", command]);
+        c.args(["/D", "/S", "/C"]);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
+            // As is, in one pair of quotes that /S takes off (through `arg`, Rust writes inner quotes as \",
+            // which cmd doesn't understand: "my site" broke). The same as terminal.rs.
+            c.raw_arg(format!("\"{command}\""));
             c.creation_flags(0x0800_0000);
         }
+        #[cfg(not(windows))]
+        c.arg(command);
         c
     } else {
         let mut c = Command::new("sh");
@@ -429,7 +434,16 @@ pub async fn coder_server_start(app: AppHandle, id: u64, command: String) -> Res
         }
         let output = log.lock().unwrap().join("\n");
         if running {
-            *app2.state::<Agent>().server.lock().unwrap() = Some(Running { child });
+            // Another start may have finished meanwhile: that server ends, so none runs with nothing to stop it.
+            let state = app2.state::<Agent>();
+            let mut slot = state.server.lock().unwrap();
+            if let Some(mut old) = slot.take() {
+                crate::terminal::kill(&mut old.child);
+            }
+            *slot = Some(Running { child });
+        } else {
+            // The shell ended at once (`npm run dev &`): what it started in the background ends too.
+            crate::terminal::kill(&mut child);
         }
         Ok(ServerStarted { port, output: tail(&output, 4000), running })
     })
@@ -685,8 +699,9 @@ pub async fn folder_new_files(app: AppHandle, path: String, since: u64, done: Op
 
 /// Open one of the folder's files in the app that normally opens it.
 #[tauri::command]
-pub fn folder_open_file(path: String, rel: String) -> Result<(), String> {
-    let root = canonical(&path)?;
+pub fn folder_open_file(app: AppHandle, path: String, rel: String) -> Result<(), String> {
+    // Only in a folder the person added (the page could otherwise open any file anywhere).
+    let root = added_folder(&app, &path)?;
     let file = coder::inside(&root, &rel)?;
     if !file.is_file() {
         return Err("That file isn't there any more.".into());
