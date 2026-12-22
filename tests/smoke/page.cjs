@@ -1974,6 +1974,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(tf("2(x-3)^2+1") === "The parent function y = x², stretched vertically by 2, shifted right 3 and shifted up 1" && tf("-2/(x+3)") === "The parent function y = 1/x, reflected over the x-axis, stretched vertically by 2 and shifted left 3", "parent functions moved and stretched are named");
       check(tf("x^2+x^3") === "-" && /^A sine wave: amplitude 2, period 2π, midline y = 1$/.test(tf("2sin(x)+1")) && /cosine wave/.test(tf("cos(x)")), "a look-alike gets nothing; waves get amplitude, period and midline: " + tf("2sin(x)+1"));
     }
+    // Fit a line or curve: least squares
+    {
+      const R = w.NHReg;
+      const lin = R.fits(R.read("1, 3\n2, 5\n3, 7\n4, 9"));
+      check(lin[0].kind === "Linear" && lin[0].text === "y = 2x + 1" && Math.abs(lin[0].r2 - 1) < 1e-9, "a straight line is found exactly: " + lin[0].text);
+      const ex = R.fits(R.read("(0, 3) (1, 6) (2, 12) (3, 24) (4, 48)"));
+      check(ex[0].kind === "Exponential" && ex[0].text === "y = 3 · 2ˣ", "doubling is exponential: " + ex[0].text);
+      const qd = R.fits(R.read("-2, 4\n-1, 1\n0, 0\n1, 1\n2, 4"));
+      check(qd[0].kind === "Quadratic" && /^y = x²/.test(qd[0].text), "a parabola is quadratic: " + qd[0].text);
+      const ui = R.open("1, 3\n2, 5\n3, 7\n4, 9");
+      ui.atBox.value = "10"; ui.go.click();
+      check(/At x = 10: y ≈ 21/.test(ui.out.textContent) && /outside the data/.test(ui.out.textContent) && ui.out.querySelector(".nh-graph .g-point"), "a prediction outside the data says so, with a graph of the points");
+      ui.close();
+    }
     // Literary devices: found by their patterns
     {
       const found = w.NHDevices.find("I have a dream that one day.\nI have a dream today.\nI have a dream again.\nThe silent sea slept softly, and the wind was like a wolf.\nWho could forget? The bees buzz. I would like to go home.");
@@ -1987,7 +2001,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 7 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 8 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.list.querySelectorAll("button")[3].click();
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();

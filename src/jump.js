@@ -22,6 +22,7 @@
     if (window.NHDrill) add("Action", "Math practice", () => NHDrill.open(), "Precalculus problems made up and checked on this computer", 2);
     if (window.NHDevices) add("Action", "Find literary devices", () => NHDevices.open(), "Similes, alliteration, anaphora and more in a poem or passage", 2);
     if (window.NHMathTools) add("Action", "Math tools", () => NHMathTools.open(), "Every math tool that works without a model", 2);
+    if (window.NHReg) add("Action", "Fit a line or curve to data", () => NHReg.open(), "Linear, quadratic or exponential, with r²", 2);
     if (window.NHSeq) add("Action", "Sequences: find the pattern", () => NHSeq.open(), "Arithmetic, geometric or quadratic, with the nth term and sums", 2);
     if (window.NHPoly) add("Action", "Polynomials: divide, zeros, factor", () => NHPoly.open(), "Long and synthetic division, rational zeros, exact on this computer", 2);
     if (window.NHIneq) add("Action", "Solve an equation or inequality", () => NHIneq.open(), "Inequalities with a sign chart and interval notation, on this computer", 2);

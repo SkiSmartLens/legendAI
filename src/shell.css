@@ -458,3 +458,13 @@
 .ineq-line .nl-dot { fill: var(--accent-text); stroke: var(--accent-text); stroke-width: 2; }
 .ineq-line .nl-open { fill: var(--surface); stroke: var(--accent-text); stroke-width: 2; }
 .ineq-line .nl-label { fill: var(--ink); font-size: 12px; }
+
+/* Fit a line or curve (regression.js) */
+.reg-text { width: 100%; box-sizing: border-box; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.reg-at { width: 170px; box-sizing: border-box; }
+.reg-best { margin: 10px 0 6px; }
+.reg-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+.reg-table th, .reg-table td { padding: 3px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.reg-table tr.best td { font-weight: 600; color: var(--accent-text); }
+.reg-line { margin: 6px 0; }
+.reg-graph .nh-graph { margin: 8px 0 0; }

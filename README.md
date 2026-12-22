@@ -173,6 +173,8 @@ Extensions, each a full page.
   rhetorical questions and sound words, found by their patterns on this computer. What each one does is yours to say;
   Ask about them takes it to the chat as questions, not an analysis written for you.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
+- **Fit a line or curve to data** (Go anywhere): x, y pairs in, the best linear, quadratic and exponential fits out,
+  with r², a prediction for any x (flagged when it's outside the data) and a graph of the points with the fit.
 - **Sequences** (Go anywhere): type the first terms (3, 7, 11, 15) for the pattern (arithmetic, geometric,
   quadratic or Fibonacci-like), the nth-term formula, the next terms, any term, and the sum of the first n.
 - **Polynomials** (Go anywhere): divide one by another (synthetic division and the Remainder Theorem for x - c,
