@@ -1909,6 +1909,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sentM = run("newChat(); current.items.push({ role: 'user', content: 'Is this right?\\n2(x + 3) = 10\\n2x + 3 = 10', ts: 1 }); const m = chatMessages(); current.items = []; JSON.stringify(m[m.length - 1].content)");
     check(/step checker on this computer/.test(sentM) && /2x \+ 3 = 10/.test(sentM), "a math question carries the checker's finding: " + sentM.slice(0, 160));
   }
+  // Outline in the canvas: headings and topic sentences, long and one-sentence paragraphs pointed out
+  {
+    const essay = "# The Great Gatsby\n\nGatsby's parties show his wealth. They are loud and full of strangers. Nobody knows him.\n\nThe green light stands for his hope.\n\n" + "Daisy is the dream he chases. ".repeat(50);
+    run(`openCanvas({ text: ${JSON.stringify(essay)}, code: false })`);
+    check(!$("#canvas-outline").hidden, "the canvas offers an outline for writing");
+    $("#canvas-outline").click();
+    const names = [...w.document.querySelectorAll(".pop-menu .mi-name")].map((x) => x.textContent);
+    const subs = [...w.document.querySelectorAll(".pop-menu .mi-sub")].map((x) => x.textContent);
+    check(names[0] === "The Great Gatsby" && names[1] === "1. Gatsby's parties show his wealth." && /one sentence/.test(subs[2]) && /long/.test(subs[3]), "it lists headings and topic sentences: " + names.join(" | ") + " / " + subs.join(" | "));
+    w.document.querySelectorAll(".pop-menu .menu-item")[2].click();
+    check($("#canvas-text").selectionStart === essay.indexOf("The green light"), "picking one puts the cursor at its start");
+    run("closeCanvas()");
+  }
   // Read aloud in the canvas: sentence by sentence from the cursor, each one selected as it's read
   {
     const spoken = [];

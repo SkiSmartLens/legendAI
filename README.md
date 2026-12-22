@@ -161,6 +161,8 @@ Extensions, each a full page.
   numbers, and equations by their solutions, so a lost answer (dividing by x) or an added one (squaring both
   sides) is named. Ask why sends the step to the model for a hint, not the answer. When you ask a question with your
   work in it, the checker's finding goes with it, so even a small model doesn't miss the wrong step.
+- **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out
+  on this computer. Very long and one-sentence paragraphs are pointed out; pick one to jump there.
 - **Read aloud** (canvas): hear your writing from the cursor, one sentence at a time, each selected as it's read,
   to catch what reading by eye misses. Select a part to hear only that. Uses the computer's own voice.
 - **Check against a rubric** (canvas): paste the rubric and New Horizon reads your writing against each part,
