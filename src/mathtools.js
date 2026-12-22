@@ -4,21 +4,22 @@
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
   const TOOLS = [
-    ["NHFunc", "Study a function", "Domain, zeros, asymptotes, turning points, transformations and a graph", () => window.NHFunc.open()],
-    ["NHIneq", "Solve an equation or inequality", "Exact answers, a sign chart and interval notation", () => window.NHIneq.open()],
-    ["NHConic", "Conic sections", "Circles, ellipses, hyperbolas and parabolas in standard form", () => window.NHConic.open()],
-    ["NHSys", "Systems of equations", "Two to four linear equations, solved exactly", () => window.NHSys.open()],
-    ["NHPoly", "Polynomials", "Long and synthetic division, rational zeros, factoring", () => window.NHPoly.open()],
-    ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open()],
-    ["NHReg", "Fit a line or curve to data", "Linear, quadratic and exponential fits with r² and predictions", () => window.NHReg.open()],
-    ["NHStats", "Describe data", "Mean, median, quartiles, standard deviation, outliers, box plot", () => window.NHStats.open()],
-    ["NHMatrix", "Matrices", "Determinant, inverse, row reduction, A + B and AB, with fractions", () => window.NHMatrix.open()],
-    ["NHProb", "Probability", "Combinations, binomial and normal distributions", () => window.NHProb.open()],
-    ["NHUnit", "Unit circle", "Exact sin, cos and tan, degrees and radians", () => window.NHUnit.open()],
-    ["NHTri", "Solve a triangle", "Any three sides and angles: Law of Sines and Cosines", () => window.NHTri.open()],
-    ["NHMath", "Check my math steps", "Finds the first step that changes the answer", () => window.NHMath.open()],
-    ["NHDrill", "Math practice", "Precalculus problems, checked as you answer", () => window.NHDrill.open()],
+    ["NHFunc", "Study a function", "Domain, zeros, asymptotes, turning points, transformations and a graph", () => window.NHFunc.open(), "Functions and graphs"],
+    ["NHIneq", "Solve an equation or inequality", "Exact answers, a sign chart and interval notation", () => window.NHIneq.open(), "Algebra"],
+    ["NHConic", "Conic sections", "Circles, ellipses, hyperbolas and parabolas in standard form", () => window.NHConic.open(), "Functions and graphs"],
+    ["NHSys", "Systems of equations", "Two to four linear equations, solved exactly", () => window.NHSys.open(), "Algebra"],
+    ["NHPoly", "Polynomials", "Long and synthetic division, rational zeros, factoring", () => window.NHPoly.open(), "Algebra"],
+    ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open(), "Functions and graphs"],
+    ["NHReg", "Fit a line or curve to data", "Linear, quadratic and exponential fits with r² and predictions", () => window.NHReg.open(), "Statistics and probability"],
+    ["NHStats", "Describe data", "Mean, median, quartiles, standard deviation, outliers, box plot", () => window.NHStats.open(), "Statistics and probability"],
+    ["NHMatrix", "Matrices", "Determinant, inverse, row reduction, A + B and AB, with fractions", () => window.NHMatrix.open(), "Algebra"],
+    ["NHProb", "Probability", "Combinations, binomial and normal distributions", () => window.NHProb.open(), "Statistics and probability"],
+    ["NHUnit", "Unit circle", "Exact sin, cos and tan, degrees and radians", () => window.NHUnit.open(), "Trigonometry"],
+    ["NHTri", "Solve a triangle", "Any three sides and angles: Law of Sines and Cosines", () => window.NHTri.open(), "Trigonometry"],
+    ["NHMath", "Check my math steps", "Finds the first step that changes the answer", () => window.NHMath.open(), "Practice and checking"],
+    ["NHDrill", "Math practice", "Precalculus problems, checked as you answer", () => window.NHDrill.open(), "Practice and checking"],
   ];
+  const GROUPS = ["Algebra", "Functions and graphs", "Trigonometry", "Statistics and probability", "Practice and checking"];
   const available = () => TOOLS.filter(([g]) => window[g] && typeof window[g].open === "function");
 
   function open() {
@@ -37,15 +38,42 @@
     h.append(t, x);
     const list = el("div", "mathtools-list");
     const closeIt = (refocus = true) => { o.remove(); document.removeEventListener("keydown", esc, true); if (refocus && back?.isConnected) back.focus?.(); };
-    for (const [, name, sub, run] of available()) {
-      const b = el("button", "mathtools-item");
-      b.type = "button";
-      b.append(el("span", "mathtools-name", name), el("span", "mathtools-sub", sub));
-      // Focus is put back on the opener first, so the tool picked returns there when it closes.
-      b.onclick = () => { closeIt(true); run(); };
-      list.append(b);
+    // A filter, then the tools in groups.
+    const find = el("input", "text-in mathtools-find");
+    find.type = "search"; find.placeholder = "Find a tool (matrix, triangle, mean…)"; find.setAttribute("aria-label", "Find a math tool");
+    const none = el("p", "msg-line", "No tool matches. Try fewer letters.");
+    none.hidden = true;
+    const items = [];
+    for (const g of GROUPS) {
+      const tools = available().filter((t) => t[4] === g);
+      if (!tools.length) continue;
+      const sec = el("div", "mathtools-group");
+      const head = el("h3", "mathtools-head", g);
+      sec.append(head);
+      for (const [, name, sub, run] of tools) {
+        const b = el("button", "mathtools-item");
+        b.type = "button";
+        b.append(el("span", "mathtools-name", name), el("span", "mathtools-sub", sub));
+        // Focus is put back on the opener first, so the tool picked returns there when it closes.
+        b.onclick = () => { closeIt(true); run(); };
+        sec.append(b);
+        items.push({ b, sec, text: `${name} ${sub} ${g}`.toLowerCase() });
+      }
+      list.append(sec);
     }
-    p.append(h, el("p", "panel-sub", "Worked out on this computer, without a model, so they work offline and give the same answer every time."), list);
+    const filter = () => {
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const it of items) { it.b.hidden = !words.every((w) => it.text.includes(w)); if (!it.b.hidden) shown++; }
+      for (const sec of list.children) sec.hidden = ![...sec.querySelectorAll(".mathtools-item")].some((b) => !b.hidden);
+      none.hidden = shown > 0;
+    };
+    find.addEventListener("input", filter);
+    find.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { const first = items.find((it) => !it.b.hidden); if (first) { e.preventDefault(); first.b.click(); } }
+      else if (e.key === "ArrowDown") { const first = items.find((it) => !it.b.hidden); if (first) { e.preventDefault(); first.b.focus(); } }
+    });
+    p.append(h, el("p", "panel-sub", "Worked out on this computer, without a model, so they work offline and give the same answer every time."), find, none, list);
     o.appendChild(p);
     document.body.appendChild(o);
     const esc = (e) => { if (e.key !== "Escape") return; const at = e.target?.closest?.(".overlay"); if (at && at !== o) return; e.preventDefault(); e.stopImmediatePropagation(); closeIt(); };
@@ -54,8 +82,8 @@
     let downOn = null;
     o.addEventListener("pointerdown", (e) => { downOn = e.target; });
     o.addEventListener("click", (e) => { if (e.target === o && downOn === o) closeIt(); }); // a drag that ends outside doesn't close it
-    list.querySelector("button")?.focus();
-    return { list, close: closeIt };
+    find.focus();
+    return { list, find, close: closeIt };
   }
 
   window.NHMathTools = { open, available };

@@ -485,6 +485,13 @@
 .stats-dot { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .stats-tick { font: 11px var(--body); fill: currentColor; opacity: .8; }
 
+/* Math tools groups (mathtools.js) */
+.mathtools-find { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.mathtools-head { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; }
+.mathtools-group:first-child .mathtools-head { margin-top: 2px; }
+.mathtools-group { display: grid; gap: 6px; }
+.mathtools-item[hidden], .mathtools-group[hidden] { display: none; }
+
 /* Matrices (matrix.js) */
 .mx-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mx-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }

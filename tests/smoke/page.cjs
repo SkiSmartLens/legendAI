@@ -2072,7 +2072,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
       check(names.length === 14 && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
-      mt.list.querySelectorAll("button")[5].click();
+      mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
+      const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
+      check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));
+      mt.find.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();
     }
