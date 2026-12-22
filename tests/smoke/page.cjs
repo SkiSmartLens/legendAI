@@ -1010,6 +1010,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // {{week}}: the chats used this week
+  {
+    const out = w.NHWorkflows.fill("{{week}}", { input: "", steps: [], project: null }, 0);
+    check(/^- /.test(out) && !/Bulk/.test(out), "{{week}} lists this week's chats: " + out.split("\n")[0]);
+    check(w.NHWorkflows.TEMPLATES.some((t) => t.name === "Weekly review"), "the Weekly review template is offered");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

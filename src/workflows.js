@@ -130,6 +130,14 @@
       ],
     },
     {
+      name: "Weekly review", description: "Looks at what you worked on this week (your chats) and your open tasks, then writes a short review and what to do next week.", inputLabel: "",
+      steps: [
+        { type: "text", title: "This week", text: "Chats this week:\n{{week}}\n\nOpen tasks:\n{{tasks}}" },
+        { type: "ask", title: "Write the review", model: "auto", prompt: "Here is what I worked on this week and my open tasks:\n\n{{previous}}\n\nWrite a short weekly review: what I got done or worked on (grouped by project), anything that looks stuck or late, and the 3 most important things for next week. Be encouraging and brief." },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
       name: "Notes to tasks", description: "Turns meeting or class notes into tasks with due dates, added to a project after you check them. Pick the project in Edit.", inputLabel: "Paste your notes",
       steps: [
         { type: "ask", title: "Find the tasks", model: "auto", prompt: "Today is {{today}}. List every task, to-do or deadline in the notes below, one per line, starting with \"- \". Write each as a short action. When a date is given or clear, end the line with (due YYYY-MM-DD). Write nothing else.\n\nNotes:\n{{input}}" },
@@ -150,6 +158,25 @@
   // ---------------- running ----------------
   /** {{input}}, {{previous}} and {{step N}} in `text`. */
   /** Open project tasks as lines, soonest due first ({{tasks}}): the workflow's project only, if it has one. */
+  /** The chats used in the last 7 days ({{week}}): title, project and first question, newest first. Private chats
+   *  and other projects that keep to this computer aren't listed (the steps may go to a cloud model). */
+  function weekText(run) {
+    const since = Date.now() - 7 * 864e5;
+    const when = (c) => (typeof chatTime === "function" ? chatTime(c) : 0);
+    const lines = [];
+    for (const c of [...chats].sort((a, b) => when(b) - when(a))) {
+      if (when(c) < since) break;
+      if (!c.items?.length || c.private) continue;
+      const p = c.project ? projects.find((x) => x.id === c.project) : null;
+      if (p?.localOnly && p.id !== run.project) continue;
+      if (run.project && c.project !== run.project) continue;
+      const q = c.items.find((it) => it.role === "user" && typeof it.content === "string")?.content.replace(/\s+/g, " ").trim().slice(0, 160) || "";
+      lines.push(`- ${c.title}${p ? ` (${p.name})` : ""}, ${new Date(when(c)).toLocaleDateString(undefined, { weekday: "short" })}: ${q}`);
+      if (lines.length >= 40) break;
+    }
+    return lines.length ? lines.join("\n") : "No chats in the last 7 days.";
+  }
+
   function tasksText(run) {
     const list = [];
     for (const p of projects) {
@@ -166,8 +193,9 @@
   }
 
   function fill(text, run, i) {
-    return String(text || "").replace(/\{\{\s*(input|previous|tasks|today|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
+    return String(text || "").replace(/\{\{\s*(input|previous|tasks|today|week|step\s*(\d+))\s*\}\}/gi, (_, what, n) => {
       if (/^input$/i.test(what)) return run.input || "";
+      if (/^week$/i.test(what)) return weekText(run);
       if (/^today$/i.test(what)) { const d = new Date(); return `${d.toLocaleDateString(undefined, { weekday: "long" })}, ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
       if (/^tasks$/i.test(what)) return tasksText(run);
       if (/^previous$/i.test(what)) {
@@ -734,7 +762,7 @@
     }).catch(() => {});
     body.appendChild(grid);
     body.appendChild(el("h2", "section-title", "Steps"));
-    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result, {{step 2}} the result of step 2 {{tasks}} your projects' open tasks with their due dates, and {{today}} today's date."));
+    body.appendChild(el("p", "page-sub", "Steps run from top to bottom. In any text, {{input}} is what you typed when starting, {{previous}} the last step's result, {{step 2}} the result of step 2 {{tasks}} your projects' open tasks with their due dates, {{week}} the chats you used this week and {{today}} today's date."));
     const list = el("div", "step-list");
     const drawSteps = () => {
       list.innerHTML = "";
