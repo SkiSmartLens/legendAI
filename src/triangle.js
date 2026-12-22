@@ -17,8 +17,12 @@
 
   /** A value from a box: "5", "2√3", "sqrt(2)", "40°", or empty (null). */
   function value(src, name) {
-    const s = String(src ?? "").replace(/[°º\s]/g, "").replace(/deg(rees?)?$/i, "").replace(/[−–]/g, "-");
+    const isAngle = ANGLES.includes(name);
+    let s = String(src ?? "").trim().replace(/[−–]/g, "-");
+    if (isAngle) s = s.replace(/\s*(°|º|deg(rees?)?)$/i, "");
     if (!s) return null;
+    if (/\d\s+[\d.]/.test(s)) throw new Error(`${name} = "${s.slice(0, 20)}" has a space inside a number.`);
+    if (isAngle && /π|pi|rad|sin|cos|tan/i.test(s)) throw new Error(`Give angle ${name} in degrees, like 60 (π/3 radians is 60°).`);
     let v = Number(s);
     if (!Number.isFinite(v)) {
       try {
@@ -28,6 +32,7 @@
       } catch { throw new Error(`New Horizon can't read ${name} = "${String(src).trim().slice(0, 20)}": write a number like 7 or 2√3.`); }
     }
     if (!Number.isFinite(v) || v <= 0) throw new Error(`${name} has to be more than 0.`);
+    if (v > 1e100) throw new Error(`${name} is too big to work with here.`);
     if (ANGLES.includes(name) && v >= 180) throw new Error(`Angle ${name} has to be less than 180°.`);
     return v;
   }
@@ -46,8 +51,9 @@
     const fromSides = (t) => {
       const [x, y, z] = [t.a, t.b, t.c].sort((p, q) => p - q);
       if (x + y <= z * (1 + 1e-12)) return false;
-      t.A = acos((t.b * t.b + t.c * t.c - t.a * t.a) / (2 * t.b * t.c));
-      t.B = acos((t.a * t.a + t.c * t.c - t.b * t.b) / (2 * t.a * t.c));
+      const a = t.a / z, b = t.b / z, c = t.c / z; // scaled so squaring can't overflow
+      t.A = acos((b * b + c * c - a * a) / (2 * b * c));
+      t.B = acos((a * a + c * c - b * b) / (2 * a * c));
       t.C = 180 - t.A - t.B;
       return true;
     };
@@ -74,9 +80,14 @@
     if (!ns.includes(kSide)) {
       // The angle is between the two sides (SAS): the third side by the Law of Cosines, then the angles.
       const t = { ...k };
-      const [p, q] = ns;
-      t[kSide] = Math.sqrt(k[p] * k[p] + k[q] * k[q] - 2 * k[p] * k[q] * cos(k[K]));
-      fromSides(t);
+      const [p, q] = ns, P = opp(p), Q = opp(q);
+      // Scaled by the longer side so nothing overflows; the angle across from p by atan2, which stays exact
+      // for thin triangles where acos loses digits. The given angle is kept as typed.
+      const big = Math.max(k[p], k[q]), u = k[p] / big, v = k[q] / big;
+      t[kSide] = big * Math.sqrt(Math.max(0, u * u + v * v - 2 * u * v * cos(k[K])));
+      t[P] = Math.atan2(u * sin(k[K]), v - u * cos(k[K])) / RAD;
+      t[Q] = 180 - k[K] - t[P];
+      if (!(t[kSide] > 0) || !(t[P] > 0) || !(t[Q] > 0)) return out([], "", `The angle ${K} = ${Number(k[K].toPrecision(4))}° is too small to make a triangle New Horizon can work out.`);
       return out([full(t)], `The angle is between the two sides, so the Law of Cosines gives ${kSide}, then the angles.`);
     }
     // The angle is across from one of them (SSA): 0, 1 or 2 triangles.
@@ -112,12 +123,12 @@
 
   /** The triangle drawn to scale: A at the left, B at the right, C above. */
   function draw(t) {
-    const W = 260, H = 170, pad = 24;
+    const W = 300, H = 180, pad = 48, padY = 26;
     const P = { A: [0, 0], B: [t.c, 0], C: [t.b * cos(t.A), t.b * sin(t.A)] };
     const xs = Object.values(P).map((p) => p[0]), ys = Object.values(P).map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y1 = Math.max(...ys);
-    const sc = Math.min((W - 2 * pad) / (x1 - x0 || 1), (H - 2 * pad) / (y1 || 1));
-    const at = (p) => [pad + (p[0] - x0) * sc + ((W - 2 * pad) - (x1 - x0) * sc) / 2, H - pad - p[1] * sc];
+    const sc = Math.min((W - 2 * pad) / (x1 - x0 || 1), (H - 2 * padY) / (y1 || 1));
+    const at = (p) => [pad + (p[0] - x0) * sc + ((W - 2 * pad) - (x1 - x0) * sc) / 2, H - padY - p[1] * sc];
     const S = Object.fromEntries(Object.entries(P).map(([n, p]) => [n, at(p)]));
     const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "tri-svg", role: "img", "aria-label": `Triangle with a = ${len(t.a)}, b = ${len(t.b)}, c = ${len(t.c)}` });
     svg.append(sv("polygon", { points: ANGLES.map((n) => S[n].join(",")).join(" "), class: "tri-shape" }));
@@ -182,15 +193,15 @@
 
     go.onclick = () => {
       out.replaceChildren(); foot.replaceChildren();
-      const raw = Object.fromEntries(Object.entries(boxes).map(([n, b]) => [n, b.value.trim()]));
+      const raw = Object.fromEntries(Object.entries(boxes).map(([n, b]) => [n, b.value.trim().slice(0, 100)]));
       try { localStorage.setItem("nh-tri", JSON.stringify(raw)); } catch { /* full */ }
       let r;
+      const k = {};
       try {
-        const k = {};
         for (const n of [...SIDES, ...ANGLES]) k[n] = value(raw[n], n);
         r = solve(k);
       } catch (e) { out.append(el("p", "msg-line", `New Horizon couldn't solve it: ${e?.message || e}`)); return; }
-      const asked = r.given.map((n) => `${n} = ${raw[n]}${ANGLES.includes(n) && !/°/.test(raw[n]) ? "°" : ""}`).join(", ");
+      const asked = r.given.map((n) => `${n} = ${ANGLES.includes(n) ? ang(k[n]) : raw[n]}`).join(", ");
       let said;
       if (r.none) {
         out.append(el("p", "tri-answer", r.none));

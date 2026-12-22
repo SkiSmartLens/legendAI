@@ -477,12 +477,13 @@
 .tri-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 8px; }
 .tri-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
 .tri-field .text-in { width: 100%; box-sizing: border-box; }
+.tri-answer { margin: 10px 0 4px; }
 .tri-card { margin: 10px 0 4px; }
 .tri-head { font-size: 14px; margin: 0 0 4px; }
 .tri-table { border-collapse: collapse; }
 .tri-table td { padding: 2px 14px 2px 0; }
 .tri-given { color: var(--muted); }
-.tri-svg { display: block; width: 100%; max-width: 300px; height: auto; margin-top: 6px; }
+.tri-svg { display: block; overflow: visible; width: 100%; max-width: 320px; height: auto; margin-top: 6px; }
 .tri-shape { fill: var(--accent-soft); stroke: currentColor; stroke-width: 1.5; }
 .tri-vertex { font: 600 12px var(--body); fill: currentColor; }
 .tri-side { font: 11px var(--body); fill: currentColor; opacity: .8; }
