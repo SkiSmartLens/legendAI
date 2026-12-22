@@ -23,6 +23,14 @@
     add("Action", "Usage and cost", () => NHShell.go("models", "usage"), "", 1);
     if (window.NHBackup) add("Action", "Back up everything", () => NHBackup.save().then((d) => typeof setToast === "function" && setToast(d ? "Backup saved. Keys and passwords aren't in it." : "Not saved.", 5000)).catch((e) => typeof setToast === "function" && setToast(String(e?.message || e), 6000)), "Chats, projects, memory, workflows and prompts in one file", 1);
     add("Action", "Saved prompts", () => { window.NHKnowledge?.filter("prompts"); }, "Type / in the message box to use one", 1);
+    if (window.NHKChat) add("Action", "Ask my knowledge", () => { NHShell.go("chat"); NHKChat.arm(); }, "Your next question is answered from your chats, files and memory", 2);
+    if (window.NHSaved) add("Action", "Saved answers", () => window.NHKnowledge?.filter("saved"), "Answers you saved to Knowledge", 1);
+    add("Action", "Manage chats", () => window.NHKnowledge?.filter("chats"), "Move, keep on this computer or delete several chats", 1);
+    if (window.NHChatNotes && typeof current === "object" && current?.items?.length) {
+      add("Action", "Notes for this chat", () => NHChatNotes.edit(), "Facts and rules for this chat only", 1);
+      add("Action", "Continue in a new chat", () => { NHShell.go("chat"); NHChatNotes.continueFresh(); }, "A summary of this chat goes with it", 1);
+    }
+    if (typeof exportChatHtml === "function" && typeof current === "object" && current?.items?.length) add("Action", "Export this chat as a web page", () => exportChatHtml(), "", 1);
     if (q) add("Search", `Search everything for "${q}"`, () => window.NHKnowledge?.search(q), "Chats, memory, project files and folders", -1);
     if (q && q.split(/\s+/).length >= 3) add("Search", `Ask your knowledge: "${q}"`, () => window.NHKnowledge?.ask(q), "An answer from your chats, memory and files, with sources", -1);
 
