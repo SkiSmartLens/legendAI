@@ -12,7 +12,7 @@
   const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
   const W = 12192000, H = 6858000; // 16:9
   const MAX_SLIDES = 100;
-  const plain = (t) => String(t).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(^|\s)\*([^*\s][^*]*)\*/g, "$1$2").trim();
+  const plain = (t) => String(t).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, "$1").replace(/(^|\s)\*([^*\s][^*]*)\*/g, "$1$2").trim();
 
   /** Markdown to slides: [{title, points: [{text, level, bold}]}]. */
   function slidesFrom(md, title) {
@@ -38,11 +38,41 @@
     // one names the deck.
     const full = out.filter((s) => s.points.length);
     const deckTitle = out.length && !out[0].points.length ? out[0].title : "";
-    // A slide with too many points goes on over the next slides.
+    // A long point is split at its sentences (about 260 characters a point), and a slide goes on over the next
+    // when it has more than 8 points or more text than fits (about 800 characters at the slide's type size).
+    const split = (p) => {
+      if (p.code || Array.from(p.text).length <= 300) return [p];
+      const parts = p.text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [p.text];
+      const out2 = [];
+      let cur2 = "";
+      for (const piece of parts) {
+        if (cur2 && Array.from(cur2 + piece).length > 260) { out2.push(cur2.trim()); cur2 = ""; }
+        cur2 += piece;
+      }
+      if (cur2.trim()) out2.push(cur2.trim());
+      // A sentence longer than a point by itself: cut at words, so no text is lost.
+      return out2.flatMap((t) => {
+        const chars = Array.from(t);
+        if (chars.length <= 400) return [t];
+        const words = t.split(" "), bits = [];
+        let b = "";
+        for (const w of words) { if (b && Array.from(b + " " + w).length > 300) { bits.push(b); b = w; } else b = b ? b + " " + w : w; }
+        if (b) bits.push(b);
+        return bits;
+      }).map((t) => ({ ...p, text: t }));
+    };
     const fit = [];
     for (const s of full.length ? full : out) {
-      if (s.points.length <= 8) { fit.push(s); continue; }
-      for (let k = 0; k < s.points.length; k += 8) fit.push({ title: k ? `${s.title} (continued)` : s.title, points: s.points.slice(k, k + 8) });
+      const pts = s.points.flatMap(split);
+      let page = [], size = 0, k = 0;
+      const push = () => { fit.push({ title: k++ ? `${s.title} (continued)` : s.title, points: page }); page = []; size = 0; };
+      for (const p of pts) {
+        const len = Array.from(p.text).length;
+        if (page.length && (page.length >= 8 || size + len > 800)) push();
+        page.push(p);
+        size += len;
+      }
+      if (page.length || !k) push();
     }
     const kept = fit.slice(0, MAX_SLIDES - 1);
     kept.deckTitle = deckTitle;

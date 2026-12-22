@@ -111,7 +111,7 @@
       return parts.map((t, k) => `<w:r>${pr ? `<w:rPr>${pr}</w:rPr>` : ""}${k ? "<w:br/>" : ""}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`).join("");
     }
     // Groups: 1 code, 2 \(…\), 3 $…$ (only with TeX in it, so "$5 and $10" stays money), 4-5 bold, 6 strike, 7-8 link, 9 italic.
-    const INLINE = /(`[^`\n]+`)|(\\\(.+?\\\))|(\$\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$\$|\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$(?![\w$]))|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(\*[^*\s][^*\n]*?\*)/g;
+    const INLINE = /(`[^`\n]+`)|(\\\(.+?\\\))|(\$\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$\$|\$(?![\s$])[^$\n]*?[\\^_{][^$\n]*?[^\s$]\$(?![\w$]))|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\[[^\]\n]+\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\))|(\*[^*\s][^*\n]*?\*)/g;
     function inline(text, f = {}) {
       let out = "", at = 0;
       for (const m of String(text).matchAll(INLINE)) {
@@ -217,7 +217,7 @@
           flush();
           const level = Math.min(2, Math.floor(li[1].replace(/\t/g, "  ").length / 2));
           const numbered = /\d/.test(li[2]);
-          if (numbered && !numId) { lists++; numId = 10 + lists; numbering.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`); }
+          if (numbered && !numId) { lists++; numId = 10 + lists; numbering.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="${Math.max(1, Math.min(9999, parseInt(li[2], 10) || 1))}"/></w:lvlOverride></w:num>`); } // "2. Run it" after a code block goes on at 2
           para(inline(li[3]), `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${numbered ? numId : 1}"/></w:numPr>`);
           inList = true;
           i++;

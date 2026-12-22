@@ -81,15 +81,19 @@ function studyMax(kind, n) { return (kind === "quiz" ? 110 : 60) * n + 120; }
  * curly quotes, trailing commas, unquoted keys, line breaks inside strings, and an answer cut off at the end.
  */
 function studyParseJSON(text) {
-  const t = String(text || "").replace(/```(?:json)?/gi, "").replace(/[“”]/g, '"').trim();
-  // Try from the first few { or [ (a model sometimes writes a few words with brackets first).
-  let from = 0;
-  for (let tries = 0; tries < 6; tries++) {
-    const start = t.slice(from).search(/[[{]/);
-    if (start < 0) return null;
-    const v = studyParseFrom(t.slice(from + start));
-    if (v !== null && typeof v === "object") return v;
-    from += start + 1;
+  const raw = String(text || "").replace(/```(?:json)?/gi, "").trim();
+  // As written first: “carpe diem” inside a question is text, and turning it into " would end the string.
+  // Then with curly quotes used as JSON's own quotes turned straight (a model that writes {“q”: “…”}).
+  for (const t of [raw, raw.replace(/[“”]/g, '"')]) {
+    // Try from the first few { or [ (a model sometimes writes a few words with brackets first).
+    let from = 0;
+    for (let tries = 0; tries < 6; tries++) {
+      const start = t.slice(from).search(/[[{]/);
+      if (start < 0) break;
+      const v = studyParseFrom(t.slice(from + start));
+      if (v !== null && typeof v === "object") return v;
+      from += start + 1;
+    }
   }
   return null;
 }
@@ -146,7 +150,16 @@ function studyList(root, keys) {
 /** Clean quiz questions: 2 to 6 choices, a right answer that points at one of them. */
 function studyQuiz(root, n) {
   const out = [];
-  for (const it of studyList(root, ["questions", "quiz", "items"])) {
+  const list = studyList(root, ["questions", "quiz", "items"]);
+  // Answers given as numbers count from 0 or from 1 for the whole quiz: from 1 when none is 0 and one is as
+  // big as its number of choices (deciding per question shifted only that one).
+  const numberOf = (it) => {
+    const a = it && typeof it === "object" ? it.answer ?? it.correct ?? it.right ?? it.answer_index : null;
+    return typeof a === "number" ? a : typeof a === "string" && /^\d+$/.test(a.trim()) ? Number(a.trim()) : null;
+  };
+  const nums = list.map((it) => ({ a: numberOf(it), len: Array.isArray(it?.choices ?? it?.options ?? it?.answers) ? (it.choices ?? it.options ?? it.answers).length : Object.keys(it?.choices ?? it?.options ?? {}).length })).filter((x) => x.a !== null);
+  const fromOne = nums.length > 0 && !nums.some((x) => x.a === 0) && nums.some((x) => x.a === x.len);
+  for (const it of list) {
     if (!it || typeof it !== "object") continue;
     const q = studyStr(it.q ?? it.question ?? it.prompt ?? it.text);
     let raw = it.choices ?? it.options ?? it.answers;
@@ -155,15 +168,16 @@ function studyQuiz(root, n) {
     const choices = raw.map((c) => studyStr(typeof c === "object" && c ? c.text ?? c.choice ?? "" : c).replace(/^[A-Fa-f][).:]\s+/, "")).filter(Boolean);
     if (choices.length < 2 || choices.length > 6 || new Set(choices.map((c) => c.toLowerCase())).size !== choices.length) continue;
     let a = it.answer ?? it.correct ?? it.right ?? it.answer_index;
+    let numbered = typeof a === "number";
     if (typeof a === "string") {
       const s = a.trim();
       const letter = s.match(/^([A-Fa-f])(?:[).:]|$)/);
-      if (/^\d+$/.test(s)) a = Number(s);
+      if (/^\d+$/.test(s)) { a = Number(s); numbered = true; }
       else if (letter) a = letter[1].toUpperCase().charCodeAt(0) - 65;
       else a = choices.findIndex((c) => c.toLowerCase() === s.replace(/^[A-Fa-f][).:]\s+/, "").toLowerCase());
     }
     if (typeof a !== "number" || !Number.isInteger(a)) continue;
-    if (a === choices.length) a = choices.length - 1; // counted from 1
+    if (numbered && fromOne) a -= 1; // counted from 1
     if (a < 0 || a >= choices.length) continue;
     out.push({ q, choices, answer: a, why: studyStr(it.why ?? it.explanation ?? it.reason ?? "") });
     if (out.length >= n) break;

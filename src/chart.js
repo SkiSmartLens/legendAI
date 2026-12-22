@@ -80,14 +80,22 @@
 
   /** The chart as SVG markup. */
   function svg(d, type = d.type || "bar") {
-    const labels = d.labels.slice(0, 60);
+    let labels = d.labels.slice(0, 60);
     const series = d.series.map((s) => ({ ...s, values: s.values.slice(0, labels.length) }));
     let out = `<svg class="nh-chart-svg" viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc((d.title || "Chart") + ": " + series.map((s) => s.name).join(", "))}" font-family="system-ui, sans-serif">`;
     if (d.title) out += `<text x="${W / 2}" y="20" text-anchor="middle" font-size="14" font-weight="600" fill="#5a6a8c" class="c-title">${esc(d.title)}</text>`;
     const top = d.title ? 34 : 14;
     if (type === "pie") {
       const s = series[0];
-      const vals = s.values.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+      let vals = s.values.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+      // More slices than colors: the biggest 7 keep their own, the rest become one "Other" slice.
+      if (vals.filter((v) => v > 0).length > COLORS.length) {
+        const keep = new Set(vals.map((v, i) => [v, i]).sort((x, y) => y[0] - x[0]).slice(0, COLORS.length - 1).map((x) => x[1]));
+        const other = vals.reduce((t, v, i) => t + (keep.has(i) ? 0 : v), 0);
+        const idx = vals.map((_, i) => i).filter((i) => keep.has(i));
+        labels = [...idx.map((i) => labels[i]), "Other"];
+        vals = [...idx.map((i) => vals[i]), other];
+      }
       const total = vals.reduce((a, b) => a + b, 0);
       if (!total) return out + `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#8a94a6">No positive numbers to show</text></svg>`;
       const cx = 170, cy = top + (H - top) / 2, r = Math.min(140, (H - top) / 2 - 10);
@@ -113,7 +121,9 @@
     lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
     const L = 52, R = W - 12, T = top + (series.length > 1 ? 18 : 0), B = H - 42;
     const sy = (v) => B - ((v - lo) / (hi - lo)) * (B - T);
-    for (let v = lo, n = 0; v <= hi + step / 2 && n < 30; v += step, n++) {
+    for (let n = 0; n < 30; n++) {
+      const v = +(lo + n * step).toFixed(10); // not lo + step + step…: that drifts to -5.551e-17 at zero
+      if (v > hi + step / 2) break;
       const y = sy(v).toFixed(1);
       out += `<line x1="${L}" y1="${y}" x2="${R}" y2="${y}" stroke="#8a94a6" stroke-opacity="${Math.abs(v) < step / 2 ? 0.9 : 0.25}" class="c-grid"/><text x="${L - 6}" y="${(+y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#8a94a6" class="c-tick">${fmt(v)}</text>`;
     }

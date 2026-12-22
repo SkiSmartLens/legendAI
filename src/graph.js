@@ -42,7 +42,7 @@
   /** A tiny Pratt parser: returns (x) => number, or null if the text isn't an expression in x. */
   function compile(src) {
     const toks = [];
-    const re = /\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-zA-Zπ]+|[-+*/^(),|!])/y;
+    const re = /\s*(log(?:10|2)(?=\s*\()|\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-zA-Zπ]+|[-+*/^(),|!])/y; // log10(x), log2(x)
     let at = 0;
     while (at < src.length) {
       re.lastIndex = at;
@@ -202,9 +202,18 @@
       }
     }
     for (let p = 0; p < vals.length; p++) for (let q = p + 1; q < vals.length; q++) signFlips(vals[p].map((y, k) => y - vals[q][k]));
-    if (feats.length > 30) return [a, b];
+    // Wide spreads fall back to -10..10, widened to keep every point the answer listed in view.
+    const wide = () => {
+      const px = points.map((p) => p[0]).filter(Number.isFinite);
+      if (!px.length) return [a, b];
+      const lo2 = Math.min(a, ...px), hi2 = Math.max(b, ...px);
+      if (lo2 === a && hi2 === b) return [a, b];
+      const pad = (hi2 - lo2) * 0.08, st = nice(hi2 - lo2 + 2 * pad);
+      return [Math.floor((lo2 - pad) / st) * st, Math.ceil((hi2 + pad) / st) * st];
+    };
+    if (feats.length > 30) return wide();
     const lo = Math.min(...feats), hi = Math.max(...feats);
-    if (hi - lo > 12) return [a, b];
+    if (hi - lo > 12) return wide();
     const mid = (lo + hi) / 2, span = Math.max(8, (hi - lo) * 1.8), step = nice(span);
     return [Math.floor((mid - span / 2) / step) * step, Math.ceil((mid + span / 2) / step) * step];
   }

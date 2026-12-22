@@ -34,16 +34,20 @@
     await ready;
     const have = new Set(cards.map((c) => norm(c.front).toLowerCase() + "\u0001" + norm(c.back).toLowerCase()));
     let n = 0;
+    const added = new Set();
     const now = Date.now();
     for (const it of items || []) {
       const front = normLines(it.front).slice(0, 1000), back = normLines(it.back).slice(0, 2000);
       const k = norm(front).toLowerCase() + "\u0001" + norm(back).toLowerCase();
       if (!front || !back || have.has(k) || cards.length >= MAX) continue;
       have.add(k);
-      cards.push({ id: now.toString(36) + Math.random().toString(36).slice(2, 7), front, back, deck: norm(deck).slice(0, 120) || "Flashcards", chat: from.chat || undefined, private: from.private || undefined, box: 0, due: now, ts: now });
+      const id = now.toString(36) + Math.random().toString(36).slice(2, 7);
+      added.add(id);
+      cards.push({ id, front, back, deck: norm(deck).slice(0, 120) || "Flashcards", chat: from.chat || undefined, private: from.private || undefined, box: 0, due: now, ts: now });
       n++;
     }
-    if (n && !(await store())) { cards = cards.slice(0, cards.length - n); return -1; }
+    // store() may merge saved cards in after these, so the new ones are taken back by id.
+    if (n && !(await store())) { cards = cards.filter((c) => !added.has(c.id)); return -1; }
     return n;
   }
   /** How a card went: "again", "hard", "good" or "easy". */
