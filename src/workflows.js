@@ -132,6 +132,14 @@
       ],
     },
     {
+      name: "Lecture notes", description: "Writes down a recording (a lecture, a meeting) on this computer, then makes clear notes, the key terms and a few questions to check yourself.", inputLabel: "",
+      steps: [
+        { type: "files", title: "Pick the recording", source: "pick" },
+        { type: "ask", title: "Make the notes", model: "auto", prompt: "Below is a transcript of a recording (it can have mistakes). Write clear study notes from it:\n\n## Summary\n3 to 5 sentences.\n\n## Notes\nThe main points as a list, in order, with the time they came up like [12:30].\n\n## Key terms\nEach term with a one-line meaning.\n\n## Check yourself\n5 short questions, then their answers.\n\n{{previous}}" },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
       name: "Watch a page", description: "Reads a web page and, when it changed since the last run, sums up what it says now. Give it a schedule in Edit to check it every day.", inputLabel: "The page's address (https://…)",
       steps: [
         { type: "page", title: "Read the page", url: "{{input}}", onlyChanged: true },
