@@ -22,6 +22,11 @@
       first: "Let's debate: [school uniforms should be required]. I'm for it. Go first.",
     },
     {
+      label: "Homework hints", sub: "Hints and questions, not the answer",
+      notes: "Be a patient tutor for homework. Never give the final answer or solve the whole problem. Ask what the person has tried, then give one small hint or one guiding question at a time. When they show a step, say whether it is right; if it is wrong, point to where and why, without fixing it for them. Use $…$ for math. Only when they say \"show me\", walk through the full solution step by step.",
+      first: "Help me with this problem without giving me the answer: [paste the problem]",
+    },
+    {
       label: "Teach it back", sub: "You explain; it asks like a curious student",
       notes: "Play a curious student who knows nothing about the topic. The person will teach it to you. Ask one honest follow-up question at a time about what was unclear or missing. When they say \"how did I do\", list what they explained well, what was wrong or missing, and one thing to review.",
       first: "I'm going to teach you about [photosynthesis]. Ask me questions like a student would.",
