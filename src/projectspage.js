@@ -336,11 +336,23 @@
       const names = p.cloudOk.map((id) => NHRoute?.overview.providers.find((x) => x.id === id)?.name || id);
       const r = el("div", "row-item");
       const g = el("div", "grow");
-      g.append(el("div", "ri-title", "Allowed to read this project's files and memory"), el("div", "ri-sub", names.join(", ")));
+      g.append(el("div", "ri-title", "Allowed to read this project's files, folder and memory"), el("div", "ri-sub", names.join(", ")));
       const x = el("button", "btn-outline small", "Take back"); x.type = "button";
       x.onclick = () => { p.cloudOk = []; log(p, "Cloud access to files and memory taken back"); persist(); NHShell.redraw(); };
       r.append(g, x);
       body.appendChild(r);
+    }
+    // What cloud models cost on this project (Models → Usage has the rest).
+    const inv = window.__TAURI__?.core?.invoke;
+    if (inv && !p.localOnly) {
+      const cost = el("p", "msg-line");
+      body.appendChild(cost);
+      inv("usage_get", { days: 30 }).then((u) => {
+        const r = (u?.by_project || []).find((x) => x.project === p.id);
+        if (!r?.requests) return;
+        const money = r.cost >= 0.01 ? `$${r.cost.toFixed(2)}` : r.cost > 0 ? "less than a cent" : "nothing (no prices set)";
+        cost.textContent = `Cloud models in the last 30 days: ${r.requests} request${r.requests === 1 ? "" : "s"}, ${money}.`;
+      }).catch(() => {});
     }
 
     // The project's own model
