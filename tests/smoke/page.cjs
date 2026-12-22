@@ -1974,6 +1974,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(tf("2(x-3)^2+1") === "The parent function y = x², stretched vertically by 2, shifted right 3 and shifted up 1" && tf("-2/(x+3)") === "The parent function y = 1/x, reflected over the x-axis, stretched vertically by 2 and shifted left 3", "parent functions moved and stretched are named");
       check(tf("x^2+x^3") === "-" && /^A sine wave: amplitude 2, period 2π, midline y = 1$/.test(tf("2sin(x)+1")) && /cosine wave/.test(tf("cos(x)")), "a look-alike gets nothing; waves get amplitude, period and midline: " + tf("2sin(x)+1"));
     }
+    // Conic sections: standard form by completing the square
+    {
+      const K = w.NHConic;
+      const c1 = K.study("x^2 + y^2 - 4x + 6y - 12 = 0"), e1 = K.study("4x^2 + 9y^2 = 36"), h1 = K.study("x^2/9 - y^2/16 = 1"), p1 = K.study("y = x^2 - 4x + 1");
+      check(c1.kind === "a circle" && c1.standard === "(x - 2)² + (y + 3)² = 25" && e1.standard === "x²/9 + y²/4 = 1" && h1.facts.some(([k, v]) => k === "Asymptotes" && v === "y = ±(4/3)x"), "circle, ellipse and hyperbola in standard form: " + h1.facts.map((f) => f.join(": ")).join("; "));
+      check(p1.standard === "(x - 2)² = (y + 3)" && p1.facts.some(([k, v]) => k === "Focus" && v === "(2, -11/4)"), "a parabola's vertex form and focus: " + p1.standard);
+      check((() => { try { K.study("xy = 1"); return false; } catch (e) { return /rotated/.test(e.message); } })() && (() => { try { K.study("x^3 + y = 0"); return false; } catch (e) { return /isn't a conic/.test(e.message); } })(), "rotated conics and cubics are turned down");
+      const ui = K.open("x^2 + y^2 = 25");
+      check(/It's a circle/.test(ui.out.textContent) && ui.out.querySelector(".nh-graph"), "the panel names it and draws it");
+      ui.close();
+    }
     // Systems of equations: exact elimination
     {
       const S = w.NHSys;
@@ -2011,8 +2022,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 9 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
-      mt.list.querySelectorAll("button")[4].click();
+      check(names.length === 10 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      mt.list.querySelectorAll("button")[5].click();
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();
     }

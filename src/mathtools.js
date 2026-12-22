@@ -6,6 +6,7 @@
   const TOOLS = [
     ["NHFunc", "Study a function", "Domain, zeros, asymptotes, turning points, transformations and a graph", () => window.NHFunc.open()],
     ["NHIneq", "Solve an equation or inequality", "Exact answers, a sign chart and interval notation", () => window.NHIneq.open()],
+    ["NHConic", "Conic sections", "Circles, ellipses, hyperbolas and parabolas in standard form", () => window.NHConic.open()],
     ["NHSys", "Systems of equations", "Two to four linear equations, solved exactly", () => window.NHSys.open()],
     ["NHPoly", "Polynomials", "Long and synthetic division, rational zeros, factoring", () => window.NHPoly.open()],
     ["NHSeq", "Sequences", "Arithmetic, geometric or quadratic: the nth term and sums", () => window.NHSeq.open()],

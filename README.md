@@ -173,6 +173,8 @@ Extensions, each a full page.
   rhetorical questions and sound words, found by their patterns on this computer. What each one does is yours to say;
   Ask about them takes it to the chat as questions, not an analysis written for you.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
+- **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
+  completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
 - **Systems of equations** (Go anywhere): two to four linear equations, solved exactly with fractions: one solution,
   none, or infinitely many written with a free variable.
 - **Fit a line or curve to data** (Go anywhere): x, y pairs in, the best linear, quadratic and exponential fits out,
