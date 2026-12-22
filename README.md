@@ -170,7 +170,7 @@ Extensions, each a full page.
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
 - **Polynomials** (Go anywhere): divide one by another (synthetic division and the Remainder Theorem for x - c,
   long division otherwise), and find the rational zeros with the Rational Zero Theorem, then factor. Exact fractions.
-- **Solve an inequality** (Go anywhere): like (x - 1)(x + 2)/(x - 3) >= 0. Moves everything to one side, finds
+- **Solve an equation or inequality** (Go anywhere): like 2^x = 8 or (x - 1)(x + 2)/(x - 3) >= 0. Moves everything to one side, finds
   where it's zero or undefined, tests the sign in each piece and gives the answer in interval notation with the
   sign chart. On this computer, without a model; Ask how to solve it takes it to the chat.
 - **Unit circle** (Go anywhere): drag the point or type an angle (150, 5pi/6, -45°) to see it in degrees and radians,

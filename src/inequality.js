@@ -5,14 +5,17 @@
 // notation with the sign chart it came from. Found numerically between -60 and 60, as Study a function is.
 (() => {
   const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
-  const OPS = { "<": (y) => y < 0, ">": (y) => y > 0, "<=": (y) => y <= 0, ">=": (y) => y >= 0 };
+  const OPS = { "<": (y) => y < 0, ">": (y) => y > 0, "<=": (y) => y <= 0, ">=": (y) => y >= 0, "=": (y) => y === 0 };
   const ZERO = 1e-9;
 
   /** Text as written ("a ≥ b", "a => b") -> { left, op, right } or an Error's message. */
   function split(src) {
     const s = String(src || "").replace(/<\s+=/g, "<=").replace(/>\s+=/g, ">=").replace(/≤|≦|=<|⩽/g, "<=").replace(/≥|≧|=>|⩾/g, ">=").replace(/−/g, "-").trim();
+    // An equation (x^2 = 4x + 5) is solved the same way: where the difference is 0.
+    const eq = !/[<>]/.test(s) && /^([^=]+)=([^=]+)$/.exec(s);
+    if (eq) return { left: eq[1].trim(), op: "=", right: eq[2].trim() };
     const m = /^(.+?)(<=|>=|<|>)(.+)$/.exec(s);
-    if (!m) throw new Error("Write an inequality with <, >, ≤ or ≥, like x^2 - 4 > 0.");
+    if (!m) throw new Error("Write an equation or an inequality with =, <, >, ≤ or ≥, like x^2 - 4 > 0.");
     if (/[<>]/.test(m[3])) throw new Error("Write one inequality at a time (for -2 < x < 3, solve each part).");
     if (/=/.test(m[1]) || /=/.test(m[3])) throw new Error("Write one inequality, with no = sign besides ≤ or ≥.");
     return { left: m[1].trim(), op: m[2], right: m[3].trim() };
@@ -155,13 +158,13 @@
     p.setAttribute("aria-modal", "true");
     p.setAttribute("aria-labelledby", "ineq-title");
     const h = el("div", "panel-head");
-    const t = el("h2", null, "Solve an inequality"); t.id = "ineq-title";
+    const t = el("h2", null, "Solve an equation or inequality"); t.id = "ineq-title";
     const x = el("button", "close", "×"); x.type = "button"; x.setAttribute("aria-label", "Close");
     h.append(t, x);
     const box = el("input", "text-in");
     box.type = "text"; box.spellcheck = false; box.autocomplete = "off";
-    box.placeholder = "Like (x - 1)(x + 2)/(x - 3) >= 0 or x^2 > 4x + 5";
-    box.setAttribute("aria-label", "Inequality");
+    box.placeholder = "Like (x - 1)(x + 2)/(x - 3) >= 0, x^2 > 4x + 5 or 2^x = 8";
+    box.setAttribute("aria-label", "Equation or inequality");
     try { box.value = initial || localStorage.getItem("nh-ineq") || ""; } catch { box.value = initial || ""; }
     const go = el("button", "btn-primary small", "Solve"); go.type = "button";
     const row = el("div", "btn-row"); row.append(go);
@@ -219,7 +222,7 @@
         const ask = el("button", "btn-outline small", "Ask how to solve it"); ask.type = "button";
         ask.onclick = () => {
           closeIt();
-          els.prompt.value = `Show me how to solve ${box.value.trim()} by hand, step by step: move everything to one side, find the critical points, make a sign chart, and write the answer in interval notation. (My computer got ${r.answer}.)`;
+          els.prompt.value = `Show me how to solve ${box.value.trim()} by hand, step by step${r.op === "=" ? "" : ": move everything to one side, find the critical points, make a sign chart, and write the answer in interval notation"}. (My computer got ${r.answer}.)`;
           els.prompt.dispatchEvent(new Event("input", { bubbles: true }));
           els.prompt.focus();
         };
