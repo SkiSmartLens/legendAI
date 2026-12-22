@@ -151,7 +151,11 @@ pub fn page_meta(url: &str) -> Result<Value, String> {
 
 /// The citation details in a page's HTML (tested on its own).
 pub fn meta_from_html(html: &str, at: &Url) -> Value {
-    let head = &html[..html.len().min(400_000)];
+    let mut cut = html.len().min(400_000);
+    while !html.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let head = &html[..cut];
     let attr = |tag: &str, name: &str| -> Option<String> {
         let re = regex::Regex::new(&format!(r#"(?is)\b{name}\s*=\s*("([^"]*)"|'([^']*)')"#)).ok()?;
         re.captures(tag).and_then(|c| c.get(2).or_else(|| c.get(3))).map(|m| decode_entities(m.as_str()).trim().to_string())
@@ -223,7 +227,12 @@ pub fn meta_from_html(html: &str, at: &Url) -> Value {
     let mut seen = std::collections::HashSet::new();
     let authors: Vec<String> = authors
         .into_iter()
-        .flat_map(|a| if a.contains(" and ") && !a.contains(',') { a.split(" and ").map(str::to_string).collect::<Vec<_>>() } else { vec![a] })
+        // "Jane Doe and Sam Lee" is two people; "Department of Health and Human Services" is one group.
+        .flat_map(|a| {
+            let parts: Vec<&str> = a.split(" and ").collect();
+            let people = parts.len() == 2 && parts.iter().all(|p| (2..=4).contains(&p.split_whitespace().count()) && p.split_whitespace().all(|w| w.chars().next().is_some_and(|c| c.is_uppercase())));
+            if people && !a.contains(',') { parts.into_iter().map(str::to_string).collect::<Vec<_>>() } else { vec![a] }
+        })
         .map(|a| a.trim().trim_start_matches("By ").trim_start_matches("by ").trim().to_string())
         .filter(|a| !a.is_empty() && !a.starts_with("http") && !a.starts_with('@') && a.len() <= 80)
         .filter(|a| seen.insert(a.to_lowercase()))
@@ -234,10 +243,14 @@ pub fn meta_from_html(html: &str, at: &Url) -> Value {
     let date = first(&["citation_publication_date", "citation_date", "article:published_time", "dc.date", "date", "pubdate", "publish-date", "og:published_time"]).or(ld_date).unwrap_or_default();
     // "Title | Site" and "Title - Site": the site's name taken off the title.
     let mut title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The registrable part of the host ("wikipedia" from en.wikipedia.org), for a tail like "Wikipedia".
+    let labels: Vec<&str> = host.split('.').collect();
+    let main = if labels.len() >= 2 { labels[labels.len() - 2].to_lowercase() } else { String::new() };
     for sep in [" | ", " - ", " — ", " – ", " :: "] {
         if let Some(i) = title.rfind(sep) {
             let tail = title[i + sep.len()..].trim().to_lowercase();
-            if !site.is_empty() && (tail == site.to_lowercase() || site.to_lowercase().contains(&tail) || tail.contains(&host.split('.').next().unwrap_or("").to_lowercase())) {
+            let squeezed: String = tail.chars().filter(|c| c.is_alphanumeric()).collect();
+            if (!site.is_empty() && (tail == site.to_lowercase() || (tail.len() >= 4 && site.to_lowercase().contains(&tail)))) || (main.len() >= 4 && squeezed == main) {
                 title = title[..i].trim().to_string();
                 break;
             }
@@ -249,7 +262,8 @@ pub fn meta_from_html(html: &str, at: &Url) -> Value {
         "site": site.chars().take(120).collect::<String>(),
         "date": date.chars().take(40).collect::<String>(),
         "url": at.as_str(),
-        "doi": first(&["citation_doi", "dc.identifier"]).filter(|d| d.contains("10.")).unwrap_or_default(),
+        // Only the DOI itself ("10.…"), without "doi:" or a doi.org address in front.
+        "doi": first(&["citation_doi", "dc.identifier"]).and_then(|d| d.find("10.").map(|i| d[i..].trim().to_string())).unwrap_or_default(),
         "journal": first(&["citation_journal_title"]).unwrap_or_default(),
         "volume": first(&["citation_volume"]).unwrap_or_default(),
         "issue": first(&["citation_issue"]).unwrap_or_default(),
@@ -687,9 +701,20 @@ mod tests {
         assert_eq!(m["authors"], json!(["Jane Q. Doe", "Sam Lee"]));
         assert_eq!(m["site"], "Science Weekly");
         assert_eq!(m["date"], "2024-10-03T08:00:00Z");
-        let bare = meta_from_html("<title>Notes &amp; things - example</title>", &Url::parse("https://example.org/a").unwrap());
+        let bare = meta_from_html("<title>Notes &amp; things - Example</title>", &Url::parse("https://example.org/a").unwrap());
         assert_eq!(bare["title"], "Notes & things");
         assert_eq!(bare["site"], "example.org");
+        // A tail that only shares letters with the host stays part of the title.
+        let w = meta_from_html("<title>Solar power - Renewable energy</title>", &Url::parse("https://en.wikipedia.org/wiki/Solar").unwrap());
+        assert_eq!(w["title"], "Solar power - Renewable energy");
+        let w2 = meta_from_html("<title>Solar power - Wikipedia</title>", &Url::parse("https://en.wikipedia.org/wiki/Solar").unwrap());
+        assert_eq!(w2["title"], "Solar power");
+        let g = meta_from_html(r#"<meta name="author" content="Department of Health and Human Services"><meta name="citation_doi" content="doi:10.1000/xyz">"#, &Url::parse("https://hhs.gov/").unwrap());
+        assert_eq!(g["authors"], json!(["Department of Health and Human Services"]));
+        assert_eq!(g["doi"], "10.1000/xyz");
+        // Cut near the end of a long page in the middle of a letter: no panic.
+        let long = format!("<title>T</title>{}é", "a".repeat(399_999));
+        assert_eq!(meta_from_html(&long, &Url::parse("https://example.org/").unwrap())["title"], "T");
     }
 
     #[test]

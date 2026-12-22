@@ -15,8 +15,11 @@
   function parseDate(s) {
     const t = String(s || "").trim();
     if (!t) return null;
-    let m = t.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?/);
-    if (m) return { y: +m[1], m: m[2] ? +m[2] : null, d: m[3] ? +m[3] : null };
+    let m = t.match(/^(\d{4})(?:[-\/.](\d{1,2})(?:[-\/.](\d{1,2}))?)?/);
+    if (m) {
+      const mo = m[2] && +m[2] >= 1 && +m[2] <= 12 ? +m[2] : null;
+      return { y: +m[1], m: mo, d: mo && m[3] && +m[3] >= 1 && +m[3] <= 31 ? +m[3] : null };
+    }
     m = t.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/);
     if (m) {
       const i = MONTHS.findIndex((x) => x.toLowerCase().startsWith(m[1].toLowerCase().slice(0, 3)));
@@ -31,28 +34,39 @@
     return m ? { y: +m[0], m: null, d: null } : null;
   }
 
-  /** A person's name split into {first, last}; an organization (or one word) stays whole as {org}. */
+  const SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i;
+  const DEGREE = /^(ph\.?d\.?|m\.?d\.?|md|phd|mba|ma|ms|msc|bsc|ba|bs|rn|esq\.?|dds|dvm|jd|edd|psyd|mph|cpa)$/i;
+  /** A person's name split into {first, last, suffix}; an organization (or one word) stays whole as {org}.
+   *  Degrees (PhD, MD) are left out; Jr. and III are kept as the suffix. */
   function splitName(n) {
-    const t = String(n || "").replace(/\s+/g, " ").trim();
+    let t = String(n || "").replace(/\s+/g, " ").trim();
     if (!t) return null;
+    // Degrees and a suffix at the end, after a comma or not: "Martin Luther King, Jr.", "Jane Doe, PhD".
+    let suffix = "";
+    for (;;) {
+      const m = t.match(/,?\s+([A-Za-z.]+)$/);
+      if (!m || t.split(/[\s,]+/).length <= 2 && !/,/.test(t)) break;
+      if (DEGREE.test(m[1])) { t = t.slice(0, m.index).trim(); continue; }
+      if (SUFFIX.test(m[1]) && !suffix) { suffix = /^(jr|sr)\.?$/i.test(m[1]) ? m[1][0].toUpperCase() + m[1].slice(1, 2).toLowerCase() + "." : m[1].toUpperCase(); t = t.slice(0, m.index).trim(); continue; }
+      break;
+    }
     if (/,/.test(t) && !/\b(inc|llc|ltd)\b/i.test(t)) {
       const [last, first] = t.split(",").map((x) => x.trim());
-      return { first, last };
+      return { first, last, suffix };
     }
     const words = t.split(" ");
-    if (words.length < 2 || /\b(staff|team|editors?|news|press|university|institute|association|society|department|agency|inc|llc|ltd|foundation|council|organization|organisation|reuters|associated)\b/i.test(t)) return { org: t };
+    // A group's name: a long one joined by "and", "of" or "for", or with a word groups use.
+    if (words.length >= 4 && /\s(and|of|for|the|on)\s/i.test(t)) return { org: t };
+    if (words.length < 2 || /\b(staff|team|centers?|centre|editors?|news|press|university|institute|association|society|department|agency|inc|llc|ltd|foundation|council|organization|organisation|reuters|associated)\b/i.test(t)) return { org: t };
     const particles = new Set(["van", "von", "de", "da", "del", "der", "di", "la", "le", "du", "st."]);
     let i = words.length - 1;
     while (i > 1 && particles.has(words[i - 1].toLowerCase())) i--;
-    let last = words.slice(i).join(" ");
-    let first = words.slice(0, i).join(" ");
-    if (/^(jr\.?|sr\.?|ii|iii|iv)$/i.test(words[words.length - 1]) && words.length > 2) {
-      last = words.slice(i - 1, -1).join(" ") + ", " + words[words.length - 1];
-      first = words.slice(0, i - 1).join(" ");
-    }
-    return { first, last };
+    return { first: words.slice(0, i).join(" "), last: words.slice(i).join(" "), suffix };
   }
-  const initials = (first) => String(first || "").split(/[\s-]+/).filter(Boolean).map((w) => `${w[0].toUpperCase()}.`).join(" ");
+  /** APA initials: "J. R. R." from "J.R.R.", "J.-P." from "Jean-Paul". */
+  const initials = (first) => String(first || "").split(/\s+/).filter(Boolean).map((w) => w.split("-").map((h) => h.split(".").filter(Boolean).map((x) => `${x[0].toUpperCase()}.`).join(" ")).join("-")).join(" ");
+  /** "." after a title unless it already ends in . ? or ! */
+  const stop = (t) => (/[.?!]$/.test(String(t).replace(/\*$/, "")) ? t : `${t}.`);
   const endDot = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
   const sentenceCase = (t) => {
     // APA titles: first word, words after a colon, and proper-looking words (all capitals, names) keep their capitals.
@@ -60,6 +74,7 @@
     return words.map((w, i) => {
       const afterColon = i > 0 && /[:?!]$/.test(words[i - 1]);
       if (i === 0 || afterColon) return w[0] ? w[0].toUpperCase() + w.slice(1) : w;
+      if (/^i([’'][a-z]+)?$/i.test(w)) return "I" + w.slice(1); // "I", "I'm"
       if (/^[A-Z0-9]{2,}$/.test(w.replace(/[^\w]/g, "")) || /[a-z][A-Z]/.test(w)) return w;
       return w.toLowerCase();
     }).join(" ");
@@ -83,18 +98,21 @@
    * site, date, url, doi, journal, volume, issue, pages, accessed}.
    */
   function format(src, style = "mla") {
-    const names = (src.authors || []).map(splitName).filter(Boolean);
+    // An author with the site's own name is the group that runs it.
+    const names = (src.authors || []).map((a) => (src.site && String(a).trim().toLowerCase() === String(src.site).trim().toLowerCase() ? { org: String(a).trim() } : splitName(a))).filter(Boolean);
     const d = parseDate(src.date);
     const rawTitle = String(src.title || "").trim() || "[title missing]";
     const title = style === "apa" ? rawTitle : titleCase(rawTitle);
     const site = String(src.site || "").trim();
     const journal = String(src.journal || "").trim();
-    const url = src.doi ? `https://doi.org/${String(src.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//, "")}` : String(src.url || "").trim();
+    const doi = String(src.doi || "").trim();
+    const doiCore = doi.includes("10.") ? doi.slice(doi.indexOf("10.")) : "";
+    const url = doiCore ? `https://doi.org/${doiCore}` : String(src.url || "").trim();
     const acc = src.accessed ? new Date(src.accessed) : accessed();
-    const nameFirst = (n) => (n.org ? n.org : `${n.last}, ${n.first}`);
-    const nameNatural = (n) => (n.org ? n.org : `${n.first} ${n.last}`);
+    const nameFirst = (n) => (n.org ? n.org : `${n.last}, ${n.first}${n.suffix ? `, ${n.suffix}` : ""}`);
+    const nameNatural = (n) => (n.org ? n.org : `${n.first} ${n.last}${n.suffix ? `, ${n.suffix}` : ""}`);
     if (style === "apa") {
-      const apaName = (n) => (n.org ? n.org : `${n.last}, ${initials(n.first)}`);
+      const apaName = (n) => (n.org ? n.org : `${n.last}, ${initials(n.first)}${n.suffix ? `, ${n.suffix}` : ""}`);
       let who = "";
       if (names.length === 1) who = apaName(names[0]);
       else if (names.length === 2) who = `${apaName(names[0])}, & ${apaName(names[1])}`;
@@ -102,22 +120,26 @@
       else if (names.length > 20) who = `${names.slice(0, 19).map(apaName).join(", ")}, . . . ${apaName(names[names.length - 1])}`;
       const when = d ? `(${d.y}${d.m ? `, ${MONTHS[d.m - 1]}${d.d ? ` ${d.d}` : ""}` : ""})` : "(n.d.)";
       if (journal) {
+        // Journal articles: the year only.
+        const year = d ? `(${d.y})` : "(n.d.)";
         const vol = src.volume ? `, *${src.volume}*${src.issue ? `(${src.issue})` : ""}` : "";
         const pages = src.pages ? `, ${src.pages}` : "";
-        const lead = who ? `${endDot(who)} ${when}.` : `${sentenceCase(title)}. ${when}.`;
-        return `${lead}${who ? ` ${endDot(sentenceCase(title))}` : ""} *${journal}*${vol}${pages}.${url ? ` ${url}` : ""}`;
+        const lead = who ? `${endDot(who)} ${year}.` : `${stop(sentenceCase(title))} ${year}.`;
+        return `${lead}${who ? ` ${stop(sentenceCase(title))}` : ""} *${journal}*${vol}${pages}.${url ? ` ${url}` : ""}`;
       }
       // A web page: the title in italics; the site after it unless it is the author.
       const siteBit = site && !(names.length === 1 && names[0].org === site) ? ` ${endDot(site)}` : "";
-      if (!who) return `*${endDot(sentenceCase(title)).replace(/\.$/, "")}*. ${when}.${siteBit}${url ? ` ${url}` : ""}`;
-      return `${endDot(who)} ${when}. *${sentenceCase(title).replace(/\.$/, "")}*.${siteBit}${url ? ` ${url}` : ""}`;
+      const t2 = sentenceCase(title).replace(/\.$/, "");
+      if (!who) return `${stop(`*${t2}*`)} ${when}.${siteBit}${url ? ` ${url}` : ""}`;
+      return `${endDot(who)} ${when}. ${stop(`*${t2}*`)}${siteBit}${url ? ` ${url}` : ""}`;
     }
     if (style === "chicago") {
       let who = "";
       if (names.length === 1) who = nameFirst(names[0]);
       else if (names.length === 2) who = `${nameFirst(names[0])}, and ${nameNatural(names[1])}`;
-      else if (names.length === 3) who = `${nameFirst(names[0])}, ${nameNatural(names[1])}, and ${nameNatural(names[2])}`;
-      else if (names.length > 3) who = `${nameFirst(names[0])}, et al.`;
+      // Bibliography (Chicago 17): up to 10 authors all listed; past that the first 7 and et al.
+      else if (names.length >= 3 && names.length <= 10) who = `${nameFirst(names[0])}, ${names.slice(1, -1).map(nameNatural).join(", ")}, and ${nameNatural(names[names.length - 1])}`;
+      else if (names.length > 10) who = `${nameFirst(names[0])}, ${names.slice(1, 7).map(nameNatural).join(", ")}, et al.`;
       const when = d ? `${d.m ? `${MONTHS[d.m - 1]} ${d.d ? `${d.d}, ` : ""}` : ""}${d.y}` : "";
       const acc2 = `Accessed ${MONTHS[acc.getMonth()]} ${acc.getDate()}, ${acc.getFullYear()}`;
       const parts = [who && endDot(who), `“${endDot(title)}”`];
@@ -129,24 +151,26 @@
       if (url) parts.push(endDot(url));
       return parts.filter(Boolean).join(" ");
     }
-    // MLA 9
+    // MLA 9 (a group that is also the site isn't the author: the entry starts with the title)
     let who = "";
-    if (names.length === 1) who = nameFirst(names[0]);
+    if (names.length === 1 && names[0].org && site && names[0].org.toLowerCase() === site.toLowerCase()) who = "";
+    else if (names.length === 1) who = nameFirst(names[0]);
     else if (names.length === 2) who = `${nameFirst(names[0])}, and ${nameNatural(names[1])}`;
     else if (names.length > 2) who = `${nameFirst(names[0])}, et al.`;
     const when = d ? `${d.d ? `${d.d} ` : ""}${d.m ? `${MLA_MONTHS[d.m - 1]} ` : ""}${d.y}` : "";
     const container = journal || site;
     const bits = [];
-    if (container && !(names.length === 1 && names[0].org === container)) bits.push(`*${container}*`);
+    if (container) bits.push(`*${container}*`);
     if (journal && src.volume) bits.push(`vol. ${src.volume}`);
     if (journal && src.issue) bits.push(`no. ${src.issue}`);
     if (when) bits.push(when);
     if (journal && src.pages) bits.push(`pp. ${src.pages}`);
     if (url) bits.push(cleanUrl(url));
-    let out = `${who ? `${endDot(who)} ` : ""}“${endDot(title)}” ${bits.join(", ")}.`;
+    let out = `${who ? `${endDot(who)} ` : ""}“${endDot(title)}”${bits.length ? ` ${bits.join(", ")}.` : ""}`;
     // No date on the page: when it was read (MLA's optional access date, useful then).
     if (!when) out += ` Accessed ${acc.getDate()} ${MLA_MONTHS[acc.getMonth()]} ${acc.getFullYear()}.`;
-    return out.replace(/\s+/g, " ").replace(/\.\./g, ".");
+    // "Jr.." from a suffix before the closing dot, never an ellipsis ("…" or "...").
+    return out.replace(/\s+/g, " ").replace(/([^.])\.\.(?!\.)/g, "$1.");
   }
 
   /** The list, sorted as works-cited lists are (by the entry's first letters, quotes and "The" set aside). */
@@ -235,7 +259,8 @@
 
     function edit(src, after) {
       const f = el("div", "cite-edit");
-      const fields = [["title", "Title"], ["authors", "Authors (one a line; a group's name works too)"], ["site", "Website or publisher"], ["date", "Date published (e.g. 2024-10-03)"], ["url", "Address"], ["journal", "Journal (articles only)"], ["volume", "Volume"], ["issue", "Issue"], ["pages", "Pages"]];
+      const fields = [["title", "Title"], ["authors", "Authors (one a line; a group's name works too)"], ["site", "Website or publisher"], ["date", "Date published (e.g. 2024-10-03)"], ["url", "Address"], ["doi", "DOI (articles; used instead of the address)"], ["journal", "Journal (articles only)"], ["volume", "Volume"], ["issue", "Issue"], ["pages", "Pages"]];
+      p.querySelector(".cite-edit")?.remove(); // one form at a time
       const inputs = {};
       for (const [k, label] of fields) {
         const lab = el("label", "cite-field");
@@ -260,7 +285,9 @@
         draw();
       };
       no.onclick = () => { f.remove(); draw(); };
-      if (after) after.after(f); else list.before(f);
+      // Above the list (redrawing the list keeps it), under the source being fixed only in looks: it names it.
+      if (after) f.prepend(el("p", "ri-sub", "Fixing the source below the form."));
+      list.before(f);
       inputs.title.focus();
     }
 
@@ -278,7 +305,7 @@
         const missing = [!s.title && "title", !(s.authors || []).length && "author", !s.date && "date"].filter(Boolean);
         if (missing.length) g.appendChild(el("div", "ri-sub", `The page didn't say its ${missing.join(" or ")}. Check the page, then Fix it if it has one.`));
         const fix = el("button", "btn-outline small", "Fix"); fix.type = "button";
-        fix.onclick = () => { r.hidden = true; edit(s, r); };
+        fix.onclick = () => edit(s, r);
         const del = el("button", "btn-outline small", "Remove"); del.type = "button";
         del.onclick = () => { sources.splice(sources.indexOf(s), 1); keep(); draw(); };
         r.append(g, fix, del);
