@@ -6,6 +6,9 @@
 // - Read aloud: an item in each answer's action row, using the computer's own voices
 //   (speechSynthesis, offline). Hidden when the computer has no voices.
 // - Settings: a small "Voice" section (speech model download/delete, read-aloud voice).
+// - 0.8 Talk mode (hands-free): listening stops by itself after a pause, what was said is sent, the answer is
+//   read aloud, and it listens again. "Hands-free" in the listening line or Go anywhere starts it; the
+//   microphone, Esc or "End talk mode" ends it. Nothing is recorded while an answer is written or read.
 (() => {
   const invoke = window.__TAURI__?.core?.invoke;
   const listen = window.__TAURI__?.event?.listen;
@@ -194,6 +197,8 @@
 
   let mic = null;
   let line = null;
+  let talk = false; // talk mode on
+  const SPEECH = 0.02, PAUSE_MS = 1300, WAIT_MS = 15000; // loudness that counts as speech; pause that ends a turn; silence that ends talk mode
   if (invoke && !window.NH_WEB) {
     const bar = document.querySelector("#composer .box-bar");
     mic = document.createElement("button");
@@ -206,7 +211,10 @@
     mic.setAttribute("aria-pressed", "false");
     mic.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     bar?.insertBefore(mic, bar.querySelector(".grow"));
-    mic.onclick = () => (state === "recording" ? stopRecording() : state === "idle" ? startListening() : null);
+    mic.onclick = () => {
+      if (talk && state !== "recording") { endTalk(); return; } // while it thinks or reads: the microphone ends talk mode
+      if (state === "recording") stopRecording(); else if (state === "idle") startListening();
+    };
 
     line = document.createElement("div");
     line.id = "voice-line";
@@ -320,7 +328,20 @@
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     const chunks = [];
-    proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    proc.onaudioprocess = (e) => {
+      const d = new Float32Array(e.inputBuffer.getChannelData(0));
+      chunks.push(d);
+      if (!talk || !rec) return;
+      // Talk mode: a pause after speech ends the turn; a long silence before any speech ends talk mode.
+      let sum = 0;
+      for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+      const loud = Math.sqrt(sum / (d.length || 1)) > SPEECH;
+      const now = Date.now();
+      if (loud) { rec.spoke = true; rec.quietSince = 0; }
+      else if (!rec.quietSince) rec.quietSince = now;
+      if (rec.spoke && rec.quietSince && now - rec.quietSince >= PAUSE_MS) stopRecording();
+      else if (!rec.spoke && now - rec.started >= WAIT_MS) { cancelRecording(); endTalk("Talk mode ended: I didn't hear anything."); }
+    };
     src.connect(proc);
     proc.connect(ctx.destination); // needed for the processor to run; it outputs silence
     rec = { stream, ctx, src, proc, chunks, rate: ctx.sampleRate, started: Date.now() };
@@ -329,8 +350,10 @@
     mic.setAttribute("aria-pressed", "true");
     mic.title = "Stop and turn it into text";
     const tick = () => {
+      if (!rec) return;
       const s = Math.floor((Date.now() - rec.started) / 1000);
-      setLine(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Press the microphone again when you're done.`, [["Cancel", cancelRecording]], true);
+      if (talk) setLine("Talk mode: listening. Speak, then pause and it sends.", [["End talk mode", () => endTalk()]], true);
+      else setLine(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Press the microphone again when you're done.`, [["Cancel", cancelRecording], ["Hands-free", () => { talk = true; tick(); }]], true);
       if (s >= MAX_SECONDS) stopRecording();
     };
     tick();
@@ -387,7 +410,15 @@
       const pcm = toPcm16k(r.chunks, r.rate);
       const text = (await invoke("voice_transcribe", new Uint8Array(pcm.buffer))).trim();
       if (!text) {
+        if (talk) { state = "idle"; mic.disabled = false; startListening(); return; } // nothing heard: listen again
         setLine("I didn't catch anything. Try again a little closer to the microphone.", [["Close", () => setLine("")]]);
+      } else if (talk) {
+        // Talk mode: send it as typed (a draft in the box goes with it).
+        const p = $("prompt");
+        p.value = (p.value.trim() ? p.value.trim() + " " : "") + text;
+        p.dispatchEvent(new Event("input"));
+        if ($("send")?.disabled) { setLine("Talk mode: New Horizon can't answer just now. Press Send when it's ready.", [["End talk mode", () => endTalk()]]); talk = false; }
+        else { setLine("Talk mode: thinking…", [["End talk mode", () => endTalk()]]); $("composer").requestSubmit(); }
       } else {
         const p = $("prompt");
         const before = p.value;
@@ -405,12 +436,51 @@
     }
   }
 
-  // Escape while listening cancels the recording.
+  // Escape while listening cancels the recording (and ends talk mode).
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && state === "recording") { e.preventDefault(); cancelRecording(); }
+    if (e.key === "Escape" && state === "recording") { e.preventDefault(); cancelRecording(); if (talk) endTalk(); }
+    else if (e.key === "Escape" && talk) { e.preventDefault(); endTalk(); }
   }, true);
+
+  // ---------------- talk mode ----------------
+  function startTalk() {
+    if (!mic || mic.hidden) { if (typeof setToast === "function") setToast("Talking needs the app's speech model: see Settings → Voice.", 6000); return; }
+    talk = true;
+    if (state === "idle") startListening();
+  }
+  function endTalk(note) {
+    talk = false;
+    if (state === "recording") cancelRecording();
+    stopReading();
+    setLine(note || "");
+    if (note) setTimeout(() => { if (!talk && line?.textContent === note) setLine(""); }, 6000);
+  }
+  /** Reads text aloud and calls done() when it ends (at once when there's no voice). */
+  function speakThen(text, done) {
+    const parts = synth && voices.length ? pieces(speakable(text)) : [];
+    if (!parts.length) { done(); return; }
+    stopReading();
+    reading = text;
+    const voice = chosenVoice();
+    let left = parts.length;
+    for (const p of parts) {
+      const u = new SpeechSynthesisUtterance(p);
+      if (voice) { u.voice = voice; u.lang = voice.lang; }
+      u.onend = u.onerror = () => { if (--left === 0 && reading === text) { reading = null; done(); } };
+      synth.speak(u);
+    }
+  }
+  // After an answer in talk mode: read it, then listen again.
+  document.addEventListener("nh:answered", (e) => {
+    if (!talk) return;
+    if (e.detail?.failed || e.detail?.chat !== (typeof current === "object" ? current : null)) { endTalk("Talk mode ended: the answer didn't come through."); return; }
+    const last = [...(current.items || [])].reverse().find((it) => it.role === "assistant");
+    const text = typeof last?.content === "string" ? last.content : "";
+    setLine("Talk mode: reading the answer…", [["Skip", () => { stopReading(); if (talk && state === "idle") startListening(); }], ["End talk mode", () => endTalk()]]);
+    speakThen(text, () => { if (talk && state === "idle") startListening(); });
+  });
 
   loadVoices();
   renderSettings();
-  window.NHVoice = { speakable, pieces, toPcm16k, addReadButtons };
+  window.NHVoice = { speakable, pieces, toPcm16k, addReadButtons, startTalk, endTalk, get talking() { return talk; } };
 })();

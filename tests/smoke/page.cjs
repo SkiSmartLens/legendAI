@@ -1534,6 +1534,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bk = await w.NHBackup.make();
     check(Array.isArray(bk.cards) && bk.cards.length === w.NHReview.cards.length, "backups keep the review cards");
   }
+  // Talk mode: a pause sends what was said, the answer comes, and it listens again
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    let proc = null;
+    const OldAC = w.AudioContext;
+    w.AudioContext = class { constructor() { this.sampleRate = 16000; this.state = "running"; this.destination = {}; } createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createScriptProcessor() { proc = { connect() {}, disconnect() {} }; return proc; } close() { return Promise.resolve(); } };
+    w.navigator.mediaDevices = { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) };
+    const feed = (v) => proc?.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(1600).fill(v) } });
+    const heard = calls.heard || 0;
+    w.NHVoice.startTalk();
+    await sleep(50);
+    check(w.NHVoice.talking && $("#mic-btn").getAttribute("aria-pressed") === "true" && /Talk mode: listening/.test($("#voice-line").textContent), "talk mode listens: " + $("#voice-line").textContent);
+    feed(0.2); feed(0.2);
+    for (let k = 0; k < 8; k++) { feed(0.001); await sleep(200); }
+    await sleep(700);
+    const said = run("(current.items.find((it) => it.role === 'user') || {}).content");
+    check(calls.heard === heard + 1 && /^piece \d+ said$/.test(said || ""), "a pause sends what was said: " + said);
+    check(run("current.items.some((it) => it.role === 'assistant')") && $("#mic-btn").getAttribute("aria-pressed") === "true", "after the answer it listens again");
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check(!w.NHVoice.talking && $("#mic-btn").getAttribute("aria-pressed") === "false", "Esc ends talk mode");
+    w.AudioContext = OldAC;
+  }
   // A recording becomes a transcript, in pieces of under 3 minutes
   {
     const secs = 400;
