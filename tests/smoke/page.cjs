@@ -2125,6 +2125,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // Solve an inequality: sign chart and interval notation
     {
       const S = (t) => { try { return w.NHIneq.solve(t).answer; } catch (e) { return "ERR " + e.message; } };
+      check(S("2^x = 10") === "{log₂ 10}" && S("e^(2x) = 5") === "{(ln 5)/2}" && S("ln(x) = 2") === "{e²}" && S("3^(x+1) = 10") === "{log₃ 10 − 1}" && S("e^(2x) - 3e^x + 2 = 0") === "{0, ln 2}", "exponent and log answers are exact: " + [S("2^x = 10"), S("e^(2x) = 5"), S("ln(x) = 2"), S("3^(x+1) = 10")].join(" | "));
+      check(S("3^(x+1) > 27") === "(2, ∞)" && S("2^x = 7.3") === "{2.868}", "a value too big for a number far out doesn't end the answer: " + S("3^(x+1) > 27"));
       const cases = [
         ["(x - 1)(x + 2)/(x - 3) >= 0", "[-2, 1] ∪ (3, ∞)"],
         ["x^2 > 4x + 5", "(-∞, -1) ∪ (5, ∞)"],

@@ -65,6 +65,8 @@
     // Past ±60, where Study doesn't look: a sign change or an end of the domain further out (x > 100).
     // Out from ±60 in steps of 5% to a million, on the values as they are (not rounded to 0): every sign
     // change (x = 70 and x = 90), an exact zero on a step, or where the domain ends.
+    // Far out, a value too big for a number (3^(x+1) past x = 645) still has a sign: it isn't the end of the domain.
+    const big = (x) => { const y = p.f({ [v]: x }); return y === Infinity ? Number.MAX_VALUE : y === -Infinity ? -Number.MAX_VALUE : Number.isFinite(y) ? y : NaN; };
     const far = (from, dir) => {
       const xs = [];
       for (let t = Math.max(dir * from, 60); t <= 1e6; t = t * 1.05 + 0.5) xs.push(dir * t);
@@ -72,20 +74,20 @@
       let found = 0;
       for (let i = 0; i + 1 < xs.length && found < 20; i++) {
         let a = xs[i], b = xs[i + 1];
-        const fa = raw(a), fb = raw(b);
+        const fa = big(a), fb = big(b);
         const nanA = Number.isNaN(fa), nanB = Number.isNaN(fb);
         if (nanA && nanB) continue;
         if (i === 0 && fa === 0 && !plateau(a)) { add(a, "zero"); found++; } // right on the first step (x = -60)
         if (fb === 0) { if (plateau(b)) return; add(b, "zero"); found++; continue; } // a step right on a zero (x = 100)
         if (nanA !== nanB) { // the domain ends between them
-          for (let k = 0; k < 100; k++) { const m = (a + b) / 2; if (Number.isNaN(raw(m)) === nanA) a = m; else b = m; }
+          for (let k = 0; k < 100; k++) { const m = (a + b) / 2; if (Number.isNaN(big(m)) === nanA) a = m; else b = m; }
           const e = snapX(nanA ? b : a);
-          add(e, "end", !Number.isNaN(raw(e)));
+          add(e, "end", !Number.isNaN(big(e)));
           return;
         }
         if (fa !== 0 && Math.sign(fa) !== Math.sign(fb)) {
           let lo = a, hi = b, flo = fa;
-          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = raw(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
+          for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = big(m); if (Number.isNaN(fm)) break; if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else hi = m; }
           const x = snapX((lo + hi) / 2);
           add(x, Math.abs(raw(x)) < 1e-6 * (1 + Math.abs(x)) ? "zero" : "asymptote");
           found++;
@@ -155,9 +157,48 @@
     const base = window.NHFunc.nice || ((x) => String(+x.toPrecision(4)));
     let rounded = false;
     // k√n (10√10) and (a ± √b)/c (golden-ratio zeros), past what Study's own nice() writes.
+    // Exponents and logs (2^x = 10, e^(2x) = 5, ln(x) = 2): an answer like log₂ 10, (ln 5)/2 or e², when the
+    // variable sits in an exponent or a log.
+    const explog = /\b(ln|log)/.test(text) || new RegExp(`\\^\\s*\\(?[-+\\d.\\s*]*${v}\\b`).test(text);
+    const SUB = "₀₁₂₃₄₅₆₇₈₉";
+    const logCache = new Map();
+    const logForm = (x) => {
+      if (logCache.has(x)) return logCache.get(x);
+      let found = null;
+      const near = (a, b) => Math.abs(a - b) < 1e-9 * (1 + Math.abs(b));
+      const isPow = (n, b) => { let m = b; while (m < n) m *= b; return m === n; };
+      // e to a simple power: e², e^(1/2), 1/e.
+      for (let d = 1; d <= 3 && !found; d++) for (let k = -12; k <= 12 && !found; k++) {
+        if (!k || (d > 1 && k % d === 0)) continue;
+        if (near(x, Math.exp(k / d))) found = k === 1 && d === 1 ? "e" : k === -1 && d === 1 ? "1/e" : d === 1 && k > 0 ? `e${String(k).replace(/\d/g, (c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c])}` : `e^(${d === 1 ? k : `${k}/${d}`})`;
+      }
+      // (log_b n)/k + a and (ln n)/k + a, the simplest first: n = b^y is worked out, not searched for.
+      const tryBase = (y, b) => {
+        const lb = b === "e" ? 1 : Math.log(b);
+        for (const sg of [1, -1]) {
+          const n = Math.round(Math.exp(sg * y * lb));
+          if (n < 2 || n > 1000 || (b !== "e" && isPow(n, b))) continue;
+          if (near(y, (sg * Math.log(n)) / lb)) return `${sg < 0 ? "-" : ""}${b === "e" ? "ln" : b === 10 ? "log" : `log${String(b).replace(/\d/g, (c) => SUB[c])}`} ${n}`;
+        }
+        return null;
+      };
+      for (const b of [2, 3, 5, 6, 7, 10, 11, 12, 13, 15, 17, 19, 20, "e"]) {
+        if (found) break;
+        outer: for (const k of [1, 2, 3]) for (let a = 0; a <= 12; a++) for (const sa of a ? [1, -1] : [1]) {
+          const core = tryBase((x - sa * a) * k, b);
+          if (!core) continue;
+          const body = k === 1 ? core : `(${core})/${k}`;
+          found = a ? `${body} ${sa > 0 ? "+" : "−"} ${a}` : body;
+          break outer;
+        }
+      }
+      logCache.set(x, found);
+      return found;
+    };
     const nice = (x) => {
       const t = base(x);
       if (!/\./.test(t)) return t;
+      if (explog) { const lf = logForm(x); if (lf) return lf; }
       for (let k = 12; k >= 2; k--) { /* the biggest k first: 10√10, not 5√40 */ const q = (x / k) * (x / k), n = Math.round(q); if (n > 1 && n <= 200 && Math.abs(q - n) < 1e-7 * q && !Number.isInteger(Math.sqrt(n))) return `${x < 0 ? "-" : ""}${k}√${n}`; }
       for (const c of [2, 3, 4, 6]) for (let a = -12; a <= 12; a++) {
         const r = c * x - a, q = r * r, b = Math.round(q);

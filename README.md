@@ -198,7 +198,7 @@ Extensions, each a full page.
   long division otherwise), and find the rational zeros with the Rational Zero Theorem, then factor. Exact fractions.
 - **Solve an equation or inequality** (Go anywhere): like 2^x = 8 or (x - 1)(x + 2)/(x - 3) >= 0. Moves everything to one side, finds
   where it's zero or undefined, tests the sign in each piece and gives the answer in interval notation with the
-  sign chart and a number line. On this computer, without a model; Ask how to solve it takes it to the chat.
+  sign chart and a number line. Exponent and log answers come out exact (log₂ 10, (ln 5)/2, e²). On this computer, without a model; Ask how to solve it takes it to the chat.
 - **Unit circle** (Go anywhere): drag the point or type an angle (150, 5pi/6, -45°) to see it in degrees and radians,
   its quadrant and reference angle, and sin, cos and tan, exact at multiples of 30° and 45°. Ask why sends it to the chat.
 - **Your week** (Go anywhere): focus minutes, flashcards reviewed and practice problems for each of the last
