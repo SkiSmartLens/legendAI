@@ -105,13 +105,17 @@
       if (typeof setToast === "function") setToast(p.workflow.inputLabel ? `${p.workflow.inputLabel} Then press Enter to run "${p.workflow.name}".` : `Press Enter to run "${p.workflow.name}".`, 6000);
       return;
     }
-    promptBox.value = p.text;
+    // 0.8: {{today}} and {{time}} are filled in when the prompt is used.
+    const now = new Date();
+    const words = p.text.replace(/\{\{\s*today\s*\}\}/gi, now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }))
+      .replace(/\{\{\s*time\s*\}\}/gi, now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+    promptBox.value = words;
     promptBox.dispatchEvent(new Event("input", { bubbles: true }));
     promptBox.focus();
     // A [part in brackets] is selected, so typing replaces it; otherwise the cursor goes to the end.
-    const b = p.text.search(/\[[^\]\n]{1,60}\]/);
-    if (b >= 0) promptBox.setSelectionRange(b, b + p.text.slice(b).indexOf("]") + 1);
-    else promptBox.setSelectionRange(p.text.length, p.text.length);
+    const b = words.search(/\[[^\]\n]{1,60}\]/);
+    if (b >= 0) promptBox.setSelectionRange(b, b + words.slice(b).indexOf("]") + 1);
+    else promptBox.setSelectionRange(words.length, words.length);
   }
   if (promptBox && composer) {
     promptBox.setAttribute("aria-expanded", "false");
@@ -160,10 +164,10 @@
   // ---------------- Knowledge → Prompts ----------------
   function manage(out) {
     out.appendChild(el("h2", "section-title", "Prompts"));
-    out.appendChild(el("p", "page-sub", "Type / at the start of the message box to use one. Words in [square brackets] are selected, so you can type over them. Your workflows are in that list too: pick one, type what it starts with, and press Enter to run it."));
+    out.appendChild(el("p", "page-sub", "Type / at the start of the message box to use one. Words in [square brackets] are selected, so you can type over them, and {{today}} and {{time}} become the date and time. Your workflows are in that list too: pick one, type what it starts with, and press Enter to run it."));
     const form = el("form", "x-card prompt-form");
     const name = el("input", "text-in"); name.placeholder = "Name, e.g. weekly-report"; name.maxLength = 40;
-    const text = el("textarea", "text-in"); text.placeholder = "The words that go in the message box, e.g. Write my weekly report from these notes: [notes]"; text.rows = 3;
+    const text = el("textarea", "text-in"); text.placeholder = "The words that go in the message box, e.g. Write my weekly report for {{today}} from these notes: [notes]"; text.rows = 3;
     const b = el("button", "btn-primary small", "Save prompt"); b.type = "submit";
     const msg = el("p", "msg-line");
     form.append(name, text, b, msg);

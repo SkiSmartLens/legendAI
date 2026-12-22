@@ -1257,6 +1257,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(ok && wrote.length === 1 && /<meta charset/.test(html || "") && !/<button/.test(html || ""), "an answer is copied with its formatting");
     delete w.ClipboardItem;
   }
+  // Saved prompts fill in {{today}}
+  {
+    w.NHPrompts.add("daily-note", "Notes for {{today}}: [what happened]");
+    w.NHPrompts.insert(w.NHPrompts.all().find((p) => p.name === "daily-note"));
+    const v = $("#prompt").value;
+    check(!/\{\{/.test(v) && /Notes for .*\d/.test(v) && v.slice($("#prompt").selectionStart, $("#prompt").selectionEnd) === "[what happened]", "a saved prompt fills in today's date: " + v);
+    w.NHPrompts.remove?.("daily-note");
+    $("#prompt").value = "";
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);
