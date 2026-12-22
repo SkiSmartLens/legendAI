@@ -63,6 +63,15 @@
     return out;
   }
 
+  /** a^b, with the real odd root of a negative number: (-8)^(1/3) = -2, (-8)^(2/3) = 4 (as graph.js draws it). */
+  function powReal(a, b) {
+    if (a >= 0 || Number.isInteger(b)) return Math.pow(a, b);
+    for (const q of [3, 5, 7, 9]) {
+      const p = Math.round(b * q);
+      if (Math.abs(b * q - p) < 1e-9) return (p % 2 ? -1 : 1) * Math.pow(-a, b);
+    }
+    return NaN;
+  }
   /** "2(x + 3)^2 - ln x" → a function of {x: …}, and the variables it uses. */
   function parse(src) {
     const toks = tokens(tidy(src));
@@ -101,7 +110,7 @@
     }
     function power() {
       const a = postfix();
-      if (peek()?.t === "^") { p++; const b = unary(); return (s) => Math.pow(a(s), b(s)); }
+      if (peek()?.t === "^") { p++; const b = unary(); return (s) => powReal(a(s), b(s)); }
       return a;
     }
     function postfix() {

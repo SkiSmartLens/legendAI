@@ -12,13 +12,38 @@
     if (Math.abs(x) < 1e-9) return "0";
     const r = Math.round(x);
     if (Math.abs(x - r) < 1e-6) return String(r);
-    for (const d of [2, 3, 4, 5, 6, 8, 10, 12]) { const n = Math.round(x * d); if (Math.abs(x * d - n) < 1e-6) return `${n}/${d}`; }
+    for (const d of [2, 3, 4, 5, 6, 7, 8, 9, 10, 12]) { const n = Math.round(x * d); if (Math.abs(x * d - n) < 1e-6) return `${n}/${d}`; }
     for (const [v, t] of [[Math.PI, "π"], [Math.PI / 2, "π/2"], [Math.PI / 3, "π/3"], [Math.PI / 4, "π/4"], [Math.PI / 6, "π/6"], [Math.E, "e"], [Math.SQRT2, "√2"], [Math.sqrt(3), "√3"]]) {
       for (const k of [1, 2, 3, 4, 5, 6]) { if (Math.abs(x - k * v) < 1e-6) return k === 1 ? t : `${k}${t}`; if (Math.abs(x + k * v) < 1e-6) return k === 1 ? `-${t}` : `-${k}${t}`; }
     }
+    // √n, for answers like ±√5 (quadratics and circles)
+    const sq = x * x, n = Math.round(sq);
+    if (n > 1 && n <= 200 && Math.abs(sq - n) < 1e-6 * sq && !Number.isInteger(Math.sqrt(n))) return `${x < 0 ? "-" : ""}√${n}`;
     return String(+x.toPrecision(4));
   };
   const pt = (x, y) => `(${nice(x)}, ${nice(y)})`;
+  /** A measured value put on a simple number (a fraction with a small bottom, or a multiple of π) when it's
+   *  within `tol` of one: limits and slopes are found far out, so they're close, not exact. */
+  function snapNum(x, tol) {
+    if (!Number.isFinite(x)) return x;
+    if (Math.abs(x) <= tol) return 0;
+    for (let d = 1; d <= 12; d++) { const n = Math.round(x * d); if (n && Math.abs(x - n / d) <= tol) return n / d; }
+    for (const k of [1, 2, 3, 4, 6]) for (let m = -6; m <= 6; m++) { if (m && Math.abs(x - (m * Math.PI) / k) <= tol) return (m * Math.PI) / k; }
+    return x;
+  }
+  /** Values of f closer and closer to x0 from one side (dir -1 or 1): do they grow without end (1/x, and ln x
+   *  slowly), settle (a hole, or a closed end), or neither? */
+  function approach(g, x0, dir) {
+    const hs = [1e-2, 1e-4, 1e-6, 1e-8];
+    const v = hs.map((h) => g(x0 + dir * h * (1 + Math.abs(x0))));
+    if (v.some((y) => !Number.isFinite(y))) return { kind: "none" };
+    const m = v.map(Math.abs);
+    const d = m.slice(1).map((y, k) => y - m[k]);
+    const sameSign = v.every((y) => Math.sign(y) === Math.sign(v[3]));
+    if (sameSign && d.every((q) => q > 0) && d[1] >= 0.5 * d[0] && d[2] >= 0.5 * d[1] && m[3] > 5) return { kind: "grows", sign: Math.sign(v[3]) };
+    if (Math.abs(v[3] - v[2]) <= 1e-4 * (1 + Math.abs(v[3]))) return { kind: "settles", value: v[3] };
+    return { kind: "other" };
+  }
 
   /** "f(x) = …", "y = …" or an expression → {g, v, text} (throws with a reason it can't be read). */
   function read(src) {
@@ -47,31 +72,29 @@
     const seen = (x) => poles.concat(holes.map((h) => h[0])).some((p) => Math.abs(p - x) < 1e-4);
     const classify = (x0) => {
       if (seen(x0)) return;
-      const lim = (s) => [1e-3, 1e-5, 1e-7].map((h) => at(x0 + s * h));
-      const L = lim(-1), Rt = lim(1);
-      if ([...L, ...Rt].some((y) => !ok(y))) return; // not defined on one side: a domain end
-      const blows = (a) => Math.abs(a[2]) > 50 * (1 + Math.abs(a[0])) && Math.abs(a[2]) > 1e3;
-      if (blows(L) && blows(Rt)) { poles.push(x0); return; }
-      const a = L[2], b = Rt[2];
-      if (Math.abs(a - b) < 1e-3 * (1 + Math.abs(a)) && !ok(g(x0))) holes.push([x0, (a + b) / 2]);
+      const L = approach(g, x0, -1), Rt = approach(g, x0, 1);
+      if (L.kind === "none" || Rt.kind === "none") return; // not defined on one side: a domain end
+      if (L.kind === "grows" || Rt.kind === "grows") { poles.push(x0); return; }
+      // A hole: both sides settle on the same value, and there's no value at the point itself.
+      if (L.kind === "settles" && Rt.kind === "settles" && Math.abs(L.value - Rt.value) < 1e-3 * (1 + Math.abs(L.value)) && !ok(g(x0))) holes.push([x0, snapNum((L.value + Rt.value) / 2, 1e-6)]);
     };
     // Exactly on the grid (x = 2 in 1/(x - 2)): no value there, values on both sides.
     for (let i = 1; i < N; i++) if (!ok(ys[i]) && ok(ys[i - 1]) && ok(ys[i + 1])) classify(xs[i]);
-    // Between grid points: a sign change with large values (an odd pole), or a spike (an even one).
+    // Between grid points: a sign change (an odd pole, or just a zero: approach() tells them apart), or a spike
+    // well above the values around it (an even pole).
     for (let i = 1; i < N - 1; i++) {
       const a = ys[i], b = ys[i + 1];
       if (!ok(a) || !ok(b)) continue;
-      const big = 20 * (1 + scale);
-      if (a * b < 0 && Math.abs(a) > big && Math.abs(b) > big) {
+      const around = Math.max(i >= 3 && ok(ys[i - 3]) ? Math.abs(ys[i - 3]) : 0, i + 3 <= N && ok(ys[i + 3]) ? Math.abs(ys[i + 3]) : 0);
+      if (a * b < 0 && Math.abs(a) + Math.abs(b) > 1e-6 * (1 + scale)) {
         let lo = xs[i], hi = xs[i + 1], fl = a;
         for (let k = 0; k < 90; k++) { const m = (lo + hi) / 2, fm = at(m); if (!ok(fm)) { lo = hi = m; break; } if (fl * fm <= 0) hi = m; else { lo = m; fl = fm; } }
         const x0 = snap((lo + hi) / 2);
         classify(x0);
-      } else if (Math.abs(a) > big && ok(ys[i - 1]) && Math.abs(a) > Math.abs(ys[i - 1]) && Math.abs(a) >= Math.abs(b)) {
+      } else if (Math.abs(a) > 10 * (1 + around) && ok(ys[i - 1]) && Math.abs(a) > Math.abs(ys[i - 1]) && Math.abs(a) >= Math.abs(b)) {
         let lo = xs[i - 1], hi = xs[i + 1];
         for (let k = 0; k < 120; k++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; const f1 = Math.abs(at(m1)), f2 = Math.abs(at(m2)); if (!ok(f1)) { hi = lo = m1; break; } if (!ok(f2)) { hi = lo = m2; break; } if (f1 > f2) hi = m2; else lo = m1; }
-        const x0 = snap((lo + hi) / 2);
-        if (Math.abs(at(x0 + 1e-6)) > 1e4 * (1 + scale)) classify(x0);
+        classify(snap((lo + hi) / 2));
       }
     }
     poles.sort((p, q) => p - q);
@@ -90,7 +113,12 @@
       let a = xs[inI], b = xs[outI];
       for (let k = 0; k < 80; k++) { const m = (a + b) / 2; if (ok(at(m))) a = m; else b = m; }
       const e = snap(a);
-      return { x: e, closed: ok(g(e)) };
+      const dir = Math.sign(xs[inI] - xs[outI]); // toward the domain
+      const near = approach(g, e, dir);
+      // Halving always stops just inside, where there's a value: so a value there closes the end only when f
+      // doesn't run off toward it (ln(x^2 - 5) at √5 is open; sqrt(x^2 - 5) and sqrt(x) at 0 are closed).
+      const closed = ok(g(e)) && near.kind !== "grows";
+      return { x: e, closed, grows: near.kind === "grows" };
     };
     const stretches = parts.map(([i, j]) => ({
       lo: i === 0 ? null : edge(i, i - 1),
@@ -98,9 +126,18 @@
     }));
     const skip = poles.concat(holes.map((h) => h[0]));
     const domain = describeDomain(stretches, skip, v);
+    // Vertical asymptotes at an end of the domain (ln x at 0, 1/sqrt(x - 2) at 2).
+    const endPoles = [];
+    for (const st of stretches) for (const e of [st.lo, st.hi]) if (e?.grows && !endPoles.some((p) => Math.abs(p - e.x) < 1e-6)) endPoles.push(e.x);
+    const allPoles = poles.concat(endPoles).sort((p, q) => p - q);
 
     // ---- zeros, y-intercept ----
     const zeros = NHMath.solve(g).map(snap).filter((z) => !skip.some((p) => Math.abs(p - z) < 1e-4));
+    // A zero right at a closed end of the domain (sqrt(x) at 0) has no sign change to find.
+    for (const st of stretches) for (const e of [st.lo, st.hi]) {
+      if (e?.closed && Math.abs(g(e.x)) < 1e-6 && !zeros.some((z) => Math.abs(z - e.x) < 1e-6)) zeros.push(e.x);
+    }
+    zeros.sort((p, q) => p - q);
     const y0 = g(0);
 
     // ---- end behaviour and horizontal asymptotes ----
@@ -115,12 +152,17 @@
       const dn = near.slice(1).map((y, k) => y - near[k]);
       const wiggles = near.some((y) => !ok(y)) || !(dn.every((q) => q >= 0) || dn.every((q) => q <= 0));
       if (wiggles && !(Math.abs(e - d) < 1e-6 * (1 + Math.abs(e)))) return { text: "y keeps going up and down" };
-      if (Math.abs(e - d) < 1e-4 * (1 + Math.abs(e)) && Math.abs(d - c) < 1e-2 * (1 + Math.abs(d))) {
-        const lim = Math.abs(e) < 1e-4 ? 0 : +e.toPrecision(5);
-        return { text: `y gets close to ${nice(lim)}`, asym: lim };
+      const steps = [c - b0, d - c, e - d];
+      const settled = (lim, tol) => { const s = snapNum(lim, tol); return { text: `y gets close to ${nice(s)}`, asym: s }; };
+      if (Math.abs(e - d) < 1e-9 * (1 + Math.abs(e))) return settled(e, 1e-7 * (1 + Math.abs(e)));
+      // Steps that keep shrinking: it settles, perhaps slowly (1/sqrt(x)); the rest of the way is guessed from
+      // how fast they shrink.
+      if (ok(b0) && Math.abs(steps[1]) < 0.9 * Math.abs(steps[0]) && Math.abs(steps[2]) < 0.9 * Math.abs(steps[1]) && Math.sign(steps[1]) === Math.sign(steps[2])) {
+        const r = steps[2] / steps[1];
+        const lim = e + (steps[2] * r) / (1 - r);
+        return settled(lim, Math.max(3 * Math.abs(steps[2]), 1e-9));
       }
       // Going one way every time, and not settling: up or down without end (ln x and √x slowly).
-      const steps = [c - b0, d - c, e - d];
       if (ok(b0) && (steps.every((q) => q > 0) || steps.every((q) => q < 0))) return { text: steps[0] > 0 ? "y → ∞" : "y → -∞" };
       return { text: "y keeps going up and down" };
     };
@@ -130,13 +172,15 @@
     const slant = (() => {
       if (hAsym.length) return null;
       const at1 = (x) => g(x);
-      const m1 = at1(1e6) / 1e6, m2 = at1(1e5) / 1e5;
-      if (!ok(m1) || !ok(m2) || Math.abs(m1) < 1e-6 || Math.abs(m1 - m2) > 1e-4 * (1 + Math.abs(m1))) return null;
-      const m = +m1.toPrecision(6);
-      const b1 = at1(1e6) - m * 1e6, b2 = at1(1e5) - m * 1e5, b3 = at1(-1e6) + m * 1e6;
-      if (![b1, b2, b3].every(ok) || Math.abs(b1 - b2) > 1e-3 * (1 + Math.abs(b1)) || Math.abs(b1 - b3) > 1e-3 * (1 + Math.abs(b1))) return null;
-      const b = Math.abs(b1) < 1e-4 ? 0 : +b1.toPrecision(5);
-      const mt = nice(m) === "1" ? "" : nice(m) === "-1" ? "-" : nice(m);
+      const y6 = at1(1e6), y5 = at1(1e5), yn = at1(-1e6);
+      if (![y6, y5, yn].every(ok)) return null;
+      const slope = (y6 - y5) / 9e5; // the slope between two far points: f - (mx + b) is tiny out there
+      if (Math.abs(slope) < 1e-6 || Math.abs(slope - (y6 - yn) / 2e6) > 1e-6 * (1 + Math.abs(slope))) return null;
+      const m = snapNum(slope, 1e-6 * (1 + Math.abs(slope)));
+      const b1 = y6 - m * 1e6, b2 = y5 - m * 1e5, b3 = yn + m * 1e6;
+      if (Math.abs(b1 - b2) > 1e-3 * (1 + Math.abs(b1)) || Math.abs(b1 - b3) > 1e-3 * (1 + Math.abs(b1))) return null;
+      const b = snapNum(b1, 1e-4 * (1 + Math.abs(b1)));
+      const mt = nice(m) === "1" ? "" : nice(m) === "-1" ? "-" : nice(m).includes("/") ? `(${nice(m)})` : nice(m);
       return `y = ${mt}${v}${b ? (b > 0 ? ` + ${nice(b)}` : ` - ${nice(-b)}`) : ""}`;
     })();
 
@@ -159,7 +203,7 @@
     // ---- going up and down: between turning points, asymptotes and domain ends ----
     let moves = null;
     if (turns.length <= 8) {
-      const cuts = [...turns.map((t) => t.x), ...poles].sort((p, q) => p - q);
+      const cuts = [...turns.map((t) => t.x), ...skip].sort((p, q) => p - q);
       moves = [];
       for (const st of stretches) {
         const a = st.lo ? st.lo.x : -Infinity, b = st.hi ? st.hi.x : Infinity;
@@ -174,7 +218,7 @@
           const span = `(${Number.isFinite(p) ? nice(p) : "-∞"}, ${Number.isFinite(q) ? nice(q) : "∞"})`;
           const last = moves[moves.length - 1];
           const up = d > 0;
-          if (last && last.up === up && last.end === p && !poles.includes(p)) { last.span = last.span.replace(/, [^,]+\)$/, `, ${Number.isFinite(q) ? nice(q) : "∞"})`); last.end = q; }
+          if (last && last.up === up && last.end === p && !skip.includes(p)) { last.span = last.span.replace(/, [^,]+\)$/, `, ${Number.isFinite(q) ? nice(q) : "∞"})`); last.end = q; }
           else moves.push({ up, span, end: q });
         }
       }
@@ -199,7 +243,7 @@
     facts.push(["Zeros (x-intercepts)", zeros.length ? many(nearest(zeros, 8, (z) => z).map((z) => `${v} = ${nice(z)}`), 8, zeros.length) : `none between -${R} and ${R}`]);
     facts.push(["y-intercept", ok(y0) ? pt(0, y0) : `none: ${v} = 0 isn't in the domain`]);
     if (holes.length) facts.push(["Holes", many(nearest(holes, 6, (h) => h[0]).map(([x, y]) => pt(x, y)), 6, holes.length)]);
-    facts.push(["Vertical asymptotes", poles.length ? many(nearest(poles, 8, (q) => q).map((q) => `${v} = ${nice(q)}`), 8, poles.length) : "none"]);
+    facts.push(["Vertical asymptotes", allPoles.length ? many(nearest(allPoles, 8, (q) => q).map((q) => `${v} = ${nice(q)}`), 8, allPoles.length) : "none"]);
     facts.push(["Horizontal asymptotes", hAsym.length ? hAsym.map((a) => `y = ${a}`).join(" and ") : "none"]);
     if (slant) facts.push(["Slant asymptote", slant]);
     facts.push(["End behaviour", `as ${v} → -∞, ${left.text}; as ${v} → ∞, ${right.text}`]);
@@ -209,11 +253,12 @@
     } else facts.push(["Turning points", "none"]);
     if (moves && moves.length) {
       const inc = moves.filter((m) => m.up).map((m) => m.span), dec = moves.filter((m) => !m.up).map((m) => m.span);
-      if (inc.length) facts.push(["Increasing on", inc.join(" ∪ ")]);
-      if (dec.length) facts.push(["Decreasing on", dec.join(" ∪ ")]);
+      // "and", not ∪: on (-∞, 0) ∪ (0, ∞) as a whole, 1/x doesn't decrease (a class marks that wrong).
+      if (inc.length) facts.push(["Increasing on", inc.join(" and ")]);
+      if (dec.length) facts.push(["Decreasing on", dec.join(" and ")]);
     }
     if (sym) facts.push(["Symmetry", sym]);
-    return { text, v, facts, zeros, poles, holes, turns };
+    return { text, v, facts, zeros, poles: allPoles, holes, turns };
   }
 
   /** A value found numerically, put on a simple number when it's that close to one. */
@@ -221,6 +266,8 @@
     const r = Math.round(x * 840) / 840; // halves, thirds, quarters, fifths, sixths, sevenths, eighths
     if (Math.abs(r - x) < 1e-6) return r;
     for (const c of [Math.PI / 12, Math.E, Math.SQRT2, Math.sqrt(3)]) { const k = Math.round(x / c); if (k && Math.abs(k * c - x) < 1e-6) return k * c; }
+    const n = Math.round(x * x);
+    if (n > 1 && n <= 200 && Math.abs(Math.sqrt(n) - Math.abs(x)) < 1e-7) return Math.sign(x) * Math.sqrt(n);
     return x;
   }
 

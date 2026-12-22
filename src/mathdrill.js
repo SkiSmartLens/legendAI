@@ -83,7 +83,7 @@
     const s = String(text || "").trim().toLowerCase();
     if (!s) return null;
     if (/^(none|no solution|no asymptote|there (is|are) none|dne|∅|no)\.?$/.test(s)) return { values: [], none: true };
-    const parts = s.replace(/\b[a-z]\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+    const parts = s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\b[a-z]\s*(?:=|≥|>=|≠|!=)\s*/g, "").replace(/\b(?:or|and)\b/g, ",").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
     const values = [];
     for (const p of parts) {
       try {
@@ -174,14 +174,13 @@
     next.onclick = fresh;
     box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); (out.classList.contains("right") ? next : check).click(); } });
     check.onclick = () => {
-      if (!prob) return;
+      if (!prob || out.classList.contains("right")) return;
       const m = mark(prob, box.value);
       if (m === "unread") { out.textContent = "New Horizon couldn't read that answer. Write a number (like -3, 2/3 or sqrt(2)), two with a comma, or none."; out.className = "drill-out"; return; }
       tries++;
       foot.replaceChildren();
       if (m === "right") {
-        if (tries === 1) { right++; streak++; } else streak = 0;
-        done++;
+        if (tries === 1) { right++; streak++; done++; } // a retry was counted at its first try
         out.textContent = `Right: ${prob.shown}.${tries > 1 ? "" : streak >= 3 ? ` That's ${streak} in a row.` : ""} Press Enter for the next one.`;
         out.className = "drill-out right";
         showScore();
