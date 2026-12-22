@@ -498,6 +498,10 @@
 .binom-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 .binom-table th, .binom-table td { padding: 2px 14px 2px 0; text-align: left; }
 
+/* Is it an identity? (identity.js) */
+.ident-in { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ident-answer { margin: 10px 0 6px; }
+
 /* Sums in sigma notation (sigma.js) */
 .sig-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .sig-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }

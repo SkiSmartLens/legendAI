@@ -2026,6 +2026,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/: 4:/.test(N("What is the average rate of change of f(x) = x^2 - 3x from x = 2 to x = 5?")) && /\$1,647\.01/.test(N("How much is $1,000 worth at 5% compounded monthly for 10 years?")) && /\$1,648\.72/.test(N("$1000 invested at 5% compounded continuously for 10 years")) && N("How long until $1,000 at 5% compounded monthly doubles?") === "" && N("How much should be invested today at 6% compounded quarterly to have $5,000 in 8 years?") === "" && N("A $20,000 car depreciates 15% compounded annually for 5 years") === "" && N("$2 million at 4% compounded quarterly for 10 years") === "" && N("average rate of change of f(x) = sin(x) from x = 0 to x = 2π") === "" && N("Is the average rate of change of f(x) = x^2 from x = 1 to x = 3 bigger than from x = 3 to x = 5?") === "", "average rates and compound interest: " + N("How much is $1,000 worth at 5% compounded monthly for 10 years?").slice(0, 120));
       check(N("Write me an essay about limits") === "" && N("solve for the area of the room") === "" && N("What is the average of my grades this year") === "" && N("```js\nconst x = 1;\n```solve x > 1") === "", "other questions carry none");
     }
+    // Is it an identity?
+    {
+      const I = (s) => w.NHIdentity.check(s);
+      check(I("sin(x)^2 + cos(x)^2 = 1").same && I("(1 - cos(2x))/2 = sin(x)^2").same && I("1 + tan(x)^2 = 1/cos(x)^2").same && !I("sin(2x) = 2sin(x)").same && I("sqrt(x^2) = x").counter.x === -1 && I("ln(x^2) = 2ln(x)").onlyLeft.length > 0, "identities and counterexamples");
+      const ip = w.NHIdentity.open("tan(θ) = sin(θ)/cos(θ)");
+      check(ip && /Yes, very likely/.test(ip.out.textContent), "the identity panel: " + ip?.out.textContent);
+      ip.box.value = "sin(x)"; ip.go.click();
+      check(/one = sign/.test(ip.out.textContent), "no = sign is explained");
+      ip.close();
+    }
     // Sums in sigma notation
     {
       const S = (e, a, b) => w.NHSigma.sum(e, a, b);
@@ -2172,7 +2182,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 22 && names.includes("Sums (Σ)") && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 23 && names.includes("Is it an identity?") && names.includes("Sums (Σ)") && names.includes("Growth and decay") && names.includes("Rate of change") && names.includes("Binomial theorem") && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));

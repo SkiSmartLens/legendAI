@@ -23,6 +23,7 @@
     ["NHMatrix", "Matrices", "Determinant, inverse, row reduction, A + B and AB, with fractions", () => window.NHMatrix.open(), "Algebra"],
     ["NHProb", "Probability", "Combinations, binomial and normal distributions", () => window.NHProb.open(), "Statistics and probability"],
     ["NHUnit", "Unit circle", "Exact sin, cos and tan, degrees and radians", () => window.NHUnit.open(), "Trigonometry"],
+    ["NHIdentity", "Is it an identity?", "Check sin²x + cos²x = 1 or a step of a proof, with a counterexample if not", () => window.NHIdentity.open(), "Trigonometry"],
     ["NHTri", "Solve a triangle", "Any three sides and angles: Law of Sines and Cosines", () => window.NHTri.open(), "Trigonometry"],
     ["NHMath", "Check my math steps", "Finds the first step that changes the answer", () => window.NHMath.open(), "Practice and checking"],
     ["NHDrill", "Math practice", "Precalculus problems, checked as you answer", () => window.NHDrill.open(), "Practice and checking"],
