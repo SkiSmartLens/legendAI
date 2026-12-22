@@ -385,10 +385,46 @@ pub fn rtf_to_text(bytes: &[u8]) -> String {
     out
 }
 
+/// 0.8: a Word (.docx) or other Office file from its parts (path inside the file, XML text), as the page
+/// builds them (docx.js). Only the parts an Office file has are taken, so nothing else can be packed in.
+pub fn office_zip(parts: &[(String, String)]) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    const OK: &[&str] = &["[Content_Types].xml", "_rels/.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/_rels/document.xml.rels", "docProps/core.xml"];
+    if parts.is_empty() || parts.len() > OK.len() {
+        return Err("Nothing to save.".into());
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (path, text) in parts {
+            if !OK.contains(&path.as_str()) {
+                return Err(format!("`{path}` isn't part of a Word file."));
+            }
+            z.start_file(path.as_str(), opts).map_err(|e| e.to_string())?;
+            z.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        z.finish().map_err(|e| e.to_string())?;
+    }
+    Ok(buf.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn office_zip_reads_back_as_a_word_file() {
+        let doc = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Plants &amp; light</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Blue works </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>best</w:t></w:r></w:p></w:body></w:document>"#;
+        let ct = r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+        let bytes = office_zip(&[("[Content_Types].xml".into(), ct.into()), ("word/document.xml".into(), doc.into())]).unwrap();
+        let got = read("notes.docx", &bytes).unwrap();
+        assert!(got.text.contains("Plants & light"), "{}", got.text);
+        assert!(got.text.contains("Blue works best"), "{}", got.text);
+        assert!(office_zip(&[("word/evil.exe".into(), "x".into())]).is_err());
+        assert!(office_zip(&[]).is_err());
+    }
 
     fn make_zip(files: &[(&str, &str)]) -> Vec<u8> {
         let mut buf = std::io::Cursor::new(Vec::new());

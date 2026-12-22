@@ -1122,7 +1122,7 @@ function addBubble(role, text, file, opts = {}) {
     window.nhAnswerActions?.(actions, bubble, text); // canvas.js: Open in canvas
     // 0.8: the rarer things to do with an answer, in one "More" menu: Use in a workflow (workflows.js),
     // Remember in project (projectspage.js).
-    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || []), ...(window.NHSaved?.answerItems(bubble) || []), ...(window.NHCheck?.answerItems(bubble) || [])];
+    const more = [...(window.NHWorkflows?.answerItems(bubble) || []), ...(window.NHProjects?.answerItems(bubble) || []), ...(window.NHChatNotes?.answerItems(bubble) || []), ...(window.NHSaved?.answerItems(bubble) || []), ...(window.NHCheck?.answerItems(bubble) || []), ...(window.NHDocx?.answerItems(bubble) || [])];
     if (more.length && window.NHShell?.popMenu) {
       const mb = document.createElement("button");
       mb.type = "button";
@@ -3212,6 +3212,8 @@ $("chat-menu-btn").onclick = (e) => { e.stopPropagation(); $("chat-menu").hidden
 $("chat-menu").addEventListener("click", (e) => e.stopPropagation());
 $("cm-export").onclick = () => { closeChatMenu(); exportChat(); };
 $("cm-export-html").onclick = () => { closeChatMenu(); exportChatHtml(); };
+$("cm-export-docx").hidden = !invoke || WEB; // 0.8: docx.js (the app packs the file)
+$("cm-export-docx").onclick = () => { closeChatMenu(); window.NHDocx?.save(fileNameFor(current.title, "docx"), NHDocx.fromChat(current)); };
 $("cm-copy").onclick = async () => { const ok = await copyText(chatAsMarkdown(current)); closeChatMenu(); setToast(ok ? "Chat copied" : "Couldn't copy"); };
 $("cm-delete").onclick = () => { closeChatMenu(); if (chats.includes(current)) deleteChat(current.id); };
 $("cm-workflow").onclick = () => { closeChatMenu(); window.NHWorkflows?.fromChat(current); }; // 0.8: workflows.js

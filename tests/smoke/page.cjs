@@ -98,6 +98,7 @@ const invoke = async (cmd, args = {}) => {
     case "save_text_file": calls.saved = args; return true;
     case "folder_list": return [{ path: "/home/me/docs", name: "docs", files: 3 }];
     case "folder_new_files": return calls.newFiles ? calls.newFiles.splice(0) : [];
+    case "save_office_file": calls.office = args; return true;
     case "web_page": calls.pages = (calls.pages || 0) + 1; return "Blue whales are the largest animals ever known. They can be thirty metres long and weigh as much as two hundred tonnes.";
     case "folder_search": return [{ rel: "notes/sea.md", line: 3, kind: "text", text: "The blue whale is the largest animal.", score: 1 }];
     default: return null;
@@ -1303,6 +1304,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     run(`openChat(${JSON.stringify(two[1])})`);
     check($("#prompt").value === "typed in a new chat", "text typed in an empty new chat goes along");
     $("#prompt").value = "";
+  }
+  // Word documents: an answer and a whole chat
+  {
+    const md = "# Plan\n\nSome **bold** and *italic* text with `code` and a [link](https://example.org/a?b=1&c=2).\n\n- one\n- two\n  - nested\n\n1. first\n2. second\n\n| Name | Count |\n|---|---|\n| A & B | 3 |\n\n> a quote\n\n```js\nconst x = 1 < 2;\n```\n\nLast line\nwith a break.";
+    const parts = w.NHDocx.doc("Plan").markdown(md).parts();
+    const bad = parts.filter(([, x]) => new w.DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length).map(([n]) => n);
+    check(parts.length === 7 && !bad.length, "a Word document's parts are well-formed XML: " + (bad.join(", ") || "all"));
+    fs.writeFileSync("/tmp/nh-docx-parts.json", JSON.stringify(parts));
+    $("#cm-export-docx").click();
+    await sleep(50);
+    check(calls.office && /\.docx$/.test(calls.office.name) && calls.office.parts.some(([n, x]) => n === "word/document.xml" && /<w:t xml:space="preserve">You<\/w:t>/.test(x)), "the chat menu exports the chat as a Word document: " + (calls.office?.name || "none"));
   }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));

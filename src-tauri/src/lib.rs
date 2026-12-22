@@ -1169,6 +1169,18 @@ async fn save_text_file(app: AppHandle, name: String, text: String) -> Result<bo
     Ok(true)
 }
 
+/// 0.8: save a Word file the page made (docx.js): its parts are packed here (docs.rs office_zip).
+#[tauri::command]
+async fn save_office_file(app: AppHandle, name: String, parts: Vec<(String, String)>) -> Result<bool, String> {
+    let bytes = docs::office_zip(&parts)?;
+    let safe: String = name.chars().map(|c| if r#"/\:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let picked = app.dialog().file().set_file_name(&safe).blocking_save_file();
+    let Some(path) = picked else { return Ok(false) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save the file: {e}"))?;
+    Ok(true)
+}
+
 // ---------------- browser extension (side panel) ----------------
 
 /// Turns the local API on and opens its small chat page (where the extension gets connected)
@@ -1471,6 +1483,7 @@ pub fn run() {
             browser_open,
             browser_new_key,
             save_text_file,
+            save_office_file,
             docs::read_document,
             store::store_load,
             store::store_save,
