@@ -1278,6 +1278,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(20);
     check(!!w.document.querySelector(".msg.flash-row"), "picking one shows it");
   }
+  // The chat menu shows what the chat's cloud answers cost
+  {
+    run(`(() => { const c = chats.find((c) => c.items.some((it) => it.role === "assistant")); const a = c.items.find((it) => it.role === "assistant"); a.route = { ...(a.route || {}), cloud: true, usage: { in: 100, out: 50, cost: 0.0042 } }; openChat(c.id); })()`);
+    await sleep(30);
+    $("#chat-menu-btn").click();
+    await sleep(20);
+    check(!$("#cm-cost")?.hidden && /Cloud answers in this chat: \d+/.test($("#cm-cost")?.textContent || ""), "the chat menu shows the chat's cloud cost: " + ($("#cm-cost")?.textContent || "none"));
+    run("closeChatMenu()");
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

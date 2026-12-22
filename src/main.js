@@ -3131,7 +3131,28 @@ async function exportChat() {
   try { await saveText(fileNameFor(current.title, "md"), chatAsMarkdown(current)); }
   catch (e) { alert("Couldn't save the chat: " + e); }
 }
+/** 0.8: what this chat's cloud answers cost, from the prices set in Models (all versions of each answer). */
+function chatCost(c) {
+  let cost = 0, n = 0, priced = false;
+  const add = (it) => {
+    const u = it?.route?.usage;
+    if (!u) return;
+    n++;
+    if (typeof u.cost === "number") { cost += u.cost; priced = true; }
+  };
+  for (const it of c.items) {
+    add(it);
+    for (const v of it.alts || []) if (Array.isArray(v)) v.forEach(add);
+  }
+  return n ? { cost, n, priced } : null;
+}
 function openChatMenu() {
+  // The chat's cloud cost, as a line at the top of its menu (only when cloud models answered in it).
+  let note = $("cm-cost");
+  const cc = chatCost(current);
+  if (!note) { note = document.createElement("p"); note.id = "cm-cost"; note.className = "menu-note"; $("chat-menu").prepend(note); }
+  note.hidden = !cc;
+  if (cc) note.textContent = cc.priced ? `Cloud answers in this chat: ${cc.n}, about $${cc.cost < 0.1 ? cc.cost.toFixed(3) : cc.cost.toFixed(2)}` : `Cloud answers in this chat: ${cc.n} (no prices set)`;
   const box = $("cm-projects");
   box.innerHTML = "";
   const opts = [{ id: undefined, name: "No project" }, ...projects];
