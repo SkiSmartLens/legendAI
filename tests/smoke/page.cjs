@@ -1022,6 +1022,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(/^- /.test(out) && !/Bulk/.test(out), "{{week}} lists this week's chats: " + out.split("\n")[0]);
     check(w.NHWorkflows.TEMPLATES.some((t) => t.name === "Weekly review"), "the Weekly review template is offered");
   }
+  // A step once for each line
+  {
+    const wf = { id: "wf-lines", name: "Lines test", steps: [
+      { type: "text", title: "List", text: "- apples\n- pears\n\n3. plums" },
+      { type: "ask", title: "Each", model: "local", eachLine: true, prompt: "Say one thing about {{item}}" },
+    ] };
+    w.NHWorkflows.flows.push(wf);
+    const before = calls.filter(([c]) => c === "engine_fetch").length;
+    await w.NHWorkflows.start(wf, "");
+    await sleep(900);
+    const sent = calls.filter(([c]) => c === "engine_fetch").slice(before).map(([, a]) => a.body || "");
+    check(sent.length === 3 && /apples/.test(sent[0]) && /pears/.test(sent[1]) && /plums/.test(sent[2]), "an ask step runs once for each line: " + sent.length);
+    w.NHWorkflows.flows.splice(w.NHWorkflows.flows.indexOf(wf), 1);
+    w.NHShell.go("chat");
+    await sleep(30);
+  }
   // Ctrl 1-6 open the sections
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "4", code: "Digit4", ctrlKey: true, bubbles: true }));
   await sleep(100);

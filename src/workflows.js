@@ -1,5 +1,6 @@
 // New Horizon 0.8: workflows (roadmap Stage 4).
-// A workflow is a saved list of steps that run one after another, each one visible:
+// A workflow is a saved list of steps that run one after another, each one visible (an ask step can also run
+// once for each line of the step before, with {{item}}):
 //   ask      ask a model (this computer, a cloud model, or let New Horizon pick), with a prompt that can
 //            use {{input}} (what you typed when starting it), {{previous}} and {{step N}} (earlier results);
 //            "once for each file" asks about each file of the last files step on its own ({{file}}, {{name}}),
@@ -230,6 +231,24 @@
   }
 
   async function askStep(step, run, i, signal) {
+    // 0.8: once for each line of the step before (a list of topics, names, questions): {{item}} is the line.
+    if (step.eachLine) {
+      let prev = "";
+      for (let k = i - 1; k >= 0; k--) if (run.steps[k].output != null && run.def?.[k]?.type !== "check") { prev = String(run.steps[k].output); break; }
+      const items = prev.split("\n").map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter((l) => l.length > 1).slice(0, 30);
+      if (!items.length) throw new Error("\"Once for each line\" needs a list in the step before it, one item per line.");
+      const outs = [];
+      for (const [n, item] of items.entries()) {
+        if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+        run.steps[i].note = `Line ${n + 1} of ${items.length}: ${item.slice(0, 60)}`;
+        redrawRun();
+        const one = { ...step, eachLine: false, filled: true, prompt: fill(step.prompt, run, i).replace(/\{\{\s*item\s*\}\}/gi, () => item) };
+        outs.push(await askStep(one, run, i, signal));
+      }
+      run.steps[i].note = `${items.length} line${items.length > 1 ? "s" : ""}`;
+      if (!outs.some((o) => o.includes("\n"))) return outs.join("\n");
+      return outs.map((o, n) => `### ${items[n]}\n${o}`).join("\n\n");
+    }
     if (step.each) {
       let files = null;
       for (let k = i - 1; k >= 0 && !files; k--) if (run.steps[k].files) files = run.steps[k].files;
@@ -839,6 +858,13 @@
       const t = el("div"); t.append(el("b", null, "Once for each file"), el("span", null, "Asks about each file of the Read files step on its own: {{file}} is the file's text, {{name}} its name. Results are joined, one per line."));
       l.append(cb, t);
       c.appendChild(l);
+      const l2 = el("label", "switch-row");
+      const cb2 = el("input"); cb2.type = "checkbox"; cb2.checked = !!s.eachLine;
+      cb2.onchange = () => { s.eachLine = cb2.checked || undefined; if (cb2.checked) { s.each = undefined; cb.checked = false; } };
+      cb.addEventListener("change", () => { if (cb.checked) { s.eachLine = undefined; cb2.checked = false; } });
+      const t2 = el("div"); t2.append(el("b", null, "Once for each line"), el("span", null, "Asks once for each line of the step before (a list of topics, names or questions, up to 30): {{item}} is the line. Results are joined."));
+      l2.append(cb2, t2);
+      c.appendChild(l2);
     } else if (s.type === "text") {
       text("text", "Text, e.g. {{input}}\n{{previous}}", true);
     } else if (s.type === "web") {
