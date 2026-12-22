@@ -175,6 +175,9 @@ Extensions, each a full page.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
 - **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
+- **Solve a triangle** (Go anywhere): any three of the sides and angles, with at least one side, and New Horizon
+  finds the rest with the Law of Sines or Cosines, both triangles in the ambiguous case (or why none fits), the area,
+  perimeter and type, and a drawing to scale.
 - **Systems of equations** (Go anywhere): two to four linear equations, solved exactly with fractions: one solution,
   none, or infinitely many written with a free variable.
 - **Fit a line or curve to data** (Go anywhere): x, y pairs in, the best linear, quadratic and exponential fits out,

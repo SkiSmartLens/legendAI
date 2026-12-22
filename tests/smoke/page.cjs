@@ -2018,11 +2018,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Solve a triangle: Law of Sines and Cosines, the ambiguous case
+    {
+      const N = { a: null, b: null, c: null, A: null, B: null, C: null };
+      const two = w.NHTri.solve({ ...N, a: 6, b: 8, A: 30 }), sss = w.NHTri.solve({ ...N, a: 3, b: 4, c: 5 }), none = w.NHTri.solve({ ...N, a: 3, b: 8, A: 30 });
+      check(two.solutions.length === 2 && Math.abs(two.solutions[0].B - 41.81) < 0.01 && Math.abs(two.solutions[1].c - 2.456) < 0.001 && /ambiguous/.test(two.how), "two sides and an angle across can give two triangles");
+      check(Math.abs(sss.solutions[0].C - 90) < 1e-9 && w.NHTri.kind(sss.solutions[0]) === "right, scalene" && !none.solutions.length && /too short/.test(none.none), "three sides give the angles; a side too short gives none");
+      const t = w.NHTri.open({ a: "5", b: "7", C: "60°" });
+      check(t && /c = /.test(t.out.textContent) && /6\.245/.test(t.out.textContent) && t.out.querySelector(".tri-svg polygon") && /Area 15\.16/.test(t.out.textContent), "the triangle panel solves what's filled in and draws it: " + t?.out.textContent);
+      t.boxes.c.value = "2√3"; t.go.click();
+      check(/exactly three/.test(t.out.textContent), "four values are turned down");
+      t.close();
+    }
     // Math tools: every offline math tool in one list, and from the Tools menu
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 10 && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 11 && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.list.querySelectorAll("button")[5].click();
       check(!w.document.querySelector(".mathtools-panel") && w.document.querySelector(".seq-panel"), "picking one opens it");
       w.document.querySelector(".seq-panel .close").click();
