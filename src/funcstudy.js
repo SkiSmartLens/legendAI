@@ -332,7 +332,12 @@
       catch (e) { out.append(el("dd", "msg-line", `New Horizon couldn't read it: ${e?.message || e}`)); return; }
       for (const [k, val] of res.facts) out.append(el("dt", null, k), el("dd", null, val));
       // The graph, from graph.js (its own reader: drawn only when it can read the function too).
-      const html = window.NHGraph?.block?.(`y = ${res.v === "x" ? res.text : res.text.replace(new RegExp(`\\b${res.v}\\b`, "g"), "x")}`);
+      let text = res.text;
+      if (res.v !== "x") { // 3t^2 + 2t -> 3x^2 + 2x (graph.js reads in x), not the t in tan
+        const found = window.NHGraph?.letters?.(text, null);
+        text = found && found.names.length === 1 && found.names[0] === res.v ? window.NHGraph.letters(text, { [res.v]: "x" }).text : null;
+      }
+      const html = text && window.NHGraph?.block?.(`y = ${text}`, { sliders: false });
       if (html) pic.innerHTML = html;
       foot.append(el("p", "msg-line", "Found numerically between -60 and 60 (end behaviour further out), so check a surprising answer by hand."));
       if (typeof els === "object" && els.prompt) {

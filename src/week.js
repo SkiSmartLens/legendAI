@@ -5,12 +5,15 @@
   const KEY = "nh-week", FOCUS = "nh-focus-log";
   const day = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+  /** The counts, or null when what's kept can't be read (then nothing is written over it). */
+  const readOwn = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; } };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
   /** Count something done today: "cards" (a flashcard graded), "drill" (a problem's first try; right or not). */
   function log(kind, right) {
     try {
-      const all = read(KEY);
+      const all = readOwn();
+      if (!all) return;
       const k = day();
       const d = all[k] && typeof all[k] === "object" ? all[k] : {};
       if (kind === "cards") d.cards = (Number(d.cards) || 0) + 1;

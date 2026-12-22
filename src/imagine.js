@@ -146,7 +146,7 @@ const IMG_GENERIC = "picture|image|pic|photo|photograph|drawing|painting|illustr
 const IMG_NOT_A_SUBJECT = /^(out|up|on|from|in|conclusions?|attention|lots|a (plan|comparison|parallel|distinction|line|conclusion|blank)|the (line|conclusion|curtains))\b/i;
 // Math to draw (a graph, a chart): the graph tools do it. Not used after "a picture of", and only clear
 // math phrases, since a table, a plot of land or a snowy slope are pictures.
-const IMG_MATH = /^(?:an? |the |my )?(?:graphs?|charts?|number lines?|parabolas?|functions?|equations?|axes|diagram of|venn diagram|histogram|box plot|scatter ?plot|free[- ]body diagram|unit circle|plots? of (?:y|f|the (?:function|equation|data|points))|tables? of values|slope fields?|the slope of)\b|^(?:y|f\s*\(\s*x\s*\))\s*=/i;
+const IMG_MATH = /^(?:an? |the |my )?(?:graphs?|charts?|number lines?|parabolas?|functions?|equations?|axes|diagram of|venn diagram|histogram|box plot|scatter ?plot|free[- ]body diagram|unit circle|plots? of (?:y\b|f\b|x\b|[\d(|-]|(?:sin|cos|tan|ln|log|sqrt|abs|e\^)|the (?:function|equation|data|points|graph))|tables? of values|slope fields?|the slope of)\b|^(?:y|f\s*\(\s*x\s*\))\s*=/i;
 
 /**
  * The picture description in a message that asks for a picture, or null.

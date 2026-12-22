@@ -53,7 +53,6 @@
   /** How a card went: "again", "hard", "good" or "easy". */
   function grade(c, how, now = Date.now()) {
     c.seen = (c.seen || 0) + 1;
-    window.NHWeek?.log("cards");
     c.last = now;
     if (how === "again") { c.box = 1; c.due = now + 10 * 60000; c.lapses = (c.lapses || 0) + 1; }
     else if (how === "hard") { c.box = Math.max(1, c.box || 0); c.due = now + DAY; }
@@ -97,6 +96,7 @@
     const c = queue.shift();
     if (!c) return;
     grade(c, how);
+    window.NHWeek?.log("cards"); // Your week (week.js)
     if (how === "again") queue.push(c); else doneCount++;
     shown = false;
     store().then((ok) => { if (!ok && typeof setToast === "function") setToast("Your progress couldn't be kept just now.", 5000); });

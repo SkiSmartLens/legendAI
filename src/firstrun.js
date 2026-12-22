@@ -16,7 +16,7 @@
   /** Any model on this computer: the starter, or one downloaded meanwhile from Models. */
   const ready = () => starter()?.installed ? starter() : models.find((m) => m.installed);
 
-  function show(text, retry) {
+  function show(text, retry, again) {
     setStatus(retry ? "error" : "starting", text);
     const p = $("empty-text");
     if (p) p.textContent = retry ? text : "New Horizon is downloading its AI. This happens once, and after that everything runs on this computer, offline.";
@@ -31,7 +31,7 @@
     if (b) {
       b.hidden = !retry;
       b.textContent = retry || "";
-      b.onclick = () => { b.hidden = true; queueDownloads([STARTER]); tick(); };
+      b.onclick = () => { b.hidden = true; if (again) again(); else queueDownloads([STARTER]); tick(); };
     }
     // 0.8: no need to wait: a cloud model with your own key can answer while the download goes on.
     let c = $("firstrun-cloud");
@@ -71,7 +71,10 @@
       doneTicks++;
       if (doneTicks % 7 === 0 && typeof loadModels === "function") loadModels().catch(() => {});
       if (doneTicks < 40) return show("Getting ready…");
-      return show("The download finished, but New Horizon couldn't read its models yet.", "Try again");
+      return show("The download finished, but New Horizon couldn't read its models yet.", "Try again", () => {
+        doneTicks = 0;
+        if (typeof loadModels === "function") loadModels().catch(() => {});
+      });
     }
     doneTicks = 0;
     // Stopped: paused from the sidebar, or an error (a lost connection resumes by itself, setup.js).
@@ -88,7 +91,8 @@
     handle(info) {
       if (!info?.needs_model) return false;
       if (info.starter && !isDownloading(STARTER)) STARTER = info.starter;
-      if (timer || starting) return true;
+      if (timer) return true;
+      if (starting) return false; // the first start itself failed: main.js shows the engine's error
       if (saved == null) saved = $("empty-text")?.textContent ?? "";
       if (!ready() && !isDownloading(STARTER)) queueDownloads([STARTER]);
       tick();
