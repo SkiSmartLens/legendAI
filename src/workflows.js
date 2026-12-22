@@ -132,6 +132,23 @@
       ],
     },
     {
+      name: "Translate a document", description: "Translates the documents you pick, keeping their headings and lists, and saves each as a Word document.", inputLabel: "Into which language?",
+      steps: [
+        { type: "files", title: "Pick the documents", source: "pick" },
+        { type: "ask", title: "Translate each", model: "auto", each: true, prompt: "Translate the document below into {{input}}. Keep its headings, lists and tables as Markdown, translate everything (titles too), and add nothing of your own.\n\nDocument \"{{name}}\":\n{{file}}" },
+        { type: "approve", title: "Check the translation" },
+        { type: "save", title: "Save as Word", to: "file", name: "translation.docx" },
+      ],
+    },
+    {
+      name: "Essay feedback", description: "Reads an essay and gives feedback like a teacher would: what works, what to fix first, and line-level notes. It doesn't rewrite it for you.", inputLabel: "What is the assignment? (optional)",
+      steps: [
+        { type: "files", title: "Pick the essay", source: "pick" },
+        { type: "ask", title: "Give feedback", model: "auto", prompt: "You are a helpful, honest writing teacher. The assignment: {{input}}\n\nGive feedback on the essay below, without rewriting it:\n\n## What works\n2 or 3 points.\n\n## Fix these first\nThe 3 most important problems (argument, structure, evidence), each with a concrete suggestion.\n\n## Line by line\nUp to 8 specific sentences quoted, with what to change and why.\n\n## Score\nA fair score out of 10 with one sentence on why.\n\nEssay:\n{{previous}}" },
+        { type: "save", title: "Save as a chat", to: "chat" },
+      ],
+    },
+    {
       name: "Lecture notes", description: "Writes down a recording (a lecture, a meeting) on this computer, then makes clear notes, the key terms and a few questions to check yourself.", inputLabel: "",
       steps: [
         { type: "files", title: "Pick the recording", source: "pick" },
