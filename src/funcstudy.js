@@ -353,6 +353,30 @@
     return { box, go, out, close };
   }
 
+  /**
+   * For a question about one function (its asymptotes, domain, zeros…): what Study works out, as a note that
+   * goes with the question, so even a small model gets the facts right. "" when there's nothing to add.
+   */
+  const ASKS_ABOUT = /\b(asymptot|domain|zeros?\b|roots?\b|x-?intercepts?|y-?intercepts?|intercepts?\b|holes?\b|end behaviou?r|turning points?|local (?:max|min)|relative (?:max|min)|maxim|minim|increasing|decreasing|even or odd|odd or even|symmetr|discontinu)/i;
+  const DEF = /(?:\b[a-zA-Z]\s*\(\s*x\s*\)|\by)\s*=\s*([^\n?;]+)/g;
+  const CODE_LIKE = /```|\b(?:def|function|return|print|const|let|var|import)\b|[{};]\s*$/m;
+  function noteFor(text) {
+    const t = String(text || "");
+    if (t.length > 2000 || !ASKS_ABOUT.test(t) || CODE_LIKE.test(t)) return "";
+    const defs = [...t.matchAll(DEF)];
+    const named = t.match(/(?:\b[a-zA-Z]\s*\(\s*x\s*\)|\by)\s*=/g) || [];
+    // None, or several functions (f and g, f(g(x))): left to the model.
+    if (defs.length !== 1 || named.length !== 1 || /\b[a-zA-Z]\s*\(\s*[a-zA-Z]\s*\(/.test(t)) return "";
+    // The expression ends where the words start again ("… = x^2/(x - 1). Find its asymptotes").
+    let expr = defs[0][1].split(/\.\s|\.$|,\s+(?=[a-z]{2,})|\s(?=(?:and|find|what|where|is|are|for|then|please|show|state|give|list|determine)\b)/i)[0].trim();
+    expr = expr.replace(/[.,:]+$/, "").replace(/^\$+|\$+$/g, "").trim();
+    if (!expr || expr.length > 200) return "";
+    let res;
+    try { res = study(expr); } catch { return ""; }
+    const facts = res.facts.map(([k, v]) => `${k}: ${v}`).join("; ");
+    return `(Worked out on this computer for f(${res.v}) = ${res.text}, numerically between -${R} and ${R} (end behaviour further out), for checking: ${facts}. If your own working gives something else, recheck it before you answer.)`;
+  }
+
   // "Study" under a graph in an answer (graph.js) opens it here.
   document.body.classList.add("nh-func");
   document.addEventListener("click", (e) => {
@@ -362,5 +386,5 @@
     open(`f(x) = ${b.getAttribute("data-eq") || ""}`);
   });
 
-  window.NHFunc = { study, open };
+  window.NHFunc = { study, open, noteFor };
 })();

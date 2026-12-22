@@ -168,7 +168,8 @@ Extensions, each a full page.
 - **Study a function** (Go anywhere): type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out its domain, zeros,
   y-intercept, holes, vertical, horizontal and slant asymptotes, end behaviour, turning points, where it goes up
   and down, and whether it's even or odd, with a graph. Found numerically on this computer, without a model; Ask
-  how to find these asks the model to show the steps by hand.
+  how to find these asks the model to show the steps by hand. A question in the chat about one function's
+  asymptotes, domain, zeros or turning points carries these facts to the model, so even a small one gets them right.
 - **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out
   on this computer. Very long and one-sentence paragraphs are pointed out; pick one to jump there.
 - **Style** (canvas): wordy phrases with the shorter way ("due to the fact that" → "because"), filler words,

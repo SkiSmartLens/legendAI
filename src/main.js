@@ -1497,6 +1497,9 @@ function chatMessages() {
   const asked = current.items[current.items.length - 1];
   const mathNote = lastQ?.role === "user" && asked?.role === "user" && typeof lastQ.content === "string" ? window.NHMath?.noteFor(asked.content) : "";
   if (mathNote) msgs[msgs.length - 1] = { ...lastQ, content: `${lastQ.content}\n\n${mathNote}` };
+  // 0.8: a question about one function (its asymptotes, domain, zeros) carries what Study works out (funcstudy.js)
+  const funcNote = lastQ?.role === "user" && asked?.role === "user" && typeof lastQ.content === "string" ? window.NHFunc?.noteFor(asked.content) : "";
+  if (funcNote) { const q = msgs[msgs.length - 1]; msgs[msgs.length - 1] = { ...q, content: `${q.content}\n\n${funcNote}` }; }
   if (!window.NHVision) return fitContext(withEffortNote(msgs));
   return NHVision.toParts(fitContext(withEffortNote(NHVision.prepare(msgs)))); // pictures as image_url parts
 }
