@@ -102,6 +102,21 @@
         return wrap(`$${fmt(p)} at ${m[2]}% compounded ${m[3].toLowerCase()} for ${m[4]} years`, `the balance is $${fmt(res.value)} (${n ? `A = P(1 + r/n)^(nt) with n = ${n}` : "A = Pe^(rt)"}; a different day count, like 360 days, changes it slightly)`);
       } catch { return ""; }
     },
+    // Logarithms: "expand log_2(8x^3/y)", "condense 2ln(x) + ln(y) - 3ln(z)", "write ... as a single logarithm"
+    (t) => {
+      if (!window.NHLogs) return "";
+      // Words after the log ("expand logging levels") aren't math: three letters in a row, functions aside.
+      const wordy = (x) => /[a-z]{3,}/i.test(x.replace(/ln|log|sqrt|cbrt/gi, " "));
+      let m = /\b(?:expand|expanding)\b(?:\s+the\s+(?:logarithm|log|expression))?\s*:?\s+((?:ln|log)[^=<>?!]*?)\s*(?:[.?!]\s*)?$/i.exec(t);
+      if (m && !wordy(m[1])) {
+        try { const r = NHLogs.expand(m[1]); return wrap(r.before, `expanded, it's ${r.pretty}${r.note ? ` (${r.note.replace(/^This holds/, "holds").replace(/\.$/, "")})` : ""}`); } catch { return ""; }
+      }
+      m = /\b(?:condense|combine)\b(?:\s+the\s+(?:logarithms|logs|expression))?\s*:?\s+([-+(\d\s]*(?:ln|log)[^=<>?!]*?)(?:\s+(?:into|as)\s+(?:a\s+single|one)\s+(?:logarithm|log))?\s*(?:[.?!]\s*)?$/i.exec(t) || /\b(?:write|express)\s+([-+(\d\s]*(?:ln|log)[^=<>?!]*?)\s+as\s+(?:a\s+single|one)\s+(?:logarithm|log)\s*(?:[.?!]\s*)?$/i.exec(t);
+      if (m && !wordy(m[1])) {
+        try { const r = NHLogs.condense(m[1]); return wrap(r.before, `as one log, it's ${r.pretty}${r.value != null && Math.abs(r.value - Math.round(r.value)) < 1e-9 ? ` = ${Math.round(r.value)}` : ""}`); } catch { return ""; }
+      }
+      return "";
+    },
     // Identities: "verify the identity sin^2(x) + cos^2(x) = 1", "is (1 - cos 2x)/2 = sin^2 x an identity?"
     (t) => {
       if (!window.NHIdentity) return "";
