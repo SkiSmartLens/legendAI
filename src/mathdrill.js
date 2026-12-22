@@ -104,6 +104,32 @@
       if (Math.random() < 0.5) return { q: `f(x) = sqrt(x${lin(-a)}). Its domain is x ≥ what number?`, answers: [a], shown: `x ≥ ${a}`, how: "What's under a square root can't be negative: set it ≥ 0.", single: true };
       return { q: `f(x) = 1/(x${lin(-a)}). Which x value is left out of its domain?`, answers: [a], shown: `x ≠ ${a}`, how: "A fraction can't have 0 on the bottom.", single: true };
     } },
+    remainder: { name: "Remainder Theorem", make() {
+      const a = nz(-3, 3), b = ri(-6, 6), c = ri(-9, 9), d = ri(-9, 9), k = nz(-4, 4);
+      const v = a * k ** 3 + b * k * k + c * k + d;
+      return { q: `What is the remainder when ${coef(a, "x^3")}${plusTerm(b, "x^2")}${plusTerm(c, "x")}${lin(d)} is divided by x${lin(-k)}?`, answers: [v], shown: String(v), how: `By the Remainder Theorem it's f(${k}): put ${k} in for x (or use synthetic division with ${k}).`, single: true };
+    } },
+    ratzeros: { name: "Rational zeros", make() {
+      const rs = new Set(); while (rs.size < 3) rs.add(ri(-5, 5));
+      const [p, q, r] = [...rs].sort((x, y) => x - y);
+      // (x - p)(x - q)(x - r) = x^3 - (p+q+r)x^2 + (pq+pr+qr)x - pqr
+      const b = -(p + q + r), c = p * q + p * r + q * r, d = -p * q * r;
+      return { q: `Find all the zeros of f(x) = x^3${plusTerm(b, "x^2")}${plusTerm(c, "x")}${lin(d)}. (They're whole numbers.)`, answers: [p, q, r], shown: `x = ${p}, ${q} and ${r}`, how: "Try the factors of the last number (±p) in f until one gives 0, divide it out with synthetic division, then factor the quadratic left." };
+    } },
+    arithmetic: { name: "Arithmetic sequences", make() {
+      const a1 = ri(-10, 12), d = nz(-6, 7), n = ri(8, 30);
+      const seq = [0, 1, 2, 3].map((i) => a1 + i * d).join(", ");
+      if (Math.random() < 0.5) return { q: `An arithmetic sequence starts ${seq}, … What is term ${n}?`, answers: [a1 + (n - 1) * d], shown: String(a1 + (n - 1) * d), how: `aₙ = a₁ + (n - 1)d with a₁ = ${a1} and d = ${d}.`, single: true };
+      const sum = (n * (2 * a1 + (n - 1) * d)) / 2;
+      return { q: `An arithmetic sequence starts ${seq}, … What is the sum of the first ${n} terms?`, answers: [sum], shown: String(sum), how: `Sₙ = n/2 · (2a₁ + (n - 1)d) with a₁ = ${a1} and d = ${d}.`, single: true };
+    } },
+    geometric: { name: "Geometric sequences", make() {
+      const a1 = nz(-5, 5), r = pick([2, 3, -2, -3, 2, 3]), n = ri(5, 8);
+      const seq = [0, 1, 2].map((i) => a1 * r ** i).join(", ");
+      if (Math.random() < 0.5) return { q: `A geometric sequence starts ${seq}, … What is term ${n}?`, answers: [a1 * r ** (n - 1)], shown: String(a1 * r ** (n - 1)), how: `aₙ = a₁ · r^(n - 1) with a₁ = ${a1} and r = ${r}.`, single: true };
+      const sum = (a1 * (1 - r ** n)) / (1 - r);
+      return { q: `A geometric sequence starts ${seq}, … What is the sum of the first ${n} terms?`, answers: [sum], shown: String(sum), how: `Sₙ = a₁(1 - rⁿ)/(1 - r) with a₁ = ${a1} and r = ${r}.`, single: true };
+    } },
   };
 
   /** Reads an answer: "x = 3 or x = -2", "3, -2", "2/3", "none" → {values: [numbers], none} or null. */

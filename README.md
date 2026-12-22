@@ -166,7 +166,8 @@ Extensions, each a full page.
 - **Math practice** (Go anywhere): precalculus problems made up on this computer and checked there as you answer:
   linear equations, quadratics by factoring, evaluating, composing and inverting functions, vertical and
   horizontal asymptotes, holes, exponential equations, logarithms, domains, unit-circle values (answered exactly,
-  like √3/2) and degrees and radians, or a mix. A wrong answer can be tried again,
+  like √3/2), degrees and radians, the Remainder Theorem, rational zeros, and arithmetic and geometric sequences,
+  or a mix. A wrong answer can be tried again,
   shown with how to get it, or taken to the chat for a hint that doesn't give it away.
 - **Find literary devices** (Go anywhere): paste a poem or passage for similes, alliteration, anaphora, repetition,
   rhetorical questions and sound words, found by their patterns on this computer. What each one does is yours to say;

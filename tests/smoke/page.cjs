@@ -2104,6 +2104,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(wp && wp.querySelectorAll(".week-day").length === 7 && /Thursday|Monday|Tuesday|Wednesday|Friday|Saturday|Sunday/.test(wp.querySelector(".week-day").getAttribute("aria-label")), "the week panel shows 7 days");
     wp.querySelector(".close").click();
     w.localStorage.removeItem("nh-focus-log"); w.localStorage.removeItem("nh-week");
+    for (const k of ["remainder", "ratzeros", "arithmetic", "geometric"]) {
+      const d2 = w.NHDrill.open(k);
+      const p2 = d2.problem;
+      d2.box.value = p2.answers.map(String).join(", "); d2.check.click();
+      check(/^Right/.test(d2.out.textContent) && p2.answers.every(Number.isFinite), `${k}: its own answer is marked right (${p2.q})`);
+      d2.close();
+    }
+    w.localStorage.removeItem("nh-week");
   }
   // Study a function: domain, zeros, asymptotes and turning points, found on this computer, with a graph
   {
