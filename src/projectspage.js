@@ -429,7 +429,12 @@
     const rep = el("button", "btn-outline small", "Save a report"); rep.type = "button";
     rep.title = "A readable summary of the project (instructions, tasks, memory, files and chats) as a Markdown file, to share or print";
     rep.onclick = () => saveText(`${p.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "project"} report.md`, report(p)).catch((e) => alert(e));
-    top.append(chat, all, rep, exp, arch, del);
+    // 0.8: the same report as a Word document (docx.js), in the app
+    const repW = el("button", "btn-outline small", "Report as Word"); repW.type = "button";
+    repW.title = "The project's report as a .docx file for Word, Google Docs or Pages";
+    repW.hidden = !window.NHDocx || !window.__TAURI__?.core?.invoke || !!window.NH_WEB;
+    repW.onclick = () => NHDocx.save(`${p.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "project"} report.docx`, NHDocx.doc(`${p.name} report`).markdown(report(p)));
+    top.append(chat, all, rep, repW, exp, arch, del);
     body.appendChild(top);
     if (p.archived) body.appendChild(el("p", "msg-line", "This project is archived. Its chats, files and memory are kept."));
     // Ask this project (knowledge.js): one answer from its chats, memory and files, with sources.
