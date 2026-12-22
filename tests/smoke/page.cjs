@@ -2207,6 +2207,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.document.querySelectorAll(".pop-menu .menu-item")[i].click();
     const ta = $("#canvas-text");
     check(ta.value.slice(ta.selectionStart, ta.selectionEnd) === "was lost", "picking one selects it");
+    {
+      const essay = "Gatsby's parties hide his loneliness.\n\nIn chapter one, Nick is new to West Egg. He has no friends.\n\nThe parties are loud and full of strangers who never knew Gatsby.\n\nThe weather that summer was hot.";
+      const ps = w.NHOutline.parts("Intro sentence. Fitzgerald shows that wealth cannot buy belonging or love.\n\nGatsby buys a mansion to win belonging in Daisy's world.\n\nThe weather that summer was hot and dry.\n\nIn the end, wealth fails Gatsby and love stays out of reach.").filter((p) => p.kind === "para");
+      const tl = w.NHOutline.thesisLinks(ps);
+      check(tl && /wealth cannot buy/.test(tl.thesis) && tl.off.size === 1 && [...tl.off][0].first.startsWith("The weather") && !tl.endOff, "Outline checks each body paragraph against the thesis");
+    }
     check(w.NHStyle.check("He is open to it. She was seen by many.").map((f) => f.kind).join() === "passive", "open isn't a participle; seen is");
     {
       const essay = "As Fitzgerald writes, the light recedes (180). Critics agree (Smith 12). Others differ (Jones 4).\n\nWorks Cited\nFitzgerald, F. Scott. The Great Gatsby. Scribner, 1925.\nBrown, Ann. \u201CA Study of Light.\u201D Journal, 2001.\nSmith, John. Gatsby Now. Penguin, 2010.";
