@@ -1897,6 +1897,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(!w.document.querySelector(".math-panel") && /Step 2 doesn't follow/.test($("#prompt").value) && /don't give me the final answer/.test($("#prompt").value), "Ask why puts a hint request in the message box");
     $("#prompt").value = ""; $("#prompt").dispatchEvent(new w.Event("input"));
   }
+  // Focus sessions: a timer in the sidebar, the end written in the project, the task marked done from there
+  {
+    run("projects.push({ id: 'pf', name: 'Essay', files: [], memory: [], tasks: [{ id: 't1', text: 'Outline the essay', done: false }], activity: [] })");
+    w.NHFocus.start(25, { project: "pf", task: "t1" });
+    const fb = w.document.querySelector(".sidebar .focus-box");
+    check(!!fb && !fb.hidden && /Focus/.test(fb.textContent) && /24:5\d|25:00/.test(fb.textContent) && /Outline the essay/.test(fb.textContent), "a focus session shows in the sidebar: " + fb?.textContent);
+    const st = JSON.parse(w.localStorage.getItem("nh-focus")); st.end = Date.now() - 500; w.localStorage.setItem("nh-focus", JSON.stringify(st));
+    w.document.dispatchEvent(new w.Event("visibilitychange"));
+    check(/Done: 25 minutes on Outline the essay/.test(fb.textContent) && w.NHFocus.minutesToday() === 25, "its end is shown and counted: " + fb.textContent);
+    check(/Focused 25 min: Outline the essay/.test(run("projects.find((x) => x.id === 'pf').activity[0].text")), "and written in the project");
+    [...fb.querySelectorAll("button")].find((b) => b.textContent === "Mark done").click();
+    check(run("projects.find((x) => x.id === 'pf').tasks[0].done") === true && fb.hidden && !w.localStorage.getItem("nh-focus"), "Mark done finishes the task and the timer");
+    run("projects = projects.filter((x) => x.id !== 'pf')");
+    w.localStorage.removeItem("nh-focus-log");
+  }
   // Weekly backups to a folder
   {
     w.NHShell.go("knowledge");

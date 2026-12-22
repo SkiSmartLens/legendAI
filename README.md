@@ -152,6 +152,10 @@ Extensions, each a full page.
   author, title, site and date from each page and writes MLA 9, APA 7 or Chicago entries you can fix by hand. Copy
   the list, save it as a Word document with hanging indents, or press **Cite** in the canvas to put "(Doe)" or
   "(Doe, 2024)" at the cursor and the Works Cited list at the end. Sources outside a project stay on this computer.
+- **Focus sessions:** press Focus on a project's task (or Go anywhere → Start a focus session) for a 25, 45 or
+  15 minute timer in the sidebar, then a 5-minute break. The end asks for attention with a soft sound, is written
+  in the project's activity, and offers Mark done. Today's total shows under it, and it keeps running through a
+  restart.
 - **Check my math steps** (Go anywhere): write your work one step a line and New Horizon checks, on this
   computer and without a model, that each line means the same as the one before. Expressions are compared at
   numbers, and equations by their solutions, so a lost answer (dividing by x) or an added one (squaring both

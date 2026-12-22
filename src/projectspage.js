@@ -681,7 +681,12 @@
       const work = el("button", "btn-outline small", t.lesson ? "Start lesson" : "Work on it"); work.type = "button";
       work.hidden = !!t.done;
       work.onclick = (e) => { e.preventDefault(); workOn(p, t); };
-      r.append(c, g, due, work, x);
+      // 0.8: a timed focus session on this task (focus.js)
+      const focus = el("button", "btn-outline small", "Focus"); focus.type = "button";
+      focus.hidden = !!t.done || !window.NHFocus;
+      focus.title = "Time a focus session on this task";
+      focus.onclick = (e) => { e.preventDefault(); NHFocus.menu(focus, { project: p.id, task: t.id }); };
+      r.append(c, g, due, work, focus, x);
       tl.appendChild(r);
     }
     const tf = el("form", "btn-row");
