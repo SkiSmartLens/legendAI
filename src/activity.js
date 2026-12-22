@@ -11,7 +11,7 @@
   try { list = JSON.parse(localStorage.getItem(KEY) || "[]"); if (!Array.isArray(list)) list = []; } catch { list = []; }
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX))); } catch { /* full: kept for this session */ } };
 
-  /** One call: {server, tool, outcome: "allowed"|"denied"|"failed"|"lookup", chat}. */
+  /** One call: {server, tool, outcome: "allowed"|"session"|"denied"|"failed"|"lookup", chat}. */
   function log(e) {
     if (!e?.server || !e.tool) return;
     list.unshift({ server: String(e.server), tool: String(e.tool), outcome: e.outcome || "allowed", chat: e.chat || undefined, ts: Date.now() });
@@ -20,7 +20,7 @@
   }
   function clear() { list = []; store(); }
 
-  const WORDS = { allowed: "Allowed by you", denied: "Denied by you", failed: "Didn't work", lookup: "Looks things up only, so not asked" };
+  const WORDS = { allowed: "Allowed by you", session: "Allowed for this session", denied: "Denied by you", failed: "Didn't work", lookup: "Looks things up only, so not asked" };
   const name = (server) => window.nhPluginNames?.[server] || server;
 
   function when(ts) {

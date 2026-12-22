@@ -253,7 +253,10 @@
         const no = new Set();
         for (const p of projects) if (!projOk(p) && pfolders[p.id]) no.add(pfolders[p.id]);
         const cf = typeof fdLoad === "function" && typeof FOLDER_CHATS_KEY !== "undefined" ? fdLoad(FOLDER_CHATS_KEY) : {};
-        for (const c of chats) if (c.private && cf[c.id]) no.add(cf[c.id]);
+        for (const c of chats) {
+          const p = c.project ? projects.find((x) => x.id === c.project) : null;
+          if (cf[c.id] && (c.private || (p && !projOk(p)))) no.add(cf[c.id]);
+        }
         folders = folders.filter((f) => !no.has(f.path));
       }
       let left = Math.floor(room * 0.3);
@@ -293,7 +296,11 @@
     const ctx = eng.context || (eng.tools ? 8192 : 4096);
     const parts = await gather(question, Math.max(2500, Math.min(40000, Math.floor(ctx * 3.2 * 0.5))), null, route);
     if (!parts.length) return "Nothing in your chats, memory or files matches that question.";
-    const answer = await answerFrom(question, parts, signal, project, route);
+    // Sent to the cloud, the project's own files and memory were only gathered if it allows that provider,
+    // so the app is asked about it (and may ask the person) only then; here, nothing to ask.
+    const p = project ? projects.find((x) => x.id === project) : null;
+    const named = route === "local" || (p && (p.cloudOk || []).includes(route.provider)) ? project : null;
+    const answer = await answerFrom(question, parts, signal, named, route);
     const cited = [...new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].filter((n) => parts[n - 1]).sort((a, b) => a - b);
     return cited.length ? `${answer}\n\nSources:\n${cited.map((n) => `[${n}] ${parts[n - 1].name}`).join("\n")}` : answer;
   }

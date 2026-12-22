@@ -26,15 +26,19 @@
   };
   const NONE_TRAITS = Object.freeze({ qwen: false, depth: null, stop: [] });
 
+  /** A rule's words, and whether `text` has one as a whole word ("art" isn't in "start"). */
+  const ruleWords = (r) => String(r.words || "").split(",").map((w) => w.trim()).filter(Boolean);
+  const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const hasWord = (text, w) => new RegExp(`(^|[^\\p{L}\\p{N}_])${esc(w)}($|[^\\p{L}\\p{N}_])`, "iu").test(text || "");
   // 0.8: your own rules (Models → Routing): "code questions go to this model". In the automatic modes the
   // first rule that matches the question, and whose model can take it, picks the model.
   const RULE_KINDS = {
-    code: { label: "Code", test: (q) => /```|\b(code|coding|function|bug|debug|error|exception|stack trace|compile|python|javascript|typescript|rust|java|c\+\+|c#|golang|sql|regex|script|html|css|api|repo)\b/i.test(q.text || "") },
+    code: { label: "Code", test: (q) => /```|\b(code|coding|function|bug|debug|error|exception|stack trace|compile|python|javascript|typescript|rust|java|golang|sql|regex|script|html|css|api|repo)\b|\bc(?:\+\+|#)(?!\w)/i.test(q.text || "") },
     math: { label: "Math", test: (q) => /\b(solve|equation|integral|derivative|calculus|algebra|geometry|probability|statistics|matrix|proof|prove|theorem)\b|\d\s*[\^×÷]\s*\d/i.test(q.text || "") },
     writing: { label: "Writing", test: (q) => /\b(write|draft|rewrite|reword|essay|email|letter|story|poem|blog|cover letter|proofread|edit my|summari[sz]e)\b/i.test(q.text || "") },
     translate: { label: "Translation", test: (q) => /\btranslat|\b(?:in|into|to) (spanish|french|german|chinese|mandarin|japanese|korean|italian|portuguese|arabic|hindi|russian|dutch|turkish|vietnamese|polish)\b/i.test(q.text || "") },
     pictures: { label: "Questions with pictures", test: (q) => !!q.images },
-    words: { label: "Words you choose", test: (q, r) => { const t = (q.text || "").toLowerCase(); return String(r.words || "").split(",").map((w) => w.trim().toLowerCase()).filter(Boolean).some((w) => t.includes(w)); } },
+    words: { label: "Words you choose", test: (q, r) => ruleWords(r).some((w) => hasWord(q.text, w)) },
   };
   let state = (() => {
     try {
@@ -141,7 +145,7 @@
     for (const r of state.rules || []) {
       const kind = RULE_KINDS[r.kind];
       if (!kind || !kind.test(q, r)) continue;
-      const what = r.kind === "words" ? `Questions with "${String(r.words).split(",").map((w) => w.trim()).find((w) => w && (q.text || "").toLowerCase().includes(w.toLowerCase())) || r.words}"` : `${kind.label} questions`;
+      const what = r.kind === "words" ? `Questions with "${ruleWords(r).find((w) => hasWord(q.text, w)) || r.words}"` : `${kind.label} questions`;
       // Kept here even when the model here may struggle with it: the rule promises it doesn't leave.
       if (r.key === "local") return { key: null, why: `Your rule: ${what} stay on this computer${localCan ? "" : " (the model here may not manage it)"}` };
       const m = fits.find((x) => x.key === r.key);

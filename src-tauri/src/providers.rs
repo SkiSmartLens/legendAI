@@ -872,7 +872,7 @@ impl Whole {
         for tc in d.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
             let i = tc.get("index").and_then(Value::as_u64).unwrap_or(self.calls.len() as u64);
             // An index far past the calls so far is the provider's mistake (or worse): it isn't followed.
-            if i > MAX_TOOL_CALLS || i > self.calls.len() as u64 + 8 {
+            if i >= MAX_TOOL_CALLS || i > self.calls.len() as u64 + 8 {
                 continue;
             }
             let i = i as usize;
@@ -1353,6 +1353,37 @@ pub async fn provider_test(app: AppHandle, id: String, model: String) -> Result<
     Ok(format!("{} answered in {:.1} s{}", p.name, started.elapsed().as_secs_f32(), if said.is_empty() { String::new() } else { format!(": \"{said}\"") }))
 }
 
+/// About how many characters of the request a model reads: the words of its messages and tool definitions,
+/// with a picture counted as about 1,100 tokens (not its base64 size), for the input estimate when a provider
+/// sends no token counts.
+fn text_chars(body: &str) -> usize {
+    let Ok(v) = serde_json::from_str::<Value>(body) else { return body.len() };
+    let mut n = 0usize;
+    for m in v.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        match &m["content"] {
+            Value::String(t) => n += t.len(),
+            Value::Array(parts) => {
+                for part in parts {
+                    if let Some(t) = part.get("text").and_then(Value::as_str) {
+                        n += t.len();
+                    } else if part.get("image_url").is_some() || part.get("type").and_then(Value::as_str) == Some("image_url") {
+                        n += 4400;
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(tc) = m.get("tool_calls") {
+            n += tc.to_string().len();
+        }
+        n += 16;
+    }
+    if let Some(tools) = v.get("tools") {
+        n += tools.to_string().len();
+    }
+    n
+}
+
 /// The next whole line (with its newline) taken from the front of `buf`, decoded only once it's whole, so a
 /// character whose bytes came in two pieces stays one character.
 fn take_line(buf: &mut Vec<u8>) -> Option<String> {
@@ -1376,7 +1407,7 @@ async fn ask_whole(c: &reqwest::Client, p: &Provider, key: Option<&str>, model: 
             return Err(plain_error(&p.name, status, &text));
         }
         let mut t = Translator::new(p.kind);
-        t.request_chars = body.to_string().len();
+        t.request_chars = text_chars(&body.to_string());
         let mut whole = Whole::default();
         let mut buf: Vec<u8> = Vec::new();
         let mut stream = res.bytes_stream();
@@ -1487,7 +1518,8 @@ pub async fn cloud_fetch(
         let st = store.clone();
         let pid2 = pid.to_string();
         let (row, folders) = tauri::async_runtime::spawn_blocking(move || {
-            Ok::<_, String>((crate::db::row(&st, "projects", &pid2)?, crate::db::kv_get(&st, "project-folders").ok().flatten()))
+            // An unreadable folder map is an error, not "no folder": the check mustn't pass by accident.
+            Ok::<_, String>((crate::db::row(&st, "projects", &pid2)?, crate::db::kv_get(&st, "project-folders")?))
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -1517,7 +1549,7 @@ pub async fn cloud_fetch(
     let stop = open_add(id);
     let send = |v: Value| on_event.send(v).is_ok();
     let http = client()?;
-    let request_chars = body.len();
+    let request_chars = text_chars(&body);
     // Tokens used so far, kept for an answer that is stopped or breaks off (the provider bills those too).
     let partial: Mutex<Usage> = Mutex::new(Usage::default());
     let result: Result<Usage, String> = async {
@@ -1838,6 +1870,15 @@ mod tests {
         w.add(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "name": "ok", "arguments": "{}" } }] }, "finish_reason": "tool_calls" }] }));
         let d = w.done();
         assert_eq!(d["choices"][0]["message"]["tool_calls"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pictures_count_as_tokens_not_as_their_base64() {
+        let pic = "A".repeat(2_000_000);
+        let body = json!({ "messages": [{ "role": "user", "content": [{ "type": "text", "text": "What is this?" }, { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{pic}") } }] }] }).to_string();
+        let n = text_chars(&body);
+        assert!(n > 4400 && n < 5000, "{n}");
+        assert_eq!(text_chars("not json"), 8);
     }
 
     #[test]

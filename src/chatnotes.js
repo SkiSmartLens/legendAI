@@ -135,8 +135,13 @@
       return;
     }
     if (!sum?.trim()) { if (typeof setToast === "function") setToast("The model gave no summary. Try again, or pick another model.", 6000); return; }
-    let notes = `Carried over from the chat "${c.title}":\n${sum.trim()}`;
-    if (c.notes) notes += `\n\nThat chat's notes:\n${c.notes}`;
+    // The old chat's own notes are kept whole; the summary is shortened to fit beside them.
+    const own = c.notes ? `\n\nThat chat's notes:\n${c.notes}` : "";
+    const head = `Carried over from the chat "${c.title}":\n`;
+    const room = Math.max(200, MAX - own.length - head.length);
+    let s = sum.trim();
+    if (s.length > room) s = s.slice(0, room - 1).replace(/\s+\S*$/, "") + "…";
+    const notes = head + s + own;
     const n = { id: Date.now().toString(36), title: `${c.title} (continued)`.slice(0, 60), mode: c.mode || "chat", items: [], context: [], project: c.project || undefined, private: c.private || undefined, notes: notes.slice(0, MAX), ts: Date.now() };
     chats.unshift(n);
     save();

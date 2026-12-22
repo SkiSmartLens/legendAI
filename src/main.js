@@ -387,6 +387,8 @@ function cleanChats(v) {
   return v.filter((c) => c && typeof c === "object" && c.id).map((c) => ({
     ...c, title: typeof c.title === "string" ? c.title : "Chat",
     items: Array.isArray(c.items) ? c.items.filter((it) => it && typeof it === "object") : [],
+    notes: typeof c.notes === "string" && c.notes ? c.notes : undefined,
+    ts: Number.isFinite(c.ts) && c.ts > 0 ? c.ts : undefined,
   }));
 }
 function loadChats() {
@@ -1627,7 +1629,10 @@ async function runToolCall(name, args) {
     failed = true;
   }
   // 0.8: which plugin ran and how it ended (never what it was sent or found), for Extensions (activity.js).
-  if (plugin) window.NHActivity?.log({ server: plugin.server, tool: plugin.tool, outcome: failed ? "failed" : needsOk ? "allowed" : "lookup", chat: current.id });
+  if (plugin) {
+    const asks = NEEDS_APPROVAL.has(name) || !window.nhPluginSafe?.(plugin.server, plugin.tool);
+    window.NHActivity?.log({ server: plugin.server, tool: plugin.tool, outcome: failed ? "failed" : !asks ? "lookup" : needsOk ? "allowed" : "session", chat: current.id });
+  }
   const pre = document.createElement("pre");
   pre.textContent = String(result).slice(0, 4000);
   card.appendChild(pre);
