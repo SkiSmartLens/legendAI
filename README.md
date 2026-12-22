@@ -102,6 +102,10 @@ Extensions, each a full page.
 - **Recently deleted:** a deleted chat or project waits 30 days under Knowledge → Recently deleted, where it can be
   put back (a project with the chats that were in it) or deleted for good. In the app, not the browser version.
 - **Name it from the chat** (chat menu) gives a chat a short name from what it's about.
+- **Check this answer** (an answer's More menu): another model looks for mistakes, and its note stays folded
+  under the answer.
+- **Let me know when it's done:** when an answer or a workflow finishes while you're in another window, the
+  taskbar button or Dock icon asks for attention (Settings → General can turn it off).
 - **A cloud model while the first model downloads:** a new install offers to add a cloud key, and routing (or a
   cloud model picked in the menu) answers until the model on this computer has started.
 

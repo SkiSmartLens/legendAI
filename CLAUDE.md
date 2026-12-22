@@ -108,6 +108,9 @@ models. See README.md for features and build steps.
 - Cloud before the model here starts: main.js cloudCanAnswer (NHRoute.decide preview with the chat's length),
   router localOk needs baseUrl, send() throws a plain error when the route is local and baseUrl is null, ask.js
   offline() needs baseUrl; firstrun.js useModel(id, {first}) waits for an answer and keeps the cloud pick.
+- Check this answer (check.js; item.check {by, text, ts}; makeRow draws it; picker = models that may read the
+  chat, the one that wrote it last). Let me know when it's done (attend.js; NHAttend.done after send() and a
+  workflow run; window requestUserAttention + setTitle, capabilities allow them; localStorage nh-attend).
 - Chat menu "Name it from the chat" (#cm-title; askOnce on the first 12 items; local when the chat or its project
   keeps to this computer).
 - Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool
