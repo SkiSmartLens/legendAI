@@ -244,6 +244,16 @@
   let shownId = null; // the project whose page is open (files dropped there are added to it)
 
   /** Files dropped on a project's page become its files (main.js's drop handler asks here first). */
+  /** One public page's text for a project (websearch.rs web_page; web search must be on). */
+  async function readPage(url, room) {
+    const inv = window.__TAURI__?.core?.invoke;
+    const st = await inv("web_search_get").catch(() => null);
+    if (!st?.enabled) throw new Error("Turn on web search in Settings first: reading a page goes online.");
+    if (room < 300) throw new Error("This project's reference files are full. Remove one first.");
+    const t = String(await inv("web_page", { url, chars: Math.min(20000, room) }) || "").trim();
+    if (t.length < 40) throw new Error("That page has no text New Horizon can read (it may need a sign-in).");
+    return t.slice(0, room);
+  }
   async function dropFiles(list) {
     const p = shownId && window.NHShell?.shown === "projects" ? byId(shownId) : null;
     if (!p || typeof readTextFiles !== "function") return false;
@@ -564,10 +574,22 @@
     for (const f of p.files || []) {
       const r = el("div", "row-item");
       const g = el("div", "grow");
-      g.append(el("div", "ri-title", f.name), el("div", "ri-sub", `${(f.text || "").length.toLocaleString()} characters`));
+      g.append(el("div", "ri-title", f.name), el("div", "ri-sub", `${(f.text || "").length.toLocaleString()} characters${f.url && f.read ? ` · read ${new Date(f.read).toLocaleDateString()}` : ""}`));
       const x = el("button", "btn-outline small", "Remove"); x.type = "button";
       x.onclick = () => { p.files = p.files.filter((y) => y !== f); log(p, `File removed: ${f.name}`); persist(); NHShell.redraw(); };
-      r.append(g, x);
+      if (f.url) { // 0.8: a web page added by its address can be read again
+        const again = el("button", "btn-outline small", "Read again"); again.type = "button";
+        again.onclick = async () => {
+          again.disabled = true;
+          try {
+            const used = (p.files || []).reduce((t, y) => t + (y === f ? 0 : (y.text || "").length), 0);
+            const t = await readPage(f.url, MAX_PROJECT_CHARS - used);
+            f.text = t; f.read = Date.now(); persist(); setToast(`Read ${f.name} again.`, 3000);
+          } catch (e) { setToast(String(e?.message || e), 6000); }
+          NHShell.redraw();
+        };
+        r.append(g, again, x);
+      } else r.append(g, x);
       fl.appendChild(r);
     }
     const fin = el("input"); fin.type = "file"; fin.multiple = true; fin.hidden = true;
@@ -585,6 +607,31 @@
       NHShell.redraw();
     };
     fl.append(fin, fb, fmsg);
+    // 0.8: a web page as a reference file (its text, read now; web search must be on)
+    if (window.__TAURI__?.core?.invoke && !window.NH_WEB) {
+      const wrow = el("form", "btn-row");
+      const win = el("input", "text-in"); win.type = "url"; win.placeholder = "https://… a web page to add"; win.setAttribute("aria-label", "Address of a web page to add");
+      const wb = el("button", "btn-outline small", "Add a web page"); wb.type = "submit";
+      wrow.append(win, wb);
+      wrow.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const url = win.value.trim();
+        if (!/^https:\/\//i.test(url)) { fmsg.textContent = "Give the page's address, starting with https://"; return; }
+        if ((p.files || []).some((f) => f.url === url)) { fmsg.textContent = "That page is here already. Use Read again to update it."; return; }
+        wb.disabled = true; fmsg.textContent = "Reading the page…";
+        try {
+          const used = (p.files || []).reduce((t, f) => t + (f.text || "").length, 0);
+          const text = await readPage(url, MAX_PROJECT_CHARS - used);
+          let name = url;
+          try { const u = new URL(url); name = (u.host + u.pathname).replace(/\/$/, "").slice(0, 80); } catch { /* the address as it is */ }
+          p.files = [...(p.files || []), { name, url, text, read: Date.now() }];
+          log(p, `Web page added: ${name}`);
+          persist();
+          NHShell.redraw();
+        } catch (e) { fmsg.textContent = String(e?.message || e); wb.disabled = false; }
+      };
+      fl.appendChild(wrow);
+    }
     body.appendChild(fl);
 
     // Reference folder (folders.js): every chat in the project can answer from it (Ask a folder)

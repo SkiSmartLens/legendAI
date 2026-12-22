@@ -1059,6 +1059,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w.NHShell.go("chat");
     await sleep(30);
   }
+  // A web page as a project's reference file
+  {
+    const pid = run("projects[0].id");
+    w.NHShell.go("projects", pid);
+    await sleep(60);
+    const f = [...w.document.querySelectorAll("form.btn-row")].find((x) => x.querySelector("input[type=url]"));
+    f.querySelector("input").value = "https://example.org/whales";
+    f.dispatchEvent(new w.Event("submit", { cancelable: true }));
+    await sleep(200);
+    const pf = run("projects[0].files.find((x) => x.url)");
+    check(pf && pf.name === "example.org/whales" && /largest animals/.test(pf.text), "a web page is added to a project's files: " + JSON.stringify(pf?.name));
+    check([...w.document.querySelectorAll(".row-item button")].some((b) => b.textContent === "Read again"), "it can be read again");
+    w.NHShell.go("chat");
+  }
   // Once a day, a word about tasks due today or late
   {
     run("localStorage.removeItem('nh-due-told')");
