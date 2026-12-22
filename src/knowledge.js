@@ -104,6 +104,7 @@
     answerText,
     gather,
     routeNow,
+    citedNumbers,
     /** A question box for one project's page (projectspage.js): answered from its chats, memory and files. */
     askBox(container, projectId) {
       const f = el("form", "k-search");
@@ -227,9 +228,22 @@
    * Where a Knowledge answer goes, decided once before anything is gathered (the picked model can change
    * while folders are searched): "local", or the cloud model's route. A Local only project stays here.
    */
+  /** The passage numbers an answer points to: [2], [1, 3] and [2-4] (each at most 200). */
+  function citedNumbers(text) {
+    const out = new Set();
+    for (const m of String(text || "").matchAll(/\[(\d{1,3}(?:\s*[-–,]\s*\d{1,3})*)\]/g)) {
+      for (const bit of m[1].split(/\s*,\s*/)) {
+        const [a, b] = bit.split(/\s*[-–]\s*/).map(Number);
+        if (b && b >= a && b - a < 200) for (let n = a; n <= b; n++) out.add(n);
+        else out.add(a);
+      }
+    }
+    return [...out].sort((x, y) => x - y);
+  }
+
   function routeNow(project) {
     const p = project ? projects.find((x) => x.id === project) : null;
-    if (!engine.cloud || p?.localOnly) return "local";
+    if (!engine.cloud || p?.localOnly || p?.model === "local" || window.NHRoute?.localOnly?.(project || null, null)) return "local";
     return { provider: engine.cloud.provider, model: engine.cloud.model, providerName: engine.cloud.providerName };
   }
 
@@ -252,7 +266,7 @@
       if (p && !only && !projOk(p)) continue;
       for (const it of c.items) {
         if (typeof it.content !== "string" || !it.content.trim() || it.failed) continue;
-        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 6000), ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
+        docs.push({ name: `Chat "${c.title}" (${it.role === "user" ? "you" : "answer"})`, text: it.content.slice(0, 200_000), ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
       }
       if (c.notes) docs.push({ name: `Notes for the chat "${c.title}"`, text: c.notes, ref: { chat: c.id }, open: () => { NHShell.go("chat"); openChat(c.id); } });
     }
@@ -266,7 +280,7 @@
       if (x.chat && skip && x.chat === skip) continue;
       const xp = proj ? projects.find((y) => y.id === proj) : null;
       if (cloud && (priv || (xp && !only && !projOk(xp)))) continue;
-      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, text: x.text.slice(0, 6000), ref: { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
+      docs.push({ name: `Saved answer "${(x.question || x.title).slice(0, 60)}"`, text: x.text.slice(0, 200_000), ref: { saved: x.id }, open: () => { filter = "saved"; query = ""; NHShell.redraw(); } });
     }
     // Workflow results (the last step's, of finished runs): what a research run found last week.
     for (const r of (window.NHWorkflows?.runs || []).slice(0, 60)) {
@@ -277,12 +291,12 @@
       // isn't read by a cloud model.
       if (cloud && (r.private || (r.def || []).some((d) => d?.model === "local"))) continue;
       const out = [...(r.steps || [])].reverse().find((st) => typeof st.output === "string" && st.output.trim() && st.type !== "save" && st.type !== "check")?.output;
-      if (out) docs.push({ name: `Workflow "${r.name}" (${new Date(r.started).toLocaleDateString()})`, text: out.slice(0, 6000), ref: { run: r.id }, open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
+      if (out) docs.push({ name: `Workflow "${r.name}" (${new Date(r.started).toLocaleDateString()})`, text: out.slice(0, 200_000), ref: { run: r.id }, open: () => NHShell.go("workflows", { kind: "run", id: r.id }) });
     }
-    if (!only && typeof memory === "object" && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), ref: { memory: true }, open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
+    if (!only && typeof memory === "object" && memory.on && memory.facts.length) docs.push({ name: "What New Horizon remembers about you", text: memory.facts.join("\n"), ref: { memory: true }, open: () => { query = ""; filter = "memory"; NHShell.redraw(); } });
     for (const p of projects) {
       if (only ? p.id !== only : !projOk(p)) continue;
-      const approved = (p.memory || []).filter((m) => m.status !== "proposed").map((m) => m.text);
+      const approved = (p.memory || []).filter((m) => m.status === "approved").map((m) => m.text);
       if (approved.length) docs.push({ name: `${p.name} memory`, text: approved.join("\n"), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
       for (const f of p.files || []) docs.push({ name: `${p.name} file ${f.name}`, text: String(f.text || ""), ref: { project: p.id }, open: () => NHShell.go("projects", p.id) });
     }
@@ -354,7 +368,7 @@
     const p = project ? projects.find((x) => x.id === project) : null;
     const named = route === "local" || (p && (p.cloudOk || []).includes(route.provider)) ? project : null;
     const answer = await answerFrom(question, parts, signal, named, route);
-    const cited = [...new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))].filter((n) => parts[n - 1]).sort((a, b) => a - b);
+    const cited = citedNumbers(answer).filter((n) => parts[n - 1]);
     return cited.length ? `${answer}\n\nSources:\n${cited.map((n) => `[${n}] ${parts[n - 1].name}`).join("\n")}` : answer;
   }
 
@@ -509,7 +523,7 @@
       const answer = await answerFrom(question, parts, ctl.signal, only, route);
       if (ctl.signal.aborted) return;
       // Only the passages the answer points to are listed (all of them when it points to none).
-      const cited = new Set([...String(answer).matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]) - 1).filter((i) => parts[i]));
+      const cited = new Set(citedNumbers(answer).map((n) => n - 1).filter((i) => parts[i]));
       const shown = cited.size ? [...cited].sort((x, y) => x - y) : parts.map((_, i) => i);
       const sources = shown.map((i) => ({ n: i + 1, name: parts[i].name, text: parts[i].text.replace(/\s+/g, " ").slice(0, 160), ref: parts[i].ref || null, open: parts[i].open }));
       showAnswer(box, question, answer, sources);

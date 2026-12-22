@@ -90,7 +90,7 @@
     reply = reply.trim() || "(stopped)";
     setAnswer(a.bubble, reply);
     // Only the passages the answer points to are kept as its sources (none when it points to none).
-    const cited = new Set([...reply.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]) - 1).filter((i) => parts[i]));
+    const cited = new Set((NHKnowledge.citedNumbers ? NHKnowledge.citedNumbers(reply) : []).map((n) => n - 1).filter((i) => parts[i]));
     const keep = [...cited].sort((x, y) => x - y);
     current.items.push({
       ts: Date.now(),

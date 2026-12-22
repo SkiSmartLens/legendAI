@@ -19,10 +19,12 @@ let memory = (() => {
 const memoryNormal = (m) => (m && typeof m === "object" ? { on: !!m.on, facts: Array.isArray(m.facts) ? m.facts.filter((f) => typeof f === "string" && f.trim()) : [] } : null);
 let memoryAdopted = !window.NHStore?.kv; // the app: the database's copy has been read
 let memoryChangedEarly = false;
+let memoryReadFailed = false;
 function memorySave() {
   const kv = window.NHStore?.kv;
-  if (kv) {
-    if (!memoryAdopted) memoryChangedEarly = true;
+  if (kv && !memoryReadFailed) {
+    // Before the database's copy is read, a write would replace it: the change waits and is merged then.
+    if (!memoryAdopted) { memoryChangedEarly = true; return true; }
     kv.set("memory", memory).catch((e) => setToast("Couldn't save your memory: " + (e?.message || e), 9000));
     return true;
   }
@@ -31,10 +33,19 @@ function memorySave() {
 if (window.NHStore?.kv) {
   NHStore.kv.adopt("memory", MEMORY_KEY).then((v) => {
     memoryAdopted = true;
-    if (memoryChangedEarly) { NHStore.kv.set("memory", memory).catch(() => {}); return; }
     const m = memoryNormal(v);
+    if (memoryChangedEarly) {
+      // Facts added before the database answered join the ones it kept.
+      if (m) {
+        const have = new Set(m.facts.map((f) => f.toLowerCase()));
+        memory = { ...m, on: memory.on, facts: [...m.facts, ...memory.facts.filter((f) => !have.has(f.toLowerCase()))].slice(0, MEMORY_MAX_FACTS) };
+        memoryRender();
+      }
+      NHStore.kv.set("memory", memory).catch(() => {});
+      return;
+    }
     if (m) { memory = m; memoryRender(); }
-  }).catch((e) => { memoryAdopted = true; console.error("Memory stays in localStorage for now", e); });
+  }).catch((e) => { memoryAdopted = true; memoryReadFailed = true; console.error("Memory stays in localStorage for now", e); });
 }
 function memoryClean(fact) {
   let f = String(fact || "").replace(/\s+/g, " ").trim().replace(/[.!\s]+$/, "");

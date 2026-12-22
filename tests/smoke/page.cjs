@@ -1799,6 +1799,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     $("#canvas-text").dispatchEvent(new w.Event("input"));
     run("closeCanvas()");
   }
+  // Knowledge: citations with several numbers, plural words, memory facts only when memory is on
+  {
+    check(JSON.stringify(w.NHKnowledge.citedNumbers("It moved [1, 3] and [5-7], see [2].")) === "[1,2,3,5,6,7]", "citations with lists and ranges are read");
+    const r = w.NHRetrieve.rank([{ name: "a", text: "Warranty: 36 months on the frame." }, { name: "b", text: "Shipping takes a week." }], "What are the warranties?", 2000, true).chosen;
+    check(r.length && r[0].name === "a", "a plural finds the word: " + JSON.stringify(r.map((x) => x.name)));
+    const on = run("memory.on");
+    run("memory.facts.push('My locker code is in the blue notebook'); memory.on = false");
+    const parts = await w.NHKnowledge.gather("locker code notebook", 8000, null, "local");
+    check(!parts.some((x) => /locker code/.test(x.text)), "memory facts aren't used while memory is off");
+    run(`memory.facts = memory.facts.filter((f) => !/locker code/.test(f)); memory.on = ${on}`);
+  }
   // Weekly backups to a folder
   {
     w.NHShell.go("knowledge");

@@ -8,7 +8,10 @@
   const PIECE = 1200;
   const cache = new Map(); // file text → pieces (the same files are ranked again with every question)
 
-  const words = (t) => (String(t || "").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter((w) => !STOP.has(w));
+  const SHORT = new Set("is to of my in on at it be by or as an we me do if so up us am he".split(" "));
+  /** A word without its plural ending, so "warranties" finds "warranty" and "files" finds "file". */
+  const base = (w) => (w.length > 4 && w.endsWith("ies") ? w.slice(0, -3) + "y" : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && !w.endsWith("is") ? w.slice(0, -1) : w);
+  const words = (t) => (String(t || "").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter((w) => !STOP.has(w) && !SHORT.has(w)).map(base);
 
   /** Cut text into pieces of about PIECE characters, at paragraph or line ends where it can. */
   function cut(text) {

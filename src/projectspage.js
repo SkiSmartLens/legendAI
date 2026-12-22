@@ -162,6 +162,8 @@
           500,
           "summary",
           signal,
+          // The chat being summarized decides (another may be open by now): kept here when it must be.
+          { chat: c, project: c.project || null, ...(window.NHRoute?.localOnly(c.project, c) || projects.find((x) => x.id === c.project)?.model === "local" ? { route: "local" } : {}) },
         );
         if (signal?.aborted || !sum) break;
         c.summary = { count: k, text: sum, ts: Date.now() };
@@ -604,7 +606,18 @@
     ins.value = p.instructions || "";
     ins.placeholder = "What every chat in this project should know or do";
     const insMsg = el("p", "msg-line");
-    ins.onchange = () => { p.instructions = ins.value.trim(); log(p, "Instructions changed"); persist(); insMsg.textContent = "Saved."; };
+    let insTimer = 0;
+    const keepIns = (logIt) => {
+      clearTimeout(insTimer);
+      if ((p.instructions || "") === ins.value.trim()) return;
+      p.instructions = ins.value.trim();
+      if (logIt) log(p, "Instructions changed");
+      persist();
+      insMsg.textContent = "Saved.";
+    };
+    // Kept while typing too: the page can be drawn again (suggestions, a folder read) before the box loses focus.
+    ins.oninput = () => { clearTimeout(insTimer); insTimer = setTimeout(() => keepIns(false), 600); };
+    ins.onchange = () => keepIns(true);
     body.append(ins, insMsg);
 
     // Memory
@@ -865,7 +878,7 @@
         const id = "p" + Date.now().toString(36);
         const pr = { ...d.project, id, name: projects.some((x) => x.name === d.project.name) ? `${d.project.name} (imported)` : d.project.name, cloudOk: undefined };
         pr.files = Array.isArray(pr.files) ? pr.files.filter((x) => x && typeof x.name === "string").map((x) => ({ name: x.name, text: String(x.text || "") })) : [];
-        pr.memory = Array.isArray(pr.memory) ? pr.memory.filter((m) => m && typeof m.text === "string") : [];
+        pr.memory = Array.isArray(pr.memory) ? pr.memory.filter((m) => m && typeof m.text === "string").map((m) => ({ ...m, status: m.status === "approved" ? "approved" : "proposed" })) : [];
         log(pr, "Imported from a file");
         const got = (Array.isArray(d.chats) ? d.chats : []).filter((c) => c && Array.isArray(c.items)).map((c, n) => ({ ...c, id: `${id}-${n}-${Date.now().toString(36)}`, project: id, context: [] }));
         projects.unshift(pr);
@@ -946,7 +959,7 @@
     const sys = "You plan short self-study courses. Reply with only JSON: {\"lessons\": [{\"title\": \"…\", \"goal\": \"…\"}]} with one lesson per day, in order, each title under 8 words, each goal one short sentence starting with a verb (what the learner can do after it). The last lesson is a review and practice test.";
     msg.textContent = "Planning the lessons…"; msg.className = "msg-line";
     let text = "";
-    try { text = await askOnce(sys, `Topic: ${topic}\nLevel: ${level}\nDays: ${n}\nMake exactly ${n} lessons.`, 300 + n * 90, "plan"); }
+    try { text = await askOnce(sys, `Topic: ${topic}\nLevel: ${level}\nDays: ${n}\nMake exactly ${n} lessons.`, 300 + n * 90, "plan", undefined, { chat: null, project: null }); }
     catch (e) { msg.textContent = String(e?.message || e); msg.className = "msg-line bad"; return null; }
     let lessons = [];
     try {
