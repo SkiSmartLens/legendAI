@@ -116,12 +116,23 @@
     d.appendChild(s);
     const body = el("div", "md");
     if (typeof setAnswer === "function") setAnswer(body, check.text); else body.textContent = check.text;
+    // 0.8: write, critique, revise: the note goes back to the chat's model as the next message (last answer only).
+    const isLast = () => { const all = [...document.querySelectorAll("#messages .msg.ai")]; return all[all.length - 1] === bubble.closest(".msg"); };
+    let fix = null;
+    if (!/^looks right/i.test(check.text) && window.NHAdjust?.ask) {
+      fix = el("button", "link-btn", "Fix the answer with this note"); fix.type = "button";
+      fix.onclick = () => {
+        if (typeof busy !== "undefined" && busy) { setToast("Wait for the answer to finish.", 4000); return; }
+        if (!isLast()) { setToast("Only the last answer can be fixed this way.", 5000); return; }
+        NHAdjust.ask(`A reviewer (${check.by}) left this note on your last answer. Check each point; fix what's right in it, say briefly what you changed, and give the corrected answer.\n\n${check.text.slice(0, 3000)}`);
+      };
+    }
     const forget = el("button", "link-btn", "Remove this note"); forget.type = "button";
     forget.onclick = () => {
       const it = itemOf(bubble);
       if (it) { delete it.check; saveChats(); render(); }
     };
-    d.append(body, forget);
+    d.append(body, ...(fix ? [fix, " "] : []), forget);
     bubble.after(d);
     return d;
   }

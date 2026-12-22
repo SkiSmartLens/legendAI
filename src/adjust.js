@@ -42,5 +42,5 @@
     }];
   }
 
-  window.NHAdjust = { answerItems, WAYS };
+  window.NHAdjust = { answerItems, WAYS, ask };
 })();

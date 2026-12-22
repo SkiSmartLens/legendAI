@@ -1295,6 +1295,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cloudReply = was;
     const note = w.document.querySelector("#messages .check-note");
     check(note && /Second look by Claude Best/.test(note.textContent) && /it is 4/.test(note.textContent), "the second look shows under the answer: " + (note?.textContent || "none"));
+    const fixBtn = [...note.querySelectorAll("button")].find((x) => x.textContent === "Fix the answer with this note");
+    check(!!fixBtn, "a note that found something offers to fix the answer");
+    const nBefore = run("current.items.length");
+    fixBtn?.click();
+    await sleep(400);
+    check(run("current.items.length") > nBefore && /A reviewer \(Claude Best\) left this note/.test(run("current.items.filter((it) => it.role === 'user').pop().content")), "fixing sends the note back as the next message");
     // Against the web (web search on): results go to the model with the answer
     run("wsOn = true");
     cloudReply = "- The answer's claim is supported by [1].";
@@ -1307,7 +1313,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await sleep(500);
     cloudReply = was;
     run("wsOn = false");
-    const note2 = w.document.querySelector("#messages .check-note");
+    const note2 = [...w.document.querySelectorAll("#messages .check-note")].pop();
     check(note2 && /Second look by the web \(read by /.test(note2.textContent), "the web check shows under the answer: " + (note2?.textContent || "none").slice(0, 120));
   }
   // Rate an answer: kept on it, counted for its model, taken back with a second press
