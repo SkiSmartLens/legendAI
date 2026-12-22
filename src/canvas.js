@@ -70,6 +70,8 @@ window.closeCanvas = () => {
   if ($("doc-panel").hidden && $("term-panel").hidden) els.app.classList.remove("doc-open");
 };
 function canvasButtons() {
+  const quick = $("canvas-quick");
+  if (quick) { quick.hidden = !canvas || !!canvas.code; for (const b of quick.children) b.disabled = !!canvas?.busy; } // writing only
   const word = $("canvas-docx");
   if (word) word.hidden = !canvas || !!canvas.code || !window.NHDocx || !invoke || WEB; // 0.8: text, not code
   cv.undo.disabled = !canvas?.history.length || !!canvas?.busy;
@@ -146,6 +148,30 @@ async function canvasChange(request) {
   next?.();
 }
 
+// 0.8: one-click changes for writing (What changed shows what each did).
+(() => {
+  const form = $("canvas-form");
+  if (!form) return;
+  const row = document.createElement("div");
+  row.id = "canvas-quick";
+  row.className = "canvas-quick";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "Quick changes");
+  for (const [label, ask] of [
+    ["Fix spelling and grammar", "Fix the spelling, grammar and punctuation. Change nothing else: keep my words, style and meaning."],
+    ["Shorter", "Make it about a third shorter, keeping every important point."],
+    ["Clearer", "Make it clearer and easier to read: shorter sentences, simpler words, the same meaning."],
+    ["More formal", "Make the tone more formal and professional, keeping the meaning."],
+  ]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip-action";
+    b.textContent = label;
+    b.onclick = () => { if (canvas && !canvas.busy) canvasChange(ask); };
+    row.appendChild(b);
+  }
+  form.before(row);
+})();
 $("canvas-form").onsubmit = (e) => {
   e.preventDefault();
   const r = cv.ask.value.trim();

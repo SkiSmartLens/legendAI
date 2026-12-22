@@ -1428,6 +1428,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check($("#canvas-diffview ins")?.textContent.trim() === "quickly." && $("#canvas-diffview del")?.textContent.trim() === "fast.", "it marks the added and removed words");
     $("#canvas-diff").click();
     check(!$("#canvas-text").hidden, "and goes back to editing");
+    check(!$("#canvas-quick").hidden && [...$("#canvas-quick").children].map((b) => b.textContent).includes("Fix spelling and grammar"), "the canvas offers quick changes for writing");
     run("closeCanvas()");
   }
   // Weekly backups to a folder
