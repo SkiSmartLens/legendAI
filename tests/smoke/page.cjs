@@ -1909,6 +1909,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sentM = run("newChat(); current.items.push({ role: 'user', content: 'Is this right?\\n2(x + 3) = 10\\n2x + 3 = 10', ts: 1 }); const m = chatMessages(); current.items = []; JSON.stringify(m[m.length - 1].content)");
     check(/step checker on this computer/.test(sentM) && /2x \+ 3 = 10/.test(sentM), "a math question carries the checker's finding: " + sentM.slice(0, 160));
   }
+  // Math practice: problems made up and checked on this computer
+  {
+    const d = w.NHDrill.open("quadratic");
+    const p = d.problem;
+    check(/^Solve for x: .*x\^2.* = 0$/.test(d.q.textContent) && p.answers.length >= 1, "a quadratic is made up: " + d.q.textContent);
+    d.box.value = "123456"; d.check.click();
+    check(/Not quite/.test(d.out.textContent) && [...w.document.querySelectorAll(".drill-panel button")].some((b) => b.textContent === "Show the answer"), "a wrong answer says so: " + d.out.textContent);
+    d.box.value = p.answers.map(String).join(" or x = "); d.check.click();
+    check(/^Right/.test(d.out.textContent), "the right answer is marked right: " + d.out.textContent);
+    check(w.NHDrill.mark({ answers: [-2, 3] }, "x = 3") === "partial" && w.NHDrill.mark({ answers: [2 / 3] }, "2/3") === "right" && w.NHDrill.mark({ answers: [], none: true }, "none") === "right" && w.NHDrill.mark({ answers: [1] }, "banana") === "unread", "answers are read as numbers, fractions and none");
+    d.next.click();
+    check(d.out.textContent === "" && d.box.value === "", "New problem starts fresh");
+    d.close();
+  }
   // Study a function: domain, zeros, asymptotes and turning points, found on this computer, with a graph
   {
     const ui = w.NHFunc.open("f(x) = (x^2 - 1)/(x - 2)");

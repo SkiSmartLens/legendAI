@@ -359,6 +359,15 @@
 .func-out .msg-line { grid-column: 1 / -1; }
 .func-graph .nh-graph { margin: 10px 0 0; }
 
+/* 0.8: Math practice (mathdrill.js) */
+.drill-panel .text-in { box-sizing: border-box; }
+.drill-panel input.text-in { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
+.drill-score { margin-left: auto; font-size: 13px; color: var(--muted); }
+.drill-q { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; margin: 12px 0 8px; }
+.drill-out { min-height: 1.3em; margin: 8px 0 0; font-size: 14px; }
+.drill-out.right { color: #16a34a; }
+.drill-out.wrong { color: #dc2626; }
+
 /* 0.8: focus sessions (focus.js), in the sidebar above its links */
 .focus-box { margin: 6px 10px; padding: 8px 10px; border: 1px solid var(--line-strong, rgba(127,127,127,.35)); border-radius: 10px; font-size: 13px; }
 .focus-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

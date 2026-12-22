@@ -161,6 +161,10 @@ Extensions, each a full page.
   numbers, and equations by their solutions, so a lost answer (dividing by x) or an added one (squaring both
   sides) is named. Ask why sends the step to the model for a hint, not the answer. When you ask a question with your
   work in it, the checker's finding goes with it, so even a small model doesn't miss the wrong step.
+- **Math practice** (Go anywhere): precalculus problems made up on this computer and checked there as you answer:
+  linear equations, quadratics by factoring, evaluating and composing functions, vertical and horizontal
+  asymptotes, holes, exponential equations, logarithms and domains, or a mix. A wrong answer can be tried again,
+  shown with how to get it, or taken to the chat for a hint that doesn't give it away.
 - **Study a function** (Go anywhere): type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out its domain, zeros,
   y-intercept, holes, vertical, horizontal and slant asymptotes, end behaviour, turning points, where it goes up
   and down, and whether it's even or odd, with a graph. Found numerically on this computer, without a model; Ask

@@ -19,6 +19,7 @@
     if (window.NHCite) add("Action", "Cite a web page", () => NHCite.open(), "MLA, APA or Chicago, from the page's own details", 2);
     if (window.NHFocus) add("Action", "Start a focus session", () => NHFocus.start(25), "25 minutes, then a 5-minute break", 2);
     if (window.NHMath) add("Action", "Check my math steps", () => NHMath.open(), "Finds the first step that changes the answer, on this computer", 2);
+    if (window.NHDrill) add("Action", "Math practice", () => NHDrill.open(), "Precalculus problems made up and checked on this computer", 2);
     if (window.NHFunc) add("Action", "Study a function", () => NHFunc.open(), "Domain, zeros, asymptotes, turning points and a graph, on this computer", 2);
     add("Action", "New workflow", () => { NHShell.go("workflows", { kind: "edit", id: null }); }, "", 2);
     if (window.NHCompare) add("Action", "Compare two models", () => NHCompare.open(), "Same question, two answers side by side", 2);
