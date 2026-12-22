@@ -12,10 +12,13 @@
     if (!Number.isSafeInteger(r.n) || !Number.isSafeInteger(r.d)) throw new Error("The numbers get too big to work with exactly.");
     return r;
   };
-  const add = (a, b) => F(a.n * b.d + b.n * a.d, a.d * b.d);
-  const sub = (a, b) => F(a.n * b.d - b.n * a.d, a.d * b.d);
-  const mul = (a, b) => F(a.n * b.n, a.d * b.d);
-  const div = (a, b) => { if (b.n === 0) throw new Error("Dividing by zero."); return F(a.n * b.d, a.d * b.n); };
+  // Every product is checked before it's reduced: past 2^53 it would already be rounded.
+  const big = () => { throw new Error("The numbers get too big to work with exactly."); };
+  const x2 = (p, q) => { const r = p * q; if (!Number.isSafeInteger(r)) big(); return r; };
+  const add = (a, b) => { const s = x2(a.n, b.d) + x2(b.n, a.d); if (!Number.isSafeInteger(s)) big(); return F(s, x2(a.d, b.d)); };
+  const sub = (a, b) => add(a, F(-b.n, b.d));
+  const mul = (a, b) => F(x2(a.n, b.n), x2(a.d, b.d));
+  const div = (a, b) => { if (b.n === 0) throw new Error("Dividing by zero."); return F(x2(a.n, b.d), x2(a.d, b.n)); };
   const isZero = (a) => a.n === 0;
   const ZERO = F(0), ONE = F(1);
   const fstr = (a) => (a.d === 1 ? String(a.n) : `${a.n}/${a.d}`);
@@ -60,7 +63,14 @@
     const t2 = [];
     const ends = (w) => w && (/^[\d.]/.test(w) || /^[a-zA-Z]$/.test(w) || w === ")");
     const starts = (w) => w && (/^[\d.]/.test(w) || /^[a-zA-Z]$/.test(w) || w === "(");
-    for (const w of toks) { if (ends(t2[t2.length - 1]) && starts(w)) t2.push("*"); t2.push(w); }
+    const num = (w) => w && /^[\d.]/.test(w);
+    for (const w of toks) {
+      const prev = t2[t2.length - 1];
+      if (num(prev) && num(w)) throw new Error(`Two numbers in a row ("${prev} ${w}"): write a sign or * between them.`);
+      if (prev && /^[a-zA-Z]$/.test(prev) && num(w)) throw new Error(`"${prev}${w}": did you mean ${prev}^${w}?`);
+      if (ends(prev) && starts(w)) t2.push("*");
+      t2.push(w);
+    }
     let i = 0;
     const PREC = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 };
     function primary() {
@@ -165,9 +175,14 @@
     cands.sort((x, y) => x.n / x.d - y.n / y.d);
     const zeros = zeroMult ? [{ z: ZERO, m: zeroMult }] : [];
     let rest = p;
+    // Every zero lies within 1 + max|a_i / a_n| (Cauchy): candidates past that can't be zeros.
+    const bound = 1 + Math.max(0, ...p.slice(0, -1).map((c) => Math.abs(c.n / c.d) / Math.abs(lead)));
     for (const c of cands) {
+      if (Math.abs(c.n / c.d) > bound + 1e-9) continue;
       let m = 0;
-      while (deg(rest) >= 1 && isZero(evalAt(rest, c))) { rest = synthetic(rest, c).q; m++; }
+      try {
+        while (deg(rest) >= 1 && isZero(evalAt(rest, c))) { rest = synthetic(rest, c).q; m++; }
+      } catch { /* too big to work out exactly here: not counted */ }
       if (m) zeros.push({ z: c, m });
     }
     zeros.sort((x, y) => x.z.n / x.z.d - y.z.n / y.z.d);
@@ -179,31 +194,43 @@
     const p = trim(p0);
     const rz = rationalZeros(p);
     const lead = p[p.length - 1];
-    const parts = rz.zeros.map(({ z, m }) => {
+    // x first (x^2(x + 2)), then the others in order.
+    const order = rz.zeros.filter(({ z }) => isZero(z)).concat(rz.zeros.filter(({ z }) => !isZero(z)));
+    const parts = order.map(({ z, m }) => {
       const f = isZero(z) ? v : z.d === 1 ? `(${v} ${z.n < 0 ? "+" : "-"} ${Math.abs(z.n)})` : `(${z.d}${v} ${z.n < 0 ? "+" : "-"} ${Math.abs(z.n)})`;
       return f + (m > 1 ? `^${m}` : "");
     });
-    // The constant in front: p's leading coefficient over the factors' leading coefficients.
+    // What's left, with whole-number coefficients that share no factor and a positive lead (3x^2 + 2).
+    let left = null;
+    if (deg(rz.rest) >= 1) {
+      const L = rz.rest.reduce((acc, c) => (acc * c.d) / gcd(acc, c.d), 1);
+      const ints = rz.rest.map((c) => (c.n * L) / c.d);
+      let g = ints.reduce((acc, n) => gcd(acc, n), 0) || 1;
+      if (ints[ints.length - 1] < 0) g = -g;
+      left = trim(ints.map((n) => F(n / g)));
+    }
+    // The constant in front: what the product's leading coefficient leaves.
     let k = lead;
     for (const { z, m } of rz.zeros) for (let i = 0; i < m; i++) k = div(k, F(z.d));
-    const restMonic = deg(rz.rest) >= 1 ? trim(rz.rest.map((c) => div(c, rz.rest[rz.rest.length - 1]))) : null;
-    let other = null, rest = "";
-    if (restMonic) {
-      rest = deg(restMonic) === 1 ? `(${show(restMonic, v)})` : `(${show(restMonic, v)})`;
-      if (deg(restMonic) === 2) { // the quadratic formula for what's left
-        const [c, b] = [restMonic[0], restMonic[1]];
-        const disc = sub(mul(b, b), mul(F(4), c)); // a = 1
-        other = { disc, b, c };
-      }
-    }
+    if (left) k = div(k, left[left.length - 1]);
+    let other = null;
+    if (left && deg(left) === 2) other = quadOf(left); // the quadratic formula for what's left
     const kText = k.n === 1 && k.d === 1 ? "" : k.n === -1 && k.d === 1 ? "-" : k.d === 1 ? String(k.n) : `(${fstr(k)})`;
+    const rest = left ? (parts.length || kText ? `(${show(left, v)})` : show(left, v)) : "";
     return { text: kText + parts.join("") + rest || show(p, v), rz, other };
   }
 
-  /** x = (-b ± √disc)/2 for a monic quadratic, written simply. */
+  /** ax^2 + bx + c -> the monic form's { disc, b, c } (x^2 + (b/a)x + c/a has the same zeros). */
+  function quadOf(q) {
+    const a = q[2], b = div(q[1], a), c = div(q[0], a);
+    return { disc: sub(mul(b, b), mul(F(4), c)), b, c };
+  }
+
+  /** x = (-b ± √disc)/2 for a monic quadratic, written simply; complex when disc < 0 (-1/2 ± (√3/2)i). */
   function quadZeros(o) {
-    const { disc, b } = o;
-    if (disc.n < 0) return "no real zeros (the discriminant is negative)";
+    let { disc, b } = o;
+    const complex = disc.n < 0;
+    if (complex) disc = F(-disc.n, disc.d);
     // √(n/d) = √(n·d)/d
     const rad = disc.n * disc.d, den = disc.d;
     let out = 1, inn = rad;
@@ -211,9 +238,14 @@
     const minusB = F(-b.n, b.d);
     const sq = inn === 1 ? null : `√${inn}`;
     const coefRoot = F(out, 2 * den);
-    if (!sq) { const e = F(out, 2 * den), mb = div(minusB, F(2)); return `${fstr(add(mb, e))} and ${fstr(sub(mb, e))}`; }
     const mid = fstr(minusB.n === 0 ? ZERO : div(minusB, F(2)));
-    const rootPart = coefRoot.n === 1 && coefRoot.d === 1 ? sq : coefRoot.d === 1 ? `${coefRoot.n}${sq}` : coefRoot.n === 1 ? `${sq}/${coefRoot.d}` : `${coefRoot.n}${sq}/${coefRoot.d}`;
+    if (!sq) {
+      const e = F(out, 2 * den), mb = div(minusB, F(2));
+      if (complex) { const im = e.n === 1 && e.d === 1 ? "i" : `${fstr(e)}i`; return mb.n === 0 ? `±${im}` : `${mid} ± ${im}`; }
+      return `${fstr(add(mb, e))} and ${fstr(sub(mb, e))}`;
+    }
+    let rootPart = coefRoot.n === 1 && coefRoot.d === 1 ? sq : coefRoot.d === 1 ? `${coefRoot.n}${sq}` : coefRoot.n === 1 ? `${sq}/${coefRoot.d}` : `${coefRoot.n}${sq}/${coefRoot.d}`;
+    if (complex) rootPart = rootPart.includes("/") ? `(${rootPart})i` : rootPart.replace("√", "i√"); // 1 ± i√2
     return minusB.n === 0 ? `±${rootPart}` : `${mid} ± ${rootPart}`;
   }
 
@@ -269,7 +301,9 @@
       keep();
       out.replaceChildren();
       let a, b;
-      try { a = parse(box.value); b = parse(byBox.value || ""); } catch (e) { return fail(byBox.value.trim() ? e : new Error("Write what to divide by in the second box, like x - 3.")); }
+      try { a = parse(box.value); } catch (e) { return fail(e); }
+      if (!byBox.value.trim()) return fail(new Error("Write what to divide by in the second box, like x - 3."));
+      try { b = parse(byBox.value); } catch (e) { return fail(e); }
       if (a.v !== b.v && deg(a.p) && deg(b.p)) return fail(new Error(`The two use different letters (${a.v} and ${b.v}).`));
       const v = deg(a.p) ? a.v : b.v;
       let r;
@@ -285,7 +319,7 @@
         const s = synthetic(a.p, c);
         const tbl = el("table", "poly-synth");
         tbl.append(el("caption", "sr-only", "Synthetic division"));
-        const r1 = el("tr"), r2 = el("tr"), r3 = el("tr");
+        const r1 = el("tr"), r2 = el("tr"), r3 = el("tr", "poly-sums");
         r1.append(el("th", "poly-c", fstr(c)));
         r2.append(el("th"));
         r3.append(el("th"));
@@ -303,7 +337,7 @@
         for (const st of r.steps.slice(0, 12)) ol.append(el("li", null, `${show(st.before, v)}: divide the first terms to get ${show(st.term, v)}, subtract ${show(st.times, v)}.`));
         out.append(el("p", "poly-sub", "Long division:"), ol);
       }
-      askBtn(`Show me how to divide ${box.value.trim()} by ${byBox.value.trim()} by hand${deg(bb) === 1 ? " with synthetic division" : " with long division"}, step by step. (My computer got quotient ${show(r.q, v)} and remainder ${show(r.r, v)}.)`);
+      askBtn(`Show me how to divide ${box.value.trim()} by ${byBox.value.trim()} by hand${deg(bb) === 1 && bb[1].n === bb[1].d ? " with synthetic division" : " with long division"}, step by step. (My computer got quotient ${show(r.q, v)} and remainder ${show(r.r, v)}.)`);
     };
 
     zB.onclick = () => {
@@ -318,7 +352,7 @@
       out.append(line("Possible rational zeros (±p/q):", list.length > 40 ? `${list.slice(0, 40).join(", ")}, and ${list.length - 40} more` : list.join(", ") || "none"));
       out.append(line("Rational zeros:", rz.zeros.length ? rz.zeros.map(({ z, m }) => `${v} = ${fstr(z)}${m > 1 ? ` (${m} times)` : ""}`).join(", ") : "none"));
       out.append(line("Factored:", f.text));
-      if (f.other) out.append(line("Zeros of what's left:", `${v} = ${quadZeros(f.other)}`));
+      if (f.other) out.append(line(f.other.disc.n < 0 ? "Zeros of what's left (not real):" : "Zeros of what's left:", `${v} = ${quadZeros(f.other)}`));
       else if (deg(rz.rest) > 2) out.append(el("p", "msg-line", `What's left (degree ${deg(rz.rest)}) has no rational zeros; its other zeros are irrational or not real.`));
       if (rz.scale !== 1) out.append(el("p", "msg-line", `Fractions were cleared first (times ${rz.scale}), so p and q come from whole numbers.`));
       askBtn(`Show me how to find the rational zeros of ${box.value.trim()} by hand with the Rational Zero Theorem and synthetic division, then factor it. (My computer got ${f.text}.)`);
@@ -329,5 +363,5 @@
     return { box, byBox, divB, zB, out, close: closeIt };
   }
 
-  window.NHPoly = { parse, show, divide, synthetic, rationalZeros, factored, quadZeros, open, fstr };
+  window.NHPoly = { parse, show, divide, synthetic, rationalZeros, factored, quadZeros, quadOf, open, fstr };
 })();

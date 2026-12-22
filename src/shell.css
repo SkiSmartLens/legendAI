@@ -422,7 +422,7 @@
 .poly-synth-wrap { overflow-x: auto; }
 .poly-synth { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
 .poly-synth td, .poly-synth th { padding: 3px 12px; text-align: right; }
-.poly-synth tr:nth-child(3) td, .poly-synth tr:nth-child(3) th { border-top: 1.5px solid var(--ink); }
+.poly-synth .poly-sums td, .poly-synth .poly-sums th { border-top: 1.5px solid var(--ink); }
 .poly-synth .poly-c { border-right: 1.5px solid var(--ink); }
 .poly-synth tr th:first-child { border-right: 1.5px solid var(--ink); }
 .poly-synth .poly-rem { outline: 1.5px solid var(--accent-text); outline-offset: -2px; font-weight: 600; }
