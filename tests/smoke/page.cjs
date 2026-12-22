@@ -1909,6 +1909,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const sentM = run("newChat(); current.items.push({ role: 'user', content: 'Is this right?\\n2(x + 3) = 10\\n2x + 3 = 10', ts: 1 }); const m = chatMessages(); current.items = []; JSON.stringify(m[m.length - 1].content)");
     check(/step checker on this computer/.test(sentM) && /2x \+ 3 = 10/.test(sentM), "a math question carries the checker's finding: " + sentM.slice(0, 160));
   }
+  // Study a function: domain, zeros, asymptotes and turning points, found on this computer, with a graph
+  {
+    const ui = w.NHFunc.open("f(x) = (x^2 - 1)/(x - 2)");
+    const facts = Object.fromEntries([...w.document.querySelectorAll(".func-out dt")].map((d) => [d.textContent, d.nextElementSibling.textContent]));
+    check(facts["Domain"] === "all real numbers except x = 2" && facts["Zeros (x-intercepts)"] === "x = -1, x = 1" && facts["Vertical asymptotes"] === "x = 2" && facts["Slant asymptote"] === "y = x + 2" && /^\(0, 1\/2\)$/.test(facts["y-intercept"]), "it finds the domain, zeros and asymptotes: " + JSON.stringify(facts));
+    check(!!w.document.querySelector(".func-graph .nh-graph svg"), "and draws it");
+    const r = w.NHFunc.study("(x^2 - 4)/(x - 2)");
+    check(r.holes.length === 1 && r.holes[0][0] === 2 && Math.abs(r.holes[0][1] - 4) < 1e-6 && !r.poles.length, "a hole is a hole, not an asymptote");
+    check(w.NHFunc.study("x^3 - 3x").turns.map((t) => `${t.max ? "max" : "min"} ${t.x}`).join() === "max -1,min 1", "turning points of x^3 - 3x");
+    [...w.document.querySelectorAll(".func-panel button")].find((b) => b.textContent === "Ask how to find these").click();
+    check(!w.document.querySelector(".func-panel") && /f\(x\) = \(x\^2 - 1\)\/\(x - 2\)/.test($("#prompt").value) && /Vertical asymptotes: x = 2/.test($("#prompt").value), "Ask how puts the function and what was found in the message box");
+    $("#prompt").value = ""; $("#prompt").dispatchEvent(new w.Event("input"));
+    void ui;
+  }
   // Outline in the canvas: headings and topic sentences, long and one-sentence paragraphs pointed out
   {
     const essay = "# The Great Gatsby\n\nGatsby's parties show his wealth. They are loud and full of strangers. Nobody knows him.\n\nThe green light stands for his hope.\n\n" + "Daisy is the dream he chases. ".repeat(50);

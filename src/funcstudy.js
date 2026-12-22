@@ -1,0 +1,310 @@
+"use strict";
+// 0.8: Study a function. Type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out, on this computer and without a
+// model, what a precalculus class asks about it: domain, zeros, y-intercept, holes, vertical and horizontal
+// asymptotes, end behaviour, turning points, where it goes up and down, and whether it's even or odd, with a
+// graph. Everything is found numerically (between -60 and 60, and far out for end behaviour), so each answer is
+// written the way it was found. "Ask how to find these" asks the model to explain the steps by hand.
+// Go anywhere → "Study a function". Uses NHMath.parse and NHMath.solve (mathcheck.js).
+(() => {
+  const R = 60, N = 24000; // checked from -60 to 60, every 0.005
+  const ok = (y) => Number.isFinite(y);
+  const nice = (x) => {
+    if (Math.abs(x) < 1e-9) return "0";
+    const r = Math.round(x);
+    if (Math.abs(x - r) < 1e-6) return String(r);
+    for (const d of [2, 3, 4, 5, 6, 8, 10, 12]) { const n = Math.round(x * d); if (Math.abs(x * d - n) < 1e-6) return `${n}/${d}`; }
+    for (const [v, t] of [[Math.PI, "π"], [Math.PI / 2, "π/2"], [Math.PI / 3, "π/3"], [Math.PI / 4, "π/4"], [Math.PI / 6, "π/6"], [Math.E, "e"], [Math.SQRT2, "√2"], [Math.sqrt(3), "√3"]]) {
+      for (const k of [1, 2, 3, 4, 5, 6]) { if (Math.abs(x - k * v) < 1e-6) return k === 1 ? t : `${k}${t}`; if (Math.abs(x + k * v) < 1e-6) return k === 1 ? `-${t}` : `-${k}${t}`; }
+    }
+    return String(+x.toPrecision(4));
+  };
+  const pt = (x, y) => `(${nice(x)}, ${nice(y)})`;
+
+  /** "f(x) = …", "y = …" or an expression → {g, v, text} (throws with a reason it can't be read). */
+  function read(src) {
+    let s = String(src || "").trim().replace(/^\$+|\$+$/g, "");
+    const m = /^\s*(?:[a-zA-Z]\w{0,3}\s*\(\s*([a-z])\s*\)|y)\s*=\s*(.+)$/.exec(s);
+    if (m) s = m[2];
+    else if (s.includes("=")) throw new Error("Write it as f(x) = … or y = …, with x on the right side only.");
+    if (!s.trim()) throw new Error("Write the function first.");
+    const p = NHMath.parse(s);
+    const vars = p.vars.filter((v) => v !== "pi" && v !== "e");
+    if (vars.length > 1) throw new Error(`It has more than one letter (${vars.join(", ")}). Use one, like x.`);
+    const v = (m && m[1]) || vars[0] || "x";
+    return { g: (x) => p.f({ [v]: x }), v, text: s.trim() };
+  }
+
+  function study(src) {
+    const { g, v, text } = read(src);
+    const at = (x) => { const y = g(x); return ok(y) ? y : NaN; };
+    const xs = new Float64Array(N + 1), ys = new Float64Array(N + 1);
+    for (let i = 0; i <= N; i++) { xs[i] = -R + (2 * R * i) / N; ys[i] = at(xs[i]); }
+    if (![...ys].some(ok)) throw new Error(`It has no values between -${R} and ${R}.`);
+    const scale = (() => { const a = [...ys].filter(ok).map(Math.abs).sort((p, q) => p - q); return a[Math.floor(a.length / 2)] || 1; })();
+
+    // ---- points where it has no value though it has all around: a hole or a vertical asymptote ----
+    const poles = [], holes = [];
+    const seen = (x) => poles.concat(holes.map((h) => h[0])).some((p) => Math.abs(p - x) < 1e-4);
+    const classify = (x0) => {
+      if (seen(x0)) return;
+      const lim = (s) => [1e-3, 1e-5, 1e-7].map((h) => at(x0 + s * h));
+      const L = lim(-1), Rt = lim(1);
+      if ([...L, ...Rt].some((y) => !ok(y))) return; // not defined on one side: a domain end
+      const blows = (a) => Math.abs(a[2]) > 50 * (1 + Math.abs(a[0])) && Math.abs(a[2]) > 1e3;
+      if (blows(L) && blows(Rt)) { poles.push(x0); return; }
+      const a = L[2], b = Rt[2];
+      if (Math.abs(a - b) < 1e-3 * (1 + Math.abs(a)) && !ok(g(x0))) holes.push([x0, (a + b) / 2]);
+    };
+    // Exactly on the grid (x = 2 in 1/(x - 2)): no value there, values on both sides.
+    for (let i = 1; i < N; i++) if (!ok(ys[i]) && ok(ys[i - 1]) && ok(ys[i + 1])) classify(xs[i]);
+    // Between grid points: a sign change with large values (an odd pole), or a spike (an even one).
+    for (let i = 1; i < N - 1; i++) {
+      const a = ys[i], b = ys[i + 1];
+      if (!ok(a) || !ok(b)) continue;
+      const big = 20 * (1 + scale);
+      if (a * b < 0 && Math.abs(a) > big && Math.abs(b) > big) {
+        let lo = xs[i], hi = xs[i + 1], fl = a;
+        for (let k = 0; k < 90; k++) { const m = (lo + hi) / 2, fm = at(m); if (!ok(fm)) { lo = hi = m; break; } if (fl * fm <= 0) hi = m; else { lo = m; fl = fm; } }
+        const x0 = snap((lo + hi) / 2);
+        classify(x0);
+      } else if (Math.abs(a) > big && ok(ys[i - 1]) && Math.abs(a) > Math.abs(ys[i - 1]) && Math.abs(a) >= Math.abs(b)) {
+        let lo = xs[i - 1], hi = xs[i + 1];
+        for (let k = 0; k < 120; k++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; const f1 = Math.abs(at(m1)), f2 = Math.abs(at(m2)); if (!ok(f1)) { hi = lo = m1; break; } if (!ok(f2)) { hi = lo = m2; break; } if (f1 > f2) hi = m2; else lo = m1; }
+        const x0 = snap((lo + hi) / 2);
+        if (Math.abs(at(x0 + 1e-6)) > 1e4 * (1 + scale)) classify(x0);
+      }
+    }
+    poles.sort((p, q) => p - q);
+    holes.sort((p, q) => p[0] - q[0]);
+
+    // ---- domain: the stretches with values, ends found by halving ----
+    const isGap = (i) => !ok(ys[i]) && !(i > 0 && i < N && ok(ys[i - 1]) && ok(ys[i + 1]));
+    const parts = [];
+    let startI = null;
+    for (let i = 0; i <= N; i++) {
+      if (!isGap(i)) { if (startI == null) startI = i; }
+      else if (startI != null) { parts.push([startI, i - 1]); startI = null; }
+    }
+    if (startI != null) parts.push([startI, N]);
+    const edge = (inI, outI) => { // the end of the domain between a point with a value and one without
+      let a = xs[inI], b = xs[outI];
+      for (let k = 0; k < 80; k++) { const m = (a + b) / 2; if (ok(at(m))) a = m; else b = m; }
+      const e = snap(a);
+      return { x: e, closed: ok(g(e)) };
+    };
+    const stretches = parts.map(([i, j]) => ({
+      lo: i === 0 ? null : edge(i, i - 1),
+      hi: j === N ? null : edge(j, j + 1),
+    }));
+    const skip = poles.concat(holes.map((h) => h[0]));
+    const domain = describeDomain(stretches, skip, v);
+
+    // ---- zeros, y-intercept ----
+    const zeros = NHMath.solve(g).map(snap).filter((z) => !skip.some((p) => Math.abs(p - z) < 1e-4));
+    const y0 = g(0);
+
+    // ---- end behaviour and horizontal asymptotes ----
+    const far = (sgn) => {
+      const vals = [1e2, 1e3, 1e4, 1e5, 1e6].map((t) => g(sgn * t));
+      const lastV = vals[4];
+      if (lastV === Infinity || lastV === -Infinity) { if (!vals.some((y) => Number.isNaN(y))) return { text: lastV > 0 ? "y → ∞" : "y → -∞" }; }
+      if (vals.slice(2).some((y) => !ok(y))) return { text: "not defined that far out" };
+      const [, b0, c, d, e] = vals;
+      // Close together far out, does it move one way (it settles or runs off) or back and forth (tan x)?
+      const near = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => g(sgn * (1e5 + k * 0.731)));
+      const dn = near.slice(1).map((y, k) => y - near[k]);
+      const wiggles = near.some((y) => !ok(y)) || !(dn.every((q) => q >= 0) || dn.every((q) => q <= 0));
+      if (wiggles && !(Math.abs(e - d) < 1e-6 * (1 + Math.abs(e)))) return { text: "y keeps going up and down" };
+      if (Math.abs(e - d) < 1e-4 * (1 + Math.abs(e)) && Math.abs(d - c) < 1e-2 * (1 + Math.abs(d))) {
+        const lim = Math.abs(e) < 1e-4 ? 0 : +e.toPrecision(5);
+        return { text: `y gets close to ${nice(lim)}`, asym: lim };
+      }
+      // Going one way every time, and not settling: up or down without end (ln x and √x slowly).
+      const steps = [c - b0, d - c, e - d];
+      if (ok(b0) && (steps.every((q) => q > 0) || steps.every((q) => q < 0))) return { text: steps[0] > 0 ? "y → ∞" : "y → -∞" };
+      return { text: "y keeps going up and down" };
+    };
+    const left = far(-1), right = far(1);
+    const hAsym = [...new Set([left.asym, right.asym].filter((a) => a != null).map((a) => nice(a)))];
+    // A slant asymptote: f(x) - (mx + b) → 0 far out ((x^2 - 1)/(x - 2) runs along y = x + 2).
+    const slant = (() => {
+      if (hAsym.length) return null;
+      const at1 = (x) => g(x);
+      const m1 = at1(1e6) / 1e6, m2 = at1(1e5) / 1e5;
+      if (!ok(m1) || !ok(m2) || Math.abs(m1) < 1e-6 || Math.abs(m1 - m2) > 1e-4 * (1 + Math.abs(m1))) return null;
+      const m = +m1.toPrecision(6);
+      const b1 = at1(1e6) - m * 1e6, b2 = at1(1e5) - m * 1e5, b3 = at1(-1e6) + m * 1e6;
+      if (![b1, b2, b3].every(ok) || Math.abs(b1 - b2) > 1e-3 * (1 + Math.abs(b1)) || Math.abs(b1 - b3) > 1e-3 * (1 + Math.abs(b1))) return null;
+      const b = Math.abs(b1) < 1e-4 ? 0 : +b1.toPrecision(5);
+      const mt = nice(m) === "1" ? "" : nice(m) === "-1" ? "-" : nice(m);
+      return `y = ${mt}${v}${b ? (b > 0 ? ` + ${nice(b)}` : ` - ${nice(-b)}`) : ""}`;
+    })();
+
+    // ---- turning points (between -60 and 60) ----
+    const turns = [];
+    for (let i = 1; i < N; i++) {
+      const a = ys[i - 1], b = ys[i], c = ys[i + 1];
+      if (!ok(a) || !ok(b) || !ok(c)) continue;
+      const d1 = b - a, d2 = c - b;
+      if (!(d1 * d2 < 0 || (d1 === 0 && d2 !== 0 && i > 1 && ok(ys[i - 2]) && (b - ys[i - 2]) * d2 < 0))) continue;
+      const max = d1 > 0 || (d1 === 0 && d2 < 0);
+      let lo = xs[i - 1], hi = xs[i + 1];
+      for (let k = 0; k < 100; k++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; const f1 = at(m1), f2 = at(m2); if (max ? f1 < f2 : f1 > f2) lo = m1; else hi = m2; }
+      const x = snap((lo + hi) / 2), y = at(x);
+      if (!ok(y) || skip.some((p) => Math.abs(p - x) < 0.02)) continue;
+      if (turns.length && Math.abs(turns[turns.length - 1].x - x) < 1e-4) continue;
+      turns.push({ x, y, max });
+    }
+
+    // ---- going up and down: between turning points, asymptotes and domain ends ----
+    let moves = null;
+    if (turns.length <= 8) {
+      const cuts = [...turns.map((t) => t.x), ...poles].sort((p, q) => p - q);
+      moves = [];
+      for (const st of stretches) {
+        const a = st.lo ? st.lo.x : -Infinity, b = st.hi ? st.hi.x : Infinity;
+        const inner = cuts.filter((c) => c > a + 1e-9 && c < b - 1e-9);
+        const pts = [a, ...inner, b];
+        for (let k = 0; k + 1 < pts.length; k++) {
+          const p = pts[k], q = pts[k + 1];
+          const mid = !Number.isFinite(p) ? (Number.isFinite(q) ? q - 1 : 0) : !Number.isFinite(q) ? p + 1 : (p + q) / 2;
+          const h = Math.min(1e-3, Number.isFinite(p) && Number.isFinite(q) ? (q - p) / 10 : 1e-3);
+          const d = at(mid + h) - at(mid - h);
+          if (!ok(d) || Math.abs(d) < 1e-12) continue;
+          const span = `(${Number.isFinite(p) ? nice(p) : "-∞"}, ${Number.isFinite(q) ? nice(q) : "∞"})`;
+          const last = moves[moves.length - 1];
+          const up = d > 0;
+          if (last && last.up === up && last.end === p && !poles.includes(p)) { last.span = last.span.replace(/, [^,]+\)$/, `, ${Number.isFinite(q) ? nice(q) : "∞"})`); last.end = q; }
+          else moves.push({ up, span, end: q });
+        }
+      }
+    }
+
+    // ---- even, odd ----
+    let sym = "neither even nor odd";
+    {
+      const tests = [0.37, 1.3, 2.71, 4.4, 7.9, 11.3, 0.91].filter((x) => ok(g(x)) && ok(g(-x)));
+      if (tests.length >= 3) {
+        const eq = (p, q) => Math.abs(p - q) < 1e-9 * (1 + Math.abs(p) + Math.abs(q));
+        if (tests.every((x) => eq(g(-x), g(x)))) sym = "even: f(-x) = f(x), the same on both sides of the y-axis";
+        else if (tests.every((x) => eq(g(-x), -g(x)))) sym = "odd: f(-x) = -f(x), the same turned around the origin";
+      } else sym = "";
+    }
+
+    const facts = [];
+    facts.push(["Domain", domain]);
+    // Past n of them, the n nearest 0 (where the graph is usually looked at), in order.
+    const nearest = (list, n, key) => list.length <= n ? list : [...list].sort((p, q) => Math.abs(key(p)) - Math.abs(key(q))).slice(0, n).sort((p, q) => key(p) - key(q));
+    const many = (list, n, total) => total > n ? `${list.join(", ")}, and more (${total} between -${R} and ${R})` : list.join(", ");
+    facts.push(["Zeros (x-intercepts)", zeros.length ? many(nearest(zeros, 8, (z) => z).map((z) => `${v} = ${nice(z)}`), 8, zeros.length) : `none between -${R} and ${R}`]);
+    facts.push(["y-intercept", ok(y0) ? pt(0, y0) : `none: ${v} = 0 isn't in the domain`]);
+    if (holes.length) facts.push(["Holes", many(nearest(holes, 6, (h) => h[0]).map(([x, y]) => pt(x, y)), 6, holes.length)]);
+    facts.push(["Vertical asymptotes", poles.length ? many(nearest(poles, 8, (q) => q).map((q) => `${v} = ${nice(q)}`), 8, poles.length) : "none"]);
+    facts.push(["Horizontal asymptotes", hAsym.length ? hAsym.map((a) => `y = ${a}`).join(" and ") : "none"]);
+    if (slant) facts.push(["Slant asymptote", slant]);
+    facts.push(["End behaviour", `as ${v} → -∞, ${left.text}; as ${v} → ∞, ${right.text}`]);
+    if (turns.length) {
+      const list = nearest(turns, 4, (q) => q.x).map((q) => `${q.max ? "max" : "min"} ${pt(q.x, q.y)}`);
+      facts.push(["Turning points", turns.length > 8 ? `${turns.length} between -${R} and ${R} (it goes up and down again and again); near 0: ${list.join(", ")}` : turns.map((q) => `${q.max ? "max" : "min"} ${pt(q.x, q.y)}`).join(", ")]);
+    } else facts.push(["Turning points", "none"]);
+    if (moves && moves.length) {
+      const inc = moves.filter((m) => m.up).map((m) => m.span), dec = moves.filter((m) => !m.up).map((m) => m.span);
+      if (inc.length) facts.push(["Increasing on", inc.join(" ∪ ")]);
+      if (dec.length) facts.push(["Decreasing on", dec.join(" ∪ ")]);
+    }
+    if (sym) facts.push(["Symmetry", sym]);
+    return { text, v, facts, zeros, poles, holes, turns };
+  }
+
+  /** A value found numerically, put on a simple number when it's that close to one. */
+  function snap(x) {
+    const r = Math.round(x * 840) / 840; // halves, thirds, quarters, fifths, sixths, sevenths, eighths
+    if (Math.abs(r - x) < 1e-6) return r;
+    for (const c of [Math.PI / 12, Math.E, Math.SQRT2, Math.sqrt(3)]) { const k = Math.round(x / c); if (k && Math.abs(k * c - x) < 1e-6) return k * c; }
+    return x;
+  }
+
+  function describeDomain(st, skip, v) {
+    const out = [];
+    const all = st.length === 1 && !st[0].lo && !st[0].hi;
+    if (all) {
+      if (!skip.length) return "all real numbers";
+      if (skip.length > 6) return `all real numbers except the ${skip.length} points under holes and vertical asymptotes (between -${R} and ${R})`;
+      return `all real numbers except ${v} = ${skip.map(nice).join(", ")}`;
+    }
+    for (const s of st) {
+      const a = s.lo ? `${s.lo.closed ? "[" : "("}${nice(s.lo.x)}` : "(-∞";
+      const b = s.hi ? `${nice(s.hi.x)}${s.hi.closed ? "]" : ")"}` : "∞)";
+      out.push(`${a}, ${b}`);
+    }
+    return out.join(" ∪ ") + (skip.length > 6 ? `, except the ${skip.length} points under holes and vertical asymptotes` : skip.length ? `, except ${v} = ${skip.map(nice).join(", ")}` : "") + (st.some((s) => (s.lo && Math.abs(s.lo.x) >= R - 0.01) || (s.hi && Math.abs(s.hi.x) >= R - 0.01)) ? ` (checked between -${R} and ${R})` : "");
+  }
+
+  // ---------------- the panel ----------------
+  const el = (tag, cls, t) => { const e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; };
+  function open(initial = "") {
+    const already = document.querySelector(".func-panel");
+    if (already) { const b = already.querySelector("input"); if (initial) b.value = initial; b.focus(); return null; }
+    const back = document.activeElement;
+    const o = el("div", "overlay");
+    const p = el("div", "panel math-panel func-panel");
+    p.setAttribute("role", "dialog");
+    p.setAttribute("aria-modal", "true");
+    p.setAttribute("aria-labelledby", "func-title");
+    const h = el("div", "panel-head");
+    const t = el("h2", null, "Study a function"); t.id = "func-title";
+    const x = el("button", "close", "×"); x.type = "button"; x.setAttribute("aria-label", "Close");
+    h.append(t, x);
+    p.append(h, el("p", "panel-sub", "Write a function, like f(x) = (x^2 - 1)/(x - 2). New Horizon finds its domain, zeros, asymptotes, turning points and more on this computer, without a model, and draws it."));
+    const box = el("input", "text-in");
+    box.type = "text"; box.spellcheck = false;
+    box.placeholder = "f(x) = (x^2 - 1)/(x - 2)";
+    box.setAttribute("aria-label", "The function");
+    box.value = initial || (() => { try { return localStorage.getItem("nh-func") || ""; } catch { return ""; } })();
+    const row = el("div", "btn-row");
+    const go = el("button", "btn-primary small", "Study it"); go.type = "button";
+    row.append(go);
+    const out = el("dl", "func-out");
+    out.setAttribute("aria-live", "polite");
+    const pic = el("div", "func-graph");
+    const foot = el("div", "btn-row");
+    p.append(box, row, out, pic, foot);
+    o.appendChild(p);
+    document.body.appendChild(o);
+    const close = () => { o.remove(); document.removeEventListener("keydown", esc, true); if (back?.isConnected) back.focus?.(); };
+    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    document.addEventListener("keydown", esc, true);
+    x.onclick = close;
+    o.addEventListener("click", (e) => { if (e.target === o) close(); });
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
+    go.onclick = () => {
+      try { localStorage.setItem("nh-func", box.value.slice(0, 500)); } catch { /* full */ }
+      out.replaceChildren(); pic.replaceChildren(); foot.replaceChildren();
+      let res;
+      try { res = study(box.value); }
+      catch (e) { out.append(el("dd", "msg-line", `New Horizon couldn't read it: ${e?.message || e}`)); return; }
+      for (const [k, val] of res.facts) out.append(el("dt", null, k), el("dd", null, val));
+      // The graph, from graph.js (its own reader: drawn only when it can read the function too).
+      const html = window.NHGraph?.block?.(`y = ${res.v === "x" ? res.text : res.text.replace(new RegExp(`\\b${res.v}\\b`, "g"), "x")}`);
+      if (html) pic.innerHTML = html;
+      foot.append(el("p", "msg-line", "Found numerically between -60 and 60 (end behaviour further out), so check a surprising answer by hand."));
+      if (typeof els === "object" && els.prompt) {
+        const ask = el("button", "btn-outline small", "Ask how to find these"); ask.type = "button";
+        ask.onclick = () => {
+          close();
+          if (typeof NHShell === "object" && NHShell.shown !== "chat") NHShell.go("chat");
+          els.prompt.value = `Show me how to find these by hand for f(${res.v}) = ${res.text}, step by step, the way a precalculus class would. ` +
+            `New Horizon worked them out numerically:\n${res.facts.map(([k, val]) => `- ${k}: ${val}`).join("\n")}`;
+          els.prompt.dispatchEvent(new Event("input"));
+          els.prompt.focus();
+        };
+        foot.append(ask);
+      }
+    };
+    box.focus();
+    if (box.value.trim() && initial) go.click();
+    return { box, go, out, close };
+  }
+
+  window.NHFunc = { study, open };
+})();

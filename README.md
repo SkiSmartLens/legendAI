@@ -161,6 +161,10 @@ Extensions, each a full page.
   numbers, and equations by their solutions, so a lost answer (dividing by x) or an added one (squaring both
   sides) is named. Ask why sends the step to the model for a hint, not the answer. When you ask a question with your
   work in it, the checker's finding goes with it, so even a small model doesn't miss the wrong step.
+- **Study a function** (Go anywhere): type f(x) = (x^2 - 1)/(x - 2) and New Horizon works out its domain, zeros,
+  y-intercept, holes, vertical, horizontal and slant asymptotes, end behaviour, turning points, where it goes up
+  and down, and whether it's even or odd, with a graph. Found numerically on this computer, without a model; Ask
+  how to find these asks the model to show the steps by hand.
 - **Outline** (canvas): the writing's headings and each paragraph's first sentence, with its length, worked out
   on this computer. Very long and one-sentence paragraphs are pointed out; pick one to jump there.
 - **Style** (canvas): wordy phrases with the shorter way ("due to the fact that" → "because"), filler words,
