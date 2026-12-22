@@ -175,6 +175,9 @@ Extensions, each a full page.
 - **Math tools** (the + menu and Go anywhere): every math tool that works without a model, in one list.
 - **Conic sections** (Go anywhere): an equation in x and y, in general or standard form, put in standard form by
   completing the square, with the centre, radius, vertices, foci, asymptotes or directrix, and a graph.
+- **Limits** (Go anywhere): the limit of f(x) as x goes to a number (both sides, left or right) or to ±∞, read
+  from values ever closer, with the table of values, exact answers like 1/2 or e, ±∞ or "does not exist", and
+  whether f is continuous there. A careful numerical estimate, not an algebraic proof.
 - **Polar and parametric graphs** (Go anywhere): r = f(θ) or x(t), y(t) drawn over a range, with a table of
   points; roses, circles, cardioids, limaçons and spirals are named; and a point changed between (r, θ) and (x, y).
 - **Vectors** (Go anywhere): u and v as ⟨3, 4⟩, 3i + 4j, 1, 2, 3 or 5 ∠ 30° for magnitude (exact, like √14),

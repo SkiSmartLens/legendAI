@@ -492,6 +492,16 @@
 .mathtools-group { display: grid; gap: 6px; }
 .mathtools-item[hidden], .mathtools-group[hidden] { display: none; }
 
+/* Limits (limits.js) */
+.lim-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.lim-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.lim-field .text-in { width: 100%; box-sizing: border-box; }
+.lim-answer { margin: 8px 0; }
+.lim-tables { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 6px; }
+.lim-label { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.lim-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.lim-table th, .lim-table td { padding: 2px 14px 2px 0; text-align: right; }
+
 /* Polar and parametric graphs (polar.js) */
 .polar-modes { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 8px; font-size: 14px; }
 .polar-fields { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 8px; }

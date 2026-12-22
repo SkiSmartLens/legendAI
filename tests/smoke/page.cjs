@@ -2018,6 +2018,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       check(/Onomatopoeia/.test(ui.out.textContent), "the panel lists them");
       ui.close();
     }
+    // Limits: from values ever closer
+    {
+      const L = (f, a, d) => w.NHLimit.limit(f, a, d).text;
+      check(L("(x^2-4)/(x-2)", "2") === "lim x→2 = 4" && L("sin(x)/x", "0") === "lim x→0 = 1" && L("(1-cos(x))/x^2", "0") === "lim x→0 = 1/2" && L("(1+1/x)^x", "∞") === "lim x→∞ = e", "limits that settle: " + L("(1-cos(x))/x^2", "0"));
+      check(/does not exist: from the left it's -∞, from the right ∞/.test(L("1/x", "0")) && L("1/x^2", "0") === "lim x→0 = ∞" && /don't settle/.test(L("sin(1/x)", "0")) && L("x*sin(1/x)", "0") === "lim x→0 = 0" && L("ln(x)", "0", "right") === "lim x→0⁺ = -∞", "infinite, one-sided and missing limits");
+      check(/hole/.test(w.NHLimit.limit("(x^2-4)/(x-2)", "2").cont) && /is continuous/.test(w.NHLimit.limit("x^2", "3").cont), "continuity is stated");
+      const lp = w.NHLimit.open("(sqrt(x+4)-2)/x", "0");
+      check(lp && /lim x→0 = 1\/4/.test(lp.out.textContent) && lp.out.querySelectorAll(".lim-table").length === 2, "the limits panel: " + lp?.out.textContent.slice(0, 160));
+      lp.a.value = "banana"; lp.go.click();
+      check(/has to go to a number/.test(lp.out.textContent), "a bad target is explained");
+      lp.close();
+    }
     // Polar and parametric graphs
     {
       const P = w.NHPolar, f = (t) => { const e = w.NHMath.parse(t); return (x) => e.f({ t: x }); };
@@ -2105,7 +2117,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     {
       const mt = w.NHMathTools.open();
       const names = [...mt.list.querySelectorAll(".mathtools-name")].map((x) => x.textContent);
-      check(names.length === 17 && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
+      check(names.length === 18 && names.includes("Limits") && names.includes("Polar and parametric graphs") && names.includes("Vectors") && names.includes("Complex numbers") && names.includes("Matrices") && names.includes("Probability") && names.includes("Describe data") && names.includes("Solve a triangle") && names.includes("Polynomials") && names.includes("Unit circle"), "Math tools lists the offline tools: " + names.join(", "));
       mt.find.value = "arithmetic geometric"; mt.find.dispatchEvent(new w.Event("input"));
       const vis = [...mt.list.querySelectorAll(".mathtools-item")].filter((b) => !b.hidden).map((b) => b.querySelector(".mathtools-name").textContent);
       check(vis.length === 1 && vis[0] === "Sequences" && mt.list.querySelectorAll(".mathtools-head").length === 5, "the filter narrows the grouped list: " + vis.join(", "));
