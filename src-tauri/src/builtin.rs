@@ -822,7 +822,17 @@ fn read_page(url: &str) -> Result<String, String> {
     if u.scheme() != "http" && u.scheme() != "https" {
         return Err("Only http and https pages can be read.".into());
     }
-    let resp = agent().get(u.as_str()).call().map_err(net_err)?;
+    // Public addresses only (also after redirects): never this computer or the local network, which a
+    // page the model read could otherwise point it at (websearch.rs public_agent).
+    let host = u.host_str().unwrap_or("").trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| !crate::websearch::public_ip(ip)) {
+        return Err("Only pages on the public internet can be read.".into());
+    }
+    let public = crate::websearch::public_agent(std::time::Duration::from_secs(10), std::time::Duration::from_secs(20), 5);
+    let resp = public.get(u.as_str()).set("User-Agent", "NewHorizon/0.7 (desktop app; plugins)").call().map_err(|e| match e {
+        ureq::Error::Transport(t) if t.to_string().contains("not a public address") => "Only pages on the public internet can be read.".to_string(),
+        e => net_err(e),
+    })?;
     let kind = resp.header("content-type").unwrap_or("").to_lowercase();
     let mut body = String::new();
     use std::io::Read;

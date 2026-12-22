@@ -7,10 +7,20 @@
   "use strict";
   const call = window.__TAURI__?.core?.invoke;
   const MAX_LINKS = 2;
-  const RE = /https:\/\/[^\s<>()"'`\]]+/g;
+  const RE = /https:\/\/[^\s<>"'`\]]+/g;
   let told = false;
 
-  const clean = (u) => u.replace(/[.,;:!?]+$/, "");
+  /** A link without the punctuation after it, and without a ")" that closes the sentence's own bracket
+   *  ("(see https://x.com/a)"), keeping one that is part of it ("…/Mercury_(planet)"). */
+  const clean = (u) => {
+    for (;;) {
+      const v = u.replace(/[.,;:!?]+$/, "");
+      const open = (v.match(/\(/g) || []).length, close = (v.match(/\)/g) || []).length;
+      const w = v.endsWith(")") && close > open ? v.slice(0, -1) : v;
+      if (w === u) return u;
+      u = w;
+    }
+  };
   function linksIn(text) {
     const out = [];
     for (const m of String(text || "").match(RE) || []) { const u = clean(m); if (!out.includes(u)) out.push(u); }
@@ -46,5 +56,5 @@
     setToast(failed.length ? `Couldn't read ${failed.join(", ")}.` : "Read the linked page" + (got.length > 1 ? "s." : "."), failed.length ? 7000 : 2000);
   }
 
-  window.NHLinks = { add, linksIn };
+  window.NHLinks = { linksIn, add };
 })();

@@ -227,22 +227,100 @@ fn real_link(href: &str) -> Option<String> {
 
 // ---------------- reading pages ----------------
 
+/// An address on the public internet: not this computer, the local network, link-local (cloud metadata),
+/// shared carrier space, multicast or reserved ranges, also when written as IPv6 (mapped, NAT64, 6to4).
+pub fn public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || v.is_documentation()
+                || o[0] == 0
+                || o[0] >= 240
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19)))
+        }
+        IpAddr::V6(v) => {
+            if let Some(m) = v.to_ipv4_mapped() {
+                return public_ip(IpAddr::V4(m));
+            }
+            let s = v.segments();
+            // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) carry an IPv4 address inside: it decides.
+            if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+                return public_ip(IpAddr::V4(std::net::Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8)));
+            }
+            if s[0] == 0x2002 {
+                return public_ip(IpAddr::V4(std::net::Ipv4Addr::new((s[1] >> 8) as u8, s[1] as u8, (s[2] >> 8) as u8, s[2] as u8)));
+            }
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] == 0x2001 && s[1] == 0xdb8)
+                || s[0..6] == [0, 0, 0, 0, 0, 0])
+        }
+    }
+}
+
+/// The proxy the app was told to use (HTTPS_PROXY and friends), whose own address may be on the local network.
+fn proxy_host() -> Option<String> {
+    ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|v| !v.trim().is_empty())
+        .and_then(|v| Url::parse(&v).or_else(|_| Url::parse(&format!("http://{v}"))).ok())
+        .and_then(|u| u.host_str().map(|h| h.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase()))
+}
+
+/// A client that only connects to public addresses: the name is looked up here and every address it gives
+/// is checked before connecting, so a name that points at the local network (a rebinding domain,
+/// nip.io-style names, a router's name) is refused too, on every redirect.
+pub fn public_agent(connect: Duration, total: Duration, redirects: u32) -> ureq::Agent {
+    let proxy = proxy_host();
+    ureq::AgentBuilder::new()
+        .timeout_connect(connect)
+        .timeout(total)
+        .redirects(redirects)
+        .resolver(move |netloc: &str| -> std::io::Result<Vec<std::net::SocketAddr>> {
+            use std::net::ToSocketAddrs;
+            let addrs: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.collect();
+            let host = netloc.rsplit_once(':').map(|(h, _)| h).unwrap_or(netloc).trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+            if proxy.as_deref() == Some(host.as_str()) {
+                return Ok(addrs); // the proxy chosen for this computer; the page's own address is its to reach
+            }
+            let ok: Vec<_> = addrs.into_iter().filter(|a| public_ip(a.ip())).collect();
+            if ok.is_empty() {
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not a public address"));
+            }
+            Ok(ok)
+        })
+        .build()
+}
+
 /// Only https pages on public hosts are read.
 fn safe_url(s: &str) -> Result<Url, String> {
     let u = Url::parse(s).map_err(|_| "not a web address".to_string())?;
     if u.scheme() != "https" {
         return Err("only https pages are read".into());
     }
-    let host = u.host_str().unwrap_or("").trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
-    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
+    // "localhost." and "nas.local." are the same names with the root dot written out.
+    let host = u.host_str().unwrap_or("").trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty()
+        || !host.contains('.') && host.parse::<IpAddr>().is_err() // a single name ("nas", "router") is on the local network
+        || host == "localhost"
+        || [".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa", ".corp", ".intranet"].iter().any(|s| host.ends_with(s))
+    {
         return Err("not a public address".into());
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
-        let private = match ip {
-            IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || (v.octets()[0] == 100 && (64..128).contains(&v.octets()[1])),
-            IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80,
-        };
-        if private {
+        if !public_ip(ip) {
             return Err("not a public address".into());
         }
     }
@@ -251,11 +329,13 @@ fn safe_url(s: &str) -> Result<Url, String> {
 
 /// The readable text of a web page, at most `max_chars` characters.
 pub fn page_text(url: &str, max_chars: usize) -> Result<String, String> {
-    let agent = agent(Duration::from_secs(8));
+    let agent = public_agent(Duration::from_secs(8), Duration::from_secs(8), 0);
     let mut current = safe_url(url)?;
     for _ in 0..4 {
         let resp = match agent.get(current.as_str()).set("User-Agent", UA).set("Accept", "text/html,application/xhtml+xml").call() {
             Ok(r) => r,
+            Err(ureq::Error::Status(code, _)) => return Err(format!("the page answered with an error ({code})")),
+            Err(ureq::Error::Transport(t)) if t.to_string().contains("not a public address") => return Err("not a public address".into()),
             Err(e) => return Err(net_error(e)),
         };
         if (300..400).contains(&resp.status()) {
@@ -466,6 +546,20 @@ mod tests {
         assert!(safe_url("https://127.0.0.1/").is_err());
         assert!(safe_url("https://192.168.1.5/").is_err());
         assert!(safe_url("https://10.0.0.1/").is_err());
+        assert!(safe_url("https://localhost./").is_err());
+        assert!(safe_url("https://nas.local./").is_err());
+        assert!(safe_url("https://router/").is_err());
+        assert!(safe_url("https://printer.home.arpa/").is_err());
+        assert!(safe_url("https://[::ffff:127.0.0.1]/").is_err());
+        assert!(safe_url("https://[::ffff:192.168.1.1]/").is_err());
+        assert!(safe_url("https://[64:ff9b::a00:1]/").is_err());
+        assert!(safe_url("https://[2002:c0a8:101::1]/").is_err());
+        assert!(safe_url("https://169.254.169.254/").is_err());
+        assert!(public_ip("8.8.8.8".parse().unwrap()) && public_ip("2606:4700::1111".parse().unwrap()));
+        // A name that points at this computer is refused when it is looked up, not only by its name.
+        let a = public_agent(Duration::from_secs(2), Duration::from_secs(2), 0);
+        let e = a.get("https://localtest.me.invalid/").call();
+        assert!(e.is_err());
         assert!(safe_url("https://[::1]/").is_err());
         assert!(safe_url("https://printer.local/").is_err());
     }

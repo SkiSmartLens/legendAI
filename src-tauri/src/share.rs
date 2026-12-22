@@ -187,8 +187,9 @@ fn start_server(
     let hits: Arc<Mutex<HashMap<String, VecDeque<Instant>>>> = Arc::default();
     let gate = Arc::new(Gate { busy: Mutex::new(false), cv: Condvar::new() });
 
-    // A few worker threads; answers themselves are one at a time (the gate).
-    for _ in 0..4 {
+    // A few worker threads; answers themselves are one at a time (the gate). At most WAITERS of them wait
+    // for an answer, so the page and the API always have a thread free.
+    for _ in 0..WORKERS {
         let server = server.clone();
         let page = page.clone();
         let (limits, hits, gate) = (limits.clone(), hits.clone(), gate.clone());
@@ -226,6 +227,11 @@ fn start_server(
     Ok(server)
 }
 
+const WORKERS: usize = 8;
+const WAITERS: u64 = 5;
+/// Visitors remembered for the hourly limit; past this, ones with no question in the last hour are dropped.
+const MAX_VISITORS: usize = 5000;
+
 #[allow(clippy::too_many_arguments)]
 fn handle_chat(
     req: &mut tiny_http::Request,
@@ -246,16 +252,23 @@ fn handle_chat(
         .find(|h| h.field.equiv("CF-Connecting-IP"))
         .map(|h| h.value.to_string())
         .unwrap_or_else(|| req.remote_addr().map(|a| a.ip().to_string()).unwrap_or_default());
+    let hour = Duration::from_secs(3600);
     {
-        let mut map = hits.lock().unwrap();
-        let q = map.entry(ip).or_default();
-        while q.front().is_some_and(|t| t.elapsed() > Duration::from_secs(3600)) {
+        let mut map = hits.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MAX_VISITORS {
+            // Visitors with nothing in the last hour are forgotten; if every one is recent, new ones wait.
+            map.retain(|_, q| q.back().is_some_and(|t| t.elapsed() <= hour));
+            if map.len() >= MAX_VISITORS && !map.contains_key(&ip) {
+                return json_response(503, json!({ "error": "The demo is busy right now. Please try again in a minute." }));
+            }
+        }
+        let q = map.entry(ip.clone()).or_default();
+        while q.front().is_some_and(|t| t.elapsed() > hour) {
             q.pop_front();
         }
         if q.len() as u32 >= limits.per_hour {
             return json_response(429, json!({ "error": format!("You've reached the limit of {} questions an hour. Download New Horizon to use it without limits.", limits.per_hour) }));
         }
-        q.push_back(Instant::now());
     }
     let mut body = String::new();
     let _ = req.as_reader().take(200_000).read_to_string(&mut body);
@@ -270,9 +283,11 @@ fn handle_chat(
     if msgs.len() < 2 || msgs.last().unwrap()["role"] != "user" {
         return json_response(400, json!({ "error": "Ask a question first." }));
     }
-    if waiting.load(Ordering::Relaxed) >= limits.max_queue {
+    if waiting.load(Ordering::Relaxed) >= limits.max_queue.min(WAITERS) {
         return json_response(503, json!({ "error": "The demo is busy right now. Please try again in a minute." }));
     }
+    // Counted toward the hourly limit only now that it is taken (and given back if no answer comes).
+    hits.lock().unwrap_or_else(|e| e.into_inner()).entry(ip.clone()).or_default().push_back(Instant::now());
     waiting.fetch_add(1, Ordering::Relaxed);
     // Wait our turn: one answer at a time.
     {
@@ -308,7 +323,12 @@ fn handle_chat(
             served.fetch_add(1, Ordering::Relaxed);
             json_response(200, json!({ "answer": answer }))
         }
-        Err(e) => json_response(502, json!({ "error": e })),
+        Err(e) => {
+            if let Some(q) = hits.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&ip) {
+                q.pop_back();
+            }
+            json_response(502, json!({ "error": e }))
+        }
     }
 }
 

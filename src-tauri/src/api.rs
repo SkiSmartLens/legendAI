@@ -102,8 +102,16 @@ pub fn save_settings<R: Runtime>(app: &AppHandle<R>, s: &Settings) -> Result<(),
     if !(1024..=65535).contains(&s.port) {
         return Err("Use a port between 1024 and 65535.".into());
     }
-    if s.key.trim().len() < 20 {
+    // Spaces pasted around the key would make it never match (the header is read trimmed).
+    let mut s = s.clone();
+    s.key = s.key.trim().to_string();
+    let s = &s;
+    if s.key.len() < 20 {
         return Err("The API key is too short. Press New key to make one.".into());
+    }
+    // Reachable from the internet, a key has to be hard to guess: one with too few different letters isn't.
+    if s.enabled && s.online && s.key.chars().collect::<std::collections::HashSet<_>>().len() < 12 {
+        return Err("This key is too easy to guess for use online. Press New key to make one.".into());
     }
     let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
     let path = settings_path(app)?;
