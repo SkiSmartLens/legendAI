@@ -234,6 +234,10 @@
       const g = window.NHGraph.block(body);
       if (g) return g;
     }
+    if (l === "chart" && window.NHChart && closed) { // chart.js: bars, a line or a pie
+      const c = window.NHChart.block(body);
+      if (c) return c;
+    }
     return `<pre class="code-block" data-lang="${l}"><code>${esc(body.replace(/\n$/, ""))}</code></pre>`;
   }
 

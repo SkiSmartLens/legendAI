@@ -15,6 +15,7 @@
     { name: "pros-cons", text: "List the pros and cons of this, then say which way you'd lean and why: " },
     { name: "slides", text: "Make a slide deck about this. Start each slide with a ## title, then 3 to 5 short bullet points (no full paragraphs): ", tip: "When the answer is ready, pick More under it, then Save as slides." },
     { name: "graph", text: "Graph this and explain its key features (domain and range, intercepts, vertex or turning points, asymptotes). Put the equations in a ```graph block, one per line: " },
+    { name: "chart", text: "Make a chart of this. Answer with a ```chart block: first a line `type: bar` (or line, or pie) and a line `title: …`, then a header line like `Month, Sales`, then one line per item like `Jan, 120`: " },
     { name: "outline", text: "Make an outline for an essay about this: a thesis in one sentence, then the sections with 2 or 3 points each and the evidence each needs: " },
     { name: "cite", text: "Write citations for these sources in APA and MLA style. Use only the details given, and mark anything missing as [missing]:\n\n" },
     { name: "feedback", text: "Give me honest feedback on this, like a teacher: what works, the 3 most important things to fix, and why. Don't rewrite it:\n\n" },

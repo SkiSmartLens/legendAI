@@ -42,6 +42,16 @@
 .nh-graph .g-skipped { flex-basis: 100%; }
 .msg-actions .rate-btn { display: inline-flex; align-items: center; padding-inline: 7px; color: var(--muted); }
 .msg-actions .rate-btn.on { color: var(--brand); }
+.msg.ai .bubble .nh-chart { margin: 6px 0 12px; max-width: 640px; }
+.nh-chart-svg { display: block; border-radius: 10px; background: var(--surface-2); }
+.nh-chart-svg .c-grid { stroke: var(--line); stroke-opacity: 1; }
+.nh-chart-svg .c-tick { fill: var(--faint); }
+.nh-chart-svg .c-text, .nh-chart-svg .c-title { fill: var(--soft); }
+.chart-overlay { align-items: flex-start; padding-top: 10vh; }
+.panel.chart-panel { width: min(700px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.chart-head { display: flex; gap: 6px; align-items: center; }
+.chart-head .btn-outline.on { background: var(--accent-soft); color: var(--accent-text); }
+.chart-head .chart-close { margin-left: auto; }
 .msg.ai .bubble .math-box { border: 1.5px solid var(--brand); border-radius: 6px; padding: 0 6px; font-weight: 600; }
 .msg.ai .bubble pre.code-block.wrap code { white-space: pre-wrap; word-break: break-word; }
 .code-tools .code-wrap[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }
