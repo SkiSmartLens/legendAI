@@ -102,6 +102,49 @@
         return wrap(`$${fmt(p)} at ${m[2]}% compounded ${m[3].toLowerCase()} for ${m[4]} years`, `the balance is $${fmt(res.value)} (${n ? `A = P(1 + r/n)^(nt) with n = ${n}` : "A = Pe^(rt)"}; a different day count, like 360 days, changes it slightly)`);
       } catch { return ""; }
     },
+    // Identities: "verify the identity sin^2(x) + cos^2(x) = 1", "is (1 - cos 2x)/2 = sin^2 x an identity?"
+    (t) => {
+      if (!window.NHIdentity) return "";
+      const m = /\b(?:verify|prove|show|check)(?:\s+that)?(?:\s+the)?(?:\s+(?:trig(?:onometric)?\s+)?identity)?\s*:?\s+(.+?=.+?)\s*[.?!]?\s*$/i.exec(t) || /\bis\s+(.+?=.+?)\s+an\s+identity\s*\??\s*$/i.exec(t);
+      if (!m || /\b(?!(?:sin|cos|tan|sec|csc|cot|log|ln|sqrt|abs|exp|pi|sinh|cosh|tanh)\b)[a-z]{2,}\b/i.test(m[1]) || (m[1].match(/=/g) || []).length !== 1) return "";
+      try {
+        const r = NHIdentity.check(m[1]);
+        if (r.same) return wrap(`${r.left} = ${r.right}`, `both sides agree at all ${r.tested} values tested, so it is very likely an identity (a check by testing, not a proof)`);
+        const c = r.counter, f = (y) => String(Number(y.toPrecision(10)));
+        return wrap(`${r.left} = ${r.right}`, `NOT an identity: at ${r.v} = ${f(c.x)} the left side is ${f(c.l)} and the right side is ${f(c.r)}`);
+      } catch { return ""; }
+    },
+    // Conics: "what kind of conic is 4x^2 + 9y^2 = 36", "put x^2 + y^2 - 4x + 6y - 12 = 0 in standard form"
+    (t) => {
+      if (!window.NHConic || !/\b(conic|circle|ellipse|hyperbola|parabola|standard form|center|centre|foci|focus|vertices|asymptotes?)\b/i.test(t)) return "";
+      const m = /([-+\d.\s()xy^²*\/]+=\s*[-+\d.\s()xy^²*\/]+?)\s*(?:[.?!,]|\s(?:in|and|then|by|to|for|into|with)\b|$)/i.exec(t);
+      if (!m || !/x/i.test(m[1]) || !/y/i.test(m[1]) || !/[\^²]/.test(m[1])) return "";
+      try {
+        const r = NHConic.study(m[1].trim());
+        const facts = r.facts.map(([k, v]) => `${k}: ${v}`).join("; ");
+        return wrap(m[1].trim(), `it's ${r.kind}; standard form ${r.standard}${facts ? `; ${facts}` : ""}`);
+      } catch { return ""; }
+    },
+    // Matrices: "the determinant (and inverse) of [[1, 2], [3, 4]]"
+    (t) => {
+      if (!window.NHMatrix || !/\b(determinant|det|inverse|rref|row reduce|reduced row|rank)\b/i.test(t)) return "";
+      const m = /(\[\s*\[[\d\s,.\-\/\]\[]+\]\s*\])/.exec(t);
+      if (!m) return "";
+      try {
+        const A = NHMatrix.read(m[1], "A");
+        if (!A) return "";
+        const txt = (X) => X.map((r) => r.map(NHMatrix.str).join(" ")).join("; ");
+        const parts = [];
+        if (A.length === A[0].length) {
+          parts.push(`det = ${NHMatrix.str(NHMatrix.det(A))}`);
+          const inv = NHMatrix.inverse(A);
+          parts.push(inv ? `inverse = [${txt(inv)}] (rows split by ;)` : "no inverse (the determinant is 0)");
+        }
+        const r = NHMatrix.rref(A);
+        parts.push(`RREF = [${txt(r.R)}], rank ${r.rank}`);
+        return wrap(`the matrix ${m[1]}`, parts.join("; "));
+      } catch { return ""; }
+    },
     // Statistics of a list: "the mean and standard deviation of 4, 8, 15, 16, 23, 42"
     (t) => {
       if (!window.NHStats || !/\b(mean|average|median|mode|standard deviation|variance|quartiles?|iqr|five[- ]number|outliers?)\b/i.test(t)) return "";
