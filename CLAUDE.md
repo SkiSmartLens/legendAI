@@ -59,7 +59,31 @@ models. See README.md for features and build steps.
 - Backup (backup.js): one `.nhbackup.json` with chats, projects (without cloudOk), memory facts, workflows,
   own prompts; never keys. Restore only adds what isn't there (workflows after they're read; no watched
   folders; schedules count from now). Knowledge page buttons and Go anywhere.
-- Start screen: "Pick up where you left off" (shell.js, on the `nh:rendered` event main.js render() fires).
+- Start screen: "Pick up where you left off" (shell.js, on the `nh:rendered` event main.js render() fires). Also
+  "Get started" (startlist.js, hideable; localStorage `nh-start-hidden`).
+- Privacy also: a project's reference folder (kv "project-folders") counts like files for `cloudOk`
+  (providers.rs `project_allows_with`); Knowledge picks one route before gathering (knowledge.js `routeNow`) and
+  leaves out, for a cloud route, private chats, projects it may not read and their folders and private chats'
+  folders; ask.js checks the answered chat's project (`opts.chat.project`), not the open chat's.
+- Memory has three levels: about you (memory.js), a project's (projectspage.js), a chat's own notes
+  (chatnotes.js: `chat.notes`, shown above the messages, in guidance(), Knowledge "Chat notes", More menu,
+  chat menu; "Continue in a new chat" summarizes into the new chat's notes).
+- Knowledge Ask (knowledge.js gather/answerFrom with sources), a project's Ask (its chats, memory, files and
+  reference folder), workflow "knowledge" step. "Ask another model" (NHRoute.answerNextWith), price hint
+  beside the model name, model menu find box (more than 8 cloud models), Compare "Combine the best of both".
+- Routing rules (router.js `state.rules` {kind code|math|writing|translate|pictures|words, words, key}): in the
+  automatic modes the first fitting rule picks the model; a "this computer" rule always keeps it here.
+- Projects: due dates on tasks (dueWords/dueSoon; start screen), archive (`p.archived`: out of due lists,
+  {{tasks}} and the start screen), starting points (Study/Writing/Research/Coding), cloud cost line.
+- Workflows: {{tasks}} (open tasks, Local only projects only for their own workflows), {{today}}, save to the
+  project's tasks (list lines, "(due YYYY-MM-DD)"), templates Plan my day, Study guide, Notes to tasks; an
+  answer's More menu: Use in a workflow, Remember in project, Add to this chat's notes.
+- Chat: Find in this chat (findchat.js, Ctrl/⌘ F on the Chat page, CSS highlights), list grouped by last use
+  (`chat.ts`, chatTime/ageBucket), Ctrl 1-6 sections.
+- Extensions: plugins running now and what plugins did lately (activity.js, localStorage
+  `nh-plugin-activity`: plugin, tool, outcome, chat id only; logged in runToolCall and workflow tool steps).
+- Usage: by project (usage_summary `by_project`); cloud streams decoded per whole line (`take_line`); tool
+  call index capped (MAX_TOOL_CALLS); input estimated from the request when a provider sends no counts.
 - Tests: providers:: and db:: Rust tests; tests/smoke/page.cjs loads the whole page in jsdom with a fake app
   and walks every new feature (CI: checks.yml page job). No real provider was called: keys aren't available here.
 

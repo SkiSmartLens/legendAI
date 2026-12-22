@@ -46,7 +46,8 @@ Extensions, each a full page.
 - **Workflows:** saved steps (ask a model, write text, search the web, read files, use a plugin, wait for your
   OK, hand to Coder, save to a chat, file, project memory or clipboard), with history, retry from a failed
   step, export and import, and schedules (daily, weekdays, hourly while the app is open). Starters: Research,
-  Documents to spreadsheet (one document at a time, so small models can do it), Summarize new files and Coding.
+  Documents to spreadsheet (one document at a time, so small models can do it), Summarize new files, Plan my
+  day, Study guide, Notes to tasks and Coding.
 - **Compare:** the same question to two models side by side (cloud, or this computer's and a cloud model),
   then one reviews the other, and either answer can be kept.
 - **Long chats** are summarized instead of losing their start; the summary is shown and can be edited.
@@ -67,6 +68,23 @@ Extensions, each a full page.
   restoring on another computer adds what isn't there and changes nothing that is.
 - **Pick up where you left off:** the start screen shows a workflow waiting for your OK, your project and
   your last chat.
+- **Ask your knowledge:** one answer from your chats, memory, project files and folders, with numbered
+  sources. Each project has its own Ask box, and workflows have an "Ask my knowledge" step.
+- **Memory at three levels:** about you, for a project, and notes for one chat (its menu, or an answer's
+  More). "Continue in a new chat" carries a long chat's summary over as the new chat's notes.
+- **Your own routing rules** (Models → Routing): send code, math, writing, translation, questions with pictures
+  or questions with your own words to the model you pick, or keep them on this computer.
+- **Ask another model** under an answer, **Compare → Combine the best of both**, a price hint beside the model
+  name, and a find box in the model menu when there are many cloud models.
+- **Projects:** due dates on tasks (late and due-soon tasks show on the start screen), archive, starting points
+  (Study, Writing, Research, Coding) and what cloud models cost on the project.
+- **Workflows:** {{tasks}} and {{today}} in any step, a result's list saved as project tasks, and the Plan my day,
+  Study guide and Notes to tasks templates.
+- **Find in this chat** (Ctrl/⌘ F), the chat list grouped by Today, Yesterday and older, and Ctrl/⌘ 1-6 for
+  the six sections.
+- **Extensions:** the plugins running now and what plugins did lately (which plugin, when, and whether you
+  allowed it; never what it was sent).
+- **Usage by project**, and a "Get started" list on the start screen.
 
 **Faster answers** (Ultra, Coder, Titan): an optional small extra download per model (a draft model, or
 Titan's own multi-token-prediction head) that lets the model write sooner with the same answers
