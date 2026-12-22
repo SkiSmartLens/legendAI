@@ -1675,6 +1675,31 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     check(!w.NHVoice.talking && $("#mic-btn").getAttribute("aria-pressed") === "false", "Esc ends talk mode");
     w.AudioContext = OldAC;
   }
+  // Record a lecture: written down piece by piece as it goes, then attached, opened or saved
+  {
+    w.NHShell.go("chat");
+    run("newChat()");
+    let proc = null;
+    const OldAC = w.AudioContext;
+    w.AudioContext = class { constructor() { this.sampleRate = 16000; this.state = "running"; this.destination = {}; } createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createScriptProcessor() { proc = { connect() {}, disconnect() {} }; return proc; } close() { return Promise.resolve(); } };
+    w.navigator.mediaDevices = { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) };
+    calls.heard = 0;
+    w.NHRecord.pieceSeconds = 1;
+    await w.NHRecord.start();
+    check(w.NHRecord.recording && /Recording 0:0/.test(w.document.querySelector(".rec-bar").textContent), "recording starts: " + w.document.querySelector(".rec-bar")?.textContent);
+    for (let k = 0; k < 3; k++) { proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(1600).fill(0.1) } }); await sleep(700); }
+    await sleep(500);
+    check(calls.heard >= 1 && /words written down so far/.test(w.document.querySelector(".rec-bar").textContent), "it writes down as it goes: " + w.document.querySelector(".rec-bar").textContent);
+    proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(1600).fill(0.1) } });
+    await w.NHRecord.stop();
+    const barText = w.document.querySelector(".rec-bar").textContent;
+    check(!w.NHRecord.recording && /^Written down: \d+ words/.test(barText), "stopping gives the transcript: " + barText);
+    [...w.document.querySelectorAll(".rec-bar button")].find((b) => b.textContent === "Attach to my message").click();
+    check(run("attachments.some((a) => /^Transcript: Recording/.test(a.name) && /\\[0:00\\] piece 1 said/.test(a.text))"), "the transcript can be attached");
+    run("clearAttachment()");
+    w.NHRecord.pieceSeconds = 170;
+    w.AudioContext = OldAC;
+  }
   // A recording becomes a transcript, in pieces of under 3 minutes
   {
     const secs = 400;

@@ -19,6 +19,7 @@
     add("Action", "New workflow", () => { NHShell.go("workflows", { kind: "edit", id: null }); }, "", 2);
     if (window.NHCompare) add("Action", "Compare two models", () => NHCompare.open(), "Same question, two answers side by side", 2);
     if (window.NHVoice?.startTalk && document.getElementById("mic-btn") && !document.getElementById("mic-btn").hidden) add("Action", "Talk mode (hands-free)", () => { NHShell.go("chat"); NHVoice.startTalk(); }, "Speak, pause, hear the answer, and keep talking", 2);
+    if (window.NHRecord) add("Action", NHRecord.recording ? "Stop recording" : "Record a lecture or meeting", () => { NHShell.go("chat"); NHRecord.recording ? NHRecord.stop() : NHRecord.start(); }, "Written down on this computer as it goes, up to 3 hours", 2);
     if (window.NHReview) { const due = NHReview.dueCount(); add("Action", "Review flashcards", () => NHReview.open(), due ? `${due} card${due === 1 ? "" : "s"} to review now` : "Cards come back over the days", due ? 3 : 1); }
     if (typeof openSettings === "function") add("Action", "Settings", () => openSettings(), "", 2);
     if (typeof openShortcuts === "function") add("Action", "Keyboard shortcuts", () => openShortcuts(), "", 1);
